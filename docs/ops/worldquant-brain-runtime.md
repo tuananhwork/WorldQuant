@@ -22,11 +22,15 @@ uv run python main.py run --source https://worldquantbrain.com/alpha-examples
 RESEARCH_LOOP_ENABLED=true uv run python main.py run --loop --max-iterations 10
 uv run python main.py emergency-stop
 uv run python main.py clear-emergency-stop
+uv run python main.py pause
+uv run python main.py resume
 ```
 
 `run` luôn bounded bởi `RESEARCH_MAX_ITERATIONS`, quota simulation/submission,
 LLM cost policy và lease. File `.local/emergency_stop` chặn external action mới;
 nó không cố đoán hay rollback action đã click.
+File `.local/research_pause` tạo pause mềm/resume được; graph persist trạng thái
+`PAUSED` và không bắt đầu external action mới khi pause đang bật.
 
 ## Browser contract
 
