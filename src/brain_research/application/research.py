@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import httpx
 
+from brain_research.application.artifacts import FileArtifactStore
 from brain_research.config import Settings
 from brain_research.domain.research import (
     ResearchClaim,
@@ -33,9 +34,16 @@ class LeakagePolicyError(Exception):
 class SourceCollector:
     """Fetch bounded public sources while preventing private-network access."""
 
-    def __init__(self, settings: Settings, allowed_hosts: set[str]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        allowed_hosts: set[str],
+        *,
+        artifact_store: FileArtifactStore | None = None,
+    ) -> None:
         self.settings = settings
         self.allowed_hosts = {host.lower().rstrip(".") for host in allowed_hosts}
+        self.artifact_store = artifact_store
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
         parsed = urlparse(source.uri)
@@ -54,6 +62,16 @@ class SourceCollector:
             content = response.content
         if len(content) > self.settings.source_max_bytes:
             raise SourcePolicyError("source exceeds configured maximum size")
+        snapshot_ref = (
+            self.artifact_store.put_bytes(
+                content,
+                media_type=response.headers.get(
+                    "content-type", "application/octet-stream"
+                ).split(";", 1)[0],
+            )
+            if self.artifact_store is not None
+            else None
+        )
         return SourceArtifact(
             source_id=source.source_id,
             uri=source.uri,
@@ -64,6 +82,7 @@ class SourceCollector:
             sha256=hashlib.sha256(content).hexdigest(),
             byte_size=len(content),
             publication_date=source.publication_date,
+            snapshot_ref=snapshot_ref,
             text=content.decode("utf-8", errors="replace"),
         )
 
@@ -99,6 +118,11 @@ class ResearchPacketBuilder:
         return ResearchPacket(
             packet_id=str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
+            artifact_refs=[
+                artifact.snapshot_ref
+                for artifact in artifacts
+                if artifact.snapshot_ref is not None
+            ],
             claims=claims,
             hypothesis=hypothesis,
             formula_patterns=sorted(formula_patterns),

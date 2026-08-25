@@ -118,6 +118,7 @@ class ResearchPacket(StrictModel):
 
     packet_id: str = Field(min_length=1, max_length=128)
     source_manifest: list[str] = Field(min_length=1)
+    artifact_refs: list[str] = Field(default_factory=list)
     claims: list[ResearchClaim] = Field(min_length=1)
     hypothesis: str = Field(min_length=1, max_length=8_192)
     formula_patterns: list[str] = Field(default_factory=list)

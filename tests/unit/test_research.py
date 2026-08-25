@@ -62,3 +62,20 @@ def test_packet_rejects_future_publication_date():
         assert "publication_date_after_retrieval" in str(exc)
     else:
         raise AssertionError("future publication date must be rejected")
+
+
+def test_packet_preserves_replayable_source_snapshot_reference(tmp_path):
+    artifact = SourceArtifact(
+        source_id="official",
+        uri="https://worldquantbrain.com/alpha-examples",
+        retrieved_at=datetime.now(timezone.utc),
+        content_type="text/html",
+        sha256="c" * 64,
+        byte_size=13,
+        snapshot_ref="artifact://sha256/" + "d" * 64,
+        text="source snapshot",
+    )
+
+    packet = ResearchPacketBuilder().build([artifact], "replay")
+
+    assert packet.artifact_refs == ["artifact://sha256/" + "d" * 64]

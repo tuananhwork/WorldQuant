@@ -124,7 +124,8 @@ research packet có citation, timestamp và leakage metadata.
 
 **Việc làm:**
 
-- Implement source registry, allowlist, fetch/snapshot/hash và artifact manifest.
+- Implement source registry, allowlist, fetch/snapshot/hash và artifact manifest;
+  packet phải giữ ref tới snapshot để replay được.
 - Implement collector theo tier: WQ Learn/docs; paper q-fin/arXiv, NBER/SSRN;
   filings/dữ liệu công khai như SEC EDGAR, FRED và nguồn chính thức liên quan.
 - Extract claim, feature idea, formula pattern, assumptions, publication date,

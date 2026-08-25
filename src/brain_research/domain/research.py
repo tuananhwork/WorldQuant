@@ -29,6 +29,7 @@ class SourceArtifact(StrictModel):
     sha256: str = Field(min_length=64, max_length=64)
     byte_size: int = Field(ge=0)
     publication_date: datetime | None = None
+    snapshot_ref: str | None = None
     text: str = ""
 
 

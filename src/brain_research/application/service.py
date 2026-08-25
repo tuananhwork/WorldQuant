@@ -230,7 +230,11 @@ class AutonomousRunService:
 
     def _build_research_packet(self, uris: list[str]) -> ResearchPacket:
         allowed_hosts = {"platform.worldquantbrain.com", "worldquantbrain.com"}
-        collector = SourceCollector(self.settings, allowed_hosts)
+        collector = SourceCollector(
+            self.settings,
+            allowed_hosts,
+            artifact_store=self.artifacts,
+        )
         specs = [
             SourceSpec(
                 source_id=f"source-{index + 1}",

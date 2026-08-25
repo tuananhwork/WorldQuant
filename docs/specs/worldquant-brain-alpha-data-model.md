@@ -30,7 +30,7 @@ truy vấn độc lập.
 |---|---|---|
 | `runs` | `run_id` | Có policy version, status và state snapshot |
 | `iterations` | `iteration_id` | Thuộc một run, `state_version` tăng khi update |
-| `research_packets` | `packet_id` | Có source manifest, hash và `as_of` |
+| `research_packets` | `packet_id` | Có source manifest, snapshot artifact refs, hash và `as_of` |
 | `candidates` | `candidate_id` | `(run_id, fingerprint)` unique để loại duplicate |
 | `simulations` | `simulation_id` | `operation_key` unique; reservation/kết quả và mode/status không được mơ hồ hóa |
 | `evaluations` | `evaluation_id` | Gắn với policy version và scorecard/rejection reason |
