@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -215,11 +217,12 @@ class DomainStateRepository:
                 run.status = status.value
                 run.state_json = state
                 run.updated_at = now
-            iteration = session.get(IterationRecord, iteration_id)
+            iteration_record_id = _iteration_record_key(run_id, iteration_id)
+            iteration = session.get(IterationRecord, iteration_record_id)
             if iteration is None:
                 session.add(
                     IterationRecord(
-                        iteration_id=iteration_id,
+                        iteration_id=iteration_record_id,
                         run_id=run_id,
                         status=status.value,
                         state_version=1,
@@ -377,9 +380,13 @@ class DomainStateRepository:
             simulations = (
                 list(
                     session.execute(
-                        select(SimulationRecord).where(
-                            SimulationRecord.candidate_id.in_(candidate_ids)
+                        select(SimulationRecord)
+                        .join(
+                            CandidateRecord,
+                            SimulationRecord.candidate_id
+                            == CandidateRecord.candidate_id,
                         )
+                        .where(CandidateRecord.run_id == run_id)
                     ).scalars()
                 )
                 if candidate_ids
@@ -388,9 +395,13 @@ class DomainStateRepository:
             evaluations = (
                 list(
                     session.execute(
-                        select(EvaluationRecord).where(
-                            EvaluationRecord.candidate_id.in_(candidate_ids)
+                        select(EvaluationRecord)
+                        .join(
+                            CandidateRecord,
+                            EvaluationRecord.candidate_id
+                            == CandidateRecord.candidate_id,
                         )
+                        .where(CandidateRecord.run_id == run_id)
                     ).scalars()
                 )
                 if candidate_ids
@@ -399,9 +410,13 @@ class DomainStateRepository:
             submissions = (
                 list(
                     session.execute(
-                        select(SubmissionOperationRecord).where(
-                            SubmissionOperationRecord.candidate_id.in_(candidate_ids)
+                        select(SubmissionOperationRecord)
+                        .join(
+                            CandidateRecord,
+                            SubmissionOperationRecord.candidate_id
+                            == CandidateRecord.candidate_id,
                         )
+                        .where(CandidateRecord.run_id == run_id)
                     ).scalars()
                 )
                 if candidate_ids
@@ -477,9 +492,15 @@ class DomainStateRepository:
 
 
 def _hash_payload(payload: dict[str, object]) -> str:
-    import hashlib
-    import json
-
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def _iteration_record_key(run_id: str, iteration_id: str) -> str:
+    """Scope the projection primary key so ``iteration-1`` can repeat per run."""
+
+    raw = f"{run_id}:{iteration_id}"
+    if len(raw) <= 128:
+        return raw
+    return f"iteration:{hashlib.sha256(raw.encode()).hexdigest()}"

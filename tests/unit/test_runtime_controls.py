@@ -163,3 +163,29 @@ def test_run_report_aggregates_durable_experiment_metrics(tmp_path):
     assert report["evaluations"]["passed"] == 1
     assert report["simulation_results"][0]["metric_sets"] == {}
     engine.dispose()
+
+
+def test_run_report_scopes_repeated_iteration_labels_per_run(tmp_path):
+    from brain_research.persistence.runtime import (
+        DomainStateRepository,
+        create_runtime_engine,
+        initialize_database,
+    )
+
+    engine = create_runtime_engine(
+        Settings(database_url=f"sqlite:///{tmp_path / 'iteration-scope.db'}")
+    )
+    initialize_database(engine)
+    repository = DomainStateRepository(engine)
+    for run_id in ("run-one", "run-two"):
+        repository.save_state(
+            run_id=run_id,
+            iteration_id="iteration-1",
+            policy_version="policy",
+            status=RunStatus.BLOCKED,
+            state={},
+        )
+
+    assert repository.run_report("run-one")["iterations"] == 1
+    assert repository.run_report("run-two")["iterations"] == 1
+    engine.dispose()
