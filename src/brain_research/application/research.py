@@ -26,6 +26,10 @@ class SourcePolicyError(Exception):
     """Raised when a source violates the allowlist or network policy."""
 
 
+class LeakagePolicyError(Exception):
+    """Raised when source provenance cannot pass the look-ahead policy."""
+
+
 class SourceCollector:
     """Fetch bounded public sources while preventing private-network access."""
 
@@ -59,6 +63,7 @@ class SourceCollector:
             ).split(";", 1)[0],
             sha256=hashlib.sha256(content).hexdigest(),
             byte_size=len(content),
+            publication_date=source.publication_date,
             text=content.decode("utf-8", errors="replace"),
         )
 
@@ -74,13 +79,21 @@ class ResearchPacketBuilder:
         for artifact in artifacts:
             excerpt, patterns = _research_excerpt(artifact.text)
             formula_patterns.update(patterns)
+            leakage_reasons = _leakage_reasons(artifact)
+            if leakage_reasons:
+                raise LeakagePolicyError(
+                    f"source {artifact.source_id} failed leakage policy: "
+                    + "; ".join(leakage_reasons)
+                )
             claims.append(
                 ResearchClaim(
                     claim_id=str(uuid4()),
                     text=excerpt or f"Source available: {artifact.uri}",
                     source_ids=[artifact.source_id],
-                    as_of=artifact.retrieved_at,
+                    as_of=artifact.publication_date or artifact.retrieved_at,
+                    published_at=artifact.publication_date,
                     leakage_checked=True,
+                    leakage_reasons=[],
                 )
             )
         return ResearchPacket(
@@ -113,6 +126,22 @@ def _research_excerpt(text: str) -> tuple[str, set[str]]:
         " Formula patterns: " + "; ".join(sorted(patterns)) if patterns else ""
     )
     return (plain[:6_000] + formula_context)[:8_192], patterns
+
+
+def _leakage_reasons(artifact: SourceArtifact) -> list[str]:
+    """Apply bounded provenance checks before a claim enters the packet."""
+
+    reasons: list[str] = []
+    if (
+        artifact.publication_date is not None
+        and artifact.publication_date > artifact.retrieved_at
+    ):
+        reasons.append("publication_date_after_retrieval")
+    if not artifact.uri.startswith(("https://", "http://")):
+        reasons.append("unsupported_source_scheme")
+    if not artifact.sha256 or len(artifact.sha256) != 64:
+        reasons.append("missing_source_hash")
+    return reasons
 
 
 def _host_resolves_private(host: str) -> bool:

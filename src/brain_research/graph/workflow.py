@@ -102,7 +102,10 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         request = SimulationRequest(
-            operation_key=f"{current.run_id}:{current.iteration_id}:simulation",
+            operation_key=(
+                f"{current.run_id}:{current.iteration_id}:simulation:"
+                f"{current.candidate.candidate_id}"
+            ),
             candidate_id=current.candidate.candidate_id,
             expression=current.candidate.expression,
             settings={"region": "USA", "universe": "TOP3000", "delay": "1"},

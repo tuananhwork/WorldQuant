@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from brain_research.application.research import ResearchPacketBuilder, _research_excerpt
+from brain_research.application.research import (
+    LeakagePolicyError,
+    ResearchPacketBuilder,
+    _research_excerpt,
+)
 from brain_research.domain.research import SourceArtifact
 
 
@@ -34,3 +38,27 @@ def test_packet_contains_source_hash_and_formula_patterns():
     assert packet.source_manifest == ["a" * 64]
     assert packet.formula_patterns == ["-group_rank(close-open, subindustry)"]
     assert packet.claims[0].leakage_checked is True
+    assert packet.claims[0].published_at is None
+
+
+def test_packet_rejects_future_publication_date():
+    from datetime import timedelta
+
+    retrieved = datetime.now(timezone.utc)
+    artifact = SourceArtifact(
+        source_id="future",
+        uri="https://worldquantbrain.com/alpha-examples",
+        retrieved_at=retrieved,
+        publication_date=retrieved + timedelta(days=1),
+        content_type="text/html",
+        sha256="b" * 64,
+        byte_size=10,
+        text="future source",
+    )
+
+    try:
+        ResearchPacketBuilder().build([artifact], "future")
+    except LeakagePolicyError as exc:
+        assert "publication_date_after_retrieval" in str(exc)
+    else:
+        raise AssertionError("future publication date must be rejected")

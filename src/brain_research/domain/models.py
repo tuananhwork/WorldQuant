@@ -99,7 +99,9 @@ class ResearchClaim(StrictModel):
     text: str = Field(min_length=1, max_length=8_192)
     source_ids: list[str] = Field(min_length=1)
     as_of: datetime
+    published_at: datetime | None = None
     leakage_checked: bool = False
+    leakage_reasons: list[str] = Field(default_factory=list)
 
 
 class ResearchPacket(StrictModel):
