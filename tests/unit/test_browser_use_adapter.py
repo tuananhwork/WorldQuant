@@ -94,6 +94,7 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
     )
 
     assert simulation.alpha_id == "alpha-1"
+    assert simulation.settings == {"region": "USA"}
     assert simulation.metrics_source == "worldquant_api"
     assert simulation.quality_grade == "SUPERIOR"
     assert simulation.checks[0]["result"] == "PASS"

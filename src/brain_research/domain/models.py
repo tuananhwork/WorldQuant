@@ -14,6 +14,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
+    "region": "USA",
+    "universe": "TOP3000",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+}
+
 
 def utc_now() -> datetime:
     """Return a timezone-aware UTC timestamp."""
@@ -150,6 +157,7 @@ class SimulationResult(StrictModel):
     execution_mode: ExecutionMode
     external_id: str | None = None
     alpha_id: str | None = None
+    settings: dict[str, str] = Field(default_factory=dict)
     metrics: dict[str, float] = Field(default_factory=dict)
     metrics_source: str = "unknown"
     quality_grade: str | None = None

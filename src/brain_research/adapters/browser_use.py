@@ -89,6 +89,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             execution_mode=ExecutionMode.REAL,
             external_id=simulation_id or alpha_id,
             alpha_id=alpha_id,
+            settings=request.settings,
             metrics=metrics,
             metrics_source=metrics_source,
             quality_grade=_optional_text(result.get("quality_grade")),

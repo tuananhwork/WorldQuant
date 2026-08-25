@@ -18,6 +18,7 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
     PolicySnapshot,
     ResearchPacket,
@@ -133,6 +134,7 @@ class AutonomousRunService:
                     iteration_id=iteration_id,
                     policy=policy,
                     workflow_mode="autonomous",
+                    simulation_settings=dict(DEFAULT_SIMULATION_SETTINGS),
                 )
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 result = graph.invoke(
@@ -249,11 +251,8 @@ class AutonomousRunService:
                     candidate_id=candidate.candidate_id,
                     operation_key=experiment.simulation.operation_key,
                     result=experiment.simulation,
-                    settings={
-                        "region": "USA",
-                        "universe": "TOP3000",
-                        "delay": "1",
-                    },
+                    settings=experiment.simulation.settings
+                    or dict(DEFAULT_SIMULATION_SETTINGS),
                 )
             if experiment.evaluation is not None:
                 self.repository.save_evaluation(

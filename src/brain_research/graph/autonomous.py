@@ -26,6 +26,7 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.evaluation import evaluate_simulation
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
     CandidateStatus,
     ExecutionMode,
@@ -252,12 +253,7 @@ def _browser_simulate(
             ),
             candidate_id=current.candidate.candidate_id,
             expression=current.candidate.expression,
-            settings={
-                "region": "USA",
-                "universe": "TOP3000",
-                "delay": "1",
-                "instrumentType": "EQUITY",
-            },
+            settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         )
         try:
             result = browser.simulate(request)

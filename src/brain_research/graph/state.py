@@ -9,6 +9,7 @@ from pydantic import Field
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
     AuditEvent,
     CandidateExperiment,
@@ -38,6 +39,7 @@ class GraphState(TypedDict, total=False):
     candidate: dict[str, Any]
     candidate_queue: list[dict[str, Any]]
     experiments: list[dict[str, Any]]
+    simulation_settings: dict[str, str]
     catalog: dict[str, Any]
     evaluation_policy: dict[str, Any]
     workflow_mode: str
@@ -77,6 +79,9 @@ class GraphStateModel(StrictModel):
     )
     candidate_queue: list[AlphaCandidate] = Field(default_factory=list)
     experiments: list[CandidateExperiment] = Field(default_factory=list)
+    simulation_settings: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_SIMULATION_SETTINGS)
+    )
     catalog: BrainCatalog | None = None
     evaluation_policy: EvaluationPolicy = Field(
         default_factory=lambda: EvaluationPolicy(version="evaluation-fixture")
@@ -113,6 +118,7 @@ def initial_state(
     iteration_id: str = "iteration-1",
     policy: PolicySnapshot | None = None,
     candidate: AlphaCandidate | None = None,
+    simulation_settings: dict[str, str] | None = None,
     workflow_mode: str = "fixture",
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
@@ -127,6 +133,7 @@ def initial_state(
             expression="rank(close)",
             fingerprint="fixture-fingerprint",
         ),
+        simulation_settings=simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         workflow_mode=workflow_mode,
     )
     return state.to_state()

@@ -17,6 +17,7 @@ SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
     AuditEvent,
     ExecutionMode,
     ExternalOperation,
@@ -120,7 +121,7 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             ),
             candidate_id=current.candidate.candidate_id,
             expression=current.candidate.expression,
-            settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+            settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         )
         try:
             result = browser.simulate(request)
