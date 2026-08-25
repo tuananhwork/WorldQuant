@@ -149,6 +149,11 @@ def _expression_agent(
             candidates = generated.candidates
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
             rejected = generated.rejected_expressions
+            budget_usage = dict(current.budget_usage)
+            for name, value in generated.usage.items():
+                budget_usage[f"llm_{name}"] = (
+                    budget_usage.get(f"llm_{name}", 0.0) + float(value)
+                )
         else:
             candidates = [current.candidate]
             prompt_model = current.prompt_model_version
@@ -180,6 +185,8 @@ def _expression_agent(
                 "prompt_model_version": prompt_model,
             }
         )
+        if generator is not None and current.research_packet is not None:
+            output["budget_usage"] = budget_usage
         return output
 
     return node

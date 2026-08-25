@@ -25,6 +25,8 @@ class OpenAICompatibleClient:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._resolved_model_name: str | None = None
+        self._last_usage: dict[str, int] = {}
+        self._total_usage: dict[str, int] = {}
         self._client = httpx.Client(
             base_url=settings.llm_base_url.rstrip("/"),
             timeout=settings.llm_timeout_seconds,
@@ -86,6 +88,18 @@ class OpenAICompatibleClient:
 
         return self._resolved_model_name or self.settings.llm_model_name
 
+    @property
+    def last_usage(self) -> dict[str, int]:
+        """Return provider-reported usage for the most recent completion."""
+
+        return dict(self._last_usage)
+
+    @property
+    def total_usage(self) -> dict[str, int]:
+        """Return accumulated provider-reported usage for this client session."""
+
+        return dict(self._total_usage)
+
     def complete_json(
         self,
         *,
@@ -122,6 +136,7 @@ class OpenAICompatibleClient:
             response = self._client.post("/chat/completions", json=fallback_body)
         response.raise_for_status()
         payload = response.json()
+        self._record_usage(payload)
         try:
             content = payload["choices"][0]["message"]["content"]
             parsed = _parse_json_content(content)
@@ -139,6 +154,26 @@ class OpenAICompatibleClient:
 
     def close(self) -> None:
         self._client.close()
+
+    def _record_usage(self, payload: object) -> None:
+        if not isinstance(payload, dict) or not isinstance(payload.get("usage"), dict):
+            self._last_usage = {}
+            return
+        raw_usage = payload["usage"]
+        usage: dict[str, int] = {}
+        for name in (
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "input_tokens",
+            "output_tokens",
+        ):
+            value = raw_usage.get(name)
+            if isinstance(value, int) and not isinstance(value, bool):
+                usage[name] = value
+        self._last_usage = usage
+        for name, value in usage.items():
+            self._total_usage[name] = self._total_usage.get(name, 0) + value
 
     def __enter__(self) -> "OpenAICompatibleClient":
         return self

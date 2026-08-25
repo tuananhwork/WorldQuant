@@ -27,6 +27,7 @@ class GenerationResult(StrictModel):
     generated_at: datetime
     candidates: list[AlphaCandidate] = Field(default_factory=list)
     rejected_expressions: list[str] = Field(default_factory=list)
+    usage: dict[str, int] = Field(default_factory=dict)
 
 
 class AlphaGenerator:
@@ -102,4 +103,5 @@ class AlphaGenerator:
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,
             rejected_expressions=rejected,
+            usage=self.client.last_usage,
         )
