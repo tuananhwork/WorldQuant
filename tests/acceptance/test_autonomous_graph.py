@@ -55,3 +55,26 @@ def test_autonomous_graph_runs_all_gates_and_persists_after_submit(
     assert result["current_node"] == "persist_memory"
     assert browser.simulation_calls == 1
     assert browser.submit_calls == 1
+
+
+def test_autonomous_graph_persists_terminal_research_block(sqlite_saver):
+    persisted = []
+    graph = build_autonomous_workflow(
+        browser=FixtureBrowserAdapter(),
+        checkpointer=sqlite_saver,
+        persist=persisted.append,
+    )
+
+    result = graph.invoke(
+        initial_state(
+            policy=PolicySnapshot(
+                version="research-block-policy", browser_automation_enabled=True
+            ),
+            workflow_mode="autonomous",
+        ),
+        {"configurable": {"thread_id": "autonomous-research-block"}},
+    )
+
+    assert result["status"] == "BLOCKED"
+    assert result["current_node"] == "persist_memory"
+    assert len(persisted) == 1

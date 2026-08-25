@@ -555,44 +555,88 @@ def _route_after_policy(
     )
 
 
-def _route_after_research(state: GraphState) -> Literal["hypothesis_agent", "end"]:
+def _route_after_research(
+    state: GraphState,
+) -> Literal["hypothesis_agent", "persist_memory"]:
     return (
-        "hypothesis_agent" if state.get("status") != RunStatus.BLOCKED.value else "end"
+        "hypothesis_agent"
+        if state.get("status") != RunStatus.BLOCKED.value
+        else "persist_memory"
+    )
+
+
+def _route_after_expression(
+    state: GraphState,
+) -> Literal["static_validate", "persist_memory"]:
+    return (
+        "static_validate"
+        if state.get("status") != RunStatus.BLOCKED.value
+        else "persist_memory"
+    )
+
+
+def _route_after_static_validate(
+    state: GraphState,
+) -> Literal["dedupe", "persist_memory"]:
+    return (
+        "dedupe"
+        if state.get("status") != RunStatus.BLOCKED.value
+        else "persist_memory"
+    )
+
+
+def _route_after_dedupe(
+    state: GraphState,
+) -> Literal["browser_simulate", "persist_memory"]:
+    return (
+        "browser_simulate"
+        if state.get("status") != RunStatus.BLOCKED.value
+        else "persist_memory"
     )
 
 
 def _route_after_simulation(
     state: GraphState,
-) -> Literal["evaluate", "reconcile", "end"]:
+) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
     if current.simulation is None:
-        return "reconcile"
+        return "persist_memory"
     if current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
         return "reconcile"
     if current.simulation.status == ExternalOperationStatus.SUCCEEDED:
         return "evaluate"
-    return "reconcile"
+    return "persist_memory"
 
 
-def _route_after_evaluation(state: GraphState) -> Literal["improve_or_queue", "end"]:
-    return "improve_or_queue" if state.get("evaluation") is not None else "end"
+def _route_after_evaluation(
+    state: GraphState,
+) -> Literal["improve_or_queue", "persist_memory"]:
+    return (
+        "improve_or_queue"
+        if state.get("evaluation") is not None
+        else "persist_memory"
+    )
 
 
 def _route_after_improvement(
     state: GraphState,
-) -> Literal["submit_preflight", "static_validate", "end"]:
+) -> Literal["submit_preflight", "static_validate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
     if current.next_candidate_queued:
         return "static_validate"
     return (
         "submit_preflight"
         if current.evaluation is not None and current.evaluation.passed
-        else "end"
+        else "persist_memory"
     )
 
 
-def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"]:
-    return "browser_submit" if "submission_request" in state else "end"
+def _route_after_preflight(
+    state: GraphState,
+) -> Literal["browser_submit", "persist_memory"]:
+    return (
+        "browser_submit" if "submission_request" in state else "persist_memory"
+    )
 
 
 def _persist_memory(
@@ -660,21 +704,43 @@ def build_autonomous_workflow(
     builder.add_conditional_edges(
         "research_agent",
         _route_after_research,
-        {"hypothesis_agent": "hypothesis_agent", "end": END},
+        {
+            "hypothesis_agent": "hypothesis_agent",
+            "persist_memory": "persist_memory",
+        },
     )
     builder.add_edge("hypothesis_agent", "expression_agent")
-    builder.add_edge("expression_agent", "static_validate")
-    builder.add_edge("static_validate", "dedupe")
-    builder.add_edge("dedupe", "browser_simulate")
+    builder.add_conditional_edges(
+        "expression_agent",
+        _route_after_expression,
+        {"static_validate": "static_validate", "persist_memory": "persist_memory"},
+    )
+    builder.add_conditional_edges(
+        "static_validate",
+        _route_after_static_validate,
+        {"dedupe": "dedupe", "persist_memory": "persist_memory"},
+    )
+    builder.add_conditional_edges(
+        "dedupe",
+        _route_after_dedupe,
+        {"browser_simulate": "browser_simulate", "persist_memory": "persist_memory"},
+    )
     builder.add_conditional_edges(
         "browser_simulate",
         _route_after_simulation,
-        {"evaluate": "evaluate", "reconcile": "reconcile", "end": END},
+        {
+            "evaluate": "evaluate",
+            "reconcile": "reconcile",
+            "persist_memory": "persist_memory",
+        },
     )
     builder.add_conditional_edges(
         "evaluate",
         _route_after_evaluation,
-        {"improve_or_queue": "improve_or_queue", "end": END},
+        {
+            "improve_or_queue": "improve_or_queue",
+            "persist_memory": "persist_memory",
+        },
     )
     builder.add_conditional_edges(
         "improve_or_queue",
@@ -682,13 +748,16 @@ def build_autonomous_workflow(
         {
             "submit_preflight": "submit_preflight",
             "static_validate": "static_validate",
-            "end": END,
+            "persist_memory": "persist_memory",
         },
     )
     builder.add_conditional_edges(
         "submit_preflight",
         _route_after_preflight,
-        {"browser_submit": "browser_submit", "end": END},
+        {
+            "browser_submit": "browser_submit",
+            "persist_memory": "persist_memory",
+        },
     )
     builder.add_edge("browser_submit", "reconcile")
     builder.add_edge("reconcile", "persist_memory")

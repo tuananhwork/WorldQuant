@@ -107,6 +107,7 @@ class GraphStateModel(StrictModel):
 def initial_state(
     *,
     run_id: str = "run-fixture",
+    iteration_id: str = "iteration-1",
     policy: PolicySnapshot | None = None,
     candidate: AlphaCandidate | None = None,
     workflow_mode: str = "fixture",
@@ -115,6 +116,7 @@ def initial_state(
 
     state = GraphStateModel(
         run_id=run_id,
+        iteration_id=iteration_id,
         policy=policy or PolicySnapshot(version="policy-fixture"),
         candidate=candidate
         or AlphaCandidate(

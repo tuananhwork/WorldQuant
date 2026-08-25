@@ -83,7 +83,7 @@ class AlphaGenerator:
                 rejected.append(expression)
                 continue
             candidate = self.compiler.compile(
-                candidate_id=f"candidate-{index + 1}",
+                candidate_id=f"candidate-{packet.packet_id}-{index + 1}",
                 expression=validation.normalized_expression,
                 lineage=[packet.packet_id, self.prompt_version],
             )

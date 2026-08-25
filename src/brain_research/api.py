@@ -23,6 +23,8 @@ class RunStartRequest(BaseModel):
 
     run_id: str | None = Field(default=None, max_length=128)
     source_uris: list[str] = Field(default_factory=list, max_length=8)
+    loop: bool = False
+    max_iterations: int | None = Field(default=None, ge=1, le=10_000)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -86,6 +88,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def start_run(request: RunStartRequest) -> dict[str, Any]:
         service = AutonomousRunService(runtime_settings)
         try:
+            if request.loop:
+                try:
+                    results = service.run_loop(
+                        source_uris=request.source_uris or None,
+                        run_id=request.run_id,
+                        max_iterations=request.max_iterations,
+                    )
+                except RuntimeError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+                return {
+                    "run_id": results[-1].run_id if results else request.run_id,
+                    "iterations": [
+                        {
+                            "iteration_id": result.iteration_id,
+                            "status": result.status.value,
+                            "current_node": result.current_node,
+                        }
+                        for result in results
+                    ],
+                }
             result = service.run_once(
                 source_uris=request.source_uris or None,
                 run_id=request.run_id,

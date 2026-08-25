@@ -22,6 +22,7 @@ uv run pytest -q
 uv run ruff check src tests main.py
 uv run mypy src/brain_research main.py
 uv run python main.py doctor
+uv run python main.py run --loop --max-iterations 10
 ```
 
 Copy `.env.example` thành `.env`. Mặc định browser automation và autonomous
@@ -54,6 +55,10 @@ automation và quota submission dương. Trước external write, graph yêu c�
 simulation evidence, evaluation pass, alpha id đã reconcile, emergency stop
 clear và durable idempotency key. Nếu UI hiện CAPTCHA, MFA, consent, rate-limit,
 login wall hoặc trạng thái không rõ, adapter dừng và giữ trạng thái cần review.
+
+Loop dài hạn chỉ chạy khi `RESEARCH_LOOP_ENABLED=true`; `--max-iterations` vẫn
+bị chặn bởi `RESEARCH_MAX_ITERATIONS`, quota và các trạng thái terminal của
+graph. API local nhận cùng contract qua `POST /runs` với `{"loop": true}`.
 
 Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
 `tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của

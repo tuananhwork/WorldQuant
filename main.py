@@ -18,6 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run")
     run.add_argument("--run-id", default=None)
     run.add_argument("--source", action="append", dest="sources", default=[])
+    run.add_argument("--loop", action="store_true")
+    run.add_argument("--max-iterations", type=int, default=None)
     run.set_defaults(handler=_run)
     stop = subparsers.add_parser("emergency-stop")
     stop.set_defaults(handler=_stop)
@@ -35,17 +37,42 @@ def _doctor(_: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     service = AutonomousRunService(load_settings())
     try:
-        result = service.run_once(source_uris=args.sources or None, run_id=args.run_id)
-        print(
-            json.dumps(
-                {
-                    "run_id": result.run_id,
-                    "status": result.status.value,
-                    "current_node": result.current_node,
-                },
-                sort_keys=True,
+        if args.loop:
+            results = service.run_loop(
+                source_uris=args.sources or None,
+                run_id=args.run_id,
+                max_iterations=args.max_iterations,
             )
-        )
+            print(
+                json.dumps(
+                    {
+                        "run_id": results[-1].run_id if results else args.run_id,
+                        "iterations": [
+                            {
+                                "iteration_id": result.iteration_id,
+                                "status": result.status.value,
+                                "current_node": result.current_node,
+                            }
+                            for result in results
+                        ],
+                    },
+                    sort_keys=True,
+                )
+            )
+        else:
+            result = service.run_once(
+                source_uris=args.sources or None, run_id=args.run_id
+            )
+            print(
+                json.dumps(
+                    {
+                        "run_id": result.run_id,
+                        "status": result.status.value,
+                        "current_node": result.current_node,
+                    },
+                    sort_keys=True,
+                )
+            )
     finally:
         service.close()
     return 0

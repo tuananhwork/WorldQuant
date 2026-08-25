@@ -248,6 +248,20 @@ class DomainStateRepository:
             return False
         return True
 
+    def candidate_fingerprint_exists(self, run_id: str, fingerprint: str) -> bool:
+        """Return whether this run has already observed the candidate fingerprint."""
+
+        with Session(self.engine) as session:
+            return (
+                session.execute(
+                    select(CandidateRecord.candidate_id)
+                    .where(CandidateRecord.run_id == run_id)
+                    .where(CandidateRecord.fingerprint == fingerprint)
+                    .limit(1)
+                ).first()
+                is not None
+            )
+
     def save_simulation(
         self,
         *,

@@ -17,7 +17,12 @@ from brain_research.application.research import ResearchPacketBuilder, SourceCol
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import PolicySnapshot, ResearchPacket, RunLimits
+from brain_research.domain.models import (
+    PolicySnapshot,
+    ResearchPacket,
+    RunLimits,
+    RunStatus,
+)
 from brain_research.domain.research import SourceSpec
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import GraphStateModel, initial_state
@@ -50,6 +55,7 @@ class AutonomousRunService:
         *,
         source_uris: list[str] | None = None,
         run_id: str | None = None,
+        iteration_id: str = "iteration-1",
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
@@ -60,6 +66,7 @@ class AutonomousRunService:
             return self._run_once(
                 source_uris=source_uris,
                 run_id=run_identifier,
+                iteration_id=iteration_id,
             )
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
@@ -69,6 +76,7 @@ class AutonomousRunService:
         *,
         source_uris: list[str] | None,
         run_id: str,
+        iteration_id: str,
     ) -> GraphStateModel:
         packet = self._build_research_packet(source_uris or _default_sources())
         policy = PolicySnapshot(
@@ -114,19 +122,54 @@ class AutonomousRunService:
                     catalog=selected_catalog,
                     seed_packet=packet,
                     generator=generator,
+                    duplicate_check=self.repository.candidate_fingerprint_exists,
                     persist=self._persist,
                 )
                 state = initial_state(
                     run_id=run_id,
+                    iteration_id=iteration_id,
                     policy=policy,
                     workflow_mode="autonomous",
                 )
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 result = graph.invoke(
                     state,
-                    {"configurable": {"thread_id": run_id}},
+                    {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
                 )
         return GraphStateModel.from_state(result)
+
+    def run_loop(
+        self,
+        *,
+        source_uris: list[str] | None = None,
+        run_id: str | None = None,
+        max_iterations: int | None = None,
+    ) -> list[GraphStateModel]:
+        """Run bounded iterations until policy, quota, or an external gate stops it."""
+
+        if not self.settings.research_loop_enabled:
+            raise RuntimeError("research loop is disabled by policy")
+        requested = max_iterations or self.settings.research_max_iterations
+        iteration_limit = max(1, min(requested, self.settings.research_max_iterations))
+        run_identifier = run_id or f"run-{uuid4()}"
+        results: list[GraphStateModel] = []
+        for index in range(1, iteration_limit + 1):
+            result = self.run_once(
+                source_uris=source_uris,
+                run_id=run_identifier,
+                iteration_id=f"iteration-{index}",
+            )
+            results.append(result)
+            if result.status in {
+                RunStatus.BLOCKED,
+                RunStatus.NEEDS_REVIEW,
+                RunStatus.UNKNOWN_EXTERNAL_RESULT,
+                RunStatus.RATE_LIMITED,
+                RunStatus.AUTH_REQUIRED,
+                RunStatus.FAILED,
+            }:
+                break
+        return results
 
     def close(self) -> None:
         self.engine.dispose()
