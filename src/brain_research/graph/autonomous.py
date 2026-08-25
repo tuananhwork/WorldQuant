@@ -25,6 +25,7 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.evaluation import evaluate_simulation
 from brain_research.domain.models import (
+    CandidateExperiment,
     CandidateStatus,
     ExecutionMode,
     ExternalOperation,
@@ -369,9 +370,18 @@ def _evaluate(state: GraphState) -> GraphState:
         rejection_reasons=decision.rejection_reasons,
     )
     output["evaluation"] = decision.model_dump(mode="json")
-    output["candidate"] = current.candidate.model_copy(
+    evaluated_candidate = current.candidate.model_copy(
         update={"status": CandidateStatus.EVALUATED}
-    ).model_dump(mode="json")
+    )
+    output["candidate"] = evaluated_candidate.model_dump(mode="json")
+    output["experiments"] = [
+        *[experiment.model_dump(mode="json") for experiment in current.experiments],
+        CandidateExperiment(
+            candidate=evaluated_candidate,
+            simulation=current.simulation,
+            evaluation=decision,
+        ).model_dump(mode="json"),
+    ]
     output["status"] = (
         RunStatus.RUNNING.value if decision.passed else RunStatus.BLOCKED.value
     )
@@ -644,8 +654,6 @@ def _persist_memory(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        if persist is not None:
-            persist(current)
         status = (
             RunStatus.COMPLETED
             if current.submission is not None
@@ -656,6 +664,10 @@ def _persist_memory(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value
         )
         output["status"] = status.value
+        if persist is not None:
+            persisted_state = current.to_state()
+            persisted_state.update(output)
+            persist(GraphStateModel.from_state(persisted_state))
         return output
 
     return node

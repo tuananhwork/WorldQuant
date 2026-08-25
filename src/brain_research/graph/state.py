@@ -11,6 +11,7 @@ from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     AuditEvent,
+    CandidateExperiment,
     EvaluationDecision,
     ExternalOperation,
     PolicySnapshot,
@@ -36,6 +37,7 @@ class GraphState(TypedDict, total=False):
     budget_usage: dict[str, float]
     candidate: dict[str, Any]
     candidate_queue: list[dict[str, Any]]
+    experiments: list[dict[str, Any]]
     catalog: dict[str, Any]
     evaluation_policy: dict[str, Any]
     workflow_mode: str
@@ -74,6 +76,7 @@ class GraphStateModel(StrictModel):
         )
     )
     candidate_queue: list[AlphaCandidate] = Field(default_factory=list)
+    experiments: list[CandidateExperiment] = Field(default_factory=list)
     catalog: BrainCatalog | None = None
     evaluation_policy: EvaluationPolicy = Field(
         default_factory=lambda: EvaluationPolicy(version="evaluation-fixture")

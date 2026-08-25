@@ -35,8 +35,12 @@ def _event(
 ) -> dict[str, Any]:
     """Create a redactable audit event for a node transition."""
 
+    event_identity = (
+        f"{state.run_id}|{state.iteration_id}|{len(state.audit_events) + 1}|"
+        f"{node}|{event_type}"
+    )
     return {
-        "event_id": f"{state.run_id}:{state.iteration_id}:{node}:{event_type}",
+        "event_id": hashlib.sha256(event_identity.encode()).hexdigest(),
         "run_id": state.run_id,
         "node": node,
         "event_type": event_type,

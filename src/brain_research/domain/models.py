@@ -218,6 +218,14 @@ class EvaluationDecision(StrictModel):
     rejection_reasons: list[str] = Field(default_factory=list)
 
 
+class CandidateExperiment(StrictModel):
+    """Immutable per-candidate projection retained across queue iterations."""
+
+    candidate: AlphaCandidate
+    simulation: SimulationResult | None = None
+    evaluation: EvaluationDecision | None = None
+
+
 class AuditEvent(StrictModel):
     """Append-only event emitted for every graph node/external operation."""
 

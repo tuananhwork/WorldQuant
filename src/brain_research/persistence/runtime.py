@@ -293,6 +293,14 @@ class DomainStateRepository:
         self, *, candidate_id: str, decision: EvaluationDecision
     ) -> None:
         with Session(self.engine) as session, session.begin():
+            existing = session.execute(
+                select(EvaluationRecord.evaluation_id)
+                .where(EvaluationRecord.candidate_id == candidate_id)
+                .where(EvaluationRecord.policy_version == decision.policy_version)
+                .limit(1)
+            ).first()
+            if existing is not None:
+                return
             session.add(
                 EvaluationRecord(
                     evaluation_id=str(uuid4()),

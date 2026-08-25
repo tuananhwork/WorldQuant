@@ -18,6 +18,7 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
+    CandidateExperiment,
     PolicySnapshot,
     ResearchPacket,
     RunLimits,
@@ -220,24 +221,47 @@ class AutonomousRunService:
             self.repository.save_research_packet(
                 run_id=state.run_id, packet=state.research_packet
             )
-        self.repository.save_candidate(
-            run_id=state.run_id,
-            iteration_id=state.iteration_id,
-            candidate=state.candidate,
-        )
-        if state.simulation is not None:
-            self.repository.save_simulation(
-                simulation_id=state.simulation.external_id
-                or state.simulation.operation_key,
-                candidate_id=state.candidate.candidate_id,
-                operation_key=state.simulation.operation_key,
-                result=state.simulation,
-                settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+        experiments = state.experiments or [
+            CandidateExperiment(
+                candidate=state.candidate,
+                simulation=state.simulation,
+                evaluation=state.evaluation,
             )
-        if state.evaluation is not None:
-            self.repository.save_evaluation(
-                candidate_id=state.candidate.candidate_id,
-                decision=state.evaluation,
+        ]
+        persisted_candidates: set[str] = set()
+        for experiment in experiments:
+            candidate = experiment.candidate
+            self.repository.save_candidate(
+                run_id=state.run_id,
+                iteration_id=state.iteration_id,
+                candidate=candidate,
+            )
+            persisted_candidates.add(candidate.candidate_id)
+            if experiment.simulation is not None:
+                self.repository.save_simulation(
+                    simulation_id=(
+                        experiment.simulation.external_id
+                        or experiment.simulation.operation_key
+                    ),
+                    candidate_id=candidate.candidate_id,
+                    operation_key=experiment.simulation.operation_key,
+                    result=experiment.simulation,
+                    settings={
+                        "region": "USA",
+                        "universe": "TOP3000",
+                        "delay": "1",
+                    },
+                )
+            if experiment.evaluation is not None:
+                self.repository.save_evaluation(
+                    candidate_id=candidate.candidate_id,
+                    decision=experiment.evaluation,
+                )
+        if state.candidate.candidate_id not in persisted_candidates:
+            self.repository.save_candidate(
+                run_id=state.run_id,
+                iteration_id=state.iteration_id,
+                candidate=state.candidate,
             )
         self.repository.append_audit(state.audit_events)
 

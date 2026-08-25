@@ -78,3 +78,4 @@ def test_autonomous_graph_persists_terminal_research_block(sqlite_saver):
     assert result["status"] == "BLOCKED"
     assert result["current_node"] == "persist_memory"
     assert len(persisted) == 1
+    assert persisted[0].audit_events[-1].event_type == "MEMORY_PERSISTED"
