@@ -1,0 +1,307 @@
+"""Minimal durable LangGraph workflow with safe external-operation semantics."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Literal, cast
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+
+from brain_research.adapters.browser import InMemorySubmissionStore
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserOperationTimeoutError,
+    SubmissionStore,
+)
+from brain_research.application.submission import SubmissionService
+from brain_research.domain.models import (
+    AuditEvent,
+    ExecutionMode,
+    ExternalOperation,
+    ExternalOperationStatus,
+    RunStatus,
+    SimulationRequest,
+    SubmissionRequest,
+    SubmissionStatus,
+    utc_now,
+)
+from brain_research.graph.state import GraphState, GraphStateModel
+
+
+def _event(
+    state: GraphStateModel, node: str, event_type: str, **payload: Any
+) -> dict[str, Any]:
+    """Create a redactable audit event for a node transition."""
+
+    return {
+        "event_id": f"{state.run_id}:{state.iteration_id}:{node}:{event_type}",
+        "run_id": state.run_id,
+        "node": node,
+        "event_type": event_type,
+        "payload": payload,
+        "occurred_at": utc_now().isoformat(),
+    }
+
+
+def _with_event(
+    state: GraphStateModel, node: str, event_type: str, **payload: Any
+) -> GraphState:
+    """Return only changed JSON state fields for LangGraph checkpointing."""
+
+    existing_events = [
+        event.model_dump(mode="json") if isinstance(event, AuditEvent) else event
+        for event in state.audit_events
+    ]
+    events = [*existing_events, _event(state, node, event_type, **payload)]
+    return {"current_node": node, "audit_events": events}
+
+
+def _load_policy(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    policy = current.policy
+    result = _with_event(
+        current, "load_policy", "POLICY_LOADED", policy_version=policy.version
+    )
+    result.update(
+        {
+            "policy": policy.model_dump(mode="json"),
+            "policy_version": policy.version,
+            "status": RunStatus.RUNNING.value,
+        }
+    )
+    return result
+
+
+def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        request = SimulationRequest(
+            operation_key=f"{current.run_id}:{current.iteration_id}:simulation",
+            candidate_id=current.candidate.candidate_id,
+            expression=current.candidate.expression,
+            settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+        )
+        try:
+            result = browser.simulate(request)
+        except BrowserOperationTimeoutError as exc:
+            simulation_payload = {
+                "operation_key": exc.operation_key,
+                "candidate_id": current.candidate.candidate_id,
+                "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+                "error_code": "BROWSER_TIMEOUT",
+            }
+            operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SIMULATE",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash="unavailable-before-reconcile",
+            )
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            output.update(
+                {
+                    "simulation": simulation_payload,
+                    "last_external_operation": operation.model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return output
+
+        operation = ExternalOperation(
+            operation_key=result.operation_key,
+            operation_type="SIMULATE",
+            status=result.status,
+            request_hash="fixture-request-hash",
+            external_id=result.external_id,
+            evidence_refs=result.evidence_refs,
+            completed_at=result.observed_at,
+        )
+        output = _with_event(
+            current,
+            "browser_simulate",
+            "EXTERNAL_RESULT_RECONCILED",
+            status=result.status.value,
+        )
+        output.update(
+            {
+                "simulation": result.model_dump(mode="json"),
+                "last_external_operation": operation.model_dump(mode="json"),
+                "status": (
+                    RunStatus.RUNNING.value
+                    if result.status == ExternalOperationStatus.SUCCEEDED
+                    else RunStatus.FAILED.value
+                ),
+            }
+        )
+        return output
+
+    return node
+
+
+def _route_after_simulation(
+    state: GraphState,
+) -> Literal["reconcile", "submit_preflight", "end"]:
+    current = GraphStateModel.from_state(state)
+    if current.simulation is None:
+        return "end"
+    if current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
+        return "reconcile"
+    if current.simulation.status == ExternalOperationStatus.SUCCEEDED:
+        return "submit_preflight"
+    return "end"
+
+
+def _reconcile(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if (
+        current.simulation
+        and current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+    ):
+        status = RunStatus.NEEDS_REVIEW
+    elif (
+        current.submission
+        and current.submission.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+    ):
+        status = RunStatus.NEEDS_REVIEW
+    elif current.submission and current.submission.status == SubmissionStatus.SUCCEEDED:
+        status = RunStatus.COMPLETED
+    else:
+        status = current.status
+    result = _with_event(current, "reconcile", "STATE_RECONCILED", status=status.value)
+    result["status"] = status.value
+    return result
+
+
+def _submit_preflight(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if not current.policy.autonomous_submit_enabled:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="POLICY_DISABLED",
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
+    if current.simulation is None or not current.simulation.evidence_refs:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="MISSING_EVIDENCE",
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
+    request = SubmissionRequest(
+        operation_key=f"{current.run_id}:{current.iteration_id}:submit:{current.candidate.candidate_id}",
+        candidate_id=current.candidate.candidate_id,
+        candidate_fingerprint=current.candidate.fingerprint,
+        policy_version=current.policy.version,
+        evidence_refs=current.simulation.evidence_refs,
+        autonomous_submit_enabled=True,
+    )
+    result = _with_event(
+        current,
+        "submit_preflight",
+        "SUBMISSION_APPROVED",
+        operation_key=request.operation_key,
+    )
+    result.update(
+        {
+            "submission_request": request.model_dump(mode="json"),
+            "status": RunStatus.RUNNING.value,
+        }
+    )
+    return result
+
+
+def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"]:
+    return "browser_submit" if "submission_request" in state else "end"
+
+
+def _browser_submit(
+    browser: BrowserAdapter, store: SubmissionStore
+) -> Callable[[GraphState], GraphState]:
+    service = SubmissionService(store, browser)
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.submission_request is None:
+            output = _with_event(current, "browser_submit", "SUBMISSION_SKIPPED")
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        submission_result = service.submit(current.submission_request)
+        operation_status = (
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+            if submission_result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else ExternalOperationStatus.SUCCEEDED
+        )
+        operation = ExternalOperation(
+            operation_key=submission_result.operation_key,
+            operation_type="SUBMIT_ALPHA",
+            status=operation_status,
+            request_hash=submission_result.request_hash,
+            external_id=submission_result.external_id,
+            evidence_refs=submission_result.evidence_refs,
+        )
+        run_status = (
+            RunStatus.UNKNOWN_EXTERNAL_RESULT.value
+            if submission_result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else RunStatus.RUNNING.value
+        )
+        output = _with_event(
+            current,
+            "browser_submit",
+            "SUBMISSION_RECORDED",
+            status=submission_result.status.value,
+        )
+        output.update(
+            {
+                "submission": submission_result.model_dump(mode="json"),
+                "last_external_operation": operation.model_dump(mode="json"),
+                "status": run_status,
+            }
+        )
+        return output
+
+    return node
+
+
+def build_workflow(
+    *,
+    browser: BrowserAdapter,
+    checkpointer: BaseCheckpointSaver[Any],
+    submission_store: SubmissionStore | None = None,
+    interrupt_after: list[str] | None = None,
+) -> Any:
+    """Build the graph with injectable adapters and durable checkpointing."""
+
+    store = submission_store or InMemorySubmissionStore()
+    builder: StateGraph[GraphState] = StateGraph(GraphState)
+    builder.add_node("load_policy", _load_policy)
+    # LangGraph's current stubs cannot infer the state type through a node
+    # factory, although the runtime contract is the same as the direct nodes.
+    builder.add_node("browser_simulate", cast(Any, _browser_simulate(browser)))
+    builder.add_node("reconcile", _reconcile)
+    builder.add_node("submit_preflight", _submit_preflight)
+    builder.add_node("browser_submit", cast(Any, _browser_submit(browser, store)))
+    builder.add_edge(START, "load_policy")
+    builder.add_edge("load_policy", "browser_simulate")
+    builder.add_conditional_edges(
+        "browser_simulate",
+        _route_after_simulation,
+        {"reconcile": "reconcile", "submit_preflight": "submit_preflight", "end": END},
+    )
+    builder.add_edge("reconcile", END)
+    builder.add_conditional_edges(
+        "submit_preflight",
+        _route_after_preflight,
+        {"browser_submit": "browser_submit", "end": END},
+    )
+    builder.add_edge("browser_submit", "reconcile")
+    return builder.compile(checkpointer=checkpointer, interrupt_after=interrupt_after)

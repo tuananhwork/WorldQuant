@@ -1,6 +1,6 @@
 # WorldQuant BRAIN — API được UI truy cập
 
-**Trạng thái:** OBSERVED — read-only discovery, không phải public API contract
+**Trạng thái:** OBSERVED — read-only discovery; contract `Simulate`/`Submit` vẫn `UNKNOWN`, không phải public API contract
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Ghi lại các route/API nghiệp vụ đã quan sát từ UI để làm input cho
 contract validation; không suy diễn các write endpoint chưa được kiểm tra.
@@ -9,7 +9,8 @@ contract validation; không suy diễn các write endpoint chưa được kiểm
 **Assumption:** endpoint, schema, quyền và selector có thể thay đổi; mọi live
 automation phải xác minh lại trước khi dùng.
 **Câu hỏi mở:** simulation/submission write contract, auth/CSRF, quota và
-reconciliation flow cần được kiểm tra trong một phase có kiểm soát.
+reconciliation flow cần được kiểm tra trong một phase có kiểm soát; chưa được
+phép suy diễn endpoint hoặc payload ghi từ các request đọc/preflight.
 **Owner/agent:** WorldQuant research tooling
 **Change log:** 2026-08-25 — tạo bản ghi read-only ban đầu.
 
@@ -61,6 +62,26 @@ API host quan sát được: `https://api.worldquantbrain.com`
 
 Các tab `Code`, `Results`, `Settings` đã được mở ở chế độ chỉ đọc. Khi chưa mô phỏng alpha, UI hiển thị “Simulate an alpha to view the results here” và không phát sinh thêm endpoint nghiệp vụ.
 
+#### Contract Simulate — `UNKNOWN`
+
+**FACT đã quan sát:** trong phiên Chrome đã đăng nhập, route `/simulate` render
+được; UI gọi các catalog/bootstrap request ở trên và có `GET /simulations`.
+`OPTIONS /simulations` chỉ là preflight. Ở trạng thái hiện tại, nút
+`Simulate` được render nhưng disabled vì chưa có ngữ cảnh expression/result phù
+hợp để chạy.
+
+**UNKNOWN — không được điền bằng suy đoán:**
+
+- endpoint và HTTP method của thao tác ghi;
+- request body, schema settings/expression và cách truyền các identifier;
+- header xác thực, CSRF/CORS và yêu cầu CAPTCHA;
+- response schema, trạng thái xử lý bất đồng bộ và cơ chế polling/retry;
+- lỗi nghiệp vụ, quota/rate limit, idempotency và cách reconcile với lịch sử
+  simulation.
+
+Không được coi `GET /simulations` hoặc `OPTIONS /simulations` là bằng chứng cho
+`POST /simulations` hay cho bất kỳ payload cụ thể nào.
+
 ### Alphas — `/alphas/unsubmitted`
 
 | Method | Endpoint | Ghi chú |
@@ -71,6 +92,20 @@ Các tab `Code`, `Results`, `Settings` đã được mở ở chế độ chỉ 
 Asset competition được tải trong bảng alpha:
 
 - `GET /competitions/{competition_id}/icon`
+
+#### Contract Submit Alpha — `UNKNOWN`
+
+**FACT đã quan sát:** lần kiểm tra read-only chỉ xác nhận các request lấy danh
+sách/tóm tắt alpha và asset hiển thị. Không có request submit nào được phát
+sinh; UI có thể chỉ hiện thao tác submit tùy trạng thái alpha, quyền và màn
+hình hiện tại.
+
+**UNKNOWN — chưa có contract để tích hợp:** endpoint, HTTP method, request body,
+alpha identifier, header/auth/CSRF, response/confirmation, trạng thái async,
+duplicate/idempotency, lỗi/quota/rate limit và quy trình reconcile sau submit.
+
+Không được suy ra endpoint Submit từ tên nút `Submit Alpha`, từ route danh sách
+alpha hoặc từ một bundle JavaScript chưa được đối chiếu bằng request thực tế.
 
 ### Learn — `/learn`
 
@@ -175,9 +210,33 @@ Ba màn hình đều tải các endpoint team trong phần bootstrap ở trên, 
 - `/referral` không render nội dung nghiệp vụ trong phiên hiện tại; chỉ quan sát được bootstrap chung và CAPTCHA.
 - `Community`, `FAQ` và `Support` dẫn sang `support.worldquantbrain.com`, là host khác và không được gộp vào danh sách API của platform này.
 
+## Ma trận contract ghi dữ liệu
+
+| Thao tác | Bằng chứng read-only hiện có | Contract | Quyết định tích hợp hiện tại |
+|---|---|---|---|
+| Simulate | Catalog GET; `GET /simulations`; `OPTIONS /simulations`; nút UI đang disabled | `UNKNOWN` | Không gọi write endpoint; không tự đặt `POST`/payload |
+| Submit Alpha | Alpha list/summary GET; không có request submit | `UNKNOWN` | Không gọi, không retry mù, không suy ra endpoint |
+
+Các trường cần thu thập trước khi gọi là: method/URL, request body đã redact,
+headers không chứa secret, HTTP status, response schema đã redact, async
+polling, lỗi/quota/rate limit, idempotency key (nếu có), confirmation trên UI và
+reconciliation record. `UNKNOWN` là trạng thái chính thức của tài liệu, không
+phải dấu hiệu cho phép thử endpoint đoán được.
+
 ## Các endpoint ghi dữ liệu chưa kiểm tra
 
 UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa team và cập nhật hồ sơ. Những nút này có khả năng phát sinh `POST`, `PATCH` hoặc `DELETE`, nhưng không được bấm để tránh thay đổi dữ liệu trong tài khoản. Vì vậy tài liệu này chỉ xác nhận các request đọc và preflight đã quan sát, không khẳng định toàn bộ write API của platform.
+
+### Điều kiện đóng UNKNOWN
+
+- Chỉ đóng `Simulate` sau một lần kiểm tra có kiểm soát được cho phép trước,
+  capture request/response/polling và quota, đồng thời redact token, cookie,
+  identifier cá nhân và dữ liệu nhạy cảm.
+- Chỉ đóng `Submit` khi có tài khoản/sandbox hoặc ủy quyền rõ ràng cho thao tác
+  có thể tạo submission thật; phải ghi nhận confirmation và reconcile trạng thái
+  sau thao tác.
+- Nếu request timeout hoặc trạng thái sau thao tác không rõ, giữ
+  `UNKNOWN_EXTERNAL_RESULT`; không retry mù.
 
 ## Tóm tắt nhanh
 
@@ -185,3 +244,5 @@ UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa
 - Phần lớn endpoint UI quan sát được dùng `GET`.
 - Query chính phụ thuộc context UI: `instrumentType`, `region`, `delay`, `universe`, `limit`, `offset`, trạng thái team và loại message.
 - Không nên dùng trực tiếp các endpoint này nếu chưa xử lý cơ chế xác thực, CSRF/CORS, rate limit và quyền truy cập tương ứng của tài khoản.
+- Contract `Simulate` và `Submit` vẫn `UNKNOWN`; tài liệu này chưa đủ làm đặc tả
+  cho browser/API write adapter.

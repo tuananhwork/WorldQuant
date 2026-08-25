@@ -1,0 +1,204 @@
+"""Typed domain contracts shared by graph nodes and external adapters.
+
+The models deliberately distinguish an operation that failed from one whose
+external result is unknown.  A timeout after a browser click must never be
+represented as a normal failure that is safe to retry.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import StrEnum
+from math import isfinite
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def utc_now() -> datetime:
+    """Return a timezone-aware UTC timestamp."""
+
+    return datetime.now(timezone.utc)
+
+
+class StrictModel(BaseModel):
+    """Base model that rejects undocumented fields at contract boundaries."""
+
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class RunStatus(StrEnum):
+    RUNNING = "RUNNING"
+    PAUSED = "PAUSED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    BLOCKED = "BLOCKED"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+    UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
+    RATE_LIMITED = "RATE_LIMITED"
+    AUTH_REQUIRED = "AUTH_REQUIRED"
+
+
+class ExecutionMode(StrEnum):
+    SIMULATED = "SIMULATED"
+    REAL = "REAL"
+    UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
+
+
+class ExternalOperationStatus(StrEnum):
+    PENDING = "PENDING"
+    IN_FLIGHT = "IN_FLIGHT"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
+
+
+class CandidateStatus(StrEnum):
+    GENERATED = "GENERATED"
+    STATIC_VALID = "STATIC_VALID"
+    DUPLICATE = "DUPLICATE"
+    SIMULATED = "SIMULATED"
+    EVALUATED = "EVALUATED"
+    BLOCKED = "BLOCKED"
+
+
+class SubmissionStatus(StrEnum):
+    PENDING = "PENDING"
+    IN_FLIGHT = "IN_FLIGHT"
+    SUCCEEDED = "SUCCEEDED"
+    UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
+    BLOCKED = "BLOCKED"
+
+
+class RunLimits(StrictModel):
+    """Server-side bounds for one graph run."""
+
+    max_iterations: int = Field(default=1, ge=1, le=10_000)
+    max_llm_cost: float = Field(default=0.0, ge=0.0)
+    max_simulations: int = Field(default=1, ge=0, le=100_000)
+    max_submissions: int = Field(default=0, ge=0, le=10_000)
+    concurrency: int = Field(default=1, ge=1, le=100)
+
+
+class PolicySnapshot(StrictModel):
+    """Immutable policy input captured by a run."""
+
+    version: str = Field(min_length=1, max_length=128)
+    autonomous_submit_enabled: bool = False
+    browser_automation_enabled: bool = False
+    limits: RunLimits = Field(default_factory=RunLimits)
+    allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["platform.worldquantbrain.com"]
+    )
+
+
+class ResearchPacket(StrictModel):
+    """Minimal research artifact contract consumed by alpha generation."""
+
+    packet_id: str = Field(min_length=1, max_length=128)
+    source_manifest: list[str] = Field(min_length=1)
+    claims: list[str] = Field(min_length=1)
+    as_of: datetime
+    leakage_checked: bool
+
+
+class AlphaCandidate(StrictModel):
+    """Candidate expression and its lineage/fingerprint."""
+
+    candidate_id: str = Field(min_length=1, max_length=128)
+    expression: str = Field(min_length=1, max_length=16_384)
+    fingerprint: str = Field(min_length=1, max_length=128)
+    status: CandidateStatus = CandidateStatus.GENERATED
+    lineage: list[str] = Field(default_factory=list)
+
+
+class SimulationRequest(StrictModel):
+    """Browser simulation input; it contains no credentials or cookies."""
+
+    operation_key: str = Field(min_length=1, max_length=256)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    expression: str = Field(min_length=1, max_length=16_384)
+    settings: dict[str, str] = Field(min_length=1)
+
+
+class SimulationResult(StrictModel):
+    """Reconciled or explicitly unreconciled simulation outcome."""
+
+    operation_key: str = Field(min_length=1, max_length=256)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    status: ExternalOperationStatus
+    execution_mode: ExecutionMode
+    external_id: str | None = None
+    metrics: dict[str, float] = Field(default_factory=dict)
+    evidence_refs: list[str] = Field(default_factory=list)
+    error_code: str | None = None
+    observed_at: datetime = Field(default_factory=utc_now)
+
+    @field_validator("metrics")
+    @classmethod
+    def metrics_are_finite(cls, value: dict[str, float]) -> dict[str, float]:
+        """Reject non-numeric metric values at the boundary."""
+
+        for name, metric in value.items():
+            if not isinstance(metric, (int, float)) or not isfinite(metric):
+                raise ValueError(f"metric {name!r} must be a finite number")
+        return value
+
+
+class ExternalOperation(StrictModel):
+    """Audit identity for an operation that can have an ambiguous outcome."""
+
+    operation_key: str = Field(min_length=1, max_length=256)
+    operation_type: str = Field(min_length=1, max_length=64)
+    status: ExternalOperationStatus
+    request_hash: str = Field(min_length=1, max_length=128)
+    external_id: str | None = None
+    evidence_refs: list[str] = Field(default_factory=list)
+    started_at: datetime = Field(default_factory=utc_now)
+    completed_at: datetime | None = None
+
+
+class SubmissionRequest(StrictModel):
+    """Preflight-approved submission intent."""
+
+    operation_key: str = Field(min_length=1, max_length=256)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    candidate_fingerprint: str = Field(min_length=1, max_length=128)
+    policy_version: str = Field(min_length=1, max_length=128)
+    evidence_refs: list[str] = Field(min_length=1)
+    autonomous_submit_enabled: bool = False
+
+
+class SubmissionRecord(StrictModel):
+    """Durable idempotency record for a submission attempt."""
+
+    operation_key: str = Field(min_length=1, max_length=256)
+    candidate_id: str = Field(min_length=1, max_length=128)
+    candidate_fingerprint: str = Field(min_length=1, max_length=128)
+    request_hash: str = Field(min_length=1, max_length=128)
+    status: SubmissionStatus
+    external_id: str | None = None
+    evidence_refs: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class EvaluationDecision(StrictModel):
+    """Versioned decision used by the submit preflight gate."""
+
+    candidate_id: str = Field(min_length=1, max_length=128)
+    policy_version: str = Field(min_length=1, max_length=128)
+    passed: bool
+    scorecard: dict[str, float] = Field(default_factory=dict)
+    rejection_reasons: list[str] = Field(default_factory=list)
+
+
+class AuditEvent(StrictModel):
+    """Append-only event emitted for every graph node/external operation."""
+
+    event_id: str = Field(min_length=1, max_length=128)
+    run_id: str = Field(min_length=1, max_length=128)
+    node: str = Field(min_length=1, max_length=128)
+    event_type: str = Field(min_length=1, max_length=128)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    occurred_at: datetime = Field(default_factory=utc_now)

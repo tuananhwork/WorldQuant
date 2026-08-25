@@ -1,0 +1,7 @@
+{
+  "operation_key": "run-fixture:iteration-1:simulation",
+  "candidate_id": "candidate-fixture",
+  "status": "UNKNOWN_EXTERNAL_RESULT",
+  "execution_mode": "UNKNOWN_EXTERNAL_RESULT",
+  "error_code": "BROWSER_TIMEOUT"
+}

@@ -1,0 +1,109 @@
+"""LangGraph state schema and boundary validation."""
+
+from __future__ import annotations
+
+from typing import Any, TypedDict
+
+from pydantic import Field
+
+from brain_research.domain.models import (
+    AlphaCandidate,
+    AuditEvent,
+    EvaluationDecision,
+    ExternalOperation,
+    PolicySnapshot,
+    ResearchPacket,
+    RunStatus,
+    SimulationResult,
+    StrictModel,
+    SubmissionRecord,
+    SubmissionRequest,
+)
+
+
+class GraphState(TypedDict, total=False):
+    """JSON-serializable state persisted at every graph checkpoint."""
+
+    run_id: str
+    iteration_id: str
+    candidate_id: str
+    policy: dict[str, Any]
+    policy_version: str
+    source_manifest: list[str]
+    prompt_model_version: str
+    budget_usage: dict[str, float]
+    candidate: dict[str, Any]
+    research_packet: dict[str, Any]
+    simulation: dict[str, Any]
+    evaluation: dict[str, Any]
+    submission_request: dict[str, Any]
+    submission: dict[str, Any]
+    last_external_operation: dict[str, Any]
+    status: str
+    current_node: str
+    errors: list[str]
+    audit_events: list[dict[str, Any]]
+
+
+class GraphStateModel(StrictModel):
+    """Pydantic view of ``GraphState`` used at node boundaries."""
+
+    run_id: str = Field(min_length=1, max_length=128)
+    iteration_id: str = Field(default="iteration-1", min_length=1, max_length=128)
+    candidate_id: str = Field(default="candidate-fixture", min_length=1, max_length=128)
+    policy: PolicySnapshot = Field(
+        default_factory=lambda: PolicySnapshot(version="policy-fixture")
+    )
+    policy_version: str = "policy-fixture"
+    source_manifest: list[str] = Field(default_factory=list)
+    prompt_model_version: str = "unknown"
+    budget_usage: dict[str, float] = Field(default_factory=dict)
+    candidate: AlphaCandidate = Field(
+        default_factory=lambda: AlphaCandidate(
+            candidate_id="candidate-fixture",
+            expression="rank(close)",
+            fingerprint="fixture-fingerprint",
+        )
+    )
+    research_packet: ResearchPacket | None = None
+    simulation: SimulationResult | None = None
+    evaluation: EvaluationDecision | None = None
+    submission_request: SubmissionRequest | None = None
+    submission: SubmissionRecord | None = None
+    last_external_operation: ExternalOperation | None = None
+    status: RunStatus = RunStatus.RUNNING
+    current_node: str = "START"
+    errors: list[str] = Field(default_factory=list)
+    audit_events: list[AuditEvent] = Field(default_factory=list)
+
+    @classmethod
+    def from_state(cls, state: GraphState) -> "GraphStateModel":
+        """Validate a graph checkpoint/input at a node boundary."""
+
+        return cls.model_validate(state)
+
+    def to_state(self) -> GraphState:
+        """Serialize the validated state into checkpoint-safe primitives."""
+
+        return self.model_dump(mode="json")  # type: ignore[return-value]
+
+
+def initial_state(
+    *,
+    run_id: str = "run-fixture",
+    policy: PolicySnapshot | None = None,
+    candidate: AlphaCandidate | None = None,
+) -> GraphState:
+    """Create a valid graph input for local runs and tests."""
+
+    state = GraphStateModel(
+        run_id=run_id,
+        policy=policy or PolicySnapshot(version="policy-fixture"),
+        candidate=candidate
+        or AlphaCandidate(
+            candidate_id="candidate-fixture",
+            expression="rank(close)",
+            fingerprint="fixture-fingerprint",
+        ),
+    )
+    return state.to_state()

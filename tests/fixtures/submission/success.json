@@ -1,0 +1,9 @@
+{
+  "operation_key": "run-fixture:iteration-1:submit:candidate-fixture",
+  "candidate_id": "candidate-fixture",
+  "candidate_fingerprint": "fixture-fingerprint",
+  "request_hash": "fixture-request-hash",
+  "status": "SUCCEEDED",
+  "external_id": "alpha-fixture-001",
+  "evidence_refs": ["fixture://submission/alpha-fixture-001"]
+}

@@ -1,0 +1,64 @@
+"""Ports for external services.
+
+Adapters implement these protocols; graph nodes depend on the protocols and
+therefore remain testable without a live browser, LLM, or database server.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Protocol
+
+from brain_research.domain.models import (
+    SimulationRequest,
+    SimulationResult,
+    SubmissionRecord,
+    SubmissionRequest,
+    SubmissionStatus,
+)
+
+
+class BrowserOperationTimeoutError(Exception):
+    """Raised when an external browser operation has no reconciled result."""
+
+    def __init__(
+        self,
+        operation_key: str,
+        message: str = "browser operation timed out",
+    ) -> None:
+        super().__init__(f"{message}: {operation_key}")
+        self.operation_key = operation_key
+
+
+class BrowserContractError(Exception):
+    """Raised when a browser response violates the adapter contract."""
+
+
+class BrowserAdapter(Protocol):
+    """Allowlisted browser operations used by the graph."""
+
+    def simulate(self, request: SimulationRequest) -> SimulationResult:
+        """Run/read/reconcile a simulation without submitting an alpha."""
+
+    def submit(self, request: SubmissionRequest) -> SubmissionRecord:
+        """Submit only after the graph has completed policy preflight."""
+
+
+class SubmissionStore(Protocol):
+    """Atomic idempotency store for external submission operations."""
+
+    def get(self, operation_key: str) -> SubmissionRecord | None:
+        """Return the existing operation, if any."""
+
+    def create_pending(self, record: SubmissionRecord) -> tuple[SubmissionRecord, bool]:
+        """Create once; return ``(record, created)`` atomically."""
+
+    def update(
+        self,
+        operation_key: str,
+        *,
+        status: SubmissionStatus,
+        external_id: str | None = None,
+        evidence_refs: Sequence[str] = (),
+    ) -> SubmissionRecord:
+        """Update the durable operation state."""

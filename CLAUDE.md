@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository status
 
 - This is a Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
-- The implementation is currently a scaffold: `main.py` is empty, there is no `src/` package, and no `tests/` directory yet.
-- `README.md` is currently empty. Treat the documents under `docs/` as the current product and operating specification, not as evidence that the planned runtime has already been implemented.
+- The implementation currently contains a contract-first vertical slice under `src/brain_research/` and acceptance/unit tests under `tests/`.
+- `main.py` remains an unused scaffold entry point. Treat the documents under `docs/` plus the typed contracts/tests as the current specification; live WorldQuant write integration is not implemented.
 - `.claude/` contains the vendored ECC agent/skill/plugin surface. It is repository tooling, not application code; broad commands such as `ruff check .` currently inspect it too.
 
 ## Development commands
@@ -29,25 +29,27 @@ uv run pytest tests/path/to/test_file.py -q
 uv run pytest tests/path/to/test_file.py::TestClass::test_name -q
 uv run pytest tests/path/to/test_file.py::test_name -q
 
-# Coverage (once the src/ package and tests exist)
+# Coverage
 uv run pytest --cov=src --cov-report=term-missing
+
+# Type checking
+uv run mypy src/brain_research
 
 # Lint
 uv run ruff check .
 # Application-only linting while .claude/ tooling remains in the tree
 uv run ruff check main.py
 
-# Syntax check for the current scaffold
-uv run python -m compileall -q main.py
-# Once src/ exists:
+# Syntax check
+uv run python -m compileall -q src
 uv run python -m compileall -q src
 ```
 
 Current baseline observations:
 
-- `uv run pytest -q` exits with code 5 because no tests are present.
+- `uv run pytest -q` runs the local contract/acceptance suite.
 - `uv run ruff check .` reports existing violations in `.claude/skills/continuous-learning-v2/scripts/`; do not modify vendored ECC files merely to make the repository-wide check green.
-- `uv run python -m compileall -q main.py` succeeds.
+- Application checks should target `src` and `tests`; `main.py` is only a legacy scaffold.
 
 The project rules also describe these checks for the planned application and container runtime; use them only after the corresponding files/services exist:
 
@@ -70,6 +72,11 @@ The repository is planned as a local, Docker-first WorldQuant BRAIN autonomous a
 - `docs/worldquant_api/worldquant-brain-ui-api.md` — read-only UI/network observations; this is not a public or stable write-API contract.
 
 The planned application layout is `src/brain_research/` with these boundaries:
+
+The implemented first slice includes `domain/models.py`, `graph/state.py`,
+`graph/workflow.py`, browser/submission ports and SQLAlchemy persistence models.
+It intentionally stops before live source collection, LLM generation, browser
+CDP integration, evaluation policy implementation and real submission.
 
 - **Supervisor / LangGraph** orchestrates typed state through policy loading, catalog loading, research, expression generation, static validation, deduplication, browser simulation, evaluation, preflight, submission, reconciliation, and persistence.
 - **Research Agent** collects allowlisted sources and emits cited, timestamped research packets with leakage/look-ahead metadata. It must not submit or call browser write tools.
