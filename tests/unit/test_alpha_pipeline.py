@@ -130,6 +130,40 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     client.close()
 
 
+def test_cited_formula_pattern_is_prioritized_before_llm_variants(monkeypatch):
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+
+    monkeypatch.setattr(
+        client,
+        "complete_json",
+        lambda **_: GeneratedAlphaBatch(
+            hypothesis="Reversal", expressions=["rank(volume)"]
+        ),
+    )
+    packet = ResearchPacket(
+        packet_id="packet-formula",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="Official formula",
+                source_ids=["source"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Reversal",
+        formula_patterns=["-group_rank(close-open, subindustry)"],
+        created_at=datetime.now(timezone.utc),
+    )
+
+    result = AlphaGenerator(client=client, catalog=default_catalog()).generate(packet)
+
+    assert result.candidates[0].expression == "-group_rank(close-open, subindustry)"
+    client.close()
+
+
 def test_llm_json_parser_accepts_fenced_json():
     assert _parse_json_content('```json\n{"ok": true}\n```') == {"ok": True}
 

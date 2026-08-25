@@ -77,7 +77,11 @@ class AlphaGenerator:
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         seen: set[str] = set()
-        for index, expression in enumerate(response.expressions[: self.max_candidates]):
+        expressions = [
+            *packet.formula_patterns,
+            *response.expressions,
+        ][: self.max_candidates]
+        for index, expression in enumerate(expressions):
             validation = self.compiler.validate(expression)
             if not validation.valid:
                 rejected.append(expression)
