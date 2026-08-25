@@ -12,7 +12,10 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import _evaluate
 from brain_research.graph.state import GraphStateModel
-from brain_research.graph.workflow import _with_event
+from brain_research.graph.workflow import (
+    _simulation_operation_key,
+    _with_event,
+)
 
 
 def test_repeated_same_node_events_have_unique_ids_and_chain():
@@ -62,3 +65,12 @@ def test_evaluation_appends_immutable_experiment_snapshot():
     assert evaluated.experiments[0].candidate.candidate_id == "candidate-a"
     assert evaluated.experiments[0].evaluation is not None
     assert evaluated.experiments[0].evaluation.passed is True
+
+
+def test_simulation_operation_key_is_bounded_and_candidate_specific():
+    first = _simulation_operation_key("run", "iteration", "candidate-a")
+    second = _simulation_operation_key("run", "iteration", "candidate-b")
+    bounded = _simulation_operation_key("r" * 128, "i" * 128, "c" * 128)
+
+    assert first != second
+    assert len(bounded) <= 256

@@ -13,7 +13,7 @@ from brain_research.adapters.browser import InMemorySubmissionStore
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserOperationTimeoutError,
-    SubmissionStore,
+SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
 from brain_research.domain.models import (
@@ -28,6 +28,17 @@ from brain_research.domain.models import (
     utc_now,
 )
 from brain_research.graph.state import GraphState, GraphStateModel
+
+
+def _simulation_operation_key(
+    run_id: str, iteration_id: str, candidate_id: str
+) -> str:
+    """Build a bounded, candidate-specific idempotency key."""
+
+    raw = f"{run_id}:{iteration_id}:simulation:{candidate_id}"
+    if len(raw) <= 256:
+        return raw
+    return f"simulation:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
 def _event(
@@ -102,9 +113,10 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         request = SimulationRequest(
-            operation_key=(
-                f"{current.run_id}:{current.iteration_id}:simulation:"
-                f"{current.candidate.candidate_id}"
+            operation_key=_simulation_operation_key(
+                current.run_id,
+                current.iteration_id,
+                current.candidate.candidate_id,
             ),
             candidate_id=current.candidate.candidate_id,
             expression=current.candidate.expression,

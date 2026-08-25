@@ -41,6 +41,7 @@ from brain_research.graph.state import GraphState, GraphStateModel
 from brain_research.graph.workflow import (
     _load_policy,
     _reconcile,
+    _simulation_operation_key,
     _with_event,
 )
 from brain_research.persistence.runtime import (
@@ -243,9 +244,10 @@ def _browser_simulate(
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         request = SimulationRequest(
-            operation_key=(
-                f"{current.run_id}:{current.iteration_id}:simulation:"
-                f"{current.candidate.candidate_id}"
+            operation_key=_simulation_operation_key(
+                current.run_id,
+                current.iteration_id,
+                current.candidate.candidate_id,
             ),
             candidate_id=current.candidate.candidate_id,
             expression=current.candidate.expression,
