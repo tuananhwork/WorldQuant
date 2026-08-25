@@ -21,6 +21,10 @@ def test_api_health_readiness_and_emergency_stop(tmp_path):
     assert client.get("/readyz").json()["emergency_stop"] is True
     assert client.delete("/control/emergency-stop").json() == {"active": False}
 
+    assert client.post("/control/pause").json() == {"paused": True}
+    assert client.get("/readyz").json()["paused"] is True
+    assert client.delete("/control/pause").json() == {"paused": False}
+
 
 def test_api_returns_not_found_for_unknown_run(tmp_path):
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}")
