@@ -10,9 +10,11 @@ from typing import Any
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.contracts import (
     BrowserAdapter,
+    BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
 )
+from brain_research.application.submission import request_hash
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
@@ -63,6 +65,10 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         )
         if result.get("kind") == "timeout":
             raise BrowserOperationTimeoutError(request.operation_key)
+        if result.get("kind") == "auth_required":
+            raise BrowserAuthenticationRequiredError(
+                "browser session is unauthenticated"
+            )
         if result.get("kind") != "simulation":
             raise BrowserContractError(_safe_error(result))
         metrics = _finite_metrics(result.get("metrics"))
@@ -101,6 +107,10 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         )
         if result.get("kind") == "timeout":
             raise BrowserOperationTimeoutError(request.operation_key)
+        if result.get("kind") == "auth_required":
+            raise BrowserAuthenticationRequiredError(
+                "browser session is unauthenticated"
+            )
         if result.get("kind") != "submission":
             raise BrowserContractError(_safe_error(result))
         evidence = self._evidence(
@@ -115,7 +125,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             operation_key=request.operation_key,
             candidate_id=request.candidate_id,
             candidate_fingerprint=request.candidate_fingerprint,
-            request_hash="browser-use-request-hash",
+            request_hash=request_hash(request),
             status=status,
             external_id=request.alpha_id,
             evidence_refs=evidence,
@@ -299,62 +309,84 @@ try:
     if 'worldquantbrain.com' not in str(info):
         goto_url({json.dumps(platform_url.rstrip("/") + "/simulate")})
         wait_for_load()
-    wait_for_element('textarea.inputarea')
-    js('''(() => {{
-      const editor = document.querySelector('textarea.inputarea');
-      if (!editor) return false;
-      editor.focus(); editor.setSelectionRange(0, editor.value.length); return true;
-    }})()''')
-    type_text({json.dumps(expression)})
-    value = js("document.querySelector('textarea.inputarea')?.value || ''")
-    if str(value).strip() != {json.dumps(expression)}:
-        result({{"kind":"error","reason":"expression_not_present"}})
+    initial_body = str(js("document.body.innerText || ''")).lower()
+    if any(
+        token in initial_body
+        for token in ('sign in', 'log in', 'authentication required')
+    ):
+        result({{"kind":"auth_required"}})
+    elif (
+        'cookie' in initial_body
+        and any(
+            token in initial_body for token in ('accept', 'reject', 'preferences')
+        )
+    ):
+        result({{"kind":"blocked","reason":"interactive_consent_gate"}})
     else:
-        cdp('Network.enable')
-        js("document.querySelector('button.editor-simulate-button-text')?.click()")
-        simulation_id = None
-        body = ''
-        for _ in range(180):
-            for event in drain_events():
-                response = event.get('params', {{}}).get('response', {{}})
-                url = str(response.get('url', ''))
-                match = re.search(r'/simulations/([A-Za-z0-9_-]+)$', url)
-                if match:
-                    simulation_id = match.group(1)
-            body = str(js("document.body.innerText || ''"))
-            alpha = re.search(r'Alpha\\s*ID\\s*:\\s*([A-Za-z0-9_-]+)', body)
-            if alpha and 'Sharpe' in body and 'Fitness' in body:
-                metrics = {{}}
-                for name, pattern in {{
-                    'sharpe': r'Sharpe\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
-                    'fitness': r'Fitness\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
-                    'turnover': r'Turnover\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
-                    'drawdown': r'Drawdown\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
-                    'margin': r'Margin\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
-                }}.items():
-                    found = re.search(pattern, body, flags=re.I)
-                    if found:
-                        metrics[name] = float(found.group(1))
-                alpha_id = alpha.group(1)
-                try:
-                    authoritative = reconcile_alpha(alpha_id)
-                except Exception:
-                    authoritative = None
-                if authoritative is not None and authoritative['metrics']:
-                    result({{"kind":"simulation","simulation_id":simulation_id,
-                            "alpha_id":alpha_id,
-                            "metrics":authoritative['metrics'],
-                            "metrics_source":"worldquant_api",
-                            "quality_grade":authoritative['quality_grade'],
-                            "checks":authoritative['checks']}})
-                else:
-                    result({{"kind":"simulation","simulation_id":simulation_id,
-                            "alpha_id":alpha_id,"metrics":metrics,
-                            "metrics_source":"ui"}})
-                break
-            time.sleep(1)
+        wait_for_element('textarea.inputarea')
+        js('''(() => {{
+          const editor = document.querySelector('textarea.inputarea');
+          if (!editor) return false;
+          editor.focus();
+          editor.setSelectionRange(0, editor.value.length);
+          return true;
+        }})()''')
+        type_text({json.dumps(expression)})
+        value = js("document.querySelector('textarea.inputarea')?.value || ''")
+        if str(value).strip() != {json.dumps(expression)}:
+            result({{"kind":"error","reason":"expression_not_present"}})
         else:
-            result({{"kind":"timeout"}})
+            cdp('Network.enable')
+            js("document.querySelector('button.editor-simulate-button-text')?.click()")
+            simulation_id = None
+            body = ''
+            for _ in range(180):
+                for event in drain_events():
+                    response = event.get('params', {{}}).get('response', {{}})
+                    url = str(response.get('url', ''))
+                    match = re.search(r'/simulations/([A-Za-z0-9_-]+)$', url)
+                    if match:
+                        simulation_id = match.group(1)
+                body = str(js("document.body.innerText || ''"))
+                alpha = re.search(
+                    r'Alpha\\s*ID\\s*:\\s*([A-Za-z0-9_-]+)', body
+                )
+                if alpha and 'Sharpe' in body and 'Fitness' in body:
+                    metrics = {{}}
+                    patterns = {{
+                        'sharpe': r'Sharpe\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                        'fitness': r'Fitness\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                        'turnover': r'Turnover\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                        'drawdown': r'Drawdown\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                        'margin': r'Margin\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                    }}
+                    for name, pattern in patterns.items():
+                        found = re.search(pattern, body, flags=re.I)
+                        if found:
+                            metrics[name] = float(found.group(1))
+                    alpha_id = alpha.group(1)
+                    try:
+                        authoritative = reconcile_alpha(alpha_id)
+                    except Exception:
+                        authoritative = None
+                    if authoritative is not None and authoritative['metrics']:
+                        result({{"kind":"simulation",
+                                "simulation_id":simulation_id,
+                                "alpha_id":alpha_id,
+                                "metrics":authoritative['metrics'],
+                                "metrics_source":"worldquant_api",
+                                "quality_grade":authoritative['quality_grade'],
+                                "checks":authoritative['checks']}})
+                    else:
+                        result({{"kind":"simulation",
+                                "simulation_id":simulation_id,
+                                "alpha_id":alpha_id,
+                                "metrics":metrics,
+                                "metrics_source":"ui"}})
+                    break
+                time.sleep(1)
+            else:
+                result({{"kind":"timeout"}})
 except Exception as exc:
     result({{"kind":"error","reason":type(exc).__name__}})
 """
@@ -412,7 +444,12 @@ try:
         wait_for_load()
     body = str(js("document.body.innerText || ''"))
     lower = body.lower()
-    if any(
+    if any(word in lower for word in ('sign in', 'log in', 'authentication required')):
+        result({{"kind":"auth_required"}})
+    elif ('cookie' in lower and
+          any(token in lower for token in ('accept', 'reject', 'preferences'))):
+        result({{"kind":"blocked","reason":"interactive_consent_gate"}})
+    elif any(
         word in lower
         for word in ('captcha', 'multi-factor', 'mfa', 'consent required')
     ):

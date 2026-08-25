@@ -34,6 +34,10 @@ class BrowserContractError(Exception):
     """Raised when a browser response violates the adapter contract."""
 
 
+class BrowserAuthenticationRequiredError(BrowserContractError):
+    """Raised when the active browser session is no longer authenticated."""
+
+
 class BrowserAdapter(Protocol):
     """Allowlisted browser operations used by the graph."""
 

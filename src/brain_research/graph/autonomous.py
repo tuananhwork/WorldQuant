@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from brain_research.adapters.browser import InMemorySubmissionStore
 from brain_research.application.contracts import (
     BrowserAdapter,
+    BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
     SubmissionStore,
@@ -299,6 +300,14 @@ def _browser_simulate(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+        except BrowserAuthenticationRequiredError:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_AUTH_REQUIRED",
+            )
+            output["status"] = RunStatus.AUTH_REQUIRED.value
+            return output
         except BrowserContractError:
             output = _with_event(
                 current,
@@ -510,6 +519,14 @@ def _browser_submit(
                 reason="EMERGENCY_STOP",
             )
             output["status"] = RunStatus.BLOCKED.value
+            return output
+        except BrowserAuthenticationRequiredError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_AUTH_REQUIRED",
+            )
+            output["status"] = RunStatus.AUTH_REQUIRED.value
             return output
         except BrowserContractError:
             output = _with_event(

@@ -12,7 +12,10 @@ from brain_research.adapters.browser_use import (
     _simulation_script,
     _submission_script,
 )
-from brain_research.application.contracts import BrowserOperationTimeoutError
+from brain_research.application.contracts import (
+    BrowserAuthenticationRequiredError,
+    BrowserOperationTimeoutError,
+)
 from brain_research.config import Settings
 from brain_research.domain.models import SimulationRequest, SubmissionRequest
 
@@ -77,6 +80,7 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
     assert simulation.quality_grade == "SUPERIOR"
     assert simulation.checks[0]["result"] == "PASS"
     assert submission.status == "SUCCEEDED"
+    assert len(submission.request_hash) == 64
 
 
 def test_browser_adapter_keeps_timeout_unknown(tmp_path: Path, monkeypatch):
@@ -92,6 +96,29 @@ def test_browser_adapter_keeps_timeout_unknown(tmp_path: Path, monkeypatch):
     )
 
     with pytest.raises(BrowserOperationTimeoutError):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="run:iteration:simulation",
+                candidate_id="candidate",
+                expression="rank(close)",
+                settings={"region": "USA"},
+            )
+        )
+
+
+def test_browser_adapter_surfaces_authentication_gate(tmp_path: Path, monkeypatch):
+    settings = Settings(
+        wqb_browser_automation_enabled=True,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    adapter = BrowserUseSubprocessAdapter(settings)
+    monkeypatch.setattr(
+        adapter,
+        "_run_script",
+        lambda **_: {"kind": "auth_required"},
+    )
+
+    with pytest.raises(BrowserAuthenticationRequiredError):
         adapter.simulate(
             SimulationRequest(
                 operation_key="run:iteration:simulation",
