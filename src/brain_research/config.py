@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
     evaluation_min_sharpe: float | None = 0.0
     evaluation_min_fitness: float | None = 0.0
+    evaluation_max_train_test_sharpe_gap: float | None = Field(
+        default=1.0, ge=0.0, le=100.0
+    )
     emergency_stop_path: Path = Path(".local/emergency_stop")
     pause_path: Path = Path(".local/research_pause")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)

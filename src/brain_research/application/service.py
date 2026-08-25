@@ -115,7 +115,13 @@ class AutonomousRunService:
                 version="evaluation-baseline-v1",
                 min_sharpe=self.settings.evaluation_min_sharpe,
                 min_fitness=self.settings.evaluation_min_fitness,
+                min_test_sharpe=self.settings.evaluation_min_sharpe,
+                min_test_fitness=self.settings.evaluation_min_fitness,
+                max_train_test_sharpe_gap=(
+                    self.settings.evaluation_max_train_test_sharpe_gap
+                ),
                 require_metrics=["sharpe", "fitness"],
+                require_metric_sets=["train", "test"],
                 require_authoritative_metrics=True,
             )
             with self._checkpoint() as checkpointer:

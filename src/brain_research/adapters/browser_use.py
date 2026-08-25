@@ -584,13 +584,20 @@ def _finite_metrics(value: object) -> dict[str, float]:
 def _metric_sets(value: object) -> dict[str, dict[str, float]]:
     if not isinstance(value, dict):
         return {}
-    return {
+    metric_sets = {
         name: metrics
         for name, raw_metrics in value.items()
         if isinstance(name, str)
         and isinstance(metrics := _finite_metrics(raw_metrics), dict)
         and metrics
     }
+    # Brain has used both IS/OS and train/test labels across UI/API surfaces.
+    # Keep canonical names in the domain contract while retaining the raw split.
+    if "train" not in metric_sets and "is" in metric_sets:
+        metric_sets["train"] = metric_sets["is"]
+    if "test" not in metric_sets and "os" in metric_sets:
+        metric_sets["test"] = metric_sets["os"]
+    return metric_sets
 
 
 def _safe_checks(value: object) -> list[dict[str, Any]]:

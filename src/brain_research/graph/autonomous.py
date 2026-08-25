@@ -383,6 +383,7 @@ def _evaluate(state: GraphState) -> GraphState:
     decision = evaluate_simulation(
         candidate_id=current.candidate.candidate_id,
         metrics=current.simulation.metrics,
+        metric_sets=current.simulation.metric_sets,
         policy=current.evaluation_policy,
         metrics_source=current.simulation.metrics_source,
         quality_grade=current.simulation.quality_grade,

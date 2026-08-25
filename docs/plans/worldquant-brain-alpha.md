@@ -205,13 +205,15 @@ không dựa trên một metric đơn lẻ.
 
 - Lưu simulation/evaluation đầy đủ: settings, metrics, period, execution mode,
   correlation/exposure/turnover/decay/stability nếu provider trả về.
-- So sánh time split/walk-forward khi dữ liệu cho phép; đánh dấu missing metric.
+- Chuẩn hóa split `is/os` của Brain thành `train/test`, so sánh time split khi
+  dữ liệu cho phép và đánh dấu missing metric.
 - Tạo scorecard, rejection reason, candidate queue và history-driven mutation.
 - Không cho LLM tự đổi threshold sau khi candidate fail.
 
 **Acceptance:** score truy ngược được về result/policy/source hash; REAL và
 SIMULATED không trộn; queue item immutable sau approval; thiếu metric bắt buộc
-sẽ fail hoặc needs-review.
+sẽ fail hoặc needs-review; candidate live phải có train/test metrics, đạt ngưỡng
+holdout và không vượt train–test Sharpe gap trong policy.
 
 **Ngoài phạm vi:** portfolio management, trading và investment recommendation.
 

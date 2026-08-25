@@ -9,6 +9,7 @@ import pytest
 from brain_research.adapters.browser_use import (
     BrowserUseSubprocessAdapter,
     _catalog_script,
+    _metric_sets,
     _operator_specs,
     _simulation_script,
     _submission_script,
@@ -47,6 +48,15 @@ def test_operator_catalog_preserves_explicit_arity_metadata():
         ("add", 2, 2),
         ("rank", 1, 1),
     ]
+
+
+def test_metric_sets_normalize_brain_is_os_aliases():
+    metric_sets = _metric_sets(
+        {"is": {"sharpe": 1.2}, "os": {"sharpe": 0.8}}
+    )
+
+    assert metric_sets["train"] == {"sharpe": 1.2}
+    assert metric_sets["test"] == {"sharpe": 0.8}
 
 
 def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatch):

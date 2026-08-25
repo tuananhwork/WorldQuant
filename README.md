@@ -53,7 +53,9 @@ uv run alembic upgrade head
 `WQB_AUTONOMOUS_SUBMIT_ENABLED=true` chỉ hợp lệ khi đồng thời bật browser
 automation và quota submission dương. Trước external write, graph yêu cầu
 simulation evidence, evaluation pass, alpha id đã reconcile, emergency stop
-clear và durable idempotency key. Nếu UI hiện CAPTCHA, MFA, consent, rate-limit,
+clear và durable idempotency key. Evaluation live yêu cầu metric source chính
+thức, cả train/test (adapter tự chuẩn hóa `is/os`) và train–test Sharpe gap nằm
+trong policy (`EVALUATION_MAX_TRAIN_TEST_SHARPE_GAP`). Nếu UI hiện CAPTCHA, MFA, consent, rate-limit,
 login wall hoặc trạng thái không rõ, adapter dừng và giữ trạng thái cần review.
 
 Loop dài hạn chỉ chạy khi `RESEARCH_LOOP_ENABLED=true`; `--max-iterations` vẫn

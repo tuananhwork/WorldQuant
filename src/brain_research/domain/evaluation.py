@@ -17,11 +17,15 @@ class EvaluationPolicy(StrictModel):
     version: str = Field(min_length=1, max_length=128)
     min_sharpe: float | None = None
     min_fitness: float | None = None
+    min_test_sharpe: float | None = None
+    min_test_fitness: float | None = None
+    max_train_test_sharpe_gap: float | None = None
     max_turnover: float | None = None
     max_drawdown: float | None = None
     min_margin: float | None = None
     max_self_correlation: float | None = None
     require_metrics: list[str] = Field(default_factory=list)
+    require_metric_sets: list[str] = Field(default_factory=list)
     require_authoritative_metrics: bool = False
     reject_grades: list[str] = Field(default_factory=lambda: ["INFERIOR"])
 
@@ -30,6 +34,7 @@ def evaluate_simulation(
     *,
     candidate_id: str,
     metrics: dict[str, float],
+    metric_sets: dict[str, dict[str, float]] | None = None,
     policy: EvaluationPolicy,
     metrics_source: str | None = None,
     quality_grade: str | None = None,
@@ -52,6 +57,18 @@ def evaluate_simulation(
         for name, value in metrics.items()
         if isinstance(value, (int, float)) and isfinite(value)
     }
+    finite_metric_sets = {
+        set_name: {
+            name: value
+            for name, value in values.items()
+            if isinstance(value, (int, float)) and isfinite(value)
+        }
+        for set_name, values in (metric_sets or {}).items()
+    }
+    missing_sets = sorted(
+        set(policy.require_metric_sets) - finite_metric_sets.keys()
+    )
+    reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())
     reasons.extend(f"MISSING_METRIC:{name}" for name in missing)
 
@@ -88,10 +105,38 @@ def evaluate_simulation(
         policy.max_self_correlation,
         lambda value, threshold: value <= threshold,
     )
+    test_metrics = finite_metric_sets.get("test", {})
+    if policy.min_test_sharpe is not None:
+        value = test_metrics.get("sharpe")
+        if value is None:
+            reasons.append("MISSING_METRIC:test.sharpe")
+        elif value < policy.min_test_sharpe:
+            reasons.append("THRESHOLD_FAILED:test.sharpe")
+    if policy.min_test_fitness is not None:
+        value = test_metrics.get("fitness")
+        if value is None:
+            reasons.append("MISSING_METRIC:test.fitness")
+        elif value < policy.min_test_fitness:
+            reasons.append("THRESHOLD_FAILED:test.fitness")
+    if policy.max_train_test_sharpe_gap is not None:
+        train_sharpe = finite_metrics.get("sharpe")
+        test_sharpe = test_metrics.get("sharpe")
+        if train_sharpe is None or test_sharpe is None:
+            reasons.append("MISSING_METRIC:train_test.sharpe")
+        elif abs(train_sharpe - test_sharpe) > policy.max_train_test_sharpe_gap:
+            reasons.append("THRESHOLD_FAILED:train_test.sharpe_gap")
+    scorecard = dict(finite_metrics)
+    scorecard.update(
+        {
+            f"{set_name}.{name}": value
+            for set_name, values in finite_metric_sets.items()
+            for name, value in values.items()
+        }
+    )
     return EvaluationDecision(
         candidate_id=candidate_id,
         policy_version=policy.version,
         passed=not reasons,
-        scorecard=finite_metrics,
+        scorecard=scorecard,
         rejection_reasons=sorted(set(reasons)),
     )

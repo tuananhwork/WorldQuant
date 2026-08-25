@@ -96,6 +96,31 @@ def test_evaluation_rejects_inferior_worldquant_result_and_ui_metrics():
     assert non_authoritative.rejection_reasons == ["NON_AUTHORITATIVE_METRICS"]
 
 
+def test_evaluation_applies_holdout_robustness_policy():
+    decision = evaluate_simulation(
+        candidate_id="candidate",
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets={
+            "train": {"sharpe": 1.5, "fitness": 1.2},
+            "test": {"sharpe": 0.2, "fitness": 0.1},
+        },
+        metrics_source="worldquant_api",
+        policy=EvaluationPolicy(
+            version="eval-robust",
+            min_test_sharpe=0.5,
+            min_test_fitness=0.5,
+            max_train_test_sharpe_gap=0.5,
+            require_metric_sets=["train", "test"],
+            require_authoritative_metrics=True,
+        ),
+    )
+
+    assert decision.passed is False
+    assert "THRESHOLD_FAILED:test.sharpe" in decision.rejection_reasons
+    assert "THRESHOLD_FAILED:test.fitness" in decision.rejection_reasons
+    assert "THRESHOLD_FAILED:train_test.sharpe_gap" in decision.rejection_reasons
+
+
 def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     settings = Settings(llm_api_key="test-key")
     client = OpenAICompatibleClient(settings)

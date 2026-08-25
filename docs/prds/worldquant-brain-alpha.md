@@ -62,8 +62,8 @@ dừng khẩn cấp.
 2. Alpha Agent chuyển packet thành nhiều hypothesis và BRAIN expression hợp lệ.
 3. Hệ thống tự duyệt field/operator/settings, loại candidate trùng và chạy
    simulation qua browser.
-4. Hệ thống chấm điểm, lưu toàn bộ bằng chứng, chọn candidate và tự submit theo
-   policy tài khoản.
+4. Hệ thống chấm điểm cả train và holdout/test, lưu toàn bộ bằng chứng, chọn
+   candidate và tự submit theo policy tài khoản.
 5. LangGraph loop chạy dài hạn, pause/resume/restart được và không lặp lại
    external action khi process bị crash.
 
