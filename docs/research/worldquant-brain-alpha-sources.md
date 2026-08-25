@@ -1,6 +1,6 @@
 # Đề xuất nguồn cho Research Agent
 
-**Trạng thái:** PROPOSED
+**Trạng thái:** IMPLEMENTED — bounded allowlist và provenance tier đã nối vào collector
 **Ngôn ngữ:** Tiếng Việt
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Đề xuất allowlist nguồn cho Research Agent và quy tắc provenance,
@@ -98,3 +98,8 @@ theo category/region/universe dựa trên quota và kết quả.
 
 Các URL chỉ là allowlist khởi đầu; implementation phải kiểm tra robots/terms,
 rate limit, response schema và quyền truy cập trước khi bật collector.
+
+Implementation hiện nhận `RESEARCH_ALLOWED_HOSTS` tối đa 64 hostname, phân loại
+claim theo `worldquant-official`, `academic-paper`, `official-filing`,
+`official-macro` hoặc `public-allowlisted`; mọi source vẫn phải qua allowlist,
+DNS private-network, redirect, size và leakage checks trước khi vào packet.

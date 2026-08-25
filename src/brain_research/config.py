@@ -53,6 +53,28 @@ class Settings(BaseSettings):
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
     research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
     research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
+    research_allowed_hosts: list[str] = Field(
+        default_factory=lambda: [
+            "platform.worldquantbrain.com",
+            "worldquantbrain.com",
+            "arxiv.org",
+            "export.arxiv.org",
+            "nber.org",
+            "www.nber.org",
+            "ssrn.com",
+            "papers.ssrn.com",
+            "sec.gov",
+            "www.sec.gov",
+            "data.sec.gov",
+            "api.edgarfiling.sec.gov",
+            "fred.stlouisfed.org",
+            "api.stlouisfed.org",
+            "worldbank.org",
+            "api.worldbank.org",
+            "oecd.org",
+            "data.oecd.org",
+        ]
+    )
     evaluation_min_sharpe: float | None = 0.0
     evaluation_min_fitness: float | None = 0.0
     evaluation_max_train_test_sharpe_gap: float | None = Field(
@@ -92,6 +114,19 @@ class Settings(BaseSettings):
                 )
             normalized.append(dict(profile))
         return normalized
+
+    @field_validator("research_allowed_hosts")
+    @classmethod
+    def valid_research_allowed_hosts(cls, value: list[str]) -> list[str]:
+        if not value or len(value) > 64:
+            raise ValueError("research_allowed_hosts must contain 1..64 hosts")
+        normalized: list[str] = []
+        for host in value:
+            item = host.strip().lower().rstrip(".")
+            if not item or "://" in item or "/" in item or " " in item:
+                raise ValueError("research_allowed_hosts must contain hostnames only")
+            normalized.append(item)
+        return sorted(set(normalized))
 
     @model_validator(mode="after")
     def safe_submission_defaults(self) -> "Settings":

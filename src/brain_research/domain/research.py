@@ -24,6 +24,7 @@ class SourceSpec(StrictModel):
 class SourceArtifact(StrictModel):
     source_id: str
     uri: str
+    tier: str = Field(default="unknown", min_length=1, max_length=32)
     retrieved_at: datetime
     content_type: str
     sha256: str = Field(min_length=64, max_length=64)

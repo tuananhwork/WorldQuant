@@ -107,6 +107,7 @@ class ResearchClaim(StrictModel):
     claim_id: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=8_192)
     source_ids: list[str] = Field(min_length=1)
+    source_tier: str = Field(default="unknown", min_length=1, max_length=32)
     as_of: datetime
     published_at: datetime | None = None
     leakage_checked: bool = False

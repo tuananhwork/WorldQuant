@@ -46,6 +46,7 @@ def test_packet_contains_source_hash_and_formula_patterns():
     assert packet.formula_patterns == ["-group_rank(close-open, subindustry)"]
     assert packet.claims[0].leakage_checked is True
     assert packet.claims[0].published_at is None
+    assert packet.claims[0].source_tier == "unknown"
 
 
 def test_packet_rejects_future_publication_date():
@@ -134,6 +135,7 @@ def test_source_collector_snapshots_bounded_allowlisted_content(monkeypatch, tmp
     assert artifact.content_type == "text/html"
     assert artifact.byte_size == len(Response.content)
     assert artifact.snapshot_ref is not None
+    assert artifact.tier == "paper"
 
 
 def test_source_collector_rejects_non_allowlisted_host(tmp_path):
@@ -145,5 +147,19 @@ def test_source_collector_rejects_non_allowlisted_host(tmp_path):
                 source_id="private",
                 uri="https://not-allowed.example/paper",
                 tier="paper",
+            )
+        )
+
+
+def test_source_collector_rejects_source_without_allowlist_attestation(tmp_path):
+    collector = SourceCollector(Settings(), {"example.org"})
+
+    with pytest.raises(SourcePolicyError, match="not allowlisted"):
+        collector.fetch(
+            SourceSpec(
+                source_id="unattested",
+                uri="https://example.org/paper",
+                tier="paper",
+                allowlisted=False,
             )
         )

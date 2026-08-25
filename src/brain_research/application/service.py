@@ -231,7 +231,7 @@ class AutonomousRunService:
                 yield checkpointer
 
     def _build_research_packet(self, uris: list[str]) -> ResearchPacket:
-        allowed_hosts = {"platform.worldquantbrain.com", "worldquantbrain.com"}
+        allowed_hosts = set(self.settings.research_allowed_hosts)
         collector = SourceCollector(
             self.settings,
             allowed_hosts,
@@ -241,7 +241,7 @@ class AutonomousRunService:
             SourceSpec(
                 source_id=f"source-{index + 1}",
                 uri=uri,
-                tier="worldquant-official",
+                tier=_source_tier(uri),
                 allowlisted=True,
             )
             for index, uri in enumerate(uris)
@@ -321,3 +321,39 @@ class AutonomousRunService:
 
 def _default_sources() -> list[str]:
     return ["https://worldquantbrain.com/alpha-examples"]
+
+
+def _source_tier(uri: str) -> str:
+    """Classify an allowlisted source without trusting caller-provided labels."""
+
+    from urllib.parse import urlparse
+
+    host = (urlparse(uri).hostname or "").lower().rstrip(".")
+    if host in {"platform.worldquantbrain.com", "worldquantbrain.com"}:
+        return "worldquant-official"
+    if host in {
+        "arxiv.org",
+        "export.arxiv.org",
+        "nber.org",
+        "www.nber.org",
+        "ssrn.com",
+        "papers.ssrn.com",
+    }:
+        return "academic-paper"
+    if host in {
+        "sec.gov",
+        "www.sec.gov",
+        "data.sec.gov",
+        "api.edgarfiling.sec.gov",
+    }:
+        return "official-filing"
+    if host in {
+        "fred.stlouisfed.org",
+        "api.stlouisfed.org",
+        "worldbank.org",
+        "api.worldbank.org",
+        "oecd.org",
+        "data.oecd.org",
+    }:
+        return "official-macro"
+    return "public-allowlisted"

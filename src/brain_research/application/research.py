@@ -46,6 +46,8 @@ class SourceCollector:
         self.artifact_store = artifact_store
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
+        if not source.allowlisted:
+            raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
         parsed = urlparse(source.uri)
         host = (parsed.hostname or "").lower().rstrip(".")
         if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
@@ -75,6 +77,7 @@ class SourceCollector:
         return SourceArtifact(
             source_id=source.source_id,
             uri=source.uri,
+            tier=source.tier,
             retrieved_at=datetime.now(timezone.utc),
             content_type=response.headers.get(
                 "content-type", "application/octet-stream"
@@ -106,10 +109,11 @@ class ResearchPacketBuilder:
                 )
             claims.append(
                 ResearchClaim(
-                    claim_id=str(uuid4()),
-                    text=excerpt or f"Source available: {artifact.uri}",
-                    source_ids=[artifact.source_id],
-                    as_of=artifact.publication_date or artifact.retrieved_at,
+                claim_id=str(uuid4()),
+                text=excerpt or f"Source available: {artifact.uri}",
+                source_ids=[artifact.source_id],
+                source_tier=artifact.tier,
+                as_of=artifact.publication_date or artifact.retrieved_at,
                     published_at=artifact.publication_date,
                     leakage_checked=True,
                     leakage_reasons=[],
