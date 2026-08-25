@@ -1,0 +1,29 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+
+# Local configuration, secrets, and runtime data
+.env
+.env.*
+!.env.example
+*.db
+.local/
+
+# IDE
+.idea/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Local agent settings and Python type-checker cache
+.codex/
+.mypy_cache/
