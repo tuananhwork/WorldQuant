@@ -159,5 +159,7 @@ def test_run_report_aggregates_durable_experiment_metrics(tmp_path):
         "succeeded": 1,
         "success_rate": 1.0,
     }
-    assert report["evaluations"] == {"total": 1, "passed": 1}
+    assert report["evaluations"]["total"] == 1
+    assert report["evaluations"]["passed"] == 1
+    assert report["simulation_results"][0]["metric_sets"] == {}
     engine.dispose()

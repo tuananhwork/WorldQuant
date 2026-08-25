@@ -438,9 +438,31 @@ class DomainStateRepository:
                     simulation_successes / len(simulations) if simulations else 0.0
                 ),
             },
+            "simulation_results": [
+                {
+                    "simulation_id": simulation.simulation_id,
+                    "candidate_id": simulation.candidate_id,
+                    "status": simulation.status,
+                    "execution_mode": simulation.execution_mode,
+                    "settings": simulation.settings,
+                    "metrics": simulation.metrics,
+                    "metric_sets": simulation.result_json.get("metric_sets", {}),
+                }
+                for simulation in simulations
+            ],
             "evaluations": {
                 "total": len(evaluations),
                 "passed": sum(evaluation.passed for evaluation in evaluations),
+                "decisions": [
+                    {
+                        "candidate_id": evaluation.candidate_id,
+                        "policy_version": evaluation.policy_version,
+                        "passed": evaluation.passed,
+                        "scorecard": evaluation.scorecard,
+                        "rejection_reasons": evaluation.rejection_reasons,
+                    }
+                    for evaluation in evaluations
+                ],
             },
             "submissions": {
                 "attempts": len(submissions),
