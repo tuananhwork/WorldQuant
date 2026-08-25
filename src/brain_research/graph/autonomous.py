@@ -528,6 +528,15 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
+    if current.simulation.alpha_id is None:
+        output = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="MISSING_ALPHA_ID",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,

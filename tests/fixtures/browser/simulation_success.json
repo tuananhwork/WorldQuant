@@ -4,6 +4,7 @@
   "status": "SUCCEEDED",
   "execution_mode": "SIMULATED",
   "external_id": "sim-fixture-001",
+  "alpha_id": "alpha-fixture-001",
   "metrics": {"sharpe": 1.2, "turnover": 0.1},
   "evidence_refs": ["fixture://simulation/sim-fixture-001"]
 }

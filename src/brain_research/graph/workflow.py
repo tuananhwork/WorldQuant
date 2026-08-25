@@ -268,6 +268,15 @@ def _submit_preflight(state: GraphState) -> GraphState:
         )
         result["status"] = RunStatus.BLOCKED.value
         return result
+    if current.simulation.alpha_id is None:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="MISSING_ALPHA_ID",
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,
@@ -281,7 +290,11 @@ def _submit_preflight(state: GraphState) -> GraphState:
         autonomous_submit_enabled=True,
         expression=current.candidate.expression,
         alpha_id=current.simulation.alpha_id,
-        settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+        settings=(
+            current.simulation.settings
+            or current.simulation_settings
+            or dict(DEFAULT_SIMULATION_SETTINGS)
+        ),
     )
     result = _with_event(
         current,

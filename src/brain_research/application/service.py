@@ -65,7 +65,11 @@ class AutonomousRunService:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
         run_identifier = run_id or f"run-{uuid4()}"
-        if not leases.acquire(run_id=run_identifier, owner_id=owner_id):
+        if not leases.acquire(
+            run_id=run_identifier,
+            owner_id=owner_id,
+            ttl_seconds=max(120, self.settings.research_max_duration_seconds + 120),
+        ):
             raise RuntimeError("run is already leased by another worker")
         try:
             return self._run_once(
