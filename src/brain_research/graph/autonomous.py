@@ -47,6 +47,7 @@ from brain_research.graph.workflow import (
 from brain_research.persistence.runtime import (
     EmergencyStopError,
     QuotaExceededError,
+    RunPausedError,
 )
 
 ResearchProvider = Callable[[str], ResearchPacket]
@@ -305,6 +306,14 @@ def _browser_simulate(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+        except RunPausedError:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_PAUSED",
+            )
+            output["status"] = RunStatus.PAUSED.value
+            return output
         except BrowserAuthenticationRequiredError:
             output = _with_event(
                 current,
@@ -524,6 +533,14 @@ def _browser_submit(
                 reason="EMERGENCY_STOP",
             )
             output["status"] = RunStatus.BLOCKED.value
+            return output
+        except RunPausedError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_PAUSED",
+            )
+            output["status"] = RunStatus.PAUSED.value
             return output
         except BrowserAuthenticationRequiredError:
             output = _with_event(

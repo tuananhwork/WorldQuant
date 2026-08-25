@@ -13,6 +13,7 @@ from brain_research.config import Settings, load_settings
 from brain_research.persistence.models import RunRecord
 from brain_research.persistence.runtime import (
     EmergencyStop,
+    PauseControl,
     create_runtime_engine,
     initialize_database,
 )
@@ -45,7 +46,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with engine.connect() as connection:
                 connection.exec_driver_sql("SELECT 1")
             stop = EmergencyStop(runtime_settings.emergency_stop_path)
-            return {"status": "ready", "emergency_stop": stop.is_set()}
+            pause = PauseControl(runtime_settings.pause_path)
+            return {
+                "status": "ready",
+                "emergency_stop": stop.is_set(),
+                "paused": pause.is_set(),
+            }
         except Exception as exc:
             raise HTTPException(
                 status_code=503, detail="database is not ready"
@@ -83,6 +89,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stop = EmergencyStop(runtime_settings.emergency_stop_path)
         stop.clear()
         return {"active": False}
+
+    @app.post("/control/pause")
+    def set_pause() -> dict[str, bool]:
+        pause = PauseControl(runtime_settings.pause_path)
+        pause.set()
+        return {"paused": True}
+
+    @app.delete("/control/pause")
+    def clear_pause() -> dict[str, bool]:
+        pause = PauseControl(runtime_settings.pause_path)
+        pause.clear()
+        return {"paused": False}
 
     @app.post("/runs")
     def start_run(request: RunStartRequest) -> dict[str, Any]:

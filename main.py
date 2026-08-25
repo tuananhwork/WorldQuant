@@ -7,7 +7,7 @@ import json
 
 from brain_research.application.service import AutonomousRunService
 from brain_research.config import load_settings
-from brain_research.persistence.runtime import EmergencyStop
+from brain_research.persistence.runtime import EmergencyStop, PauseControl
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,6 +25,10 @@ def build_parser() -> argparse.ArgumentParser:
     stop.set_defaults(handler=_stop)
     clear = subparsers.add_parser("clear-emergency-stop")
     clear.set_defaults(handler=_clear_stop)
+    pause = subparsers.add_parser("pause")
+    pause.set_defaults(handler=_pause)
+    resume = subparsers.add_parser("resume")
+    resume.set_defaults(handler=_resume)
     return parser
 
 
@@ -89,6 +93,20 @@ def _clear_stop(_: argparse.Namespace) -> int:
     stop = EmergencyStop(load_settings().emergency_stop_path)
     stop.clear()
     print("emergency stop cleared")
+    return 0
+
+
+def _pause(_: argparse.Namespace) -> int:
+    pause = PauseControl(load_settings().pause_path)
+    pause.set()
+    print("research paused")
+    return 0
+
+
+def _resume(_: argparse.Namespace) -> int:
+    pause = PauseControl(load_settings().pause_path)
+    pause.clear()
+    print("research resumed")
     return 0
 
 

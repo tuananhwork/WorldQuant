@@ -32,6 +32,7 @@ from brain_research.persistence.postgres_checkpoint import postgres_checkpointer
 from brain_research.persistence.runtime import (
     DomainStateRepository,
     EmergencyStop,
+    PauseControl,
     QuotaGuard,
     RunLeaseManager,
     create_runtime_engine,
@@ -98,6 +99,7 @@ class AutonomousRunService:
             artifact_store=self.artifacts,
             quota_guard=quota,
             emergency_stop=self.stop,
+            pause_control=PauseControl(self.settings.pause_path),
         )
         selected_catalog = default_catalog()
         if self.settings.wqb_browser_automation_enabled:
@@ -162,6 +164,7 @@ class AutonomousRunService:
             )
             results.append(result)
             if result.status in {
+                RunStatus.PAUSED,
                 RunStatus.BLOCKED,
                 RunStatus.NEEDS_REVIEW,
                 RunStatus.UNKNOWN_EXTERNAL_RESULT,

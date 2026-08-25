@@ -29,6 +29,7 @@ from brain_research.domain.models import (
 )
 from brain_research.persistence.runtime import (
     EmergencyStop,
+    PauseControl,
     QuotaGuard,
 )
 
@@ -43,6 +44,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         artifact_store: FileArtifactStore | None = None,
         quota_guard: QuotaGuard | None = None,
         emergency_stop: EmergencyStop | None = None,
+        pause_control: PauseControl | None = None,
         executable: str = "browser-use",
     ) -> None:
         self.settings = settings
@@ -51,6 +53,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         self.emergency_stop = emergency_stop or EmergencyStop(
             settings.emergency_stop_path
         )
+        self.pause_control = pause_control or PauseControl(settings.pause_path)
         self.executable = executable
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
@@ -186,6 +189,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         if not self.settings.wqb_browser_automation_enabled:
             raise BrowserContractError("browser automation is disabled by policy")
         self.emergency_stop.assert_clear()
+        self.pause_control.assert_clear()
         if self.quota_guard is not None:
             self.quota_guard.reserve(counter_key=counter_key, limit=limit)
 

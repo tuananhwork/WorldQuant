@@ -60,6 +60,10 @@ Loop dài hạn chỉ chạy khi `RESEARCH_LOOP_ENABLED=true`; `--max-iterations
 bị chặn bởi `RESEARCH_MAX_ITERATIONS`, quota và các trạng thái terminal của
 graph. API local nhận cùng contract qua `POST /runs` với `{"loop": true}`.
 
+Dừng mềm/resume: `uv run python main.py pause` và `uv run python main.py resume`
+hoặc `POST/DELETE /control/pause`. Pause chỉ chặn external action mới; emergency
+stop vẫn là circuit breaker riêng.
+
 Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
 `tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của
 WorldQuant.

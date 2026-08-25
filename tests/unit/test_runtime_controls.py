@@ -12,9 +12,11 @@ from brain_research.persistence.models import Base
 from brain_research.persistence.runtime import (
     EmergencyStop,
     EmergencyStopError,
+    PauseControl,
     QuotaExceededError,
     QuotaGuard,
     RunLeaseManager,
+    RunPausedError,
 )
 
 
@@ -53,6 +55,16 @@ def test_emergency_stop_blocks_external_work(tmp_path):
         stop.assert_clear()
     stop.clear()
     stop.assert_clear()
+
+
+def test_pause_control_is_resumable(tmp_path):
+    pause = PauseControl(tmp_path / "pause")
+    pause.set()
+    assert pause.is_set()
+    with pytest.raises(RunPausedError):
+        pause.assert_clear()
+    pause.clear()
+    pause.assert_clear()
 
 
 def test_artifact_store_is_content_addressed_and_rejects_secret_fields(tmp_path):

@@ -59,6 +59,10 @@ class EmergencyStopError(Exception):
     """Raised before an external action while the local stop switch is set."""
 
 
+class RunPausedError(Exception):
+    """Raised before an external action while the local pause switch is set."""
+
+
 class EmergencyStop:
     """File-based bounded emergency stop shared by local CLI and worker."""
 
@@ -71,6 +75,28 @@ class EmergencyStop:
     def assert_clear(self) -> None:
         if self.is_set():
             raise EmergencyStopError(f"emergency stop is set: {self.path.name}")
+
+    def set(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.touch(exist_ok=True)
+
+    def clear(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+
+class PauseControl:
+    """File-based pause switch that blocks new external actions but is resumable."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def is_set(self) -> bool:
+        return self.path.exists()
+
+    def assert_clear(self) -> None:
+        if self.is_set():
+            raise RunPausedError(f"pause is set: {self.path.name}")
 
     def set(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
