@@ -64,6 +64,11 @@ def evaluate_simulation(
             if isinstance(value, (int, float)) and isfinite(value)
         }
         for set_name, values in (metric_sets or {}).items()
+        if isinstance(values, dict)
+        and any(
+            isinstance(value, (int, float)) and isfinite(value)
+            for value in values.values()
+        )
     }
     missing_sets = sorted(
         set(policy.require_metric_sets) - finite_metric_sets.keys()
@@ -106,6 +111,7 @@ def evaluate_simulation(
         lambda value, threshold: value <= threshold,
     )
     test_metrics = finite_metric_sets.get("test", {})
+    train_metrics = finite_metric_sets.get("train", {})
     if policy.min_test_sharpe is not None:
         value = test_metrics.get("sharpe")
         if value is None:
@@ -119,7 +125,9 @@ def evaluate_simulation(
         elif value < policy.min_test_fitness:
             reasons.append("THRESHOLD_FAILED:test.fitness")
     if policy.max_train_test_sharpe_gap is not None:
-        train_sharpe = finite_metrics.get("sharpe")
+        train_sharpe = train_metrics.get("sharpe")
+        if train_sharpe is None:
+            train_sharpe = finite_metrics.get("sharpe")
         test_sharpe = test_metrics.get("sharpe")
         if train_sharpe is None or test_sharpe is None:
             reasons.append("MISSING_METRIC:train_test.sharpe")

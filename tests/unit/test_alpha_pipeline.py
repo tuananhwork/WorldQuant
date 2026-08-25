@@ -121,6 +121,21 @@ def test_evaluation_applies_holdout_robustness_policy():
     assert "THRESHOLD_FAILED:train_test.sharpe_gap" in decision.rejection_reasons
 
 
+def test_evaluation_rejects_empty_required_metric_set():
+    decision = evaluate_simulation(
+        candidate_id="candidate",
+        metrics={"sharpe": 1.0, "fitness": 1.0},
+        metric_sets={"train": {"sharpe": 1.0}, "test": {}},
+        policy=EvaluationPolicy(
+            version="eval-missing-split",
+            require_metric_sets=["train", "test"],
+        ),
+    )
+
+    assert decision.passed is False
+    assert "MISSING_METRIC_SET:test" in decision.rejection_reasons
+
+
 def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     settings = Settings(llm_api_key="test-key")
     client = OpenAICompatibleClient(settings)
