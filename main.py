@@ -29,6 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     pause.set_defaults(handler=_pause)
     resume = subparsers.add_parser("resume")
     resume.set_defaults(handler=_resume)
+    report = subparsers.add_parser("report")
+    report.add_argument("--run-id", required=True)
+    report.set_defaults(handler=_report)
     return parser
 
 
@@ -107,6 +110,19 @@ def _resume(_: argparse.Namespace) -> int:
     pause = PauseControl(load_settings().pause_path)
     pause.clear()
     print("research resumed")
+    return 0
+
+
+def _report(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        report = service.report(args.run_id)
+        if report is None:
+            print(json.dumps({"error": "run not found", "run_id": args.run_id}))
+            return 1
+        print(json.dumps(report, sort_keys=True))
+    finally:
+        service.close()
     return 0
 
 

@@ -180,6 +180,11 @@ class AutonomousRunService:
     def close(self) -> None:
         self.engine.dispose()
 
+    def report(self, run_id: str) -> dict[str, object] | None:
+        """Return the durable run report without reading checkpoint internals."""
+
+        return self.repository.run_report(run_id)
+
     def _checkpoint_path(self) -> Path:
         path = Path(".local/checkpoints.sqlite")
         path.parent.mkdir(parents=True, exist_ok=True)

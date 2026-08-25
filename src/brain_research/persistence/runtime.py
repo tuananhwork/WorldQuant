@@ -32,6 +32,7 @@ from brain_research.persistence.models import (
     RunLeaseRecord,
     RunRecord,
     SimulationRecord,
+    SubmissionOperationRecord,
 )
 
 
@@ -354,6 +355,102 @@ class DomainStateRepository:
                         occurred_at=event.occurred_at,
                     )
                 )
+
+    def run_report(self, run_id: str) -> dict[str, object] | None:
+        """Build a secret-free durable report for one run."""
+
+        with Session(self.engine) as session:
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                return None
+            iterations = list(
+                session.execute(
+                    select(IterationRecord).where(IterationRecord.run_id == run_id)
+                ).scalars()
+            )
+            candidates = list(
+                session.execute(
+                    select(CandidateRecord).where(CandidateRecord.run_id == run_id)
+                ).scalars()
+            )
+            candidate_ids = [candidate.candidate_id for candidate in candidates]
+            simulations = (
+                list(
+                    session.execute(
+                        select(SimulationRecord).where(
+                            SimulationRecord.candidate_id.in_(candidate_ids)
+                        )
+                    ).scalars()
+                )
+                if candidate_ids
+                else []
+            )
+            evaluations = (
+                list(
+                    session.execute(
+                        select(EvaluationRecord).where(
+                            EvaluationRecord.candidate_id.in_(candidate_ids)
+                        )
+                    ).scalars()
+                )
+                if candidate_ids
+                else []
+            )
+            submissions = (
+                list(
+                    session.execute(
+                        select(SubmissionOperationRecord).where(
+                            SubmissionOperationRecord.candidate_id.in_(candidate_ids)
+                        )
+                    ).scalars()
+                )
+                if candidate_ids
+                else []
+            )
+            audit_count = session.execute(
+                select(AuditEventRecord.event_id).where(
+                    AuditEventRecord.run_id == run_id
+                )
+            ).all()
+
+        simulation_successes = sum(
+            simulation.status == "SUCCEEDED" for simulation in simulations
+        )
+        submission_successes = sum(
+            submission.status == "SUCCEEDED" for submission in submissions
+        )
+        duplicate_count = len(candidate_ids) - len(
+            {candidate.fingerprint for candidate in candidates}
+        )
+        return {
+            "run_id": run_id,
+            "status": run.status,
+            "policy_version": run.policy_version,
+            "created_at": run.created_at.isoformat(),
+            "updated_at": run.updated_at.isoformat(),
+            "iterations": len(iterations),
+            "candidates": len(candidates),
+            "duplicate_candidates": duplicate_count,
+            "simulations": {
+                "attempts": len(simulations),
+                "succeeded": simulation_successes,
+                "success_rate": (
+                    simulation_successes / len(simulations) if simulations else 0.0
+                ),
+            },
+            "evaluations": {
+                "total": len(evaluations),
+                "passed": sum(evaluation.passed for evaluation in evaluations),
+            },
+            "submissions": {
+                "attempts": len(submissions),
+                "succeeded": submission_successes,
+                "success_rate": (
+                    submission_successes / len(submissions) if submissions else 0.0
+                ),
+            },
+            "audit_events": len(audit_count),
+        }
 
 
 def _hash_payload(payload: dict[str, object]) -> str:

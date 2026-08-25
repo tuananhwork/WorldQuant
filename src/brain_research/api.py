@@ -12,6 +12,7 @@ from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings, load_settings
 from brain_research.persistence.models import RunRecord
 from brain_research.persistence.runtime import (
+    DomainStateRepository,
     EmergencyStop,
     PauseControl,
     create_runtime_engine,
@@ -75,6 +76,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "updated_at": row.updated_at.isoformat(),
                     "state": row.state_json,
                 }
+        finally:
+            engine.dispose()
+
+    @app.get("/runs/{run_id}/report")
+    def get_run_report(run_id: str) -> dict[str, object]:
+        engine = create_runtime_engine(runtime_settings)
+        try:
+            report = DomainStateRepository(engine).run_report(run_id)
+            if report is None:
+                raise HTTPException(status_code=404, detail="run not found")
+            return report
         finally:
             engine.dispose()
 

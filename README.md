@@ -64,6 +64,10 @@ Dừng mềm/resume: `uv run python main.py pause` và `uv run python main.py re
 hoặc `POST/DELETE /control/pause`. Pause chỉ chặn external action mới; emergency
 stop vẫn là circuit breaker riêng.
 
+Durable report: `uv run python main.py report --run-id <run-id>` hoặc
+`GET /runs/<run-id>/report` để xem counts/rates/evaluations/submissions/audit từ
+database projection.
+
 Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
 `tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của
 WorldQuant.
