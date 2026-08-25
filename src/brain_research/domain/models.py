@@ -92,14 +92,32 @@ class PolicySnapshot(StrictModel):
     )
 
 
+class ResearchClaim(StrictModel):
+    """A research claim that is traceable to retrieved source artifacts."""
+
+    claim_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=8_192)
+    source_ids: list[str] = Field(min_length=1)
+    as_of: datetime
+    leakage_checked: bool = False
+
+
 class ResearchPacket(StrictModel):
-    """Minimal research artifact contract consumed by alpha generation."""
+    """Citation-rich research artifact consumed by alpha generation."""
 
     packet_id: str = Field(min_length=1, max_length=128)
     source_manifest: list[str] = Field(min_length=1)
-    claims: list[str] = Field(min_length=1)
-    as_of: datetime
-    leakage_checked: bool
+    claims: list[ResearchClaim] = Field(min_length=1)
+    hypothesis: str = Field(min_length=1, max_length=8_192)
+    formula_patterns: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+    @field_validator("claims")
+    @classmethod
+    def all_claims_checked(cls, value: list[ResearchClaim]) -> list[ResearchClaim]:
+        if not all(claim.leakage_checked for claim in value):
+            raise ValueError("all research claims must pass leakage checking")
+        return value
 
 
 class AlphaCandidate(StrictModel):

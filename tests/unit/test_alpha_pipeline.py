@@ -1,0 +1,103 @@
+"""Unit tests for catalog validation, generation contracts, and evaluation."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
+from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
+from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
+from brain_research.config import Settings
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import ResearchClaim, ResearchPacket
+
+
+def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
+    compiler = ExpressionCompiler(default_catalog())
+
+    valid = compiler.validate("rank( ts_mean(close, 20) )")
+    invalid = compiler.validate("rank(secret_field)")
+
+    assert valid.valid
+    assert valid.referenced_fields == ["close"]
+    assert invalid.valid is False
+    assert "secret_field" in invalid.errors[0]
+
+
+def test_expression_fingerprint_is_stable():
+    compiler = ExpressionCompiler(default_catalog())
+    first = compiler.compile(candidate_id="one", expression="rank(close)")
+    second = compiler.compile(candidate_id="two", expression="rank(close)")
+
+    assert first.fingerprint == second.fingerprint
+    assert first.status == "STATIC_VALID"
+
+
+def test_evaluation_policy_reports_missing_and_failed_metrics():
+    decision = evaluate_simulation(
+        candidate_id="candidate",
+        metrics={"sharpe": 0.2, "turnover": 0.8},
+        policy=EvaluationPolicy(
+            version="eval-v1",
+            min_sharpe=1.0,
+            max_turnover=0.5,
+            require_metrics=["fitness"],
+        ),
+    )
+
+    assert decision.passed is False
+    assert decision.rejection_reasons == [
+        "MISSING_METRIC:fitness",
+        "THRESHOLD_FAILED:sharpe",
+        "THRESHOLD_FAILED:turnover",
+    ]
+
+
+def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+
+    def fake_complete_json(**_: object) -> GeneratedAlphaBatch:
+        return GeneratedAlphaBatch(
+            hypothesis="Price trend",
+            expressions=["rank(close)", "rank(close)", "rank(secret_field)"],
+        )
+
+    monkeypatch.setattr(client, "complete_json", fake_complete_json)
+    packet = ResearchPacket(
+        packet_id="packet",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="Price trend claim",
+                source_ids=["source"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Price trend",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    result = AlphaGenerator(client=client, catalog=default_catalog()).generate(packet)
+
+    assert len(result.candidates) == 1
+    assert result.rejected_expressions == ["rank(close)", "rank(secret_field)"]
+    client.close()
+
+
+def test_llm_json_parser_accepts_fenced_json():
+    assert _parse_json_content('```json\n{"ok": true}\n```') == {"ok": True}
+
+
+def test_settings_require_automation_and_submission_quota():
+    with pytest.raises(ValueError):
+        Settings(wqb_autonomous_submit_enabled=True)
+
+
+def test_httpx_is_available_for_live_compatible_client():
+    assert httpx.__version__

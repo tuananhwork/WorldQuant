@@ -1,0 +1,83 @@
+"""Validated runtime configuration with safe local defaults."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment and local ``.env``."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env",),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "worldquant-brain-research"
+    environment: str = "local"
+    database_url: str = "sqlite:///./.local/brain-research.db"
+    artifact_root: Path = Path(".local/artifacts")
+    llm_base_url: str = "http://127.0.0.1:8317/v1"
+    llm_model_name: str = "gpt-5.6-luna"
+    llm_api_key: SecretStr | None = None
+    llm_api_key_file: Path | None = None
+    llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    wqb_platform_url: str = "https://platform.worldquantbrain.com"
+    wqb_api_base_url: str = "https://api.worldquantbrain.com"
+    wqb_auth_mode: str = "browser_session"
+    wqb_cdp_url: str | None = None
+    wqb_browser_automation_enabled: bool = False
+    wqb_autonomous_submit_enabled: bool = False
+    wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
+    wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
+    research_loop_enabled: bool = False
+    research_max_iterations: int = Field(default=1, ge=1, le=10_000)
+    research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
+    emergency_stop_path: Path = Path(".local/emergency_stop")
+    source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
+    source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+
+    @field_validator("wqb_auth_mode")
+    @classmethod
+    def valid_auth_mode(cls, value: str) -> str:
+        allowed = {"browser_session", "profile", "credentials"}
+        if value not in allowed:
+            raise ValueError(f"wqb_auth_mode must be one of {sorted(allowed)}")
+        return value
+
+    @model_validator(mode="after")
+    def safe_submission_defaults(self) -> "Settings":
+        if (
+            self.wqb_autonomous_submit_enabled
+            and not self.wqb_browser_automation_enabled
+        ):
+            raise ValueError(
+                "autonomous submission requires wqb_browser_automation_enabled=true"
+            )
+        if self.wqb_autonomous_submit_enabled and self.wqb_daily_submission_limit == 0:
+            raise ValueError(
+                "autonomous submission requires a positive daily submission limit"
+            )
+        return self
+
+    def redacted(self) -> dict[str, Any]:
+        """Return a log-safe configuration snapshot."""
+
+        data = self.model_dump(mode="json")
+        if data.get("llm_api_key"):
+            data["llm_api_key"] = "<redacted>"
+        return data
+
+
+def load_settings() -> Settings:
+    """Load settings without printing or persisting credentials."""
+
+    return Settings()

@@ -1,0 +1,144 @@
+"""OpenAI-compatible structured-output client."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, TypeVar
+
+import httpx
+from pydantic import BaseModel, ValidationError
+
+from brain_research.config import Settings
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+class LLMContractError(Exception):
+    """Raised when the provider response violates the structured contract."""
+
+
+class OpenAICompatibleClient:
+    """Small provider-neutral client for the local ``cli-proxy-api``."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._client = httpx.Client(
+            base_url=settings.llm_base_url.rstrip("/"),
+            timeout=settings.llm_timeout_seconds,
+            headers=self._headers(),
+        )
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        api_key = self._resolve_api_key()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        return headers
+
+    def _resolve_api_key(self) -> str | None:
+        if self.settings.llm_api_key is not None:
+            return self.settings.llm_api_key.get_secret_value()
+        candidates = (
+            self.settings.llm_api_key_file,
+            Path.home() / ".config/cli-proxy-api/config.yaml",
+        )
+        for path in candidates:
+            if path is None or not path.is_file():
+                continue
+            key = _first_cli_proxy_api_key(path)
+            if key:
+                return key
+        return None
+
+    def models(self) -> list[str]:
+        response = self._client.get("/models")
+        response.raise_for_status()
+        payload = response.json()
+        return [str(item["id"]) for item in payload.get("data", [])]
+
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        response_model: type[ModelT],
+        temperature: float = 0.0,
+    ) -> ModelT:
+        schema = response_model.model_json_schema()
+        body = {
+            "model": self.settings.llm_model_name,
+            "temperature": temperature,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": response_model.__name__,
+                    "strict": True,
+                    "schema": schema,
+                },
+            },
+        }
+        response = self._client.post("/chat/completions", json=body)
+        response.raise_for_status()
+        payload = response.json()
+        try:
+            content = payload["choices"][0]["message"]["content"]
+            parsed = _parse_json_content(content)
+            return response_model.model_validate(parsed)
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            json.JSONDecodeError,
+            ValidationError,
+        ) as exc:
+            raise LLMContractError(
+                f"structured completion did not match {response_model.__name__}"
+            ) from exc
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> "OpenAICompatibleClient":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def _parse_json_content(content: Any) -> Any:
+    if isinstance(content, list):
+        content = "".join(
+            str(part.get("text", "")) for part in content if isinstance(part, dict)
+        )
+    if not isinstance(content, str):
+        return content
+    cleaned = content.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
+    return json.loads(fenced.group(1) if fenced else cleaned)
+
+
+def _first_cli_proxy_api_key(path: Path) -> str | None:
+    """Read only the API-key list from local cli-proxy config in memory."""
+
+    in_api_keys = False
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        stripped = line.strip()
+        if stripped == "api-keys:":
+            in_api_keys = True
+            continue
+        if in_api_keys and stripped.startswith("-"):
+            value = stripped[1:].strip().strip("'\"")
+            return value or None
+        if in_api_keys and stripped and not line.startswith((" ", "\t")):
+            in_api_keys = False
+    return None

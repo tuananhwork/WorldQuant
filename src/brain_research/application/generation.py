@@ -1,0 +1,94 @@
+"""Structured hypothesis and expression generation behind typed boundaries."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from pydantic import Field
+
+from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.models import AlphaCandidate, ResearchPacket, StrictModel
+
+
+class GeneratedAlphaBatch(StrictModel):
+    """The only LLM shape accepted by the alpha generation node."""
+
+    hypothesis: str = Field(min_length=1, max_length=8_192)
+    expressions: list[str] = Field(min_length=1, max_length=32)
+    rationale: list[str] = Field(default_factory=list, max_length=32)
+
+
+class GenerationResult(StrictModel):
+    """Compiled candidates plus model/prompt lineage."""
+
+    prompt_version: str
+    model_name: str
+    generated_at: datetime
+    candidates: list[AlphaCandidate] = Field(default_factory=list)
+    rejected_expressions: list[str] = Field(default_factory=list)
+
+
+class AlphaGenerator:
+    """Ask the LLM for ideas, then make the local compiler the source of truth."""
+
+    def __init__(
+        self,
+        *,
+        client: OpenAICompatibleClient,
+        catalog: BrainCatalog,
+        prompt_version: str = "alpha-generation-v1",
+        max_candidates: int = 8,
+    ) -> None:
+        self.client = client
+        self.compiler = ExpressionCompiler(catalog)
+        self.prompt_version = prompt_version
+        self.max_candidates = max(1, min(max_candidates, 32))
+
+    def generate(self, packet: ResearchPacket) -> GenerationResult:
+        context = "\n".join(
+            f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
+            for claim in packet.claims
+        )
+        response = self.client.complete_json(
+            system=(
+                "You generate WorldQuant BRAIN FASTEXPR candidates. "
+                "Return only the requested JSON schema. Use only catalog-resolved "
+                "fields/operators supplied by the user. Never invent citations, "
+                "future information, credentials, browser state, or submit actions."
+            ),
+            user=(
+                f"Prompt version: {self.prompt_version}\n"
+                f"Research hypothesis: {packet.hypothesis}\n"
+                f"Cited claims:\n{context}\n"
+                "Produce a concise hypothesis and up to the requested number of "
+                "distinct expressions."
+            ),
+            response_model=GeneratedAlphaBatch,
+            temperature=0.2,
+        )
+        candidates: list[AlphaCandidate] = []
+        rejected: list[str] = []
+        seen: set[str] = set()
+        for index, expression in enumerate(response.expressions[: self.max_candidates]):
+            validation = self.compiler.validate(expression)
+            if not validation.valid:
+                rejected.append(expression)
+                continue
+            candidate = self.compiler.compile(
+                candidate_id=f"candidate-{index + 1}",
+                expression=validation.normalized_expression,
+                lineage=[packet.packet_id, self.prompt_version],
+            )
+            if candidate.fingerprint in seen:
+                rejected.append(expression)
+                continue
+            seen.add(candidate.fingerprint)
+            candidates.append(candidate)
+        return GenerationResult(
+            prompt_version=self.prompt_version,
+            model_name=self.client.settings.llm_model_name,
+            generated_at=datetime.now(timezone.utc),
+            candidates=candidates,
+            rejected_expressions=rejected,
+        )

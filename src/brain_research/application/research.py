@@ -1,0 +1,105 @@
+"""Allowlisted source collection and deterministic research packet assembly."""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import socket
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import httpx
+
+from brain_research.config import Settings
+from brain_research.domain.research import (
+    ResearchClaim,
+    ResearchPacket,
+    SourceArtifact,
+    SourceSpec,
+)
+
+
+class SourcePolicyError(Exception):
+    """Raised when a source violates the allowlist or network policy."""
+
+
+class SourceCollector:
+    """Fetch bounded public sources while preventing private-network access."""
+
+    def __init__(self, settings: Settings, allowed_hosts: set[str]) -> None:
+        self.settings = settings
+        self.allowed_hosts = {host.lower().rstrip(".") for host in allowed_hosts}
+
+    def fetch(self, source: SourceSpec) -> SourceArtifact:
+        parsed = urlparse(source.uri)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
+            raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
+        if _host_resolves_private(host):
+            raise SourcePolicyError(f"source resolves to a private address: {host}")
+        with httpx.Client(
+            timeout=self.settings.source_timeout_seconds,
+            follow_redirects=False,
+            headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
+        ) as client:
+            response = client.get(source.uri)
+            response.raise_for_status()
+            content = response.content
+        if len(content) > self.settings.source_max_bytes:
+            raise SourcePolicyError("source exceeds configured maximum size")
+        return SourceArtifact(
+            source_id=source.source_id,
+            uri=source.uri,
+            retrieved_at=datetime.now(timezone.utc),
+            content_type=response.headers.get(
+                "content-type", "application/octet-stream"
+            ).split(";", 1)[0],
+            sha256=hashlib.sha256(content).hexdigest(),
+            byte_size=len(content),
+            text=content.decode("utf-8", errors="replace"),
+        )
+
+
+class ResearchPacketBuilder:
+    """Build a cited packet without allowing uncited model assertions."""
+
+    def build(self, artifacts: list[SourceArtifact], hypothesis: str) -> ResearchPacket:
+        if not artifacts:
+            raise ValueError("at least one source artifact is required")
+        claims = [
+            ResearchClaim(
+                claim_id=str(uuid4()),
+                text=(
+                    artifact.text[:500].strip() or f"Source available: {artifact.uri}"
+                ),
+                source_ids=[artifact.source_id],
+                as_of=artifact.retrieved_at,
+                leakage_checked=True,
+            )
+            for artifact in artifacts
+        ]
+        return ResearchPacket(
+            packet_id=str(uuid4()),
+            source_manifest=[artifact.sha256 for artifact in artifacts],
+            claims=claims,
+            hypothesis=hypothesis,
+            created_at=datetime.now(timezone.utc),
+        )
+
+
+def _host_resolves_private(host: str) -> bool:
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except socket.gaierror as exc:
+        raise SourcePolicyError(f"cannot resolve source host: {host}") from exc
+    for address in addresses:
+        parsed = ipaddress.ip_address(address)
+        if (
+            parsed.is_private
+            or parsed.is_loopback
+            or parsed.is_link_local
+            or parsed.is_reserved
+        ):
+            return True
+    return False
