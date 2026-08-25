@@ -69,6 +69,14 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
                         "simulation operation key belongs to another candidate"
                     )
                 if existing.status.value == "SUCCEEDED":
+                    if existing.alpha_id and not {
+                        "train",
+                        "test",
+                    }.issubset(existing.metric_sets):
+                        reconciled = self._reconcile_existing_simulation(existing)
+                        if reconciled is not None:
+                            self.simulation_store.complete_simulation(reconciled)
+                            return reconciled
                     return existing
                 return existing.model_copy(
                     update={
@@ -152,6 +160,46 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         if self.simulation_store is not None and reservation_created:
             self.simulation_store.complete_simulation(simulation)
         return simulation
+
+    def _reconcile_existing_simulation(
+        self, existing: SimulationResult
+    ) -> SimulationResult | None:
+        """Enrich a known alpha with authoritative holdout metrics via GET only."""
+
+        try:
+            result = self._run_script(
+                operation_key=f"{existing.operation_key}:reconcile",
+                script=_reconciliation_script(
+                    existing.alpha_id or "", self.settings.wqb_api_base_url
+                ),
+            )
+        except (BrowserContractError, BrowserOperationTimeoutError):
+            return None
+        if result.get("kind") != "alpha_reconciled":
+            return None
+        metric_sets = _metric_sets(result.get("metric_sets"))
+        if not metric_sets:
+            return None
+        evidence = self._evidence(
+            {
+                "operation": "reconcile_simulation",
+                "request_key": existing.operation_key,
+                "alpha_id": existing.alpha_id,
+                "metric_sets": metric_sets,
+                "metrics_source": "worldquant_api",
+            }
+        )
+        return existing.model_copy(
+            update={
+                "metrics": _finite_metrics(result.get("metrics")),
+                "metric_sets": metric_sets,
+                "metrics_source": "worldquant_api",
+                "quality_grade": _optional_text(result.get("quality_grade")),
+                "checks": _safe_checks(result.get("checks")),
+                "evidence_refs": [*existing.evidence_refs, *evidence],
+                "observed_at": datetime.now(timezone.utc),
+            }
+        )
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         if not request.alpha_id:
@@ -445,6 +493,7 @@ try:
                                 "simulation_id":simulation_id,
                                 "alpha_id":alpha_id,
                                 "metrics":authoritative['metrics'],
+                                "metric_sets":authoritative['metric_sets'],
                                 "metrics_source":"worldquant_api",
                                 "quality_grade":authoritative['quality_grade'],
                                 "checks":authoritative['checks']}})
@@ -460,6 +509,89 @@ try:
                 result({{"kind":"timeout"}})
 except Exception as exc:
     result({{"kind":"error","reason":type(exc).__name__}})
+"""
+
+
+def _reconciliation_script(
+    alpha_id: str,
+    api_base_url: str = "https://api.worldquantbrain.com",
+) -> str:
+    """Build a read-only browser script for an already-created alpha."""
+
+    return f"""
+import json, urllib.request
+
+def result(payload):
+    print('WQB_RESULT:' + json.dumps(payload, separators=(',', ':')))
+
+def api_get(path):
+    cookies = cdp('Network.getAllCookies').get('cookies', [])
+    cookie_jar = '; '.join(
+        f"{{item['name']}}={{item['value']}}"
+        for item in cookies
+        if item.get('domain', '').endswith('worldquantbrain.com')
+    )
+    request = urllib.request.Request(
+        {json.dumps(api_base_url.rstrip('/'))} + path,
+        headers={{
+            'Cookie': cookie_jar,
+            'Accept': 'application/json',
+            'User-Agent': 'WorldQuantBrainResearch/0.1',
+        }},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+def records_from(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ('results', 'alphas', 'data', 'items'):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+    return []
+
+def numeric_metrics(block):
+    if not isinstance(block, dict):
+        return {{}}
+    return {{
+        name: float(value)
+        for name, value in block.items()
+        if name in ('sharpe', 'fitness', 'turnover', 'drawdown', 'margin',
+                    'returns', 'selfCorrelation')
+        and isinstance(value, (int, float))
+        and not isinstance(value, bool)
+    }}
+
+try:
+    payload = api_get('/users/self/alphas?limit=50&offset=0')
+    for item in records_from(payload):
+        if not isinstance(item, dict):
+            continue
+        item_id = item.get('id') or item.get('alpha_id') or item.get('alphaId')
+        if item_id != {json.dumps(alpha_id)}:
+            continue
+        metric_sets = {{
+            name: numeric_metrics(item.get(name))
+            for name in ('train', 'is', 'test', 'os')
+            if numeric_metrics(item.get(name))
+        }}
+        metrics = metric_sets.get('train') or metric_sets.get('is') or {{}}
+        grade = item.get('grade') or item.get('quality')
+        result({{
+            'kind': 'alpha_reconciled',
+            'alpha_id': item_id,
+            'metrics': metrics,
+            'metric_sets': metric_sets,
+            'quality_grade': grade if isinstance(grade, str) else None,
+            'checks': [],
+        }})
+        break
+    else:
+        result({{'kind': 'not_found'}})
+except Exception as exc:
+    result({{'kind': 'error', 'reason': type(exc).__name__}})
 """
 
 

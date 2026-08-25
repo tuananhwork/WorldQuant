@@ -11,6 +11,7 @@ from brain_research.adapters.browser_use import (
     _catalog_script,
     _metric_sets,
     _operator_specs,
+    _reconciliation_script,
     _simulation_script,
     _submission_script,
 )
@@ -32,6 +33,7 @@ def test_browser_scripts_are_python_syntax():
 
     for script in (
         _simulation_script("https://platform.worldquantbrain.com", "rank(close)"),
+        _reconciliation_script("alpha-1", "https://api.worldquantbrain.com"),
         _submission_script("https://platform.worldquantbrain.com", "alpha-1"),
         _catalog_script("https://api.worldquantbrain.com"),
     ):
@@ -187,6 +189,67 @@ def test_browser_adapter_keeps_timeout_unknown(tmp_path: Path, monkeypatch):
                 settings={"region": "USA"},
             )
         )
+
+
+def test_browser_adapter_enriches_existing_result_without_new_simulation(
+    tmp_path: Path, monkeypatch
+):
+    from brain_research.domain.models import (
+        ExecutionMode,
+        ExternalOperationStatus,
+        SimulationResult,
+    )
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'reconcile-store.db'}",
+        wqb_browser_automation_enabled=True,
+        wqb_daily_simulation_limit=1,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    engine = create_runtime_engine(settings)
+    initialize_database(engine)
+    store = DomainStateRepository(engine)
+    request = SimulationRequest(
+        operation_key="run:iteration:simulation",
+        candidate_id="candidate",
+        expression="rank(close)",
+        settings={"region": "USA"},
+    )
+    store.complete_simulation(
+        SimulationResult(
+            operation_key=request.operation_key,
+            candidate_id=request.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            alpha_id="alpha-1",
+            settings=request.settings,
+            metrics={"sharpe": 1.0},
+        )
+    )
+    adapter = BrowserUseSubprocessAdapter(settings, simulation_store=store)
+    calls = []
+    monkeypatch.setattr(
+        adapter,
+        "_run_script",
+        lambda **kwargs: calls.append(kwargs) or {
+            "kind": "alpha_reconciled",
+            "alpha_id": "alpha-1",
+            "metrics": {"sharpe": 1.0, "fitness": 0.9},
+            "metric_sets": {
+                "train": {"sharpe": 1.0, "fitness": 0.9},
+                "test": {"sharpe": 0.7, "fitness": 0.6},
+            },
+            "quality_grade": "SUPERIOR",
+            "checks": [],
+        },
+    )
+
+    result = adapter.simulate(request)
+
+    assert result.metric_sets["test"]["sharpe"] == 0.7
+    assert result.metrics_source == "worldquant_api"
+    assert len(calls) == 1
+    engine.dispose()
 
 
 def test_browser_adapter_surfaces_authentication_gate(tmp_path: Path, monkeypatch):
