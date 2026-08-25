@@ -44,6 +44,7 @@ from brain_research.graph.workflow import (
     _reconcile,
     _run_budget_expired,
     _simulation_operation_key,
+    _simulation_request_hash,
     _submission_operation_key,
     _with_event,
 )
@@ -389,7 +390,7 @@ def _browser_simulate(
             operation_key=result.operation_key,
             operation_type="SIMULATE",
             status=result.status,
-            request_hash="simulation-request-hash",
+            request_hash=_simulation_request_hash(request),
             external_id=result.external_id,
             evidence_refs=result.evidence_refs,
             completed_at=result.observed_at,

@@ -54,6 +54,15 @@ def _submission_operation_key(
     return f"submit:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
+def _simulation_request_hash(request: SimulationRequest) -> str:
+    """Hash the exact expression/settings intent without storing secrets."""
+
+    payload = json.dumps(
+        request.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _run_budget_expired(state: GraphStateModel) -> bool:
     """Return whether the immutable run duration budget has elapsed."""
 
@@ -187,7 +196,7 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             operation_key=result.operation_key,
             operation_type="SIMULATE",
             status=result.status,
-            request_hash="fixture-request-hash",
+            request_hash=_simulation_request_hash(request),
             external_id=result.external_id,
             evidence_refs=result.evidence_refs,
             completed_at=result.observed_at,

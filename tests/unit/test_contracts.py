@@ -5,8 +5,16 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from brain_research.domain.models import PolicySnapshot, RunLimits, SubmissionRequest
-from brain_research.graph.workflow import _submission_operation_key
+from brain_research.domain.models import (
+    PolicySnapshot,
+    RunLimits,
+    SimulationRequest,
+    SubmissionRequest,
+)
+from brain_research.graph.workflow import (
+    _simulation_request_hash,
+    _submission_operation_key,
+)
 
 
 def test_limits_reject_unbounded_submission_budget():
@@ -37,3 +45,15 @@ def test_submission_operation_key_is_bounded_for_long_ids():
 
     assert len(key) <= 256
     assert key.startswith("submit:")
+
+
+def test_simulation_request_hash_is_stable_for_typed_intent():
+    request = SimulationRequest(
+        operation_key="run:simulation",
+        candidate_id="candidate",
+        expression="rank(close)",
+        settings={"region": "USA"},
+    )
+
+    assert _simulation_request_hash(request) == _simulation_request_hash(request)
+    assert len(_simulation_request_hash(request)) == 64
