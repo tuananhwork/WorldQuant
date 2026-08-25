@@ -40,9 +40,10 @@ def test_expression_compiler_accepts_official_group_rank_shape():
 def test_expression_fingerprint_is_stable():
     compiler = ExpressionCompiler(default_catalog())
     first = compiler.compile(candidate_id="one", expression="rank(close)")
-    second = compiler.compile(candidate_id="two", expression="rank(close)")
+    second = compiler.compile(candidate_id="two", expression="rank( close )")
 
     assert first.fingerprint == second.fingerprint
+    assert second.expression == "rank(close)"
     assert first.status == "STATIC_VALID"
 
 
@@ -200,7 +201,7 @@ def test_cited_formula_pattern_is_prioritized_before_llm_variants(monkeypatch):
 
     result = AlphaGenerator(client=client, catalog=default_catalog()).generate(packet)
 
-    assert result.candidates[0].expression == "-group_rank(close-open, subindustry)"
+    assert result.candidates[0].expression == "-group_rank(close-open,subindustry)"
     client.close()
 
 

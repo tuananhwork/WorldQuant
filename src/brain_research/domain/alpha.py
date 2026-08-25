@@ -76,6 +76,7 @@ class ExpressionCompiler:
 
     def validate(self, expression: str) -> ExpressionValidation:
         normalized = " ".join(expression.strip().split())
+        canonical = normalized
         errors: list[str] = []
         fields: list[str] = []
         operators: list[str] = []
@@ -83,20 +84,19 @@ class ExpressionCompiler:
             tokens = self._tokenize(normalized)
             position = 0
 
-            def parse_primary() -> None:
+            def parse_primary() -> str:
                 nonlocal position
                 if position >= len(tokens):
                     raise ValueError("expected expression value")
                 token = tokens[position]
                 position += 1
                 if token.value in {"+", "-"}:
-                    parse_primary()
-                    return
+                    return token.value + parse_primary()
                 if token.kind == "number":
                     value = float(token.value)
                     if not 0 <= value <= 100_000:
                         raise ValueError("numeric literal is outside the safe bound")
-                    return
+                    return format(value, ".15g")
                 if token.kind != "name":
                     raise ValueError(f"unexpected token {token.value!r}")
                 if position < len(tokens) and tokens[position].value == "(":
@@ -106,11 +106,12 @@ class ExpressionCompiler:
                         raise ValueError(f"operator is not in catalog: {token.value}")
                     operators.append(token.value)
                     count = 0
+                    arguments: list[str] = []
                     if position < len(tokens) and tokens[position].value == ")":
                         position += 1
                     else:
                         while True:
-                            parse_value()
+                            arguments.append(parse_value())
                             count += 1
                             if position >= len(tokens):
                                 raise ValueError("unclosed operator call")
@@ -128,24 +129,28 @@ class ExpressionCompiler:
                             f"{operator.min_args}..{operator.max_args} args, "
                             f"got {count}"
                         )
-                    return
+                    return f"{token.value}({','.join(arguments)})"
                 if token.value not in self.catalog.field_names:
                     raise ValueError(f"field is not in catalog: {token.value}")
                 fields.append(token.value)
+                return token.value
 
-            def parse_value() -> None:
+            def parse_value() -> str:
                 nonlocal position
-                parse_primary()
+                parts = [parse_primary()]
                 while position < len(tokens) and tokens[position].value in {
                     "+",
                     "-",
                     "*",
                     "/",
                 }:
+                    operator = tokens[position].value
                     position += 1
-                    parse_primary()
+                    parts.append(operator)
+                    parts.append(parse_primary())
+                return "".join(parts)
 
-            parse_value()
+            canonical = parse_value()
             if position != len(tokens):
                 raise ValueError(f"unexpected token {tokens[position].value!r}")
             if not fields and not operators:
@@ -156,7 +161,7 @@ class ExpressionCompiler:
             errors.append(str(exc))
         return ExpressionValidation(
             valid=not errors,
-            normalized_expression=normalized,
+            normalized_expression=canonical if not errors else normalized,
             errors=errors,
             referenced_fields=sorted(set(fields)),
             referenced_operators=sorted(set(operators)),
