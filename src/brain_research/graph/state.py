@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, TypedDict
 
 from pydantic import Field
@@ -22,6 +23,7 @@ from brain_research.domain.models import (
     StrictModel,
     SubmissionRecord,
     SubmissionRequest,
+    utc_now,
 )
 
 
@@ -30,6 +32,7 @@ class GraphState(TypedDict, total=False):
 
     run_id: str
     iteration_id: str
+    started_at: str
     candidate_id: str
     policy: dict[str, Any]
     policy_version: str
@@ -62,6 +65,7 @@ class GraphStateModel(StrictModel):
 
     run_id: str = Field(min_length=1, max_length=128)
     iteration_id: str = Field(default="iteration-1", min_length=1, max_length=128)
+    started_at: datetime = Field(default_factory=utc_now)
     candidate_id: str = Field(default="candidate-fixture", min_length=1, max_length=128)
     policy: PolicySnapshot = Field(
         default_factory=lambda: PolicySnapshot(version="policy-fixture")
@@ -120,12 +124,14 @@ def initial_state(
     candidate: AlphaCandidate | None = None,
     simulation_settings: dict[str, str] | None = None,
     workflow_mode: str = "fixture",
+    started_at: datetime | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
     state = GraphStateModel(
         run_id=run_id,
         iteration_id=iteration_id,
+        started_at=started_at or utc_now(),
         policy=policy or PolicySnapshot(version="policy-fixture"),
         candidate=candidate
         or AlphaCandidate(

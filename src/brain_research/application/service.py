@@ -59,6 +59,8 @@ class AutonomousRunService:
         source_uris: list[str] | None = None,
         run_id: str | None = None,
         iteration_id: str = "iteration-1",
+        simulation_settings: dict[str, str] | None = None,
+        started_at: datetime | None = None,
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
@@ -70,6 +72,8 @@ class AutonomousRunService:
                 source_uris=source_uris,
                 run_id=run_identifier,
                 iteration_id=iteration_id,
+                simulation_settings=simulation_settings,
+                started_at=started_at,
             )
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
@@ -80,6 +84,8 @@ class AutonomousRunService:
         source_uris: list[str] | None,
         run_id: str,
         iteration_id: str,
+        simulation_settings: dict[str, str] | None,
+        started_at: datetime | None,
     ) -> GraphStateModel:
         packet = self._build_research_packet(source_uris or _default_sources())
         policy = PolicySnapshot(
@@ -88,7 +94,9 @@ class AutonomousRunService:
             browser_automation_enabled=self.settings.wqb_browser_automation_enabled,
             limits=RunLimits(
                 max_iterations=self.settings.research_max_iterations,
+                max_duration_seconds=self.settings.research_max_duration_seconds,
                 max_llm_cost=self.settings.research_max_cost,
+                max_llm_tokens=self.settings.research_max_tokens,
                 max_simulations=self.settings.wqb_daily_simulation_limit,
                 max_submissions=self.settings.wqb_daily_submission_limit,
                 concurrency=1,
@@ -141,7 +149,12 @@ class AutonomousRunService:
                     iteration_id=iteration_id,
                     policy=policy,
                     workflow_mode="autonomous",
-                    simulation_settings=dict(DEFAULT_SIMULATION_SETTINGS),
+                    started_at=started_at or datetime.now(timezone.utc),
+                    simulation_settings=(
+                        dict(simulation_settings)
+                        if simulation_settings is not None
+                        else dict(self.settings.wqb_simulation_matrix[0])
+                    ),
                 )
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 result = graph.invoke(
@@ -164,12 +177,17 @@ class AutonomousRunService:
         requested = max_iterations or self.settings.research_max_iterations
         iteration_limit = max(1, min(requested, self.settings.research_max_iterations))
         run_identifier = run_id or f"run-{uuid4()}"
+        run_started_at = datetime.now(timezone.utc)
         results: list[GraphStateModel] = []
         for index in range(1, iteration_limit + 1):
             result = self.run_once(
                 source_uris=source_uris,
                 run_id=run_identifier,
                 iteration_id=f"iteration-{index}",
+                simulation_settings=self.settings.wqb_simulation_matrix[
+                    (index - 1) % len(self.settings.wqb_simulation_matrix)
+                ],
+                started_at=run_started_at,
             )
             results.append(result)
             if result.status in {

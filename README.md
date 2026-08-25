@@ -61,6 +61,8 @@ login wall hoặc trạng thái không rõ, adapter dừng và giữ trạng th�
 Loop dài hạn chỉ chạy khi `RESEARCH_LOOP_ENABLED=true`; `--max-iterations` vẫn
 bị chặn bởi `RESEARCH_MAX_ITERATIONS`, quota và các trạng thái terminal của
 graph. API local nhận cùng contract qua `POST /runs` với `{"loop": true}`.
+Mỗi iteration lấy một profile tuần tự từ `WQB_SIMULATION_MATRIX`; matrix được
+giới hạn tối đa 64 profile và token budget mỗi run nằm trong `RESEARCH_MAX_TOKENS`.
 
 Dừng mềm/resume: `uv run python main.py pause` và `uv run python main.py resume`
 hoặc `POST/DELETE /control/pause`. Pause chỉ chặn external action mới; emergency

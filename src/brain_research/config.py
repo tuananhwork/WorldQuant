@@ -38,9 +38,21 @@ class Settings(BaseSettings):
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
+    wqb_simulation_matrix: list[dict[str, str]] = Field(
+        default_factory=lambda: [
+            {
+                "region": "USA",
+                "universe": "TOP3000",
+                "delay": "1",
+                "instrumentType": "EQUITY",
+            }
+        ]
+    )
     research_loop_enabled: bool = False
     research_max_iterations: int = Field(default=1, ge=1, le=10_000)
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
+    research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
+    research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
     evaluation_min_sharpe: float | None = 0.0
     evaluation_min_fitness: float | None = 0.0
     evaluation_max_train_test_sharpe_gap: float | None = Field(
@@ -58,6 +70,27 @@ class Settings(BaseSettings):
         if value not in allowed:
             raise ValueError(f"wqb_auth_mode must be one of {sorted(allowed)}")
         return value
+
+    @field_validator("wqb_simulation_matrix")
+    @classmethod
+    def valid_simulation_matrix(
+        cls, value: list[dict[str, str]]
+    ) -> list[dict[str, str]]:
+        required = {"region", "universe", "delay", "instrumentType"}
+        if not value or len(value) > 64:
+            raise ValueError("wqb_simulation_matrix must contain 1..64 profiles")
+        normalized: list[dict[str, str]] = []
+        for profile in value:
+            if not required.issubset(profile) or any(
+                not isinstance(item, str) or not item.strip()
+                for item in profile.values()
+            ):
+                raise ValueError(
+                    "each simulation matrix profile needs non-empty region, "
+                    "universe, delay and instrumentType"
+                )
+            normalized.append(dict(profile))
+        return normalized
 
     @model_validator(mode="after")
     def safe_submission_defaults(self) -> "Settings":

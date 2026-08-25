@@ -81,7 +81,9 @@ class RunLimits(StrictModel):
     """Server-side bounds for one graph run."""
 
     max_iterations: int = Field(default=1, ge=1, le=10_000)
+    max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
     max_llm_cost: float = Field(default=0.0, ge=0.0)
+    max_llm_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
     max_simulations: int = Field(default=1, ge=0, le=100_000)
     max_submissions: int = Field(default=0, ge=0, le=10_000)
     concurrency: int = Field(default=1, ge=1, le=100)

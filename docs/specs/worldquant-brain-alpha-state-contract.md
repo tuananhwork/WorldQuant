@@ -13,6 +13,8 @@
 
 - State phải JSON-serializable và được validate tại biên node bằng Pydantic.
 - `run_id`, `iteration_id`, `candidate_id`, `policy_version` và `current_node` luôn truy được trong state.
+- `started_at` giữ mốc thời gian của toàn run; các external node phải kiểm tra
+  `max_duration_seconds` trước khi hành động.
 - `SIMULATED`, `REAL` và `UNKNOWN_EXTERNAL_RESULT` là các execution mode khác nhau.
 - Timeout sau khi đã gọi browser tạo `UNKNOWN_EXTERNAL_RESULT`; không được đổi thành `FAILED` để retry tự động.
 - Mọi node/external operation ghi một audit event; event không chứa credential, cookie, token hoặc password.
@@ -23,6 +25,7 @@
 |---|---|---|
 | `run_id` | `str` | Định danh run bền vững |
 | `iteration_id` | `str` | Định danh vòng lặp |
+| `started_at` | `datetime` | Mốc bắt đầu run dùng cho duration budget |
 | `candidate_id` | `str` | Candidate hiện tại |
 | `policy` | `PolicySnapshot` | Policy immutable của run |
 | `policy_version` | `str` | Hash/version policy |
@@ -58,3 +61,5 @@ browser_submit(UNKNOWN) -> NEEDS_REVIEW -> END
 2. Không có `submission_request` nếu policy submit tắt hoặc evidence thiếu.
 3. Không có browser retry tự động sau `UNKNOWN_EXTERNAL_RESULT`.
 4. `SubmissionRequest.operation_key` là khóa idempotency duy nhất của external write.
+5. `budget_usage` ghi token/cost provider nếu provider trả về; vượt token/cost/duration
+   sẽ tạo `BUDGET_EXCEEDED` và không gọi browser.

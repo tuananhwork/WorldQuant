@@ -153,7 +153,7 @@ ngày công bố rõ ràng làm evidence chính.
 
 **Acceptance:** kill worker rồi restart tiếp đúng node/checkpoint; pause ngăn
 external action mới; retry không lặp operation đã có idempotency record; vượt
-budget hoặc repeated error sẽ stop/circuit-break.
+token/cost/duration budget hoặc repeated error sẽ stop/circuit-break.
 
 **Ngoài phạm vi:** cho graph tự sửa policy hoặc chạy không giới hạn.
 
@@ -165,7 +165,8 @@ simulation quota.
 **Việc làm:**
 
 - Sinh hypothesis/expression từ research packet bằng structured output.
-- Catalog field/operator/settings theo account snapshot.
+- Catalog field/operator/settings theo account snapshot; simulation matrix lấy
+  profile tuần tự từ cấu hình bounded, tối đa 64 profile.
 - Parser/AST canonicalization, allowlist, type/arity/range/complexity checks.
 - Fingerprint expression, phát hiện equivalent/near-duplicate và quản lý mutation
   lineage.

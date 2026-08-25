@@ -31,3 +31,5 @@ def test_api_returns_not_found_for_unknown_run(tmp_path):
     client = TestClient(create_app(settings))
 
     assert client.get("/runs/missing").status_code == 404
+    assert client.get("/runs").json() == {"runs": []}
+    assert client.get("/runs/missing/queue").status_code == 404

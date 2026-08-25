@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import timedelta
 from typing import Any, Callable, Literal, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -51,6 +52,13 @@ def _submission_operation_key(
     if len(raw) <= 256:
         return raw
     return f"submit:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+
+def _run_budget_expired(state: GraphStateModel) -> bool:
+    """Return whether the immutable run duration budget has elapsed."""
+
+    limit = state.policy.limits.max_duration_seconds
+    return utc_now() > state.started_at + timedelta(seconds=limit)
 
 
 def _event(
@@ -124,6 +132,16 @@ def _load_policy(state: GraphState) -> GraphState:
 def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = [*current.errors, "run duration budget exceeded"]
+            return output
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
                 current.run_id,
@@ -293,6 +311,15 @@ def _browser_submit(
         current = GraphStateModel.from_state(state)
         if current.submission_request is None:
             output = _with_event(current, "browser_submit", "SUBMISSION_SKIPPED")
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "browser_submit",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
             output["status"] = RunStatus.BLOCKED.value
             return output
         submission_result = service.submit(current.submission_request)

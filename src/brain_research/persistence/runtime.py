@@ -598,6 +598,73 @@ class DomainStateRepository:
             "audit_events": len(audit_count),
         }
 
+    def list_runs(self, *, limit: int = 50) -> list[dict[str, object]]:
+        """Return a bounded, secret-free run index for local operations."""
+
+        bounded_limit = max(1, min(limit, 200))
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(RunRecord)
+                .order_by(RunRecord.updated_at.desc())
+                .limit(bounded_limit)
+            ).scalars()
+            return [
+                {
+                    "run_id": row.run_id,
+                    "status": row.status,
+                    "policy_version": row.policy_version,
+                    "created_at": row.created_at.isoformat(),
+                    "updated_at": row.updated_at.isoformat(),
+                }
+                for row in rows
+            ]
+
+    def run_queue(self, run_id: str) -> list[dict[str, object]] | None:
+        """Return candidate queue/projection state for a local operator."""
+
+        with Session(self.engine) as session:
+            if session.get(RunRecord, run_id) is None:
+                return None
+            candidates = session.execute(
+                select(CandidateRecord)
+                .where(CandidateRecord.run_id == run_id)
+                .order_by(CandidateRecord.created_at)
+            ).scalars()
+            result: list[dict[str, object]] = []
+            for candidate in candidates:
+                simulation = session.execute(
+                    select(SimulationRecord)
+                    .where(SimulationRecord.candidate_id == candidate.candidate_id)
+                    .order_by(SimulationRecord.observed_at.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                evaluation = session.execute(
+                    select(EvaluationRecord)
+                    .where(EvaluationRecord.candidate_id == candidate.candidate_id)
+                    .order_by(EvaluationRecord.created_at.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+                result.append(
+                    {
+                        "candidate_id": candidate.candidate_id,
+                        "expression": candidate.expression,
+                        "fingerprint": candidate.fingerprint,
+                        "status": candidate.status,
+                        "simulation_status": (
+                            simulation.status if simulation is not None else None
+                        ),
+                        "evaluation_passed": (
+                            evaluation.passed if evaluation is not None else None
+                        ),
+                        "evaluation_rejection_reasons": (
+                            evaluation.rejection_reasons
+                            if evaluation is not None
+                            else []
+                        ),
+                    }
+                )
+            return result
+
 
 def _hash_payload(payload: dict[str, object]) -> str:
     return hashlib.sha256(

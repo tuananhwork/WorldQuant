@@ -79,6 +79,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
+    @app.get("/runs")
+    def list_runs() -> dict[str, object]:
+        engine = create_runtime_engine(runtime_settings)
+        try:
+            return {"runs": DomainStateRepository(engine).list_runs()}
+        finally:
+            engine.dispose()
+
+    @app.get("/runs/{run_id}/queue")
+    def get_run_queue(run_id: str) -> dict[str, object]:
+        engine = create_runtime_engine(runtime_settings)
+        try:
+            queue = DomainStateRepository(engine).run_queue(run_id)
+            if queue is None:
+                raise HTTPException(status_code=404, detail="run not found")
+            return {"run_id": run_id, "queue": queue}
+        finally:
+            engine.dispose()
+
     @app.get("/runs/{run_id}/report")
     def get_run_report(run_id: str) -> dict[str, object]:
         engine = create_runtime_engine(runtime_settings)

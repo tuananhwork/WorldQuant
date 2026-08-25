@@ -137,7 +137,8 @@ load_policy
 ```
 
 Mỗi state phải có `run_id`, `iteration_id`, `candidate_id`, policy version,
-source manifest, prompt/model version, budget usage và last external operation.
+`started_at` và simulation settings hiện tại cũng phải được checkpoint để áp
+dụng duration budget và tái lập đúng profile matrix.
 Graph bắt buộc có conditional edge cho `BLOCKED`, `NEEDS_REVIEW`,
 `UNKNOWN_EXTERNAL_RESULT`, `RATE_LIMITED`, `AUTH_REQUIRED` và `FAILED`.
 
@@ -165,10 +166,12 @@ BRAIN_AUTOMATION_ENABLED=false
 AUTONOMOUS_SUBMIT_ENABLED=false
 BRAIN_DAILY_SIMULATION_LIMIT=<bounded-integer>
 BRAIN_DAILY_SUBMISSION_LIMIT=<bounded-integer>
+BRAIN_SIMULATION_MATRIX=<bounded-json-array-of-settings>
 
 RESEARCH_LOOP_ENABLED=false
 RESEARCH_MAX_ITERATIONS=<bounded-integer>
 RESEARCH_MAX_COST=<bounded-number>
+RESEARCH_MAX_TOKENS=<bounded-integer>
 ```
 
 Credential phải được cấp cho worker bằng environment/secret mount; không đưa

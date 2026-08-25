@@ -42,6 +42,7 @@ from brain_research.graph.state import GraphState, GraphStateModel
 from brain_research.graph.workflow import (
     _load_policy,
     _reconcile,
+    _run_budget_expired,
     _simulation_operation_key,
     _submission_operation_key,
     _with_event,
@@ -155,6 +156,45 @@ def _expression_agent(
                 budget_usage[f"llm_{name}"] = (
                     budget_usage.get(f"llm_{name}", 0.0) + float(value)
                 )
+            token_budget = current.policy.limits.max_llm_tokens
+            total_tokens = budget_usage.get("llm_total_tokens", 0.0)
+            if token_budget > 0 and total_tokens > token_budget:
+                output = _with_event(
+                    current,
+                    "expression_agent",
+                    "BUDGET_EXCEEDED",
+                    budget="llm_tokens",
+                    used=total_tokens,
+                    limit=token_budget,
+                )
+                output["status"] = RunStatus.BLOCKED.value
+                output["budget_usage"] = budget_usage
+                output["errors"] = [
+                    *current.errors,
+                    "llm token budget exceeded",
+                ]
+                return output
+            cost_budget = current.policy.limits.max_llm_cost
+            total_cost = budget_usage.get(
+                "llm_total_cost",
+                budget_usage.get("llm_cost", budget_usage.get("llm_cost_usd", 0.0)),
+            )
+            if cost_budget > 0 and total_cost > cost_budget:
+                output = _with_event(
+                    current,
+                    "expression_agent",
+                    "BUDGET_EXCEEDED",
+                    budget="llm_cost",
+                    used=total_cost,
+                    limit=cost_budget,
+                )
+                output["status"] = RunStatus.BLOCKED.value
+                output["budget_usage"] = budget_usage
+                output["errors"] = [
+                    *current.errors,
+                    "llm cost budget exceeded",
+                ]
+                return output
         else:
             candidates = [current.candidate]
             prompt_model = current.prompt_model_version
@@ -253,6 +293,16 @@ def _browser_simulate(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = [*current.errors, "run duration budget exceeded"]
+            return output
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
                 current.run_id,
@@ -523,6 +573,16 @@ def _browser_submit(
         if current.submission_request is None:
             output = _with_event(current, "browser_submit", "SUBMISSION_SKIPPED")
             output["status"] = RunStatus.BLOCKED.value
+            return output
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "browser_submit",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = [*current.errors, "run duration budget exceeded"]
             return output
         try:
             result = service.submit(current.submission_request)

@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     report = subparsers.add_parser("report")
     report.add_argument("--run-id", required=True)
     report.set_defaults(handler=_report)
+    status = subparsers.add_parser("status")
+    status.add_argument("--run-id", default=None)
+    status.set_defaults(handler=_status)
+    queue = subparsers.add_parser("queue")
+    queue.add_argument("--run-id", required=True)
+    queue.set_defaults(handler=_queue)
     return parser
 
 
@@ -121,6 +127,35 @@ def _report(args: argparse.Namespace) -> int:
             print(json.dumps({"error": "run not found", "run_id": args.run_id}))
             return 1
         print(json.dumps(report, sort_keys=True))
+    finally:
+        service.close()
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        if args.run_id:
+            report = service.report(args.run_id)
+            if report is None:
+                print(json.dumps({"error": "run not found", "run_id": args.run_id}))
+                return 1
+            print(json.dumps(report, sort_keys=True))
+        else:
+            print(json.dumps({"runs": service.repository.list_runs()}, sort_keys=True))
+    finally:
+        service.close()
+    return 0
+
+
+def _queue(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        queue = service.repository.run_queue(args.run_id)
+        if queue is None:
+            print(json.dumps({"error": "run not found", "run_id": args.run_id}))
+            return 1
+        print(json.dumps({"run_id": args.run_id, "queue": queue}, sort_keys=True))
     finally:
         service.close()
     return 0
