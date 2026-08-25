@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from brain_research.domain.models import PolicySnapshot, RunLimits, SubmissionRequest
+from brain_research.graph.workflow import _submission_operation_key
 
 
 def test_limits_reject_unbounded_submission_budget():
@@ -29,3 +30,10 @@ def test_policy_defaults_to_safe_submission_mode():
     policy = PolicySnapshot(version="policy-fixture")
     assert policy.autonomous_submit_enabled is False
     assert policy.browser_automation_enabled is False
+
+
+def test_submission_operation_key_is_bounded_for_long_ids():
+    key = _submission_operation_key("r" * 128, "i" * 128, "c" * 128)
+
+    assert len(key) <= 256
+    assert key.startswith("submit:")

@@ -42,6 +42,17 @@ def _simulation_operation_key(
     return f"simulation:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
+def _submission_operation_key(
+    run_id: str, iteration_id: str, candidate_id: str
+) -> str:
+    """Build a bounded idempotency key for the external submit operation."""
+
+    raw = f"{run_id}:{iteration_id}:submit:{candidate_id}"
+    if len(raw) <= 256:
+        return raw
+    return f"submit:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+
 def _event(
     state: GraphStateModel, node: str, event_type: str, **payload: Any
 ) -> dict[str, Any]:
@@ -240,7 +251,11 @@ def _submit_preflight(state: GraphState) -> GraphState:
         result["status"] = RunStatus.BLOCKED.value
         return result
     request = SubmissionRequest(
-        operation_key=f"{current.run_id}:{current.iteration_id}:submit:{current.candidate.candidate_id}",
+        operation_key=_submission_operation_key(
+            current.run_id,
+            current.iteration_id,
+            current.candidate.candidate_id,
+        ),
         candidate_id=current.candidate.candidate_id,
         candidate_fingerprint=current.candidate.fingerprint,
         policy_version=current.policy.version,

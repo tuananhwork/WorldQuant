@@ -43,6 +43,7 @@ from brain_research.graph.workflow import (
     _load_policy,
     _reconcile,
     _simulation_operation_key,
+    _submission_operation_key,
     _with_event,
 )
 from brain_research.persistence.runtime import (
@@ -478,9 +479,10 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         output["status"] = RunStatus.BLOCKED.value
         return output
     request = SubmissionRequest(
-        operation_key=(
-            f"{current.run_id}:{current.iteration_id}:submit:"
-            f"{current.candidate.candidate_id}"
+        operation_key=_submission_operation_key(
+            current.run_id,
+            current.iteration_id,
+            current.candidate.candidate_id,
         ),
         candidate_id=current.candidate.candidate_id,
         candidate_fingerprint=current.candidate.fingerprint,
@@ -488,7 +490,11 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         evidence_refs=current.simulation.evidence_refs,
         autonomous_submit_enabled=True,
         expression=current.candidate.expression,
-        settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+        settings=(
+            current.simulation.settings
+            or current.simulation_settings
+            or dict(DEFAULT_SIMULATION_SETTINGS)
+        ),
         alpha_id=current.simulation.alpha_id,
     )
     output = _with_event(
