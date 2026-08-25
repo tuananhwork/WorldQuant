@@ -149,6 +149,9 @@ class SimulationResult(StrictModel):
     external_id: str | None = None
     alpha_id: str | None = None
     metrics: dict[str, float] = Field(default_factory=dict)
+    metrics_source: str = "unknown"
+    quality_grade: str | None = None
+    checks: list[dict[str, Any]] = Field(default_factory=list)
     evidence_refs: list[str] = Field(default_factory=list)
     error_code: str | None = None
     observed_at: datetime = Field(default_factory=utc_now)

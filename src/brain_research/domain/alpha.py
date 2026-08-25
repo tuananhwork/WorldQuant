@@ -67,7 +67,8 @@ class ExpressionCompiler:
 
     _token = re.compile(
         r"\s*(?:(?P<name>[A-Za-z_][A-Za-z0-9_.]*)|"
-        r"(?P<number>-?(?:\d+(?:\.\d*)?|\.\d+))|(?P<punct>[(),]))"
+        r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))|"
+        r"(?P<punct>[(),+\-*/]))"
     )
 
     def __init__(self, catalog: BrainCatalog) -> None:
@@ -82,12 +83,15 @@ class ExpressionCompiler:
             tokens = self._tokenize(normalized)
             position = 0
 
-            def parse_value() -> None:
+            def parse_primary() -> None:
                 nonlocal position
                 if position >= len(tokens):
                     raise ValueError("expected expression value")
                 token = tokens[position]
                 position += 1
+                if token.value in {"+", "-"}:
+                    parse_primary()
+                    return
                 if token.kind == "number":
                     value = float(token.value)
                     if not 0 <= value <= 100_000:
@@ -129,9 +133,25 @@ class ExpressionCompiler:
                     raise ValueError(f"field is not in catalog: {token.value}")
                 fields.append(token.value)
 
+            def parse_value() -> None:
+                nonlocal position
+                parse_primary()
+                while position < len(tokens) and tokens[position].value in {
+                    "+",
+                    "-",
+                    "*",
+                    "/",
+                }:
+                    position += 1
+                    parse_primary()
+
             parse_value()
             if position != len(tokens):
                 raise ValueError(f"unexpected token {tokens[position].value!r}")
+            if not fields and not operators:
+                raise ValueError(
+                    "expression must reference a catalog field or operator"
+                )
         except ValueError as exc:
             errors.append(str(exc))
         return ExpressionValidation(
@@ -199,16 +219,32 @@ def default_catalog() -> BrainCatalog:
             CatalogField(
                 name=name, category="price", description="BRAIN baseline field"
             )
-            for name in ("close", "open", "high", "low", "volume", "returns")
+            for name in (
+                "close",
+                "open",
+                "high",
+                "low",
+                "volume",
+                "returns",
+                "subindustry",
+            )
         ],
         operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2),
             CatalogOperator(name="abs", min_args=1, max_args=1),
             CatalogOperator(name="delta", min_args=2, max_args=2),
+            CatalogOperator(name="divide", min_args=2, max_args=2),
+            CatalogOperator(name="group_rank", min_args=2, max_args=2),
             CatalogOperator(name="log", min_args=1, max_args=1),
+            CatalogOperator(name="max", min_args=2, max_args=2),
+            CatalogOperator(name="min", min_args=2, max_args=2),
+            CatalogOperator(name="multiply", min_args=2, max_args=2),
             CatalogOperator(name="rank", min_args=1, max_args=1),
             CatalogOperator(name="scale", min_args=1, max_args=1),
+            CatalogOperator(name="subtract", min_args=2, max_args=2),
             CatalogOperator(name="signed_power", min_args=2, max_args=2),
             CatalogOperator(name="ts_mean", min_args=2, max_args=2),
+            CatalogOperator(name="ts_rank", min_args=2, max_args=2),
             CatalogOperator(name="ts_std_dev", min_args=2, max_args=2),
             CatalogOperator(name="zscore", min_args=1, max_args=1),
         ],

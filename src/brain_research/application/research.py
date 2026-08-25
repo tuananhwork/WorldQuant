@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import ipaddress
+import re
 import socket
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -67,25 +69,50 @@ class ResearchPacketBuilder:
     def build(self, artifacts: list[SourceArtifact], hypothesis: str) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
-        claims = [
-            ResearchClaim(
-                claim_id=str(uuid4()),
-                text=(
-                    artifact.text[:500].strip() or f"Source available: {artifact.uri}"
-                ),
-                source_ids=[artifact.source_id],
-                as_of=artifact.retrieved_at,
-                leakage_checked=True,
+        claims: list[ResearchClaim] = []
+        formula_patterns: set[str] = set()
+        for artifact in artifacts:
+            excerpt, patterns = _research_excerpt(artifact.text)
+            formula_patterns.update(patterns)
+            claims.append(
+                ResearchClaim(
+                    claim_id=str(uuid4()),
+                    text=excerpt or f"Source available: {artifact.uri}",
+                    source_ids=[artifact.source_id],
+                    as_of=artifact.retrieved_at,
+                    leakage_checked=True,
+                )
             )
-            for artifact in artifacts
-        ]
         return ResearchPacket(
             packet_id=str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
             claims=claims,
             hypothesis=hypothesis,
+            formula_patterns=sorted(formula_patterns),
             created_at=datetime.now(timezone.utc),
         )
+
+
+def _research_excerpt(text: str) -> tuple[str, set[str]]:
+    """Extract readable bounded text and formula-shaped evidence from HTML."""
+
+    without_scripts = re.sub(
+        r"<(script|style)\b[^>]*>.*?</\1>", " ", text, flags=re.I | re.S
+    )
+    plain = html.unescape(re.sub(r"<[^>]+>", " ", without_scripts))
+    plain = re.sub(r"\s+", " ", plain).strip()
+    patterns = {
+        match.strip()
+        for match in re.findall(
+            r"[-+]?(?:group_rank|group_neutralize|rank|ts_rank)\([^<>\n]{1,240}\)",
+            plain,
+            flags=re.I,
+        )
+    }
+    formula_context = (
+        " Formula patterns: " + "; ".join(sorted(patterns)) if patterns else ""
+    )
+    return (plain[:6_000] + formula_context)[:8_192], patterns
 
 
 def _host_resolves_private(host: str) -> bool:

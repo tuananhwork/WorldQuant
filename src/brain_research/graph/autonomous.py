@@ -357,6 +357,9 @@ def _evaluate(state: GraphState) -> GraphState:
         candidate_id=current.candidate.candidate_id,
         metrics=current.simulation.metrics,
         policy=current.evaluation_policy,
+        metrics_source=current.simulation.metrics_source,
+        quality_grade=current.simulation.quality_grade,
+        checks=current.simulation.checks,
     )
     output = _with_event(
         current,

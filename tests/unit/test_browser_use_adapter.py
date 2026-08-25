@@ -43,6 +43,9 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
                 "simulation_id": "sim-1",
                 "alpha_id": "alpha-1",
                 "metrics": {"sharpe": 1.2},
+                "metrics_source": "worldquant_api",
+                "quality_grade": "SUPERIOR",
+                "checks": [{"name": "LOW_SHARPE", "result": "PASS"}],
             },
             {"kind": "submission", "submitted": True, "alpha_id": "alpha-1"},
         ]
@@ -70,6 +73,9 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
     )
 
     assert simulation.alpha_id == "alpha-1"
+    assert simulation.metrics_source == "worldquant_api"
+    assert simulation.quality_grade == "SUPERIOR"
+    assert simulation.checks[0]["result"] == "PASS"
     assert submission.status == "SUCCEEDED"
 
 

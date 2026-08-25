@@ -64,6 +64,8 @@ class AlphaGenerator:
                 f"{', '.join(sorted(self.compiler.catalog.field_names))}\n"
                 "Allowed operators: "
                 f"{', '.join(sorted(self.compiler.catalog.operator_map))}\n"
+                "Formula patterns extracted from cited sources: "
+                f"{', '.join(packet.formula_patterns) or 'none'}\n"
                 f"Cited claims:\n{context}\n"
                 f"Produce a concise hypothesis and 1 to {self.max_candidates} distinct "
                 "expressions. The expressions array must not be empty; use "

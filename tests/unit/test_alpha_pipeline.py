@@ -27,6 +27,16 @@ def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
     assert "secret_field" in invalid.errors[0]
 
 
+def test_expression_compiler_accepts_official_group_rank_shape():
+    compiler = ExpressionCompiler(default_catalog())
+
+    validation = compiler.validate("-group_rank(close-open, subindustry)")
+
+    assert validation.valid
+    assert validation.referenced_fields == ["close", "open", "subindustry"]
+    assert validation.referenced_operators == ["group_rank"]
+
+
 def test_expression_fingerprint_is_stable():
     compiler = ExpressionCompiler(default_catalog())
     first = compiler.compile(candidate_id="one", expression="rank(close)")
@@ -54,6 +64,36 @@ def test_evaluation_policy_reports_missing_and_failed_metrics():
         "THRESHOLD_FAILED:sharpe",
         "THRESHOLD_FAILED:turnover",
     ]
+
+
+def test_evaluation_rejects_inferior_worldquant_result_and_ui_metrics():
+    decision = evaluate_simulation(
+        candidate_id="candidate",
+        metrics={"sharpe": 2.0, "fitness": 2.0},
+        metrics_source="worldquant_api",
+        quality_grade="INFERIOR",
+        checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
+        policy=EvaluationPolicy(
+            version="eval-v1",
+            require_metrics=["sharpe", "fitness"],
+        ),
+    )
+
+    assert decision.passed is False
+    assert decision.rejection_reasons == [
+        "REJECTED_GRADE:INFERIOR",
+        "WQ_CHECK_FAILED:LOW_SHARPE",
+    ]
+
+    non_authoritative = evaluate_simulation(
+        candidate_id="candidate",
+        metrics={"sharpe": 2.0, "fitness": 2.0},
+        metrics_source="ui",
+        policy=EvaluationPolicy(
+            version="eval-v1", require_authoritative_metrics=True
+        ),
+    )
+    assert non_authoritative.rejection_reasons == ["NON_AUTHORITATIVE_METRICS"]
 
 
 def test_structured_generation_compiles_only_valid_candidates(monkeypatch):

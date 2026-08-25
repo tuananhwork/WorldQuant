@@ -104,6 +104,7 @@ class AutonomousRunService:
                 min_sharpe=self.settings.evaluation_min_sharpe,
                 min_fitness=self.settings.evaluation_min_fitness,
                 require_metrics=["sharpe", "fitness"],
+                require_authoritative_metrics=True,
             )
             with self._checkpoint() as checkpointer:
                 graph = build_autonomous_workflow(

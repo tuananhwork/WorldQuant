@@ -56,7 +56,9 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         result = self._run_script(
             operation_key=request.operation_key,
             script=_simulation_script(
-                self.settings.wqb_platform_url, request.expression
+                self.settings.wqb_platform_url,
+                request.expression,
+                self.settings.wqb_api_base_url,
             ),
         )
         if result.get("kind") == "timeout":
@@ -64,6 +66,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         if result.get("kind") != "simulation":
             raise BrowserContractError(_safe_error(result))
         metrics = _finite_metrics(result.get("metrics"))
+        metrics_source = _optional_text(result.get("metrics_source")) or "unknown"
         alpha_id = _optional_text(result.get("alpha_id"))
         simulation_id = _optional_text(result.get("simulation_id"))
         evidence = self._evidence(
@@ -77,6 +80,9 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             external_id=simulation_id or alpha_id,
             alpha_id=alpha_id,
             metrics=metrics,
+            metrics_source=metrics_source,
+            quality_grade=_optional_text(result.get("quality_grade")),
+            checks=_safe_checks(result.get("checks")),
             evidence_refs=evidence,
             observed_at=datetime.now(timezone.utc),
         )
@@ -206,12 +212,83 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         return [self.artifact_store.put_json(safe_payload)]
 
 
-def _simulation_script(platform_url: str, expression: str) -> str:
+def _simulation_script(
+    platform_url: str,
+    expression: str,
+    api_base_url: str = "https://api.worldquantbrain.com",
+) -> str:
     return f"""
-import json, re, time
+import json, re, time, urllib.request
 
 def result(payload):
     print('WQB_RESULT:' + json.dumps(payload, separators=(',', ':')))
+
+def api_get(path):
+    cookies = cdp('Network.getAllCookies').get('cookies', [])
+    cookie_jar = '; '.join(
+        f"{{item['name']}}={{item['value']}}"
+        for item in cookies
+        if item.get('domain', '').endswith('worldquantbrain.com')
+    )
+    request = urllib.request.Request(
+        {json.dumps(api_base_url.rstrip('/'))} + path,
+        headers={{
+            'Cookie': cookie_jar,
+            'Accept': 'application/json',
+            'User-Agent': 'WorldQuantBrainResearch/0.1',
+        }},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+def records_from(payload):
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for key in ('results', 'alphas', 'data', 'items'):
+            value = payload.get(key)
+            if isinstance(value, list):
+                return value
+    return []
+
+def reconcile_alpha(alpha_id):
+    payload = api_get('/users/self/alphas?limit=50&offset=0')
+    for item in records_from(payload):
+        if not isinstance(item, dict):
+            continue
+        item_id = item.get('id') or item.get('alpha_id') or item.get('alphaId')
+        if item_id != alpha_id:
+            continue
+        metric_block = item.get('train')
+        if not isinstance(metric_block, dict):
+            metric_block = item.get('is')
+        if not isinstance(metric_block, dict):
+            metric_block = {{}}
+        metrics = {{}}
+        for name in ('sharpe', 'fitness', 'turnover', 'drawdown', 'margin',
+                     'returns', 'selfCorrelation'):
+            value = metric_block.get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                metrics[name] = float(value)
+        checks = []
+        is_block = item.get('is')
+        if isinstance(is_block, dict) and isinstance(is_block.get('checks'), list):
+            for check in is_block['checks']:
+                if not isinstance(check, dict):
+                    continue
+                safe = {{}}
+                for key in ('name', 'result', 'value', 'limit'):
+                    value = check.get(key)
+                    if isinstance(value, (str, int, float, bool)) or value is None:
+                        safe[key] = value
+                checks.append(safe)
+        grade = item.get('grade') or item.get('quality')
+        return {{
+            'metrics': metrics,
+            'quality_grade': grade if isinstance(grade, str) else None,
+            'checks': checks,
+        }}
+    return None
 
 try:
     info = page_info()
@@ -254,8 +331,22 @@ try:
                     found = re.search(pattern, body, flags=re.I)
                     if found:
                         metrics[name] = float(found.group(1))
-                result({{"kind":"simulation","simulation_id":simulation_id,
-                        "alpha_id":alpha.group(1),"metrics":metrics}})
+                alpha_id = alpha.group(1)
+                try:
+                    authoritative = reconcile_alpha(alpha_id)
+                except Exception:
+                    authoritative = None
+                if authoritative is not None and authoritative['metrics']:
+                    result({{"kind":"simulation","simulation_id":simulation_id,
+                            "alpha_id":alpha_id,
+                            "metrics":authoritative['metrics'],
+                            "metrics_source":"worldquant_api",
+                            "quality_grade":authoritative['quality_grade'],
+                            "checks":authoritative['checks']}})
+                else:
+                    result({{"kind":"simulation","simulation_id":simulation_id,
+                            "alpha_id":alpha_id,"metrics":metrics,
+                            "metrics_source":"ui"}})
                 break
             time.sleep(1)
         else:
@@ -375,6 +466,12 @@ def _finite_metrics(value: object) -> dict[str, float]:
         if isinstance(key, str) and isinstance(item, (int, float)):
             result[key] = float(item)
     return result
+
+
+def _safe_checks(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
 
 
 def _optional_text(value: object) -> str | None:
