@@ -428,6 +428,7 @@ class DomainStateRepository:
             "policy_version": run.policy_version,
             "created_at": run.created_at.isoformat(),
             "updated_at": run.updated_at.isoformat(),
+            "budget_usage": run.state_json.get("budget_usage", {}),
             "iterations": len(iterations),
             "candidates": len(candidates),
             "duplicate_candidates": duplicate_count,
