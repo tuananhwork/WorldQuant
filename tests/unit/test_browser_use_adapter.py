@@ -9,6 +9,7 @@ import pytest
 from brain_research.adapters.browser_use import (
     BrowserUseSubprocessAdapter,
     _catalog_script,
+    _operator_specs,
     _simulation_script,
     _submission_script,
 )
@@ -29,6 +30,23 @@ def test_browser_scripts_are_python_syntax():
         _catalog_script("https://api.worldquantbrain.com"),
     ):
         ast.parse(script)
+
+
+def test_operator_catalog_preserves_explicit_arity_metadata():
+    operators = _operator_specs(
+        [
+            {"name": "rank", "definition": "rank(x)"},
+            {"name": "add", "minArgs": 2, "maxArgs": 2},
+        ]
+    )
+
+    assert [
+        (operator.name, operator.min_args, operator.max_args)
+        for operator in operators
+    ] == [
+        ("add", 2, 2),
+        ("rank", 1, 1),
+    ]
 
 
 def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatch):

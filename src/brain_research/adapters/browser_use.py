@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from datetime import datetime, timezone
 from typing import Any
@@ -149,10 +150,12 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             )
             for name in _names(result.get("fields"))
         ]
-        operators = [
-            CatalogOperator(name=name, min_args=0, max_args=16)
-            for name in _names(result.get("operators"))
-        ]
+        operators = _operator_specs(result.get("operators"))
+        if not operators:
+            operators = [
+                CatalogOperator(name=name, min_args=0, max_args=16)
+                for name in _names(result.get("operators"))
+            ]
         if not fields or not operators:
             raise BrowserContractError(
                 "live catalog response did not contain fields/operators"
@@ -588,6 +591,71 @@ def _names(value: object) -> list[str]:
             for child in value.values():
                 names.extend(_names(child))
     return sorted(set(names))
+
+
+def _operator_specs(value: object) -> list[CatalogOperator]:
+    """Extract arity metadata without trusting an incomplete catalog schema."""
+
+    specs: dict[str, CatalogOperator] = {}
+
+    def visit(item: object) -> None:
+        if isinstance(item, list):
+            for child in item:
+                visit(child)
+            return
+        if not isinstance(item, dict):
+            return
+        name = next(
+            (
+                item[key]
+                for key in ("name", "id", "operator")
+                if isinstance(item.get(key), str) and item[key]
+            ),
+            None,
+        )
+        if isinstance(name, str):
+            minimum = _operator_int(item, ("min_args", "minArgs", "minArguments"))
+            maximum = _operator_int(item, ("max_args", "maxArgs", "maxArguments"))
+            if minimum is None or maximum is None:
+                definition = item.get("definition")
+                if isinstance(definition, str):
+                    arity = _definition_arity(definition)
+                    if arity is not None:
+                        minimum = maximum = arity
+            candidate = CatalogOperator(
+                name=name,
+                min_args=minimum if minimum is not None else 0,
+                max_args=maximum if maximum is not None else 16,
+            )
+            current = specs.get(name)
+            if current is None or (
+                candidate.min_args != 0 or candidate.max_args != 16
+            ):
+                specs[name] = candidate
+        for child in item.values():
+            if isinstance(child, (dict, list)):
+                visit(child)
+
+    visit(value)
+    return sorted(specs.values(), key=lambda operator: operator.name)
+
+
+def _operator_int(item: dict[str, Any], keys: tuple[str, ...]) -> int | None:
+    for key in keys:
+        value = item.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return max(0, min(value, 16))
+        if isinstance(value, str) and value.isdigit():
+            return max(0, min(int(value), 16))
+    return None
+
+
+def _definition_arity(definition: str) -> int | None:
+    match = re.search(r"\(([^()]*)\)", definition)
+    if match is None:
+        return None
+    arguments = match.group(1).strip()
+    return 0 if not arguments else arguments.count(",") + 1
 
 
 def _safe_error(result: dict[str, Any]) -> str:
