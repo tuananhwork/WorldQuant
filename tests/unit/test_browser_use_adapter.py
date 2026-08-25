@@ -64,6 +64,7 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
                 "simulation_id": "sim-1",
                 "alpha_id": "alpha-1",
                 "metrics": {"sharpe": 1.2},
+                "metric_sets": {"train": {"sharpe": 1.2}, "test": {"sharpe": 0.8}},
                 "metrics_source": "worldquant_api",
                 "quality_grade": "SUPERIOR",
                 "checks": [{"name": "LOW_SHARPE", "result": "PASS"}],
@@ -95,6 +96,7 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
 
     assert simulation.alpha_id == "alpha-1"
     assert simulation.settings == {"region": "USA"}
+    assert simulation.metric_sets["test"]["sharpe"] == 0.8
     assert simulation.metrics_source == "worldquant_api"
     assert simulation.quality_grade == "SUPERIOR"
     assert simulation.checks[0]["result"] == "PASS"

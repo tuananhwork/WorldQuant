@@ -91,6 +91,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             alpha_id=alpha_id,
             settings=request.settings,
             metrics=metrics,
+            metric_sets=_metric_sets(result.get("metric_sets")),
             metrics_source=metrics_source,
             quality_grade=_optional_text(result.get("quality_grade")),
             checks=_safe_checks(result.get("checks")),
@@ -281,17 +282,22 @@ def reconcile_alpha(alpha_id):
         item_id = item.get('id') or item.get('alpha_id') or item.get('alphaId')
         if item_id != alpha_id:
             continue
-        metric_block = item.get('train')
-        if not isinstance(metric_block, dict):
-            metric_block = item.get('is')
-        if not isinstance(metric_block, dict):
-            metric_block = {{}}
-        metrics = {{}}
-        for name in ('sharpe', 'fitness', 'turnover', 'drawdown', 'margin',
-                     'returns', 'selfCorrelation'):
-            value = metric_block.get(name)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                metrics[name] = float(value)
+        def numeric_metrics(block):
+            if not isinstance(block, dict):
+                return {{}}
+            metrics = {{}}
+            for name in ('sharpe', 'fitness', 'turnover', 'drawdown', 'margin',
+                         'returns', 'selfCorrelation'):
+                value = block.get(name)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    metrics[name] = float(value)
+            return metrics
+        metric_sets = {{
+            name: numeric_metrics(item.get(name))
+            for name in ('train', 'is', 'test')
+            if numeric_metrics(item.get(name))
+        }}
+        metrics = metric_sets.get('train') or metric_sets.get('is') or {{}}
         checks = []
         is_block = item.get('is')
         if isinstance(is_block, dict) and isinstance(is_block.get('checks'), list):
@@ -305,8 +311,11 @@ def reconcile_alpha(alpha_id):
                         safe[key] = value
                 checks.append(safe)
         grade = item.get('grade') or item.get('quality')
+        if not isinstance(grade, str) and isinstance(is_block, dict):
+            grade = is_block.get('grade') or is_block.get('quality')
         return {{
             'metrics': metrics,
+            'metric_sets': metric_sets,
             'quality_grade': grade if isinstance(grade, str) else None,
             'checks': checks,
         }}
@@ -570,6 +579,18 @@ def _finite_metrics(value: object) -> dict[str, float]:
         if isinstance(key, str) and isinstance(item, (int, float)):
             result[key] = float(item)
     return result
+
+
+def _metric_sets(value: object) -> dict[str, dict[str, float]]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        name: metrics
+        for name, raw_metrics in value.items()
+        if isinstance(name, str)
+        and isinstance(metrics := _finite_metrics(raw_metrics), dict)
+        and metrics
+    }
 
 
 def _safe_checks(value: object) -> list[dict[str, Any]]:

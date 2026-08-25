@@ -159,6 +159,7 @@ class SimulationResult(StrictModel):
     alpha_id: str | None = None
     settings: dict[str, str] = Field(default_factory=dict)
     metrics: dict[str, float] = Field(default_factory=dict)
+    metric_sets: dict[str, dict[str, float]] = Field(default_factory=dict)
     metrics_source: str = "unknown"
     quality_grade: str | None = None
     checks: list[dict[str, Any]] = Field(default_factory=list)
@@ -174,6 +175,19 @@ class SimulationResult(StrictModel):
         for name, metric in value.items():
             if not isinstance(metric, (int, float)) or not isfinite(metric):
                 raise ValueError(f"metric {name!r} must be a finite number")
+        return value
+
+    @field_validator("metric_sets")
+    @classmethod
+    def metric_sets_are_finite(
+        cls, value: dict[str, dict[str, float]]
+    ) -> dict[str, dict[str, float]]:
+        for set_name, metrics in value.items():
+            for name, metric in metrics.items():
+                if not isinstance(metric, (int, float)) or not isfinite(metric):
+                    raise ValueError(
+                        f"metric set {set_name!r} value {name!r} must be finite"
+                    )
         return value
 
 
