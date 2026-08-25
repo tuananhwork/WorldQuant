@@ -24,6 +24,8 @@ Adapter phải:
 - trả về external id và evidence refs khi reconcile thành công;
 - raise `BrowserOperationTimeoutError` nếu action đã bắt đầu nhưng trạng thái cuối chưa rõ;
 - không làm browser retry sau timeout; graph/operation store điều khiển quyết định tiếp theo;
+- reserve `operation_key` bền vững trước khi gọi Simulate; reservation `PENDING`
+  sau crash được chuyển thành `UNKNOWN_EXTERNAL_RESULT`, không bấm lại;
 - không ghi cookie/token/password vào exception, log hoặc evidence.
 
 ## 2. SubmissionStore
@@ -37,7 +39,7 @@ Implementation local: `InMemorySubmissionStore` cho fixture; production boundary
 
 ## 3. LLM adapter boundary
 
-LLM adapter chưa được triển khai trong slice này. Contract tối thiểu khi thêm vào:
+LLM adapter hiện đã triển khai qua OpenAI-compatible client. Contract vận hành:
 
 - OpenAI-compatible base URL/model/auth lấy từ runtime secret;
 - structured output parse vào Pydantic model, malformed output là `BLOCKED_GENERATION`;

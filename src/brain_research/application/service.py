@@ -99,6 +99,7 @@ class AutonomousRunService:
             self.settings,
             artifact_store=self.artifacts,
             quota_guard=quota,
+            simulation_store=self.repository,
             emergency_stop=self.stop,
             pause_control=PauseControl(self.settings.pause_path),
         )

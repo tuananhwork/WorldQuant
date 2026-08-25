@@ -32,7 +32,7 @@ truy vấn độc lập.
 | `iterations` | `iteration_id` | Thuộc một run, `state_version` tăng khi update |
 | `research_packets` | `packet_id` | Có source manifest, hash và `as_of` |
 | `candidates` | `candidate_id` | `(run_id, fingerprint)` unique để loại duplicate |
-| `simulations` | `simulation_id` | `operation_key` unique; mode/status không được mơ hồ hóa |
+| `simulations` | `simulation_id` | `operation_key` unique; reservation/kết quả và mode/status không được mơ hồ hóa |
 | `evaluations` | `evaluation_id` | Gắn với policy version và scorecard/rejection reason |
 | `submission_operations` | `operation_key` | Unique atomic idempotency key; unknown không tự retry |
 | `audit_events` | `event_id` | Append-only, gắn run/node/event type |
@@ -42,11 +42,11 @@ truy vấn độc lập.
 - Không lưu credential, cookie, token, password hoặc raw browser profile.
 - `result_json`, `state_json`, `payload` phải là dữ liệu đã redact và có version ở tầng contract.
 - Submission record được tạo `PENDING` trước external write; sau đó chỉ chuyển `IN_FLIGHT`, `SUCCEEDED`, `UNKNOWN_EXTERNAL_RESULT` hoặc `BLOCKED`.
+- Simulation record được reserve `PENDING` trước external action; reservation chưa reconcile khi worker resume phải chuyển thành `UNKNOWN_EXTERNAL_RESULT`, không bấm lại.
 - Mọi unique constraint phải được xử lý như một kết quả idempotent, không coi là lỗi để retry mù.
 - `UNKNOWN_EXTERNAL_RESULT` yêu cầu reconciliation thủ công hoặc một query read-only trước quyết định tiếp theo.
 
 ## 4. Ánh xạ implementation
 
-Model SQLAlchemy nằm tại `src/brain_research/persistence/models.py`. Migration
-Alembic sẽ dùng `Base.metadata` làm input; hiện chưa có migration production
-vì database deployment contract chưa được chốt.
+Model SQLAlchemy nằm tại `src/brain_research/persistence/models.py`; migration
+Alembic nền nằm tại `migrations/versions/0001_initial_runtime.py`.

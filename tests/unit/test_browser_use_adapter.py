@@ -20,6 +20,11 @@ from brain_research.application.contracts import (
 )
 from brain_research.config import Settings
 from brain_research.domain.models import SimulationRequest, SubmissionRequest
+from brain_research.persistence.runtime import (
+    DomainStateRepository,
+    create_runtime_engine,
+    initialize_database,
+)
 
 
 def test_browser_scripts_are_python_syntax():
@@ -112,6 +117,53 @@ def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatc
     assert simulation.checks[0]["result"] == "PASS"
     assert submission.status == "SUCCEEDED"
     assert len(submission.request_hash) == 64
+
+
+def test_browser_adapter_does_not_repeat_reserved_simulation(
+    tmp_path: Path, monkeypatch
+):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'simulation-store.db'}",
+        wqb_browser_automation_enabled=True,
+        wqb_daily_simulation_limit=2,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    engine = create_runtime_engine(settings)
+    initialize_database(engine)
+    store = DomainStateRepository(engine)
+    responses = iter(
+        [
+            {
+                "kind": "simulation",
+                "simulation_id": "sim-1",
+                "alpha_id": "alpha-1",
+                "metrics": {"sharpe": 1.2},
+                "metric_sets": {
+                    "train": {"sharpe": 1.2},
+                    "test": {"sharpe": 0.8},
+                },
+                "metrics_source": "worldquant_api",
+            }
+        ]
+    )
+    adapter = BrowserUseSubprocessAdapter(
+        settings,
+        simulation_store=store,
+    )
+    monkeypatch.setattr(adapter, "_run_script", lambda **_: next(responses))
+    request = SimulationRequest(
+        operation_key="run:iteration:simulation",
+        candidate_id="candidate",
+        expression="rank(close)",
+        settings={"region": "USA"},
+    )
+
+    first = adapter.simulate(request)
+    second = adapter.simulate(request)
+
+    assert first.status == second.status
+    assert second.alpha_id == "alpha-1"
+    engine.dispose()
 
 
 def test_browser_adapter_keeps_timeout_unknown(tmp_path: Path, monkeypatch):

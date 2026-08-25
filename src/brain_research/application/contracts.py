@@ -48,6 +48,25 @@ class BrowserAdapter(Protocol):
         """Submit only after the graph has completed policy preflight."""
 
 
+class SimulationStore(Protocol):
+    """Durable idempotency boundary for browser simulation operations."""
+
+    def get_simulation(self, operation_key: str) -> SimulationResult | None:
+        """Return a prior simulation reservation/result, if any."""
+
+    def reserve_simulation(
+        self,
+        *,
+        operation_key: str,
+        candidate_id: str,
+        settings: dict[str, str],
+    ) -> tuple[SimulationResult, bool]:
+        """Reserve once; return ``(record, created)`` atomically."""
+
+    def complete_simulation(self, result: SimulationResult) -> SimulationResult:
+        """Reconcile a reserved simulation result durably."""
+
+
 class SubmissionStore(Protocol):
     """Atomic idempotency store for external submission operations."""
 

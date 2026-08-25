@@ -14,6 +14,7 @@ from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
+    SimulationStore,
 )
 from brain_research.application.submission import request_hash
 from brain_research.config import Settings
@@ -43,6 +44,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         *,
         artifact_store: FileArtifactStore | None = None,
         quota_guard: QuotaGuard | None = None,
+        simulation_store: SimulationStore | None = None,
         emergency_stop: EmergencyStop | None = None,
         pause_control: PauseControl | None = None,
         executable: str = "browser-use",
@@ -50,6 +52,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         self.settings = settings
         self.artifact_store = artifact_store
         self.quota_guard = quota_guard
+        self.simulation_store = simulation_store
         self.emergency_stop = emergency_stop or EmergencyStop(
             settings.emergency_stop_path
         )
@@ -58,7 +61,44 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
+        if self.simulation_store is not None:
+            existing = self.simulation_store.get_simulation(request.operation_key)
+            if existing is not None:
+                if existing.candidate_id != request.candidate_id:
+                    raise BrowserContractError(
+                        "simulation operation key belongs to another candidate"
+                    )
+                if existing.status.value == "SUCCEEDED":
+                    return existing
+                return existing.model_copy(
+                    update={
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                    }
+                )
         self._before_external("simulation", self.settings.wqb_daily_simulation_limit)
+        reservation_created = False
+        if self.simulation_store is not None:
+            reserved, reservation_created = self.simulation_store.reserve_simulation(
+                operation_key=request.operation_key,
+                candidate_id=request.candidate_id,
+                settings=request.settings,
+            )
+            if not reservation_created:
+                if reserved.candidate_id != request.candidate_id:
+                    raise BrowserContractError(
+                        "simulation operation key belongs to another candidate"
+                    )
+                if reserved.status.value == "SUCCEEDED":
+                    return reserved
+                return reserved.model_copy(
+                    update={
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                    }
+                )
         result = self._run_script(
             operation_key=request.operation_key,
             script=_simulation_script(
@@ -68,6 +108,17 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             ),
         )
         if result.get("kind") == "timeout":
+            if self.simulation_store is not None and reservation_created:
+                self.simulation_store.complete_simulation(
+                    SimulationResult(
+                        operation_key=request.operation_key,
+                        candidate_id=request.candidate_id,
+                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        settings=request.settings,
+                        error_code="BROWSER_TIMEOUT",
+                    )
+                )
             raise BrowserOperationTimeoutError(request.operation_key)
         if result.get("kind") == "auth_required":
             raise BrowserAuthenticationRequiredError(
@@ -82,7 +133,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         evidence = self._evidence(
             {"operation": "simulate", "request_key": request.operation_key, **result}
         )
-        return SimulationResult(
+        simulation = SimulationResult(
             operation_key=request.operation_key,
             candidate_id=request.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
@@ -98,6 +149,9 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             evidence_refs=evidence,
             observed_at=datetime.now(timezone.utc),
         )
+        if self.simulation_store is not None and reservation_created:
+            self.simulation_store.complete_simulation(simulation)
+        return simulation
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         if not request.alpha_id:

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +19,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     AuditEvent,
     EvaluationDecision,
+    ExecutionMode,
+    ExternalOperationStatus,
     ResearchPacket,
     RunStatus,
     SimulationResult,
@@ -302,11 +305,23 @@ class DomainStateRepository:
         settings: dict[str, str],
     ) -> None:
         with Session(self.engine) as session, session.begin():
-            if session.get(SimulationRecord, simulation_id) is not None:
+            existing = session.execute(
+                select(SimulationRecord).where(
+                    SimulationRecord.operation_key == operation_key
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                _update_simulation_record(
+                    existing, result=result, settings=settings
+                )
                 return
             session.add(
                 SimulationRecord(
-                    simulation_id=simulation_id,
+                    simulation_id=(
+                        simulation_id
+                        if len(simulation_id) <= 128
+                        else _simulation_record_key(operation_key)
+                    ),
                     candidate_id=candidate_id,
                     operation_key=operation_key,
                     execution_mode=result.execution_mode.value,
@@ -318,6 +333,99 @@ class DomainStateRepository:
                     observed_at=result.observed_at,
                 )
             )
+
+    def get_simulation(self, operation_key: str) -> SimulationResult | None:
+        """Return a simulation reservation/result by its idempotency key."""
+
+        with Session(self.engine) as session:
+            record = session.execute(
+                select(SimulationRecord).where(
+                    SimulationRecord.operation_key == operation_key
+                )
+            ).scalar_one_or_none()
+            if record is None:
+                return None
+            try:
+                return SimulationResult.model_validate(record.result_json)
+            except ValidationError as exc:
+                raise RuntimeError("stored simulation record is invalid") from exc
+
+    def reserve_simulation(
+        self,
+        *,
+        operation_key: str,
+        candidate_id: str,
+        settings: dict[str, str],
+    ) -> tuple[SimulationResult, bool]:
+        """Create a durable PENDING reservation before a browser action."""
+
+        pending = SimulationResult(
+            operation_key=operation_key,
+            candidate_id=candidate_id,
+            status=ExternalOperationStatus.PENDING,
+            execution_mode=ExecutionMode.REAL,
+            settings=settings,
+        )
+        try:
+            with Session(self.engine) as session, session.begin():
+                existing = session.execute(
+                    select(SimulationRecord).where(
+                        SimulationRecord.operation_key == operation_key
+                    )
+                ).scalar_one_or_none()
+                if existing is not None:
+                    return SimulationResult.model_validate(existing.result_json), False
+                session.add(
+                    SimulationRecord(
+                        simulation_id=_simulation_record_key(operation_key),
+                        candidate_id=candidate_id,
+                        operation_key=operation_key,
+                        execution_mode=pending.execution_mode.value,
+                        status=pending.status.value,
+                        settings=settings,
+                        metrics={},
+                        evidence_refs=[],
+                        result_json=pending.model_dump(mode="json"),
+                        observed_at=pending.observed_at,
+                    )
+                )
+                session.flush()
+                return pending, True
+        except IntegrityError:
+            existing_result = self.get_simulation(operation_key)
+            if existing_result is None:
+                raise
+            return existing_result, False
+
+    def complete_simulation(self, result: SimulationResult) -> SimulationResult:
+        """Update the durable reservation with a reconciled result."""
+
+        with Session(self.engine) as session, session.begin():
+            record = session.execute(
+                select(SimulationRecord).where(
+                    SimulationRecord.operation_key == result.operation_key
+                )
+            ).scalar_one_or_none()
+            if record is None:
+                session.add(
+                    SimulationRecord(
+                        simulation_id=_simulation_record_key(result.operation_key),
+                        candidate_id=result.candidate_id,
+                        operation_key=result.operation_key,
+                        execution_mode=result.execution_mode.value,
+                        status=result.status.value,
+                        settings=result.settings,
+                        metrics=result.metrics,
+                        evidence_refs=result.evidence_refs,
+                        result_json=result.model_dump(mode="json"),
+                        observed_at=result.observed_at,
+                    )
+                )
+            else:
+                _update_simulation_record(
+                    record, result=result, settings=result.settings
+                )
+        return result
 
     def save_evaluation(
         self, *, candidate_id: str, decision: EvaluationDecision
@@ -504,3 +612,26 @@ def _iteration_record_key(run_id: str, iteration_id: str) -> str:
     if len(raw) <= 128:
         return raw
     return f"iteration:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+
+def _simulation_record_key(operation_key: str) -> str:
+    """Return a stable primary key within the database column bound."""
+
+    if len(operation_key) <= 128:
+        return operation_key
+    return f"simulation:{hashlib.sha256(operation_key.encode()).hexdigest()}"
+
+
+def _update_simulation_record(
+    record: SimulationRecord,
+    *,
+    result: SimulationResult,
+    settings: dict[str, str],
+) -> None:
+    record.execution_mode = result.execution_mode.value
+    record.status = result.status.value
+    record.settings = settings
+    record.metrics = result.metrics
+    record.evidence_refs = result.evidence_refs
+    record.result_json = result.model_dump(mode="json")
+    record.observed_at = result.observed_at
