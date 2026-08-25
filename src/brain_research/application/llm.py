@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -125,7 +126,7 @@ class OpenAICompatibleClient:
                 },
             },
         }
-        response = self._client.post("/chat/completions", json=body)
+        response = self._post_with_retries(body)
         if response.status_code in {400, 422}:
             # Some compatible proxies expose JSON mode but not the newer
             # json_schema response format.  Pydantic remains the final contract.
@@ -133,8 +134,13 @@ class OpenAICompatibleClient:
                 **body,
                 "response_format": {"type": "json_object"},
             }
-            response = self._client.post("/chat/completions", json=fallback_body)
-        response.raise_for_status()
+            response = self._post_with_retries(fallback_body)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMContractError(
+                "LLM provider returned an unusable response"
+            ) from exc
         payload = response.json()
         self._record_usage(payload)
         try:
@@ -154,6 +160,25 @@ class OpenAICompatibleClient:
 
     def close(self) -> None:
         self._client.close()
+
+    def _post_with_retries(self, body: dict[str, Any]) -> httpx.Response:
+        """Retry only transient provider failures with a bounded backoff."""
+
+        attempts = self.settings.llm_max_retries + 1
+        for attempt in range(attempts):
+            try:
+                response = self._client.post("/chat/completions", json=body)
+            except httpx.HTTPError as exc:
+                if attempt == attempts - 1:
+                    raise LLMContractError("LLM provider request failed") from exc
+                _bounded_backoff(attempt)
+                continue
+            if response.status_code not in {429, *range(500, 600)}:
+                return response
+            if attempt == attempts - 1:
+                raise LLMContractError("LLM provider remained unavailable")
+            _bounded_backoff(attempt)
+        raise LLMContractError("LLM provider request did not complete")
 
     def _record_usage(self, payload: object) -> None:
         if not isinstance(payload, dict) or not isinstance(payload.get("usage"), dict):
@@ -195,6 +220,12 @@ def _parse_json_content(content: Any) -> Any:
     cleaned = content.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
     return json.loads(fenced.group(1) if fenced else cleaned)
+
+
+def _bounded_backoff(attempt: int) -> None:
+    """Keep transient retries short and deterministic for the run budget."""
+
+    time.sleep(min(2**attempt, 4))
 
 
 def _first_cli_proxy_api_key(path: Path) -> str | None:

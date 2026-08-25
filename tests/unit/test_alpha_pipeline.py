@@ -217,3 +217,47 @@ def test_settings_require_automation_and_submission_quota():
 
 def test_httpx_is_available_for_live_compatible_client():
     assert httpx.__version__
+
+
+def test_llm_client_retries_transient_provider_failure(monkeypatch):
+    client = OpenAICompatibleClient(Settings(llm_max_retries=1))
+    client._resolved_model_name = "fixture-model"
+    responses = iter(
+        [
+            httpx.Response(503, request=httpx.Request("POST", "http://test")),
+            httpx.Response(
+                200,
+                request=httpx.Request("POST", "http://test"),
+                json={
+                    "choices": [
+                        {
+                            "message": {
+                                "content": (
+                                    '{"hypothesis":"h",'
+                                    '"expressions":["rank(close)"]}'
+                                )
+                            }
+                        }
+                    ],
+                    "usage": {"total_tokens": 1},
+                },
+            ),
+        ]
+    )
+    calls: list[int] = []
+    monkeypatch.setattr(
+        client._client,
+        "post",
+        lambda *_args, **_kwargs: calls.append(1) or next(responses),
+    )
+    monkeypatch.setattr("brain_research.application.llm.time.sleep", lambda _x: None)
+
+    result = client.complete_json(
+        system="system",
+        user="user",
+        response_model=GeneratedAlphaBatch,
+    )
+
+    assert result.expressions == ["rank(close)"]
+    assert len(calls) == 2
+    client.close()
