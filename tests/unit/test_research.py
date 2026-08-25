@@ -4,12 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+
+import brain_research.application.research as research_module
+from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.research import (
     LeakagePolicyError,
     ResearchPacketBuilder,
+    SourceCollector,
+    SourcePolicyError,
     _research_excerpt,
 )
-from brain_research.domain.research import SourceArtifact
+from brain_research.config import Settings
+from brain_research.domain.research import SourceArtifact, SourceSpec
 
 
 def test_research_excerpt_keeps_formula_evidence_from_html():
@@ -79,3 +86,64 @@ def test_packet_preserves_replayable_source_snapshot_reference(tmp_path):
     packet = ResearchPacketBuilder().build([artifact], "replay")
 
     assert packet.artifact_refs == ["artifact://sha256/" + "d" * 64]
+
+
+def test_source_collector_snapshots_bounded_allowlisted_content(monkeypatch, tmp_path):
+    class Response:
+        content = b"<html>public source</html>"
+        headers = {"content-type": "text/html; charset=utf-8"}
+
+        def raise_for_status(self):
+            return None
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def get(self, _uri):
+            return Response()
+
+    monkeypatch.setattr(research_module.httpx, "Client", Client)
+    monkeypatch.setattr(
+        research_module, "_host_resolves_private", lambda _host: False
+    )
+    collector = SourceCollector(
+        Settings(
+            source_max_bytes=2_000,
+            artifact_root=tmp_path / "artifacts",
+        ),
+        {"example.org"},
+        artifact_store=FileArtifactStore(tmp_path / "artifacts"),
+    )
+
+    artifact = collector.fetch(
+        SourceSpec(
+            source_id="example",
+            uri="https://example.org/paper",
+            tier="paper",
+            allowlisted=True,
+        )
+    )
+
+    assert artifact.content_type == "text/html"
+    assert artifact.byte_size == len(Response.content)
+    assert artifact.snapshot_ref is not None
+
+
+def test_source_collector_rejects_non_allowlisted_host(tmp_path):
+    collector = SourceCollector(Settings(), {"example.org"})
+
+    with pytest.raises(SourcePolicyError, match="not allowlisted"):
+        collector.fetch(
+            SourceSpec(
+                source_id="private",
+                uri="https://not-allowed.example/paper",
+                tier="paper",
+            )
+        )
