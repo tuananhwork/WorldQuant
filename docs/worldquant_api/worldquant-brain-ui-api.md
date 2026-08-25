@@ -1,16 +1,16 @@
 # WorldQuant BRAIN — API được UI truy cập
 
 **Trạng thái:** OBSERVED — controlled Simulate probe; Submit contract vẫn `UNKNOWN`, không phải public API contract
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-26
 **Mục tiêu:** Ghi lại các route/API nghiệp vụ đã quan sát từ UI để làm input cho
 contract validation; không suy diễn các write endpoint chưa được kiểm tra.
 **Nguồn tham chiếu:** phiên Chrome đã đăng nhập; platform UI và network requests
 được render trong phiên đó.
 **Assumption:** endpoint, schema, quyền và selector có thể thay đổi; mọi live
 automation phải xác minh lại trước khi dùng.
-**Câu hỏi mở:** simulation/submission write contract, auth/CSRF, quota và
-reconciliation flow cần được kiểm tra trong một phase có kiểm soát; chưa được
-phép suy diễn endpoint hoặc payload ghi từ các request đọc/preflight.
+**Câu hỏi mở:** submission write contract, auth/CSRF, quota và confirmation flow
+cần được kiểm tra trong một phase có kiểm soát; chưa được phép suy diễn endpoint
+hoặc payload ghi từ các request đọc/preflight.
 **Owner/agent:** WorldQuant research tooling
 **Change log:** 2026-08-25 — tạo bản ghi read-only ban đầu; bổ sung controlled Simulate probe qua UI.
 
@@ -23,7 +23,8 @@ API host quan sát được: `https://api.worldquantbrain.com`
 - Mở các route chính trên UI, theo dõi request/resource do trình duyệt phát sinh và kiểm tra dữ liệu được render.
 - Các biến động được viết dưới dạng template: `{user_id}`, `{competition_id}`, `{achievement_id}`, `{level}`.
 - Không ghi token, cookie, thông tin xác thực hoặc ID tài khoản thực vào tài liệu.
-- Không bấm các thao tác có thể thay đổi dữ liệu như `Simulate`, `Submit Alpha`, `Mark as Read`, tạo team hoặc cập nhật hồ sơ.
+- Controlled probe chỉ bấm `Simulate` trong phiên được cấp quyền; không bấm
+  `Submit Alpha`, `Mark as Read`, tạo team hoặc cập nhật hồ sơ.
 - Các endpoint bên dưới là những endpoint đã được UI gọi hoặc tải trong phiên kiểm tra; đây không phải tài liệu API công khai đầy đủ.
 - Các request nghiệp vụ đọc được tải thành công trong UI; một số request nền còn có `OPTIONS` preflight. Telemetry/Sentry và asset tĩnh không được xem là API nghiệp vụ chính.
 
@@ -80,8 +81,10 @@ id và nút `Submit Alpha`; không ghi identifier tài khoản/cookie vào tài 
 - lỗi nghiệp vụ, quota/rate limit, idempotency và retention evidence;
 - cơ chế reconcile cho các trạng thái ngoài `COMPLETE`.
 
-Adapter vẫn phải kiểm tra selector, response schema và allowlisted host ở
-runtime trước mỗi thao tác.
+Adapter hiện kiểm tra selector, response schema và allowlisted host ở runtime;
+sau simulation còn đọc `/users/self/alphas` để lấy train metrics/grade/checks.
+Metrics API được đánh dấu authoritative; metrics chỉ đọc từ UI không được dùng
+để mở evaluation gate live.
 
 ### Alphas — `/alphas/unsubmitted`
 
@@ -226,7 +229,7 @@ phải dấu hiệu cho phép thử endpoint đoán được.
 
 ## Các endpoint ghi dữ liệu chưa kiểm tra
 
-UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa team và cập nhật hồ sơ. Probe chỉ bấm `Simulate` trong account được cấp quyền; `Submit Alpha` vẫn chưa được bấm. Vì vậy Submit và các write khác chưa có contract để tích hợp.
+UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa team và cập nhật hồ sơ. Probe chỉ bấm `Simulate`; các alpha test hiện ở grade `INFERIOR`, UI disable `Submit Alpha`, và không có submit write nào được phát sinh. Vì vậy Submit và các write khác vẫn chưa có contract để tích hợp.
 
 ### Điều kiện đóng UNKNOWN
 

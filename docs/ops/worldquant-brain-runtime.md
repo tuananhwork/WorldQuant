@@ -1,6 +1,6 @@
 # Vận hành runtime WorldQuant Brain
 
-**Trạng thái:** IMPLEMENTED — local runtime; live Submit vẫn gated
+**Trạng thái:** IMPLEMENTED — bounded local runtime; live Submit vẫn gated
 
 ## Thành phần
 
@@ -19,6 +19,7 @@ là migration nền đầu tiên.
 ```bash
 uv run python main.py doctor
 uv run python main.py run --source https://worldquantbrain.com/alpha-examples
+RESEARCH_LOOP_ENABLED=true uv run python main.py run --loop --max-iterations 10
 uv run python main.py emergency-stop
 uv run python main.py clear-emergency-stop
 ```
@@ -35,10 +36,13 @@ bước và phát ra marker JSON đã redact. Cookie/session chỉ nằm trong b
 daemon; không đưa vào graph state, database, artifact hay log.
 
 `POST /simulations` và polling đã được probe có kiểm soát trong phiên tài khoản
-hiện tại; response simulation có id, settings, status và alpha reference. UI
-metrics được lưu dạng số finite khi đọc được. Submit Alpha vẫn chỉ được gọi
-sau preflight; CAPTCHA/MFA/consent hoặc timeout sau click đều dừng ở trạng
-thái an toàn, không retry tự động.
+hiện tại; response simulation có id, settings, status và alpha reference. Adapter
+còn đọc lại `/users/self/alphas` bằng GET trong cùng browser session để lưu train
+metrics, quality grade và checks làm nguồn authoritative; UI percentages chỉ là
+fallback không đủ điều kiện cho live evaluation policy. Các alpha đã probe trong
+vòng hiện tại đều `INFERIOR`/fail quality checks nên nút Submit bị disabled và
+không phát sinh submit write. CAPTCHA/MFA/consent hoặc timeout sau click đều
+dừng ở trạng thái an toàn, không retry tự động.
 
 ## Kiểm tra trước khi bật submit
 
