@@ -25,6 +25,8 @@ def test_data_model_creates_expected_tables_and_constraints():
         "evaluations",
         "submission_operations",
         "audit_events",
+        "quota_counters",
+        "run_leases",
     }
 
     unique_constraints = inspect(engine).get_unique_constraints("candidates")

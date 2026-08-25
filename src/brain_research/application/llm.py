@@ -24,6 +24,7 @@ class OpenAICompatibleClient:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self._resolved_model_name: str | None = None
         self._client = httpx.Client(
             base_url=settings.llm_base_url.rstrip("/"),
             timeout=settings.llm_timeout_seconds,
@@ -58,6 +59,33 @@ class OpenAICompatibleClient:
         payload = response.json()
         return [str(item["id"]) for item in payload.get("data", [])]
 
+    @property
+    def model_name(self) -> str:
+        """Resolve a configured alias to the provider's currently exposed model."""
+
+        if self._resolved_model_name is not None:
+            return self._resolved_model_name
+        available = self.models()
+        configured = self.settings.llm_model_name
+        if configured in available:
+            self._resolved_model_name = configured
+        else:
+            compatible = sorted(
+                name for name in available if name.startswith(configured + "-")
+            )
+            if not compatible:
+                raise LLMContractError(
+                    f"configured LLM model is not exposed: {configured}"
+                )
+            self._resolved_model_name = compatible[0]
+        return self._resolved_model_name
+
+    @property
+    def current_model_name(self) -> str:
+        """Return lineage value without an extra provider request."""
+
+        return self._resolved_model_name or self.settings.llm_model_name
+
     def complete_json(
         self,
         *,
@@ -68,7 +96,7 @@ class OpenAICompatibleClient:
     ) -> ModelT:
         schema = response_model.model_json_schema()
         body = {
-            "model": self.settings.llm_model_name,
+            "model": self.model_name,
             "temperature": temperature,
             "messages": [
                 {"role": "system", "content": system},
@@ -84,6 +112,14 @@ class OpenAICompatibleClient:
             },
         }
         response = self._client.post("/chat/completions", json=body)
+        if response.status_code in {400, 422}:
+            # Some compatible proxies expose JSON mode but not the newer
+            # json_schema response format.  Pydantic remains the final contract.
+            fallback_body = {
+                **body,
+                "response_format": {"type": "json_object"},
+            }
+            response = self._client.post("/chat/completions", json=fallback_body)
         response.raise_for_status()
         payload = response.json()
         try:

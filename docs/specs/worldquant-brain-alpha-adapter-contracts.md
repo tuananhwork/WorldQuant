@@ -1,6 +1,6 @@
 # Đặc tả adapter contracts — WorldQuant Brain Alpha Factory
 
-**Trạng thái:** PROPOSED — offline contract; WorldQuant write contract vẫn UNKNOWN
+**Trạng thái:** IMPLEMENTED — fixture + browser-use adapter; Submit write vẫn gated
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Tách graph khỏi browser, LLM và persistence implementation.
 **Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md)

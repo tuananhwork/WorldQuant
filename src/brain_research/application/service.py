@@ -1,0 +1,202 @@
+"""Application service wiring the durable graph, research, LLM, and browser ports."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, cast
+from uuid import uuid4
+
+from brain_research.adapters.browser_use import BrowserUseSubprocessAdapter
+from brain_research.application.artifacts import FileArtifactStore
+from brain_research.application.generation import AlphaGenerator
+from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.research import ResearchPacketBuilder, SourceCollector
+from brain_research.config import Settings
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.models import PolicySnapshot, ResearchPacket, RunLimits
+from brain_research.domain.research import SourceSpec
+from brain_research.graph.autonomous import build_autonomous_workflow
+from brain_research.graph.state import GraphStateModel, initial_state
+from brain_research.persistence.checkpoint import sqlite_checkpointer
+from brain_research.persistence.postgres_checkpoint import postgres_checkpointer
+from brain_research.persistence.runtime import (
+    DomainStateRepository,
+    EmergencyStop,
+    QuotaGuard,
+    RunLeaseManager,
+    create_runtime_engine,
+    initialize_database,
+)
+from brain_research.persistence.submissions import SqlAlchemySubmissionStore
+
+
+class AutonomousRunService:
+    """Run one bounded iteration and return the validated terminal graph state."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.engine = create_runtime_engine(settings)
+        initialize_database(self.engine)
+        self.repository = DomainStateRepository(self.engine)
+        self.stop = EmergencyStop(settings.emergency_stop_path)
+        self.artifacts = FileArtifactStore(settings.artifact_root)
+
+    def run_once(
+        self,
+        *,
+        source_uris: list[str] | None = None,
+        run_id: str | None = None,
+    ) -> GraphStateModel:
+        owner_id = f"worker-{uuid4()}"
+        leases = RunLeaseManager(self.engine)
+        run_identifier = run_id or f"run-{uuid4()}"
+        if not leases.acquire(run_id=run_identifier, owner_id=owner_id):
+            raise RuntimeError("run is already leased by another worker")
+        try:
+            return self._run_once(
+                source_uris=source_uris,
+                run_id=run_identifier,
+            )
+        finally:
+            leases.release(run_id=run_identifier, owner_id=owner_id)
+
+    def _run_once(
+        self,
+        *,
+        source_uris: list[str] | None,
+        run_id: str,
+    ) -> GraphStateModel:
+        packet = self._build_research_packet(source_uris or _default_sources())
+        policy = PolicySnapshot(
+            version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
+            autonomous_submit_enabled=self.settings.wqb_autonomous_submit_enabled,
+            browser_automation_enabled=self.settings.wqb_browser_automation_enabled,
+            limits=RunLimits(
+                max_iterations=self.settings.research_max_iterations,
+                max_llm_cost=self.settings.research_max_cost,
+                max_simulations=self.settings.wqb_daily_simulation_limit,
+                max_submissions=self.settings.wqb_daily_submission_limit,
+                concurrency=1,
+            ),
+        )
+        quota = QuotaGuard(self.engine)
+        browser = BrowserUseSubprocessAdapter(
+            self.settings,
+            artifact_store=self.artifacts,
+            quota_guard=quota,
+            emergency_stop=self.stop,
+        )
+        selected_catalog = default_catalog()
+        if self.settings.wqb_browser_automation_enabled:
+            selected_catalog = browser.read_catalog()
+        with OpenAICompatibleClient(self.settings) as llm_client:
+            generator = AlphaGenerator(
+                client=llm_client,
+                catalog=selected_catalog,
+                max_candidates=8,
+            )
+            evaluation_policy = EvaluationPolicy(
+                version="evaluation-baseline-v1",
+                min_sharpe=self.settings.evaluation_min_sharpe,
+                min_fitness=self.settings.evaluation_min_fitness,
+                require_metrics=["sharpe", "fitness"],
+            )
+            with self._checkpoint() as checkpointer:
+                graph = build_autonomous_workflow(
+                    browser=browser,
+                    checkpointer=checkpointer,
+                    submission_store=SqlAlchemySubmissionStore(self.engine),
+                    catalog=selected_catalog,
+                    seed_packet=packet,
+                    generator=generator,
+                    persist=self._persist,
+                )
+                state = initial_state(
+                    run_id=run_id,
+                    policy=policy,
+                    workflow_mode="autonomous",
+                )
+                state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
+                result = graph.invoke(
+                    state,
+                    {"configurable": {"thread_id": run_id}},
+                )
+        return GraphStateModel.from_state(result)
+
+    def close(self) -> None:
+        self.engine.dispose()
+
+    def _checkpoint_path(self) -> Path:
+        path = Path(".local/checkpoints.sqlite")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @contextmanager
+    def _checkpoint(self) -> Iterator[Any]:
+        if self.settings.database_url.startswith("postgresql"):
+            with postgres_checkpointer(self.settings.database_url) as checkpointer:
+                yield checkpointer
+        else:
+            with sqlite_checkpointer(str(self._checkpoint_path())) as checkpointer:
+                yield checkpointer
+
+    def _build_research_packet(self, uris: list[str]) -> ResearchPacket:
+        allowed_hosts = {"platform.worldquantbrain.com", "worldquantbrain.com"}
+        collector = SourceCollector(self.settings, allowed_hosts)
+        specs = [
+            SourceSpec(
+                source_id=f"source-{index + 1}",
+                uri=uri,
+                tier="worldquant-official",
+                allowlisted=True,
+            )
+            for index, uri in enumerate(uris)
+        ]
+        artifacts = [collector.fetch(spec) for spec in specs]
+        return ResearchPacketBuilder().build(
+            artifacts,
+            hypothesis=(
+                "Find a bounded cross-sectional price/volume signal without look-ahead."
+            ),
+        )
+
+    def _persist(self, state: GraphStateModel) -> None:
+        self.repository.save_state(
+            run_id=state.run_id,
+            iteration_id=state.iteration_id,
+            policy_version=state.policy.version,
+            status=state.status,
+            state=cast(dict[str, object], state.to_state()),
+        )
+        if state.research_packet is not None:
+            self.repository.save_research_packet(
+                run_id=state.run_id, packet=state.research_packet
+            )
+        self.repository.save_candidate(
+            run_id=state.run_id,
+            iteration_id=state.iteration_id,
+            candidate=state.candidate,
+        )
+        if state.simulation is not None:
+            self.repository.save_simulation(
+                simulation_id=state.simulation.external_id
+                or state.simulation.operation_key,
+                candidate_id=state.candidate.candidate_id,
+                operation_key=state.simulation.operation_key,
+                result=state.simulation,
+                settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+            )
+        if state.evaluation is not None:
+            self.repository.save_evaluation(
+                candidate_id=state.candidate.candidate_id,
+                decision=state.evaluation,
+            )
+        self.repository.append_audit(state.audit_events)
+
+
+def _default_sources() -> list[str]:
+    return ["https://worldquantbrain.com/alpha-examples"]

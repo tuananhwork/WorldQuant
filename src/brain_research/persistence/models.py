@@ -167,3 +167,28 @@ class AuditEventRecord(Base):
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
+
+
+class QuotaCounterRecord(Base):
+    """Atomic per-day quota counter shared by worker processes."""
+
+    __tablename__ = "quota_counters"
+
+    counter_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    quota_day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    used: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class RunLeaseRecord(Base):
+    """Short-lived lease preventing concurrent graph workers for one run."""
+
+    __tablename__ = "run_leases"
+
+    run_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )

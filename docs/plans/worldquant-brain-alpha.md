@@ -1,7 +1,7 @@
 # Kế hoạch triển khai — WorldQuant Brain Autonomous Alpha Factory
 
 **PRD:** [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md)
-**Trạng thái:** PROPOSED
+**Trạng thái:** IMPLEMENTED MVP — còn live quality/submit gate theo account
 **Ngôn ngữ:** Tiếng Việt
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Chuyển PRD thành các bước triển khai có gate, acceptance và
@@ -11,9 +11,9 @@ rollback/stop condition cho autonomous research và submit.
 [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md)
 **Assumption:** LangGraph, Docker/PostgreSQL, cli-proxy-api và browser/CDP là
 những integration target được phép chọn sau contract validation.
-**Câu hỏi mở:** package/version cụ thể và quyền browser cần chốt ở Step 1.
+**Câu hỏi mở:** performance threshold dài hạn và điều kiện account cho Submit.
 **Người/agent tạo:** Codex
-**Change log:** 2026-08-25 — chuyển sang `docs/plans/` và đồng bộ rule tài liệu.
+**Change log:** 2026-08-25 — chuyển sang `docs/plans/` và đồng bộ rule tài liệu; triển khai runtime/graph/browser adapter.
 **Thứ tự thực thi:** tuần tự theo gate; chỉ song song các task không chạm cùng state/schema
 
 ## Nguyên tắc triển khai

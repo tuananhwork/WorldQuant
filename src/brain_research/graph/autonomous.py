@@ -1,0 +1,693 @@
+"""Full contract-first LangGraph pipeline used by the autonomous worker."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any, Literal, cast
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+
+from brain_research.adapters.browser import InMemorySubmissionStore
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserContractError,
+    BrowserOperationTimeoutError,
+    SubmissionStore,
+)
+from brain_research.application.generation import AlphaGenerator
+from brain_research.application.llm import LLMContractError
+from brain_research.application.submission import SubmissionService
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.evaluation import evaluate_simulation
+from brain_research.domain.models import (
+    CandidateStatus,
+    ExecutionMode,
+    ExternalOperation,
+    ExternalOperationStatus,
+    ResearchPacket,
+    RunStatus,
+    SimulationRequest,
+    SubmissionRequest,
+    SubmissionStatus,
+)
+from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.graph.workflow import (
+    _load_policy,
+    _reconcile,
+    _with_event,
+)
+from brain_research.persistence.runtime import (
+    EmergencyStopError,
+    QuotaExceededError,
+)
+
+ResearchProvider = Callable[[str], ResearchPacket]
+PersistCallback = Callable[[GraphStateModel], None]
+DuplicateCheck = Callable[[str, str], bool]
+
+
+def _load_catalog(
+    catalog: BrainCatalog,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        output = _with_event(
+            current,
+            "load_catalog",
+            "CATALOG_LOADED",
+            catalog_version=catalog.catalog_version,
+            field_count=len(catalog.fields),
+            operator_count=len(catalog.operators),
+        )
+        output["catalog"] = catalog.model_dump(mode="json")
+        return output
+
+    return node
+
+
+def _research_agent(
+    provider: ResearchProvider | None,
+    seed_packet: ResearchPacket | None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        packet = current.research_packet or seed_packet
+        if packet is None and provider is not None:
+            packet = provider(current.research_topic)
+        if packet is None:
+            output = _with_event(
+                current, "research_agent", "RESEARCH_BLOCKED", reason="NO_PACKET"
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        output = _with_event(
+            current,
+            "research_agent",
+            "RESEARCH_PACKET_ACCEPTED",
+            packet_id=packet.packet_id,
+            source_count=len(packet.source_manifest),
+        )
+        output.update(
+            {
+                "research_packet": packet.model_dump(mode="json"),
+                "source_manifest": packet.source_manifest,
+            }
+        )
+        return output
+
+    return node
+
+
+def _hypothesis_agent(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if current.research_packet is None:
+        output = _with_event(
+            current, "hypothesis_agent", "HYPOTHESIS_BLOCKED", reason="NO_PACKET"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    output = _with_event(
+        current,
+        "hypothesis_agent",
+        "HYPOTHESIS_ACCEPTED",
+        hypothesis=current.research_packet.hypothesis,
+    )
+    return output
+
+
+def _expression_agent(
+    generator: AlphaGenerator | None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if generator is not None and current.research_packet is not None:
+            try:
+                generated = generator.generate(current.research_packet)
+            except LLMContractError, ValueError, RuntimeError:
+                output = _with_event(
+                    current,
+                    "expression_agent",
+                    "GENERATION_BLOCKED",
+                    reason="LLM_CONTRACT_OR_RUNTIME_ERROR",
+                )
+                output["status"] = RunStatus.BLOCKED.value
+                output["errors"] = [
+                    *current.errors,
+                    "structured generation did not complete",
+                ]
+                return output
+            candidates = generated.candidates
+            prompt_model = f"{generated.prompt_version}:{generated.model_name}"
+            rejected = generated.rejected_expressions
+        else:
+            candidates = [current.candidate]
+            prompt_model = current.prompt_model_version
+            rejected = []
+        if not candidates:
+            output = _with_event(
+                current,
+                "expression_agent",
+                "GENERATION_BLOCKED",
+                rejected_count=len(rejected),
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = [*current.errors, "no valid candidate generated"]
+            return output
+        output = _with_event(
+            current,
+            "expression_agent",
+            "CANDIDATES_GENERATED",
+            candidate_count=len(candidates),
+            rejected_count=len(rejected),
+        )
+        output.update(
+            {
+                "candidate": candidates[0].model_dump(mode="json"),
+                "candidate_id": candidates[0].candidate_id,
+                "candidate_queue": [
+                    candidate.model_dump(mode="json") for candidate in candidates[1:]
+                ],
+                "prompt_model_version": prompt_model,
+            }
+        )
+        return output
+
+    return node
+
+
+def _static_validate(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    catalog = current.catalog or default_catalog()
+    validation = ExpressionCompiler(catalog).validate(current.candidate.expression)
+    if not validation.valid:
+        output = _with_event(
+            current,
+            "static_validate",
+            "STATIC_VALIDATION_FAILED",
+            errors=validation.errors,
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        output["errors"] = [*current.errors, *validation.errors]
+        return output
+    candidate = current.candidate.model_copy(
+        update={"expression": validation.normalized_expression}
+    )
+    output = _with_event(current, "static_validate", "STATIC_VALIDATION_PASSED")
+    output["candidate"] = candidate.model_dump(mode="json")
+    return output
+
+
+def _dedupe(
+    duplicate_check: DuplicateCheck | None,
+) -> Callable[[GraphState], GraphState]:
+    seen: set[tuple[str, str]] = set()
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        key = (current.run_id, current.candidate.fingerprint)
+        duplicate = key in seen or (
+            duplicate_check is not None
+            and duplicate_check(current.run_id, current.candidate.fingerprint)
+        )
+        if duplicate:
+            output = _with_event(
+                current,
+                "dedupe",
+                "CANDIDATE_DUPLICATE",
+                fingerprint=current.candidate.fingerprint,
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        seen.add(key)
+        output = _with_event(
+            current,
+            "dedupe",
+            "CANDIDATE_UNIQUE",
+            fingerprint=current.candidate.fingerprint,
+        )
+        return output
+
+    return node
+
+
+def _browser_simulate(
+    browser: BrowserAdapter,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        request = SimulationRequest(
+            operation_key=f"{current.run_id}:{current.iteration_id}:simulation",
+            candidate_id=current.candidate.candidate_id,
+            expression=current.candidate.expression,
+            settings={
+                "region": "USA",
+                "universe": "TOP3000",
+                "delay": "1",
+                "instrumentType": "EQUITY",
+            },
+        )
+        try:
+            result = browser.simulate(request)
+        except BrowserOperationTimeoutError as exc:
+            operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SIMULATE",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash="unknown-before-reconcile",
+            )
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            output.update(
+                {
+                    "simulation": {
+                        "operation_key": exc.operation_key,
+                        "candidate_id": current.candidate.candidate_id,
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+                        "error_code": "BROWSER_TIMEOUT",
+                    },
+                    "last_external_operation": operation.model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return output
+        except QuotaExceededError:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_RATE_LIMITED",
+                reason="DAILY_QUOTA_EXHAUSTED",
+            )
+            output["status"] = RunStatus.RATE_LIMITED.value
+            return output
+        except EmergencyStopError:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="EMERGENCY_STOP",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        except BrowserContractError:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="BROWSER_CONTRACT",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        operation = ExternalOperation(
+            operation_key=result.operation_key,
+            operation_type="SIMULATE",
+            status=result.status,
+            request_hash="simulation-request-hash",
+            external_id=result.external_id,
+            evidence_refs=result.evidence_refs,
+            completed_at=result.observed_at,
+        )
+        output = _with_event(
+            current,
+            "browser_simulate",
+            "EXTERNAL_RESULT_RECONCILED",
+            status=result.status.value,
+        )
+        output.update(
+            {
+                "simulation": result.model_dump(mode="json"),
+                "last_external_operation": operation.model_dump(mode="json"),
+                "status": (
+                    RunStatus.RUNNING.value
+                    if result.status == ExternalOperationStatus.SUCCEEDED
+                    else RunStatus.FAILED.value
+                ),
+            }
+        )
+        return output
+
+    return node
+
+
+def _evaluate(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if current.simulation is None:
+        output = _with_event(
+            current, "evaluate", "EVALUATION_BLOCKED", reason="NO_RESULT"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
+        return _with_event(
+            current,
+            "evaluate",
+            "EVALUATION_SKIPPED",
+            status=current.simulation.status.value,
+        )
+    decision = evaluate_simulation(
+        candidate_id=current.candidate.candidate_id,
+        metrics=current.simulation.metrics,
+        policy=current.evaluation_policy,
+    )
+    output = _with_event(
+        current,
+        "evaluate",
+        "EVALUATION_COMPLETED",
+        passed=decision.passed,
+        rejection_reasons=decision.rejection_reasons,
+    )
+    output["evaluation"] = decision.model_dump(mode="json")
+    output["candidate"] = current.candidate.model_copy(
+        update={"status": CandidateStatus.EVALUATED}
+    ).model_dump(mode="json")
+    output["status"] = (
+        RunStatus.RUNNING.value if decision.passed else RunStatus.BLOCKED.value
+    )
+    return output
+
+
+def _improve_or_queue(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if current.evaluation is None or not current.evaluation.passed:
+        if current.candidate_queue:
+            next_candidate = current.candidate_queue[0]
+            output = _with_event(
+                current,
+                "improve_or_queue",
+                "NEXT_CANDIDATE_QUEUED",
+                candidate_id=next_candidate.candidate_id,
+            )
+            output.update(
+                {
+                    "candidate": next_candidate.model_dump(mode="json"),
+                    "candidate_id": next_candidate.candidate_id,
+                    "candidate_queue": [
+                        candidate.model_dump(mode="json")
+                        for candidate in current.candidate_queue[1:]
+                    ],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return output
+        output = _with_event(current, "improve_or_queue", "NO_IMPROVEMENT_QUEUED")
+        output["next_candidate_queued"] = False
+        return output
+    output = _with_event(
+        current,
+        "improve_or_queue",
+        "CANDIDATE_READY_FOR_SUBMISSION_GATE",
+    )
+    output["next_candidate_queued"] = False
+    return output
+
+
+def _submit_preflight_full(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if not current.policy.autonomous_submit_enabled:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.evaluation is None or not current.evaluation.passed:
+        output = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="EVALUATION_FAILED",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.simulation is None or not current.simulation.evidence_refs:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="MISSING_EVIDENCE"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    request = SubmissionRequest(
+        operation_key=(
+            f"{current.run_id}:{current.iteration_id}:submit:"
+            f"{current.candidate.candidate_id}"
+        ),
+        candidate_id=current.candidate.candidate_id,
+        candidate_fingerprint=current.candidate.fingerprint,
+        policy_version=current.policy.version,
+        evidence_refs=current.simulation.evidence_refs,
+        autonomous_submit_enabled=True,
+        expression=current.candidate.expression,
+        settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+        alpha_id=current.simulation.alpha_id,
+    )
+    output = _with_event(
+        current,
+        "submit_preflight",
+        "SUBMISSION_APPROVED",
+        operation_key=request.operation_key,
+    )
+    output.update(
+        {
+            "submission_request": request.model_dump(mode="json"),
+            "status": RunStatus.RUNNING.value,
+        }
+    )
+    return output
+
+
+def _browser_submit(
+    browser: BrowserAdapter,
+    store: SubmissionStore,
+) -> Callable[[GraphState], GraphState]:
+    service = SubmissionService(store, browser)
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.submission_request is None:
+            output = _with_event(current, "browser_submit", "SUBMISSION_SKIPPED")
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        try:
+            result = service.submit(current.submission_request)
+        except QuotaExceededError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_RATE_LIMITED",
+                reason="DAILY_QUOTA_EXHAUSTED",
+            )
+            output["status"] = RunStatus.RATE_LIMITED.value
+            return output
+        except EmergencyStopError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="EMERGENCY_STOP",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        except BrowserContractError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="BROWSER_CONTRACT",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        operation_status = (
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+            if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else ExternalOperationStatus.SUCCEEDED
+        )
+        operation = ExternalOperation(
+            operation_key=result.operation_key,
+            operation_type="SUBMIT_ALPHA",
+            status=operation_status,
+            request_hash=result.request_hash,
+            external_id=result.external_id,
+            evidence_refs=result.evidence_refs,
+        )
+        output = _with_event(
+            current,
+            "browser_submit",
+            "SUBMISSION_RECORDED",
+            status=result.status.value,
+        )
+        output.update(
+            {
+                "submission": result.model_dump(mode="json"),
+                "last_external_operation": operation.model_dump(mode="json"),
+                "status": (
+                    RunStatus.UNKNOWN_EXTERNAL_RESULT.value
+                    if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+                    else RunStatus.RUNNING.value
+                ),
+            }
+        )
+        return output
+
+    return node
+
+
+def _route_after_policy(
+    state: GraphState,
+) -> Literal["load_catalog", "browser_simulate"]:
+    return (
+        "load_catalog"
+        if state.get("workflow_mode") == "autonomous"
+        else "browser_simulate"
+    )
+
+
+def _route_after_research(state: GraphState) -> Literal["hypothesis_agent", "end"]:
+    return (
+        "hypothesis_agent" if state.get("status") != RunStatus.BLOCKED.value else "end"
+    )
+
+
+def _route_after_simulation(
+    state: GraphState,
+) -> Literal["evaluate", "reconcile", "end"]:
+    current = GraphStateModel.from_state(state)
+    if current.simulation is None:
+        return "reconcile"
+    if current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
+        return "reconcile"
+    if current.simulation.status == ExternalOperationStatus.SUCCEEDED:
+        return "evaluate"
+    return "reconcile"
+
+
+def _route_after_evaluation(state: GraphState) -> Literal["improve_or_queue", "end"]:
+    return "improve_or_queue" if state.get("evaluation") is not None else "end"
+
+
+def _route_after_improvement(
+    state: GraphState,
+) -> Literal["submit_preflight", "static_validate", "end"]:
+    current = GraphStateModel.from_state(state)
+    if current.next_candidate_queued:
+        return "static_validate"
+    return (
+        "submit_preflight"
+        if current.evaluation is not None and current.evaluation.passed
+        else "end"
+    )
+
+
+def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"]:
+    return "browser_submit" if "submission_request" in state else "end"
+
+
+def _persist_memory(
+    persist: PersistCallback | None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if persist is not None:
+            persist(current)
+        status = (
+            RunStatus.COMPLETED
+            if current.submission is not None
+            and current.submission.status == SubmissionStatus.SUCCEEDED
+            else current.status
+        )
+        output = _with_event(
+            current, "persist_memory", "MEMORY_PERSISTED", status=status.value
+        )
+        output["status"] = status.value
+        return output
+
+    return node
+
+
+def build_autonomous_workflow(
+    *,
+    browser: BrowserAdapter,
+    checkpointer: BaseCheckpointSaver[Any],
+    submission_store: SubmissionStore | None = None,
+    catalog: BrainCatalog | None = None,
+    seed_packet: ResearchPacket | None = None,
+    research_provider: ResearchProvider | None = None,
+    generator: AlphaGenerator | None = None,
+    duplicate_check: DuplicateCheck | None = None,
+    persist: PersistCallback | None = None,
+) -> Any:
+    """Compile the complete bounded workflow with injectable side effects."""
+
+    store = submission_store or InMemorySubmissionStore()
+    selected_catalog = catalog or default_catalog()
+    builder: StateGraph[GraphState] = StateGraph(GraphState)
+    builder.add_node("load_policy", _load_policy)
+    builder.add_node("load_catalog", cast(Any, _load_catalog(selected_catalog)))
+    builder.add_node(
+        "research_agent", cast(Any, _research_agent(research_provider, seed_packet))
+    )
+    builder.add_node("hypothesis_agent", _hypothesis_agent)
+    builder.add_node("expression_agent", cast(Any, _expression_agent(generator)))
+    builder.add_node("static_validate", _static_validate)
+    builder.add_node("dedupe", cast(Any, _dedupe(duplicate_check)))
+    builder.add_node("browser_simulate", cast(Any, _browser_simulate(browser)))
+    builder.add_node("evaluate", _evaluate)
+    builder.add_node("improve_or_queue", _improve_or_queue)
+    builder.add_node("submit_preflight", _submit_preflight_full)
+    builder.add_node("browser_submit", cast(Any, _browser_submit(browser, store)))
+    builder.add_node("reconcile", _reconcile)
+    builder.add_node("persist_memory", cast(Any, _persist_memory(persist)))
+    builder.add_edge(START, "load_policy")
+    builder.add_conditional_edges(
+        "load_policy",
+        _route_after_policy,
+        {"load_catalog": "load_catalog", "browser_simulate": "browser_simulate"},
+    )
+    builder.add_edge("load_catalog", "research_agent")
+    builder.add_conditional_edges(
+        "research_agent",
+        _route_after_research,
+        {"hypothesis_agent": "hypothesis_agent", "end": END},
+    )
+    builder.add_edge("hypothesis_agent", "expression_agent")
+    builder.add_edge("expression_agent", "static_validate")
+    builder.add_edge("static_validate", "dedupe")
+    builder.add_edge("dedupe", "browser_simulate")
+    builder.add_conditional_edges(
+        "browser_simulate",
+        _route_after_simulation,
+        {"evaluate": "evaluate", "reconcile": "reconcile", "end": END},
+    )
+    builder.add_conditional_edges(
+        "evaluate",
+        _route_after_evaluation,
+        {"improve_or_queue": "improve_or_queue", "end": END},
+    )
+    builder.add_conditional_edges(
+        "improve_or_queue",
+        _route_after_improvement,
+        {
+            "submit_preflight": "submit_preflight",
+            "static_validate": "static_validate",
+            "end": END,
+        },
+    )
+    builder.add_conditional_edges(
+        "submit_preflight",
+        _route_after_preflight,
+        {"browser_submit": "browser_submit", "end": END},
+    )
+    builder.add_edge("browser_submit", "reconcile")
+    builder.add_edge("reconcile", "persist_memory")
+    builder.add_edge("persist_memory", END)
+    return builder.compile(checkpointer=checkpointer)

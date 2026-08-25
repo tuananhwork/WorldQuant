@@ -1,6 +1,6 @@
 # Đặc tả data model — WorldQuant Brain Alpha Factory
 
-**Trạng thái:** PROPOSED — implementation contract đầu tiên
+**Trạng thái:** IMPLEMENTED — SQLAlchemy/Alembic projection contract
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Định nghĩa dữ liệu domain cần lưu để restart, audit và reconcile.
 **Tài liệu liên quan:** [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md), [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md)

@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     research_loop_enabled: bool = False
     research_max_iterations: int = Field(default=1, ge=1, le=10_000)
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
+    evaluation_min_sharpe: float | None = 0.0
+    evaluation_min_fitness: float | None = 0.0
     emergency_stop_path: Path = Path(".local/emergency_stop")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
     source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)

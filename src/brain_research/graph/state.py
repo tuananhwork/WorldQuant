@@ -6,6 +6,8 @@ from typing import Any, TypedDict
 
 from pydantic import Field
 
+from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     AuditEvent,
@@ -33,6 +35,12 @@ class GraphState(TypedDict, total=False):
     prompt_model_version: str
     budget_usage: dict[str, float]
     candidate: dict[str, Any]
+    candidate_queue: list[dict[str, Any]]
+    catalog: dict[str, Any]
+    evaluation_policy: dict[str, Any]
+    workflow_mode: str
+    research_topic: str
+    next_candidate_queued: bool
     research_packet: dict[str, Any]
     simulation: dict[str, Any]
     evaluation: dict[str, Any]
@@ -65,6 +73,14 @@ class GraphStateModel(StrictModel):
             fingerprint="fixture-fingerprint",
         )
     )
+    candidate_queue: list[AlphaCandidate] = Field(default_factory=list)
+    catalog: BrainCatalog | None = None
+    evaluation_policy: EvaluationPolicy = Field(
+        default_factory=lambda: EvaluationPolicy(version="evaluation-fixture")
+    )
+    workflow_mode: str = "fixture"
+    research_topic: str = "market-neutral price signal"
+    next_candidate_queued: bool = False
     research_packet: ResearchPacket | None = None
     simulation: SimulationResult | None = None
     evaluation: EvaluationDecision | None = None
@@ -93,6 +109,7 @@ def initial_state(
     run_id: str = "run-fixture",
     policy: PolicySnapshot | None = None,
     candidate: AlphaCandidate | None = None,
+    workflow_mode: str = "fixture",
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -105,5 +122,6 @@ def initial_state(
             expression="rank(close)",
             fingerprint="fixture-fingerprint",
         ),
+        workflow_mode=workflow_mode,
     )
     return state.to_state()

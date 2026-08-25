@@ -1,30 +1,60 @@
 # WorldQuant Brain Alpha Factory
 
-Nền tảng Python/LangGraph cho research workflow của WorldQuant BRAIN. Slice
-hiện tại tập trung vào các contract an toàn trước khi kết nối browser thật:
+Nền tảng Python/LangGraph cho research → generate → static validate → simulate
+→ evaluate → submit có checkpoint, idempotency, quota, audit và emergency stop.
 
-- Pydantic schema cho run, candidate, simulation, evaluation và submission.
-- LangGraph state có checkpoint SQLite local hoặc PostgreSQL production.
-- SQLAlchemy domain data model cho run/evidence/audit/idempotency.
-- Browser adapter protocol; timeout được chuyển thành
-  `UNKNOWN_EXTERNAL_RESULT` và không retry mù.
-- Submission service với durable `operation_key`, chống duplicate write.
+Các lớp chính:
+
+- Research packet có citation, hash nguồn và leakage check.
+- Catalog-bound FASTEXPR compiler, fingerprint và dedupe.
+- Structured-output LLM adapter cho OpenAI-compatible `cli-proxy-api`.
+- LangGraph fixture workflow và autonomous workflow đầy đủ.
+- SQLAlchemy projection + Alembic migration, SQLite local/PostgreSQL Compose.
+- Browser-use subprocess adapter trên phiên Chrome đã đăng nhập; timeout sau
+  action luôn là `UNKNOWN_EXTERNAL_RESULT`, không retry mù.
+- FastAPI control plane và CLI (`doctor`, `run`, `emergency-stop`).
 
 ## Chạy local
 
 ```bash
 uv sync --extra dev
 uv run pytest -q
-uv run ruff check src tests
-uv run mypy src/brain_research
+uv run ruff check src tests main.py
+uv run mypy src/brain_research main.py
+uv run python main.py doctor
 ```
 
-Mặc định mọi live browser automation và autonomous submission đều tắt. Các
-fixture trong `tests/fixtures/` không đại diện cho kết quả thật của WorldQuant.
+Copy `.env.example` thành `.env`. Mặc định browser automation và autonomous
+submission đều tắt. Muốn chạy browser thật cần phiên Chrome/browser-use đang
+đăng nhập; không lưu cookie, token, password hoặc API key vào repo.
 
-## Phạm vi contract
+```bash
+uv run uvicorn brain_research.api:app --reload
+```
 
-Các tài liệu sản phẩm và kế hoạch nằm trong `docs/prds/` và `docs/plans/`.
-Contract implementation nằm trong `docs/specs/`; policy vận hành nằm trong
-`docs/decisions/`. Tài liệu API WorldQuant hiện chỉ là read-only discovery,
-không phải public hoặc write API contract.
+## Docker/PostgreSQL
+
+```bash
+export POSTGRES_PASSWORD='local-only-secret'
+docker compose up --build
+```
+
+Compose khởi động PostgreSQL và API với browser write tắt. Worker browser nên
+chạy trên host có Chrome profile được cấp quyền; không bật submit chỉ bằng cách
+đổi Docker default. Migration production:
+
+```bash
+uv run alembic upgrade head
+```
+
+## Live-operation gate
+
+`WQB_AUTONOMOUS_SUBMIT_ENABLED=true` chỉ hợp lệ khi đồng thời bật browser
+automation và quota submission dương. Trước external write, graph yêu cầu
+simulation evidence, evaluation pass, alpha id đã reconcile, emergency stop
+clear và durable idempotency key. Nếu UI hiện CAPTCHA, MFA, consent, rate-limit,
+login wall hoặc trạng thái không rõ, adapter dừng và giữ trạng thái cần review.
+
+Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
+`tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của
+WorldQuant.

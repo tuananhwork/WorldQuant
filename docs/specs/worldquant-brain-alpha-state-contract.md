@@ -1,6 +1,6 @@
 # Đặc tả state contract — WorldQuant Brain Alpha Factory
 
-**Trạng thái:** PROPOSED — contract implementation đầu tiên
+**Trạng thái:** IMPLEMENTED — fixture và autonomous state contract
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Định nghĩa state JSON được LangGraph checkpoint ở mỗi node.
 **Tài liệu liên quan:** [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md), [`worldquant-brain-alpha-data-model.md`](worldquant-brain-alpha-data-model.md), [`worldquant-brain-alpha-adapter-contracts.md`](worldquant-brain-alpha-adapter-contracts.md)

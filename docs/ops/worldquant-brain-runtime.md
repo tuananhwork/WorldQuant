@@ -1,0 +1,52 @@
+# Vận hành runtime WorldQuant Brain
+
+**Trạng thái:** IMPLEMENTED — local runtime; live Submit vẫn gated
+
+## Thành phần
+
+`brain_research.api:create_app` cung cấp health/readiness, trạng thái run và
+emergency stop cục bộ. `main.py` cung cấp CLI tương đương. Worker wiring nằm ở
+`AutonomousRunService`: đọc source allowlist, dựng research packet, đọc catalog
+browser khi automation bật, gọi structured LLM, rồi invoke LangGraph với SQLite
+checkpoint và SQLAlchemy projection.
+
+Production dùng PostgreSQL cho domain projection/submission idempotency và
+Postgres checkpointer; local dùng SQLite. `migrations/versions/0001_initial_runtime.py`
+là migration nền đầu tiên.
+
+## Chạy và dừng
+
+```bash
+uv run python main.py doctor
+uv run python main.py run --source https://worldquantbrain.com/alpha-examples
+uv run python main.py emergency-stop
+uv run python main.py clear-emergency-stop
+```
+
+`run` luôn bounded bởi `RESEARCH_MAX_ITERATIONS`, quota simulation/submission,
+LLM cost policy và lease. File `.local/emergency_stop` chặn external action mới;
+nó không cố đoán hay rollback action đã click.
+
+## Browser contract
+
+Adapter gọi executable `browser-use` trên phiên Chrome local hiện có. Script
+chỉ thao tác host WorldQuant allowlist, kiểm tra editor/button/result sau mỗi
+bước và phát ra marker JSON đã redact. Cookie/session chỉ nằm trong browser
+daemon; không đưa vào graph state, database, artifact hay log.
+
+`POST /simulations` và polling đã được probe có kiểm soát trong phiên tài khoản
+hiện tại; response simulation có id, settings, status và alpha reference. UI
+metrics được lưu dạng số finite khi đọc được. Submit Alpha vẫn chỉ được gọi
+sau preflight; CAPTCHA/MFA/consent hoặc timeout sau click đều dừng ở trạng
+thái an toàn, không retry tự động.
+
+## Kiểm tra trước khi bật submit
+
+- xác nhận đúng account/profile và browser session;
+- catalog/operator/field đã đọc được trong phiên hiện tại;
+- simulation có alpha id, metrics finite và evidence artifact;
+- evaluation policy pass không bị sửa để “lách” candidate;
+- `WQB_BROWSER_AUTOMATION_ENABLED=true`, `WQB_AUTONOMOUS_SUBMIT_ENABLED=true`
+  và submission quota dương;
+- emergency stop clear, database migration đã chạy, worker lease độc quyền;
+- theo dõi audit event và reconcile trước khi chạy vòng tiếp theo.

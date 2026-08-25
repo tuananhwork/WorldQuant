@@ -1,0 +1,96 @@
+"""Unit tests for browser-use boundary behavior without touching a real browser."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from brain_research.adapters.browser_use import (
+    BrowserUseSubprocessAdapter,
+    _catalog_script,
+    _simulation_script,
+    _submission_script,
+)
+from brain_research.application.contracts import BrowserOperationTimeoutError
+from brain_research.config import Settings
+from brain_research.domain.models import SimulationRequest, SubmissionRequest
+
+
+def test_browser_scripts_are_python_syntax():
+    import ast
+
+    for script in (
+        _simulation_script("https://platform.worldquantbrain.com", "rank(close)"),
+        _submission_script("https://platform.worldquantbrain.com", "alpha-1"),
+        _catalog_script("https://api.worldquantbrain.com"),
+    ):
+        ast.parse(script)
+
+
+def test_browser_adapter_reconciles_sanitized_results(tmp_path: Path, monkeypatch):
+    settings = Settings(
+        wqb_browser_automation_enabled=True,
+        wqb_daily_simulation_limit=2,
+        wqb_daily_submission_limit=1,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    adapter = BrowserUseSubprocessAdapter(settings)
+    responses = iter(
+        [
+            {
+                "kind": "simulation",
+                "simulation_id": "sim-1",
+                "alpha_id": "alpha-1",
+                "metrics": {"sharpe": 1.2},
+            },
+            {"kind": "submission", "submitted": True, "alpha_id": "alpha-1"},
+        ]
+    )
+    monkeypatch.setattr(adapter, "_run_script", lambda **_: next(responses))
+
+    simulation = adapter.simulate(
+        SimulationRequest(
+            operation_key="run:iteration:simulation",
+            candidate_id="candidate",
+            expression="rank(close)",
+            settings={"region": "USA"},
+        )
+    )
+    submission = adapter.submit(
+        SubmissionRequest(
+            operation_key="run:iteration:submit",
+            candidate_id="candidate",
+            candidate_fingerprint="fingerprint",
+            policy_version="policy",
+            evidence_refs=simulation.evidence_refs,
+            autonomous_submit_enabled=True,
+            alpha_id=simulation.alpha_id,
+        )
+    )
+
+    assert simulation.alpha_id == "alpha-1"
+    assert submission.status == "SUCCEEDED"
+
+
+def test_browser_adapter_keeps_timeout_unknown(tmp_path: Path, monkeypatch):
+    settings = Settings(
+        wqb_browser_automation_enabled=True,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    adapter = BrowserUseSubprocessAdapter(settings)
+    monkeypatch.setattr(
+        adapter,
+        "_run_script",
+        lambda **_: {"kind": "timeout"},
+    )
+
+    with pytest.raises(BrowserOperationTimeoutError):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="run:iteration:simulation",
+                candidate_id="candidate",
+                expression="rank(close)",
+                settings={"region": "USA"},
+            )
+        )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Callable, Literal, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -52,7 +54,27 @@ def _with_event(
         event.model_dump(mode="json") if isinstance(event, AuditEvent) else event
         for event in state.audit_events
     ]
-    events = [*existing_events, _event(state, node, event_type, **payload)]
+    previous_hash = "GENESIS"
+    if existing_events:
+        previous_payload = existing_events[-1].get("payload", {})
+        if isinstance(previous_payload, dict):
+            previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
+    event = _event(state, node, event_type, **payload)
+    hash_input = {
+        "event_id": event["event_id"],
+        "event_type": event_type,
+        "payload": payload,
+        "previous_hash": previous_hash,
+    }
+    event_hash = hashlib.sha256(
+        json.dumps(hash_input, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    event["payload"] = {
+        **payload,
+        "previous_hash": previous_hash,
+        "event_hash": event_hash,
+    }
+    events = [*existing_events, event]
     return {"current_node": node, "audit_events": events}
 
 
@@ -204,6 +226,9 @@ def _submit_preflight(state: GraphState) -> GraphState:
         policy_version=current.policy.version,
         evidence_refs=current.simulation.evidence_refs,
         autonomous_submit_enabled=True,
+        expression=current.candidate.expression,
+        alpha_id=current.simulation.alpha_id,
+        settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
     )
     result = _with_event(
         current,

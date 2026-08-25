@@ -1,0 +1,403 @@
+"""Browser Use subprocess adapter for an already-authenticated local Chrome."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import datetime, timezone
+from typing import Any
+
+from brain_research.application.artifacts import FileArtifactStore
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserContractError,
+    BrowserOperationTimeoutError,
+)
+from brain_research.config import Settings
+from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.models import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    SimulationRequest,
+    SimulationResult,
+    SubmissionRecord,
+    SubmissionRequest,
+    SubmissionStatus,
+)
+from brain_research.persistence.runtime import (
+    EmergencyStop,
+    QuotaGuard,
+)
+
+
+class BrowserUseSubprocessAdapter(BrowserAdapter):
+    """Drive the local browser-use daemon while keeping cookies out of Python state."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        artifact_store: FileArtifactStore | None = None,
+        quota_guard: QuotaGuard | None = None,
+        emergency_stop: EmergencyStop | None = None,
+        executable: str = "browser-use",
+    ) -> None:
+        self.settings = settings
+        self.artifact_store = artifact_store
+        self.quota_guard = quota_guard
+        self.emergency_stop = emergency_stop or EmergencyStop(
+            settings.emergency_stop_path
+        )
+        self.executable = executable
+        self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
+
+    def simulate(self, request: SimulationRequest) -> SimulationResult:
+        self._before_external("simulation", self.settings.wqb_daily_simulation_limit)
+        result = self._run_script(
+            operation_key=request.operation_key,
+            script=_simulation_script(
+                self.settings.wqb_platform_url, request.expression
+            ),
+        )
+        if result.get("kind") == "timeout":
+            raise BrowserOperationTimeoutError(request.operation_key)
+        if result.get("kind") != "simulation":
+            raise BrowserContractError(_safe_error(result))
+        metrics = _finite_metrics(result.get("metrics"))
+        alpha_id = _optional_text(result.get("alpha_id"))
+        simulation_id = _optional_text(result.get("simulation_id"))
+        evidence = self._evidence(
+            {"operation": "simulate", "request_key": request.operation_key, **result}
+        )
+        return SimulationResult(
+            operation_key=request.operation_key,
+            candidate_id=request.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            external_id=simulation_id or alpha_id,
+            alpha_id=alpha_id,
+            metrics=metrics,
+            evidence_refs=evidence,
+            observed_at=datetime.now(timezone.utc),
+        )
+
+    def submit(self, request: SubmissionRequest) -> SubmissionRecord:
+        if not request.alpha_id:
+            raise BrowserContractError("submission requires a reconciled alpha id")
+        self._before_external("submission", self.settings.wqb_daily_submission_limit)
+        result = self._run_script(
+            operation_key=request.operation_key,
+            script=_submission_script(self.settings.wqb_platform_url, request.alpha_id),
+        )
+        if result.get("kind") == "timeout":
+            raise BrowserOperationTimeoutError(request.operation_key)
+        if result.get("kind") != "submission":
+            raise BrowserContractError(_safe_error(result))
+        evidence = self._evidence(
+            {"operation": "submit", "request_key": request.operation_key, **result}
+        )
+        status = (
+            SubmissionStatus.SUCCEEDED
+            if result.get("submitted") is True
+            else SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+        )
+        return SubmissionRecord(
+            operation_key=request.operation_key,
+            candidate_id=request.candidate_id,
+            candidate_fingerprint=request.candidate_fingerprint,
+            request_hash="browser-use-request-hash",
+            status=status,
+            external_id=request.alpha_id,
+            evidence_refs=evidence,
+        )
+
+    def read_catalog(self) -> BrainCatalog:
+        """Read account-scoped operators and fields through the authenticated page."""
+
+        try:
+            result = self._run_script(
+                operation_key="catalog-read",
+                script=_catalog_script(self.settings.wqb_api_base_url),
+            )
+        except BrowserContractError:
+            return self._read_catalog_cache()
+        if result.get("kind") != "catalog":
+            raise BrowserContractError(_safe_error(result))
+        fields = [
+            CatalogField(
+                name=name, category="account", description="live catalog field"
+            )
+            for name in _names(result.get("fields"))
+        ]
+        operators = [
+            CatalogOperator(name=name, min_args=0, max_args=16)
+            for name in _names(result.get("operators"))
+        ]
+        if not fields or not operators:
+            raise BrowserContractError(
+                "live catalog response did not contain fields/operators"
+            )
+        catalog = BrainCatalog(
+            catalog_version=f"live-{result.get('observed_at', 'unknown')}",
+            fields=fields,
+            operators=operators,
+            settings={"language": "FASTEXPR"},
+        )
+        self.catalog_cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.catalog_cache_path.write_text(catalog.model_dump_json(), encoding="utf-8")
+        return catalog
+
+    def _read_catalog_cache(self) -> BrainCatalog:
+        if not self.catalog_cache_path.is_file():
+            raise BrowserContractError(
+                "live catalog unavailable and no safe cache exists"
+            )
+        try:
+            return BrainCatalog.model_validate_json(
+                self.catalog_cache_path.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError) as exc:
+            raise BrowserContractError("catalog cache is invalid") from exc
+
+    def _before_external(self, counter_key: str, limit: int) -> None:
+        if not self.settings.wqb_browser_automation_enabled:
+            raise BrowserContractError("browser automation is disabled by policy")
+        self.emergency_stop.assert_clear()
+        if self.quota_guard is not None:
+            self.quota_guard.reserve(counter_key=counter_key, limit=limit)
+
+    def _run_script(self, *, operation_key: str, script: str) -> dict[str, Any]:
+        try:
+            completed = subprocess.run(
+                [self.executable],
+                input=script,
+                text=True,
+                capture_output=True,
+                timeout=self.settings.wqb_request_timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BrowserOperationTimeoutError(operation_key) from exc
+        if completed.returncode != 0:
+            raise BrowserContractError(
+                "browser-use process failed before reconciliation"
+            )
+        for line in reversed(completed.stdout.splitlines()):
+            if line.startswith("WQB_RESULT:"):
+                try:
+                    payload = json.loads(line.removeprefix("WQB_RESULT:"))
+                except json.JSONDecodeError as exc:
+                    raise BrowserContractError(
+                        "browser-use returned malformed result"
+                    ) from exc
+                if not isinstance(payload, dict):
+                    raise BrowserContractError("browser-use result must be an object")
+                return payload
+        raise BrowserContractError("browser-use produced no reconciliation marker")
+
+    def _evidence(self, payload: dict[str, Any]) -> list[str]:
+        if self.artifact_store is None:
+            return [f"browser-use://{payload.get('operation', 'external')}"]
+        safe_payload = {
+            key: value
+            for key, value in payload.items()
+            if key not in {"body", "cookies", "headers"}
+        }
+        return [self.artifact_store.put_json(safe_payload)]
+
+
+def _simulation_script(platform_url: str, expression: str) -> str:
+    return f"""
+import json, re, time
+
+def result(payload):
+    print('WQB_RESULT:' + json.dumps(payload, separators=(',', ':')))
+
+try:
+    info = page_info()
+    if 'worldquantbrain.com' not in str(info):
+        goto_url({json.dumps(platform_url.rstrip("/") + "/simulate")})
+        wait_for_load()
+    wait_for_element('textarea.inputarea')
+    js('''(() => {{
+      const editor = document.querySelector('textarea.inputarea');
+      if (!editor) return false;
+      editor.focus(); editor.setSelectionRange(0, editor.value.length); return true;
+    }})()''')
+    type_text({json.dumps(expression)})
+    value = js("document.querySelector('textarea.inputarea')?.value || ''")
+    if str(value).strip() != {json.dumps(expression)}:
+        result({{"kind":"error","reason":"expression_not_present"}})
+    else:
+        cdp('Network.enable')
+        js("document.querySelector('button.editor-simulate-button-text')?.click()")
+        simulation_id = None
+        body = ''
+        for _ in range(180):
+            for event in drain_events():
+                response = event.get('params', {{}}).get('response', {{}})
+                url = str(response.get('url', ''))
+                match = re.search(r'/simulations/([A-Za-z0-9_-]+)$', url)
+                if match:
+                    simulation_id = match.group(1)
+            body = str(js("document.body.innerText || ''"))
+            alpha = re.search(r'Alpha\\s*ID\\s*:\\s*([A-Za-z0-9_-]+)', body)
+            if alpha and 'Sharpe' in body and 'Fitness' in body:
+                metrics = {{}}
+                for name, pattern in {{
+                    'sharpe': r'Sharpe\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                    'fitness': r'Fitness\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                    'turnover': r'Turnover\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                    'drawdown': r'Drawdown\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                    'margin': r'Margin\\s*(?:[: ]+)?(-?\\d+(?:\\.\\d+)?)',
+                }}.items():
+                    found = re.search(pattern, body, flags=re.I)
+                    if found:
+                        metrics[name] = float(found.group(1))
+                result({{"kind":"simulation","simulation_id":simulation_id,
+                        "alpha_id":alpha.group(1),"metrics":metrics}})
+                break
+            time.sleep(1)
+        else:
+            result({{"kind":"timeout"}})
+except Exception as exc:
+    result({{"kind":"error","reason":type(exc).__name__}})
+"""
+
+
+def _submission_script(platform_url: str, alpha_id: str) -> str:
+    return f"""
+import json, re, time
+
+def result(payload):
+    print('WQB_RESULT:' + json.dumps(payload, separators=(',', ':')))
+
+try:
+    info = page_info()
+    if 'worldquantbrain.com' not in str(info):
+        goto_url({json.dumps(platform_url.rstrip("/") + "/simulate")})
+        wait_for_load()
+    body = str(js("document.body.innerText || ''"))
+    lower = body.lower()
+    if any(
+        word in lower
+        for word in ('captcha', 'multi-factor', 'mfa', 'consent required')
+    ):
+        result({{"kind":"blocked","reason":"interactive_security_gate"}})
+    else:
+        cdp('Network.enable')
+        clicked = js('''(() => {{
+          const button = [...document.querySelectorAll('button')]
+            .find(item => item.textContent?.trim() === 'Submit Alpha');
+          if (!button || button.disabled) return false;
+          button.click(); return true;
+        }})()''')
+        if not clicked:
+            result({{"kind":"blocked","reason":"submit_button_not_ready"}})
+        else:
+            time.sleep(1)
+            confirmation = js('''(() => {{
+              const labels = new Set(['Confirm', 'Confirm Submit']);
+              const button = [...document.querySelectorAll('button')]
+                .find(item => labels.has(item.textContent?.trim()));
+              if (!button || button.disabled) return false;
+              button.click(); return true;
+            }})()''')
+            for _ in range(30):
+                time.sleep(1)
+                body = str(js("document.body.innerText || ''"))
+                lower = body.lower()
+                write_confirmed = False
+                for event in drain_events():
+                    response = event.get('params', {{}}).get('response', {{}})
+                    response_url = str(response.get('url', '')).lower()
+                    if response.get('status') in (200, 201, 204) and any(
+                        token in response_url for token in ('alpha', 'submission')
+                    ):
+                        write_confirmed = True
+                if any(word in lower for word in ('captcha', 'multi-factor', 'mfa')):
+                    result({{"kind":"timeout"}})
+                    break
+                if (write_confirmed or 'submitted' in lower or 'successfully' in lower
+                        or 'unsubmitted' not in lower and 'submit alpha' not in lower):
+                    result({{"kind":"submission","submitted":True,
+                            "alpha_id":{json.dumps(alpha_id)},
+                            "confirmation_clicked":confirmation}})
+                    break
+            else:
+                result({{"kind":"timeout"}})
+except Exception as exc:
+    result({{"kind":"error","reason":type(exc).__name__}})
+"""
+
+
+def _catalog_script(api_base_url: str) -> str:
+    return f"""
+import json, urllib.request
+
+try:
+    cookies = cdp('Network.getAllCookies').get('cookies', [])
+    cookie_jar = '; '.join(
+        f"{{item['name']}}={{item['value']}}"
+        for item in cookies
+        if item.get('domain', '').endswith('worldquantbrain.com')
+    )
+    base = {json.dumps(api_base_url.rstrip("/"))}
+    def get_json(path):
+        request = urllib.request.Request(
+            base + path,
+            headers={{
+                'Cookie': cookie_jar,
+                'Accept': 'application/json',
+                'User-Agent': 'WorldQuantBrainResearch/0.1',
+            }},
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.load(response)
+    payload = {{
+        'operators': get_json('/operators'),
+        'fields': get_json('/data-fields/summary'),
+        'observed_at': 'browser-session',
+    }}
+    print('WQB_RESULT:' + json.dumps(
+        {{'kind':'catalog', **payload}}, separators=(',', ':')
+    ))
+except Exception as exc:
+    print('WQB_RESULT:' + json.dumps({{'kind':'error','reason':type(exc).__name__}}))
+"""
+
+
+def _finite_metrics(value: object) -> dict[str, float]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, float] = {}
+    for key, item in value.items():
+        if isinstance(key, str) and isinstance(item, (int, float)):
+            result[key] = float(item)
+    return result
+
+
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _names(value: object) -> list[str]:
+    names: list[str] = []
+    if isinstance(value, list):
+        for item in value:
+            names.extend(_names(item))
+    elif isinstance(value, dict):
+        for key in ("name", "id", "operator", "field"):
+            if isinstance(value.get(key), str) and value[key]:
+                names.append(value[key])
+                break
+        else:
+            for child in value.values():
+                names.extend(_names(child))
+    return sorted(set(names))
+
+
+def _safe_error(result: dict[str, Any]) -> str:
+    reason = result.get("reason")
+    safe_reason = reason if isinstance(reason, str) else "unknown"
+    return f"browser-use reconciliation failed: {safe_reason}"

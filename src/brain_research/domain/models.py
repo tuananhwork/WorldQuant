@@ -147,6 +147,7 @@ class SimulationResult(StrictModel):
     status: ExternalOperationStatus
     execution_mode: ExecutionMode
     external_id: str | None = None
+    alpha_id: str | None = None
     metrics: dict[str, float] = Field(default_factory=dict)
     evidence_refs: list[str] = Field(default_factory=list)
     error_code: str | None = None
@@ -185,6 +186,9 @@ class SubmissionRequest(StrictModel):
     policy_version: str = Field(min_length=1, max_length=128)
     evidence_refs: list[str] = Field(min_length=1)
     autonomous_submit_enabled: bool = False
+    expression: str | None = Field(default=None, max_length=16_384)
+    settings: dict[str, str] = Field(default_factory=dict)
+    alpha_id: str | None = Field(default=None, max_length=256)
 
 
 class SubmissionRecord(StrictModel):

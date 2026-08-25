@@ -1,0 +1,317 @@
+"""Runtime database, quota, lease, and domain-state persistence services."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from brain_research.config import Settings
+from brain_research.domain.models import (
+    AlphaCandidate,
+    AuditEvent,
+    EvaluationDecision,
+    ResearchPacket,
+    RunStatus,
+    SimulationResult,
+    utc_now,
+)
+from brain_research.persistence.models import (
+    AuditEventRecord,
+    Base,
+    CandidateRecord,
+    EvaluationRecord,
+    IterationRecord,
+    QuotaCounterRecord,
+    ResearchPacketRecord,
+    RunLeaseRecord,
+    RunRecord,
+    SimulationRecord,
+)
+
+
+def create_runtime_engine(settings: Settings) -> Engine:
+    """Create an engine and local parent directory without logging the URL."""
+
+    if settings.database_url.startswith("sqlite:///"):
+        database_path = settings.database_url.removeprefix("sqlite:///")
+        if database_path != ":memory:":
+            Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+    return create_engine(settings.database_url, pool_pre_ping=True)
+
+
+def initialize_database(engine: Engine) -> None:
+    """Initialize a fresh local database; production uses Alembic migrations."""
+
+    Base.metadata.create_all(engine)
+
+
+class QuotaExceededError(Exception):
+    """Raised before an external action would exceed a daily quota."""
+
+
+class EmergencyStopError(Exception):
+    """Raised before an external action while the local stop switch is set."""
+
+
+class EmergencyStop:
+    """File-based bounded emergency stop shared by local CLI and worker."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def is_set(self) -> bool:
+        return self.path.exists()
+
+    def assert_clear(self) -> None:
+        if self.is_set():
+            raise EmergencyStopError(f"emergency stop is set: {self.path.name}")
+
+    def set(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.touch(exist_ok=True)
+
+    def clear(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+
+class QuotaGuard:
+    """Reserve external-operation quota atomically in the shared database."""
+
+    def __init__(self, engine: Engine, *, now: datetime | None = None) -> None:
+        self.engine = engine
+        self.now = now
+
+    def reserve(self, *, counter_key: str, limit: int, amount: int = 1) -> int:
+        if limit <= 0:
+            raise QuotaExceededError(f"quota disabled: {counter_key}")
+        if amount < 1:
+            raise ValueError("quota amount must be positive")
+        current_time = (self.now or utc_now()).astimezone(timezone.utc)
+        day = current_time.date().isoformat()
+        with Session(self.engine) as session, session.begin():
+            row = session.execute(
+                select(QuotaCounterRecord)
+                .where(QuotaCounterRecord.counter_key == counter_key)
+                .where(QuotaCounterRecord.quota_day == day)
+                .with_for_update()
+            ).scalar_one_or_none()
+            used = row.used if row is not None else 0
+            if used + amount > limit:
+                raise QuotaExceededError(f"quota exhausted: {counter_key}")
+            if row is None:
+                row = QuotaCounterRecord(
+                    counter_key=counter_key,
+                    quota_day=day,
+                    used=amount,
+                    updated_at=current_time,
+                )
+                session.add(row)
+            else:
+                row.used += amount
+                row.updated_at = current_time
+            session.flush()
+            return row.used
+
+
+class RunLeaseManager:
+    """Acquire a short lease so only one worker advances a run."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def acquire(self, *, run_id: str, owner_id: str, ttl_seconds: int = 120) -> bool:
+        now = utc_now()
+        expires = now + timedelta(seconds=ttl_seconds)
+        with Session(self.engine) as session, session.begin():
+            row = session.get(RunLeaseRecord, run_id)
+            expires_at = row.expires_at if row is not None else None
+            if expires_at is not None and expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            elif expires_at is not None:
+                expires_at = expires_at.astimezone(timezone.utc)
+            if row is not None and expires_at is not None and expires_at > now:
+                if row.owner_id != owner_id:
+                    return False
+            if row is None:
+                session.add(
+                    RunLeaseRecord(run_id=run_id, owner_id=owner_id, expires_at=expires)
+                )
+            else:
+                row.owner_id = owner_id
+                row.expires_at = expires
+            return True
+
+    def release(self, *, run_id: str, owner_id: str) -> None:
+        with Session(self.engine) as session, session.begin():
+            row = session.get(RunLeaseRecord, run_id)
+            if row is not None and row.owner_id == owner_id:
+                session.delete(row)
+
+
+class DomainStateRepository:
+    """Persist the queryable projection alongside LangGraph checkpoints."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    def save_state(
+        self,
+        *,
+        run_id: str,
+        iteration_id: str,
+        policy_version: str,
+        status: RunStatus,
+        state: dict[str, object],
+    ) -> None:
+        now = utc_now()
+        with Session(self.engine) as session, session.begin():
+            run = session.get(RunRecord, run_id)
+            if run is None:
+                session.add(
+                    RunRecord(
+                        run_id=run_id,
+                        status=status.value,
+                        policy_version=policy_version,
+                        state_json=state,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            else:
+                run.status = status.value
+                run.state_json = state
+                run.updated_at = now
+            iteration = session.get(IterationRecord, iteration_id)
+            if iteration is None:
+                session.add(
+                    IterationRecord(
+                        iteration_id=iteration_id,
+                        run_id=run_id,
+                        status=status.value,
+                        state_version=1,
+                        started_at=now,
+                    )
+                )
+            else:
+                iteration.status = status.value
+                iteration.state_version += 1
+                if status in {
+                    RunStatus.COMPLETED,
+                    RunStatus.FAILED,
+                    RunStatus.BLOCKED,
+                    RunStatus.NEEDS_REVIEW,
+                }:
+                    iteration.completed_at = now
+
+    def save_research_packet(self, *, run_id: str, packet: ResearchPacket) -> None:
+        payload = packet.model_dump(mode="json")
+        with Session(self.engine) as session, session.begin():
+            if session.get(ResearchPacketRecord, packet.packet_id) is not None:
+                return
+            session.add(
+                ResearchPacketRecord(
+                    packet_id=packet.packet_id,
+                    run_id=run_id,
+                    source_manifest=packet.source_manifest,
+                    packet_json=payload,
+                    packet_hash=_hash_payload(payload),
+                    as_of=packet.created_at,
+                )
+            )
+
+    def save_candidate(
+        self, *, run_id: str, iteration_id: str, candidate: AlphaCandidate
+    ) -> bool:
+        try:
+            with Session(self.engine) as session, session.begin():
+                session.add(
+                    CandidateRecord(
+                        candidate_id=candidate.candidate_id,
+                        run_id=run_id,
+                        iteration_id=iteration_id,
+                        expression=candidate.expression,
+                        fingerprint=candidate.fingerprint,
+                        status=candidate.status.value,
+                        lineage=candidate.lineage,
+                        created_at=utc_now(),
+                    )
+                )
+                session.flush()
+        except IntegrityError:
+            return False
+        return True
+
+    def save_simulation(
+        self,
+        *,
+        simulation_id: str,
+        candidate_id: str,
+        operation_key: str,
+        result: SimulationResult,
+        settings: dict[str, str],
+    ) -> None:
+        with Session(self.engine) as session, session.begin():
+            if session.get(SimulationRecord, simulation_id) is not None:
+                return
+            session.add(
+                SimulationRecord(
+                    simulation_id=simulation_id,
+                    candidate_id=candidate_id,
+                    operation_key=operation_key,
+                    execution_mode=result.execution_mode.value,
+                    status=result.status.value,
+                    settings=settings,
+                    metrics=result.metrics,
+                    evidence_refs=result.evidence_refs,
+                    result_json=result.model_dump(mode="json"),
+                    observed_at=result.observed_at,
+                )
+            )
+
+    def save_evaluation(
+        self, *, candidate_id: str, decision: EvaluationDecision
+    ) -> None:
+        with Session(self.engine) as session, session.begin():
+            session.add(
+                EvaluationRecord(
+                    evaluation_id=str(uuid4()),
+                    candidate_id=candidate_id,
+                    policy_version=decision.policy_version,
+                    passed=decision.passed,
+                    scorecard=decision.scorecard,
+                    rejection_reasons=decision.rejection_reasons,
+                    created_at=utc_now(),
+                )
+            )
+
+    def append_audit(self, events: Iterable[AuditEvent]) -> None:
+        with Session(self.engine) as session, session.begin():
+            for event in events:
+                if session.get(AuditEventRecord, event.event_id) is not None:
+                    continue
+                session.add(
+                    AuditEventRecord(
+                        event_id=event.event_id,
+                        run_id=event.run_id,
+                        node=event.node,
+                        event_type=event.event_type,
+                        payload=event.payload,
+                        occurred_at=event.occurred_at,
+                    )
+                )
+
+
+def _hash_payload(payload: dict[str, object]) -> str:
+    import hashlib
+    import json
+
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()

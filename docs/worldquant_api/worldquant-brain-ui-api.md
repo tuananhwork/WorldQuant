@@ -1,6 +1,6 @@
 # WorldQuant BRAIN — API được UI truy cập
 
-**Trạng thái:** OBSERVED — read-only discovery; contract `Simulate`/`Submit` vẫn `UNKNOWN`, không phải public API contract
+**Trạng thái:** OBSERVED — controlled Simulate probe; Submit contract vẫn `UNKNOWN`, không phải public API contract
 **Ngày cập nhật:** 2026-08-25
 **Mục tiêu:** Ghi lại các route/API nghiệp vụ đã quan sát từ UI để làm input cho
 contract validation; không suy diễn các write endpoint chưa được kiểm tra.
@@ -12,7 +12,7 @@ automation phải xác minh lại trước khi dùng.
 reconciliation flow cần được kiểm tra trong một phase có kiểm soát; chưa được
 phép suy diễn endpoint hoặc payload ghi từ các request đọc/preflight.
 **Owner/agent:** WorldQuant research tooling
-**Change log:** 2026-08-25 — tạo bản ghi read-only ban đầu.
+**Change log:** 2026-08-25 — tạo bản ghi read-only ban đầu; bổ sung controlled Simulate probe qua UI.
 
 Ngày kiểm tra: 2026-08-25
 Phạm vi: `https://platform.worldquantbrain.com/` trong phiên Chrome đã đăng nhập sẵn.
@@ -60,27 +60,28 @@ API host quan sát được: `https://api.worldquantbrain.com`
 | OPTIONS | `/users/{user_id}/alphas` | Preflight quan sát được trước request alpha |
 | OPTIONS | `/simulations` | Preflight quan sát được trước request simulation |
 
+Controlled probe đã phát sinh `POST /simulations` với HTTP 201 và polling
+`GET /simulations/{simulation_id}` tới `COMPLETE`; response đã redact có `id`,
+`type`, `settings`, `regular`, `status` và `alpha`. Đây là contract quan sát
+trên một phiên/configuration cụ thể, không phải public API guarantee.
+
 Các tab `Code`, `Results`, `Settings` đã được mở ở chế độ chỉ đọc. Khi chưa mô phỏng alpha, UI hiển thị “Simulate an alpha to view the results here” và không phát sinh thêm endpoint nghiệp vụ.
 
-#### Contract Simulate — `UNKNOWN`
+#### Contract Simulate — `OBSERVED, cần version guard`
 
-**FACT đã quan sát:** trong phiên Chrome đã đăng nhập, route `/simulate` render
-được; UI gọi các catalog/bootstrap request ở trên và có `GET /simulations`.
-`OPTIONS /simulations` chỉ là preflight. Ở trạng thái hiện tại, nút
-`Simulate` được render nhưng disabled vì chưa có ngữ cảnh expression/result phù
-hợp để chạy.
+**FACT đã quan sát:** trong phiên Chrome đã đăng nhập, sau khi nhập một
+expression baseline và bấm `Simulate`, UI phát sinh `POST /simulations` HTTP 201,
+sau đó polling `GET /simulations/{simulation_id}` tới `COMPLETE`. UI render alpha
+id và nút `Submit Alpha`; không ghi identifier tài khoản/cookie vào tài liệu.
 
 **UNKNOWN — không được điền bằng suy đoán:**
 
-- endpoint và HTTP method của thao tác ghi;
-- request body, schema settings/expression và cách truyền các identifier;
-- header xác thực, CSRF/CORS và yêu cầu CAPTCHA;
-- response schema, trạng thái xử lý bất đồng bộ và cơ chế polling/retry;
-- lỗi nghiệp vụ, quota/rate limit, idempotency và cách reconcile với lịch sử
-  simulation.
+- schema đầy đủ của payload/settings và header xác thực/CSRF có thể thay đổi;
+- lỗi nghiệp vụ, quota/rate limit, idempotency và retention evidence;
+- cơ chế reconcile cho các trạng thái ngoài `COMPLETE`.
 
-Không được coi `GET /simulations` hoặc `OPTIONS /simulations` là bằng chứng cho
-`POST /simulations` hay cho bất kỳ payload cụ thể nào.
+Adapter vẫn phải kiểm tra selector, response schema và allowlisted host ở
+runtime trước mỗi thao tác.
 
 ### Alphas — `/alphas/unsubmitted`
 
@@ -214,7 +215,7 @@ Ba màn hình đều tải các endpoint team trong phần bootstrap ở trên, 
 
 | Thao tác | Bằng chứng read-only hiện có | Contract | Quyết định tích hợp hiện tại |
 |---|---|---|---|
-| Simulate | Catalog GET; `GET /simulations`; `OPTIONS /simulations`; nút UI đang disabled | `UNKNOWN` | Không gọi write endpoint; không tự đặt `POST`/payload |
+| Simulate | Catalog GET; POST 201 qua nút UI; polling GET tới COMPLETE | `OBSERVED` | Dùng browser adapter có version guard và reconcile |
 | Submit Alpha | Alpha list/summary GET; không có request submit | `UNKNOWN` | Không gọi, không retry mù, không suy ra endpoint |
 
 Các trường cần thu thập trước khi gọi là: method/URL, request body đã redact,
@@ -225,7 +226,7 @@ phải dấu hiệu cho phép thử endpoint đoán được.
 
 ## Các endpoint ghi dữ liệu chưa kiểm tra
 
-UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa team và cập nhật hồ sơ. Những nút này có khả năng phát sinh `POST`, `PATCH` hoặc `DELETE`, nhưng không được bấm để tránh thay đổi dữ liệu trong tài khoản. Vì vậy tài liệu này chỉ xác nhận các request đọc và preflight đã quan sát, không khẳng định toàn bộ write API của platform.
+UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa team và cập nhật hồ sơ. Probe chỉ bấm `Simulate` trong account được cấp quyền; `Submit Alpha` vẫn chưa được bấm. Vì vậy Submit và các write khác chưa có contract để tích hợp.
 
 ### Điều kiện đóng UNKNOWN
 

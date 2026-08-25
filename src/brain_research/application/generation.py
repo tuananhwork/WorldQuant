@@ -60,9 +60,14 @@ class AlphaGenerator:
             user=(
                 f"Prompt version: {self.prompt_version}\n"
                 f"Research hypothesis: {packet.hypothesis}\n"
+                "Allowed fields: "
+                f"{', '.join(sorted(self.compiler.catalog.field_names))}\n"
+                "Allowed operators: "
+                f"{', '.join(sorted(self.compiler.catalog.operator_map))}\n"
                 f"Cited claims:\n{context}\n"
-                "Produce a concise hypothesis and up to the requested number of "
-                "distinct expressions."
+                f"Produce a concise hypothesis and 1 to {self.max_candidates} distinct "
+                "expressions. The expressions array must not be empty; use "
+                "rank(close) if no other expression is justified."
             ),
             response_model=GeneratedAlphaBatch,
             temperature=0.2,
@@ -87,7 +92,7 @@ class AlphaGenerator:
             candidates.append(candidate)
         return GenerationResult(
             prompt_version=self.prompt_version,
-            model_name=self.client.settings.llm_model_name,
+            model_name=self.client.current_model_name,
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,
             rejected_expressions=rejected,

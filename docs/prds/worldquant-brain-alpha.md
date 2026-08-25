@@ -1,6 +1,6 @@
 # PRD — WorldQuant Brain Autonomous Alpha Factory
 
-**Trạng thái:** DRAFT — đã chốt hướng sản phẩm, còn chờ xác nhận policy vận hành
+**Trạng thái:** IMPLEMENTED MVP — live Submit vẫn phụ thuộc account/UI quality gate
 
 **Ngôn ngữ tài liệu:** Tiếng Việt
 
@@ -14,10 +14,10 @@
 workspace.
 **Assumption:** tài khoản có quyền automation; contract UI/write vẫn cần probe
 trước khi bật submit.
-**Câu hỏi mở:** quotas, browser session, submission confirmation và policy tài
-khoản cần được xác minh ở Phase 0.
+**Câu hỏi mở:** ngưỡng performance dài hạn cần baseline 72 giờ; Submit Alpha của
+account hiện tại bị UI disable khi alpha ở trạng thái `Needs Improvement`.
 **Người/agent tạo:** Codex
-**Change log:** 2026-08-25 — chuyển từ project-specific path sang `docs/prds/`.
+**Change log:** 2026-08-25 — chuyển từ project-specific path sang `docs/prds/`; bổ sung implementation MVP và controlled live probe.
 
 ## 1. Bối cảnh và vấn đề
 
