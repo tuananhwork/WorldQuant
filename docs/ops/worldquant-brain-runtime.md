@@ -41,9 +41,10 @@ daemon; không đưa vào graph state, database, artifact hay log.
 
 `POST /simulations` và polling đã được probe có kiểm soát trong phiên tài khoản
 hiện tại; response simulation có id, settings, status và alpha reference. Adapter
-còn đọc lại `/users/self/alphas` bằng GET trong cùng browser session để lưu train
-metrics, quality grade và checks làm nguồn authoritative; UI percentages chỉ là
-fallback không đủ điều kiện cho live evaluation policy. Các alpha đã probe trong
+còn reserve operation key trước external action, đọc lại `/users/self/alphas` bằng
+GET trong cùng browser session để lưu train/test metrics, quality grade và checks
+làm nguồn authoritative; UI percentages chỉ là fallback không đủ điều kiện cho
+live evaluation policy. Các alpha đã probe trong
 vòng hiện tại đều `INFERIOR`/fail quality checks nên nút Submit bị disabled và
 không phát sinh submit write. CAPTCHA/MFA/consent hoặc timeout sau click đều
 dừng ở trạng thái an toàn, không retry tự động.
