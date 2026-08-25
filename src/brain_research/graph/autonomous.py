@@ -321,7 +321,7 @@ def _browser_simulate(
                 operation_key=exc.operation_key,
                 operation_type="SIMULATE",
                 status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash="unknown-before-reconcile",
+                request_hash=_simulation_request_hash(request),
             )
             output = _with_event(
                 current,

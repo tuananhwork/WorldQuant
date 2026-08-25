@@ -175,7 +175,7 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 operation_key=exc.operation_key,
                 operation_type="SIMULATE",
                 status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash="unavailable-before-reconcile",
+                request_hash=_simulation_request_hash(request),
             )
             output = _with_event(
                 current,

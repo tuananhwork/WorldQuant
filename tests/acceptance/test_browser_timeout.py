@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
+from brain_research.domain.models import SimulationRequest
 from brain_research.graph.state import initial_state
-from brain_research.graph.workflow import build_workflow
+from brain_research.graph.workflow import (
+    _simulation_operation_key,
+    _simulation_request_hash,
+    build_workflow,
+)
 
 
 def test_browser_timeout_becomes_unknown_and_requires_review(sqlite_saver):
@@ -19,6 +24,22 @@ def test_browser_timeout_becomes_unknown_and_requires_review(sqlite_saver):
     assert result["simulation"]["status"] == "UNKNOWN_EXTERNAL_RESULT"
     assert result["simulation"]["error_code"] == "BROWSER_TIMEOUT"
     assert result["last_external_operation"]["status"] == "UNKNOWN_EXTERNAL_RESULT"
+    expected_request = SimulationRequest(
+        operation_key=_simulation_operation_key(
+            "run-fixture", "iteration-1", "candidate-fixture"
+        ),
+        candidate_id="candidate-fixture",
+        expression="rank(close)",
+        settings={
+            "region": "USA",
+            "universe": "TOP3000",
+            "delay": "1",
+            "instrumentType": "EQUITY",
+        },
+    )
+    assert result["last_external_operation"]["request_hash"] == (
+        _simulation_request_hash(expected_request)
+    )
     assert browser.simulation_calls == 1
     assert not any(
         event["event_type"] == "SUBMISSION_RECORDED" for event in result["audit_events"]

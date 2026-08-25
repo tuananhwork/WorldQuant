@@ -44,6 +44,7 @@ truy vấn độc lập.
 - Submission record được tạo `PENDING` trước external write; sau đó chỉ chuyển `IN_FLIGHT`, `SUCCEEDED`, `UNKNOWN_EXTERNAL_RESULT` hoặc `BLOCKED`.
 - Simulation record được reserve `PENDING` trước external action; reservation chưa reconcile khi worker resume phải chuyển thành `UNKNOWN_EXTERNAL_RESULT`, không bấm lại.
 - Mọi unique constraint phải được xử lý như một kết quả idempotent, không coi là lỗi để retry mù.
+- `ExternalOperation.request_hash` của simulation là SHA-256 canonical JSON của toàn bộ `SimulationRequest` (operation key, candidate, expression và settings), kể cả khi kết quả timeout/unknown.
 - `UNKNOWN_EXTERNAL_RESULT` yêu cầu reconciliation thủ công hoặc một query read-only trước quyết định tiếp theo.
 
 ## 4. Ánh xạ implementation
