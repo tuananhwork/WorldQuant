@@ -73,15 +73,24 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
                         "train",
                         "test",
                     }.issubset(existing.metric_sets):
-                        reconciled = self._reconcile_existing_simulation(existing)
+                        reconciled = self._reconcile_existing_simulation(
+                            existing, settings=request.settings
+                        )
                         if reconciled is not None:
                             self.simulation_store.complete_simulation(reconciled)
                             return reconciled
+                    if not existing.settings:
+                        updated = existing.model_copy(
+                            update={"settings": request.settings}
+                        )
+                        self.simulation_store.complete_simulation(updated)
+                        return updated
                     return existing
                 return existing.model_copy(
                     update={
                         "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
                         "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        "settings": request.settings,
                         "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
                     }
                 )
@@ -162,7 +171,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         return simulation
 
     def _reconcile_existing_simulation(
-        self, existing: SimulationResult
+        self, existing: SimulationResult, *, settings: dict[str, str]
     ) -> SimulationResult | None:
         """Enrich a known alpha with authoritative holdout metrics via GET only."""
 
@@ -193,6 +202,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             update={
                 "metrics": _finite_metrics(result.get("metrics")),
                 "metric_sets": metric_sets,
+                "settings": settings,
                 "metrics_source": "worldquant_api",
                 "quality_grade": _optional_text(result.get("quality_grade")),
                 "checks": _safe_checks(result.get("checks")),

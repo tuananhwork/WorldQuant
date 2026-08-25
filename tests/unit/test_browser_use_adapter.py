@@ -248,6 +248,7 @@ def test_browser_adapter_enriches_existing_result_without_new_simulation(
 
     assert result.metric_sets["test"]["sharpe"] == 0.7
     assert result.metrics_source == "worldquant_api"
+    assert result.settings == {"region": "USA"}
     assert len(calls) == 1
     engine.dispose()
 
