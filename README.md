@@ -71,6 +71,8 @@ stop vẫn là circuit breaker riêng.
 Durable report: `uv run python main.py report --run-id <run-id>` hoặc
 `GET /runs/<run-id>/report` để xem counts/rates/evaluations/submissions/audit từ
 database projection.
+`uv run python main.py status` và `queue --run-id <run-id>` dùng cho vận hành;
+notification terminal được ghi ở `NOTIFICATION_PATH`.
 
 Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
 `tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của

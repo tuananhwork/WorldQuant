@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine
 
 from brain_research.application.artifacts import ArtifactPolicyError, FileArtifactStore
+from brain_research.application.notifications import LocalNotificationSink
 from brain_research.config import Settings
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
 from brain_research.domain.models import (
@@ -83,6 +84,20 @@ def test_artifact_store_is_content_addressed_and_rejects_secret_fields(tmp_path)
     assert store.read(reference) == b'{"metric":1.0}'
     with pytest.raises(ArtifactPolicyError):
         store.put_json({"api_key": "never-store"})
+
+
+def test_local_notification_sink_writes_secret_free_jsonl(tmp_path):
+    path = tmp_path / "notifications.jsonl"
+    LocalNotificationSink(path).emit(
+        run_id="run-notification",
+        status="NEEDS_REVIEW",
+        event_type="SUBMISSION_AUTH_REQUIRED",
+        candidate_id="candidate-1",
+    )
+
+    line = path.read_text(encoding="utf-8").strip()
+    assert '"run_id": "run-notification"' in line
+    assert "password" not in line.lower()
 
 
 def test_run_report_returns_none_for_unknown_run(tmp_path):

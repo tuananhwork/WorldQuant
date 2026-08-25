@@ -13,6 +13,7 @@ from brain_research.adapters.browser_use import BrowserUseSubprocessAdapter
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
@@ -52,6 +53,7 @@ class AutonomousRunService:
         self.repository = DomainStateRepository(self.engine)
         self.stop = EmergencyStop(settings.emergency_stop_path)
         self.artifacts = FileArtifactStore(settings.artifact_root)
+        self.notifications = LocalNotificationSink(settings.notification_path)
 
     def run_once(
         self,
@@ -304,6 +306,17 @@ class AutonomousRunService:
                 candidate=state.candidate,
             )
         self.repository.append_audit(state.audit_events)
+        if state.status != RunStatus.RUNNING:
+            self.notifications.emit(
+                run_id=state.run_id,
+                status=state.status.value,
+                event_type=(
+                    state.audit_events[-1].event_type
+                    if state.audit_events
+                    else "RUN_TERMINAL"
+                ),
+                candidate_id=state.candidate.candidate_id,
+            )
 
 
 def _default_sources() -> list[str]:

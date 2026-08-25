@@ -31,6 +31,8 @@ LLM cost policy và lease. File `.local/emergency_stop` chặn external action m
 nó không cố đoán hay rollback action đã click.
 File `.local/research_pause` tạo pause mềm/resume được; graph persist trạng thái
 `PAUSED` và không bắt đầu external action mới khi pause đang bật.
+Terminal/needs-review/auth/quota states được append vào
+`NOTIFICATION_PATH` dưới dạng JSONL secret-free để operator theo dõi cục bộ.
 
 ## Browser contract
 

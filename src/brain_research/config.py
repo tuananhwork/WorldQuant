@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     )
     emergency_stop_path: Path = Path(".local/emergency_stop")
     pause_path: Path = Path(".local/research_pause")
+    notification_path: Path = Path(".local/notifications.jsonl")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
     source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
