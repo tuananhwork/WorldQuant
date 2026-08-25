@@ -151,6 +151,7 @@ def _expression_agent(
                 return output
             candidates = generated.candidates
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
+            prompt_hash = generated.prompt_hash
             rejected = generated.rejected_expressions
             budget_usage = dict(current.budget_usage)
             for name, value in generated.usage.items():
@@ -199,6 +200,7 @@ def _expression_agent(
         else:
             candidates = [current.candidate]
             prompt_model = current.prompt_model_version
+            prompt_hash = current.prompt_hash
             rejected = []
         if not candidates:
             output = _with_event(
@@ -216,6 +218,8 @@ def _expression_agent(
             "CANDIDATES_GENERATED",
             candidate_count=len(candidates),
             rejected_count=len(rejected),
+            prompt_hash=prompt_hash,
+            prompt_model_version=prompt_model,
         )
         output.update(
             {
@@ -225,6 +229,7 @@ def _expression_agent(
                     candidate.model_dump(mode="json") for candidate in candidates[1:]
                 ],
                 "prompt_model_version": prompt_model,
+                "prompt_hash": prompt_hash,
             }
         )
         if generator is not None and current.research_packet is not None:

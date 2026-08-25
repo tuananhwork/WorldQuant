@@ -110,6 +110,7 @@ def test_autonomous_graph_blocks_when_llm_token_budget_is_exceeded(sqlite_saver)
         def generate(self, _packet):
             return GenerationResult(
                 prompt_version="fixture-prompt",
+                prompt_hash="a" * 64,
                 model_name="fixture-model",
                 generated_at=datetime.now(timezone.utc),
                 candidates=[candidate],
@@ -168,6 +169,7 @@ def test_autonomous_graph_blocks_when_provider_cost_budget_is_exceeded(
         def generate(self, _packet):
             return GenerationResult(
                 prompt_version="fixture-prompt",
+                prompt_hash="b" * 64,
                 model_name="fixture-model",
                 generated_at=datetime.now(timezone.utc),
                 candidates=[candidate],

@@ -167,6 +167,7 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     result = AlphaGenerator(client=client, catalog=default_catalog()).generate(packet)
 
     assert len(result.candidates) == 1
+    assert len(result.prompt_hash) == 64
     assert result.rejected_expressions == ["rank(close)", "rank(secret_field)"]
     client.close()
 

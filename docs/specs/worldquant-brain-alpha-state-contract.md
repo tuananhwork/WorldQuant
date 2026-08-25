@@ -31,6 +31,7 @@
 | `policy_version` | `str` | Hash/version policy |
 | `source_manifest` | `list[str]` | Các source artifact đã dùng |
 | `prompt_model_version` | `str` | Version prompt/model |
+| `prompt_hash` | `str` | SHA-256 canonical hash của system/user prompt thực tế đã gửi LLM |
 | `budget_usage` | `dict[str, float]` | Cost/token/quota đã dùng |
 | `candidate` | `AlphaCandidate` | Expression, fingerprint, lineage |
 | `research_packet` | `ResearchPacket?` | Evidence và leakage metadata |
@@ -61,5 +62,6 @@ browser_submit(UNKNOWN) -> NEEDS_REVIEW -> END
 2. Không có `submission_request` nếu policy submit tắt hoặc evidence thiếu.
 3. Không có browser retry tự động sau `UNKNOWN_EXTERNAL_RESULT`.
 4. `SubmissionRequest.operation_key` là khóa idempotency duy nhất của external write.
-5. `budget_usage` ghi token/cost provider nếu provider trả về; vượt token/cost/duration
+5. `prompt_hash` phải khớp với prompt version/model và packet/catalog context của lần generation.
+6. `budget_usage` ghi token/cost provider nếu provider trả về; vượt token/cost/duration
    sẽ tạo `BUDGET_EXCEEDED` và không gọi browser.

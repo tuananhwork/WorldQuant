@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 
 from pydantic import Field
@@ -23,6 +25,7 @@ class GenerationResult(StrictModel):
     """Compiled candidates plus model/prompt lineage."""
 
     prompt_version: str
+    prompt_hash: str = Field(min_length=64, max_length=64)
     model_name: str
     generated_at: datetime
     candidates: list[AlphaCandidate] = Field(default_factory=list)
@@ -51,27 +54,36 @@ class AlphaGenerator:
             f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
             for claim in packet.claims
         )
+        system_prompt = (
+            "You generate WorldQuant BRAIN FASTEXPR candidates. "
+            "Return only the requested JSON schema. Use only catalog-resolved "
+            "fields/operators supplied by the user. Never invent citations, "
+            "future information, credentials, browser state, or submit actions."
+        )
+        user_prompt = (
+            f"Prompt version: {self.prompt_version}\n"
+            f"Research hypothesis: {packet.hypothesis}\n"
+            "Allowed fields: "
+            f"{', '.join(sorted(self.compiler.catalog.field_names))}\n"
+            "Allowed operators: "
+            f"{', '.join(sorted(self.compiler.catalog.operator_map))}\n"
+            "Formula patterns extracted from cited sources: "
+            f"{', '.join(packet.formula_patterns) or 'none'}\n"
+            f"Cited claims:\n{context}\n"
+            f"Produce a concise hypothesis and 1 to {self.max_candidates} distinct "
+            "expressions. The expressions array must not be empty; use "
+            "rank(close) if no other expression is justified."
+        )
+        prompt_hash = hashlib.sha256(
+            json.dumps(
+                {"system": system_prompt, "user": user_prompt},
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
         response = self.client.complete_json(
-            system=(
-                "You generate WorldQuant BRAIN FASTEXPR candidates. "
-                "Return only the requested JSON schema. Use only catalog-resolved "
-                "fields/operators supplied by the user. Never invent citations, "
-                "future information, credentials, browser state, or submit actions."
-            ),
-            user=(
-                f"Prompt version: {self.prompt_version}\n"
-                f"Research hypothesis: {packet.hypothesis}\n"
-                "Allowed fields: "
-                f"{', '.join(sorted(self.compiler.catalog.field_names))}\n"
-                "Allowed operators: "
-                f"{', '.join(sorted(self.compiler.catalog.operator_map))}\n"
-                "Formula patterns extracted from cited sources: "
-                f"{', '.join(packet.formula_patterns) or 'none'}\n"
-                f"Cited claims:\n{context}\n"
-                f"Produce a concise hypothesis and 1 to {self.max_candidates} distinct "
-                "expressions. The expressions array must not be empty; use "
-                "rank(close) if no other expression is justified."
-            ),
+            system=system_prompt,
+            user=user_prompt,
             response_model=GeneratedAlphaBatch,
             temperature=0.2,
         )
@@ -99,6 +111,7 @@ class AlphaGenerator:
             candidates.append(candidate)
         return GenerationResult(
             prompt_version=self.prompt_version,
+            prompt_hash=prompt_hash,
             model_name=self.client.current_model_name,
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,

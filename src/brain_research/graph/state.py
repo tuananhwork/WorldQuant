@@ -38,6 +38,7 @@ class GraphState(TypedDict, total=False):
     policy_version: str
     source_manifest: list[str]
     prompt_model_version: str
+    prompt_hash: str
     budget_usage: dict[str, float]
     candidate: dict[str, Any]
     candidate_queue: list[dict[str, Any]]
@@ -73,6 +74,7 @@ class GraphStateModel(StrictModel):
     policy_version: str = "policy-fixture"
     source_manifest: list[str] = Field(default_factory=list)
     prompt_model_version: str = "unknown"
+    prompt_hash: str = ""
     budget_usage: dict[str, float] = Field(default_factory=dict)
     candidate: AlphaCandidate = Field(
         default_factory=lambda: AlphaCandidate(
