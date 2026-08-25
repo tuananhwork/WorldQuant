@@ -127,7 +127,7 @@ class AutonomousRunService:
                 max_candidates=8,
             )
             evaluation_policy = EvaluationPolicy(
-                version="evaluation-baseline-v1",
+                version="evaluation-holdout-v2",
                 min_sharpe=self.settings.evaluation_min_sharpe,
                 min_fitness=self.settings.evaluation_min_fitness,
                 min_test_sharpe=self.settings.evaluation_min_sharpe,
