@@ -47,6 +47,8 @@ def test_simulation_script_reaches_simulator_from_other_worldquant_pages():
     )
 
     assert "or '/simulate' not in str(info)" in script
+    assert "HTMLTextAreaElement.prototype" in script
+    assert "dispatchEvent(new Event('input'" in script
 
 
 def test_operator_catalog_preserves_explicit_arity_metadata():

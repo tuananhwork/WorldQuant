@@ -459,11 +459,14 @@ try:
         js('''(() => {{
           const editor = document.querySelector('textarea.inputarea');
           if (!editor) return false;
-          editor.focus();
-          editor.setSelectionRange(0, editor.value.length);
+          const setter = Object.getOwnPropertyDescriptor(
+            HTMLTextAreaElement.prototype, 'value'
+          ).set;
+          setter.call(editor, {json.dumps(expression)});
+          editor.dispatchEvent(new Event('input', {{bubbles: true}}));
+          editor.dispatchEvent(new Event('change', {{bubbles: true}}));
           return true;
         }})()''')
-        type_text({json.dumps(expression)})
         value = js("document.querySelector('textarea.inputarea')?.value || ''")
         if str(value).strip() != {json.dumps(expression)}:
             result({{"kind":"error","reason":"expression_not_present"}})
