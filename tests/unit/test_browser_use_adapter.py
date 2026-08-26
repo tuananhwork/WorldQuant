@@ -46,7 +46,7 @@ def test_simulation_script_reaches_simulator_from_other_worldquant_pages():
         "https://platform.worldquantbrain.com", "rank(close)"
     )
 
-    assert "or '/simulate' not in str(info)" in script
+    assert 'new_tab("https://platform.worldquantbrain.com/simulate")' in script
     assert "HTMLTextAreaElement.prototype" in script
     assert "dispatchEvent(new Event('input'" in script
 

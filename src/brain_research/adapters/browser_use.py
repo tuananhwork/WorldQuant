@@ -434,13 +434,12 @@ def reconcile_alpha(alpha_id):
     return None
 
 try:
-    info = page_info()
-    if (
-        'worldquantbrain.com' not in str(info)
-        or '/simulate' not in str(info)
-    ):
-        goto_url({json.dumps(platform_url.rstrip("/") + "/simulate")})
-        wait_for_load()
+    # The simulator is a SPA and keeps the previous result in its component
+    # state.  Always use a fresh real tab so every candidate gets its own
+    # editor/result lifecycle instead of accidentally reconciling the prior
+    # candidate's alpha.
+    new_tab({json.dumps(platform_url.rstrip("/") + "/simulate")})
+    wait_for_load()
     initial_body = str(js("document.body.innerText || ''")).lower()
     if any(
         token in initial_body
