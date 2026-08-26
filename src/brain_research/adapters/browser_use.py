@@ -435,7 +435,10 @@ def reconcile_alpha(alpha_id):
 
 try:
     info = page_info()
-    if 'worldquantbrain.com' not in str(info):
+    if (
+        'worldquantbrain.com' not in str(info)
+        or '/simulate' not in str(info)
+    ):
         goto_url({json.dumps(platform_url.rstrip("/") + "/simulate")})
         wait_for_load()
     initial_body = str(js("document.body.innerText || ''")).lower()
@@ -850,7 +853,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
                 if isinstance(definition, str):
                     arity = _definition_arity(definition)
                     if arity is not None:
-                        minimum = maximum = arity
+                        minimum, maximum = arity
             candidate = CatalogOperator(
                 name=name,
                 min_args=minimum if minimum is not None else 0,
@@ -879,12 +882,25 @@ def _operator_int(item: dict[str, Any], keys: tuple[str, ...]) -> int | None:
     return None
 
 
-def _definition_arity(definition: str) -> int | None:
+def _definition_arity(definition: str) -> tuple[int, int] | None:
     match = re.search(r"\(([^()]*)\)", definition)
     if match is None:
         return None
-    arguments = match.group(1).strip()
-    return 0 if not arguments else arguments.count(",") + 1
+    arguments = [item.strip() for item in match.group(1).split(",")]
+    if not arguments or arguments == [""]:
+        return (0, 0)
+    required = 0
+    optional = 0
+    variadic = False
+    for argument in arguments:
+        if argument == "...":
+            variadic = True
+        elif "=" in argument:
+            optional += 1
+        else:
+            required += 1
+    maximum = 16 if variadic else required + optional
+    return required, maximum
 
 
 def _safe_error(result: dict[str, Any]) -> str:

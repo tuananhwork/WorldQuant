@@ -9,6 +9,7 @@ import pytest
 from brain_research.adapters.browser_use import (
     BrowserUseSubprocessAdapter,
     _catalog_script,
+    _definition_arity,
     _metric_sets,
     _operator_specs,
     _reconciliation_script,
@@ -40,6 +41,14 @@ def test_browser_scripts_are_python_syntax():
         ast.parse(script)
 
 
+def test_simulation_script_reaches_simulator_from_other_worldquant_pages():
+    script = _simulation_script(
+        "https://platform.worldquantbrain.com", "rank(close)"
+    )
+
+    assert "or '/simulate' not in str(info)" in script
+
+
 def test_operator_catalog_preserves_explicit_arity_metadata():
     operators = _operator_specs(
         [
@@ -55,6 +64,12 @@ def test_operator_catalog_preserves_explicit_arity_metadata():
         ("add", 2, 2),
         ("rank", 1, 1),
     ]
+
+
+def test_definition_arity_handles_optional_and_variadic_arguments():
+    assert _definition_arity("rank(x, rate=2)") == (1, 2)
+    assert _definition_arity("add(x, y, filter=false)") == (2, 3)
+    assert _definition_arity("multiply(x, y, ..., filter=false)") == (2, 16)
 
 
 def test_metric_sets_normalize_brain_is_os_aliases():
