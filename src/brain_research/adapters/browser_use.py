@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from typing import Any
 
@@ -183,7 +185,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
                     existing.alpha_id or "", self.settings.wqb_api_base_url
                 ),
             )
-        except (BrowserContractError, BrowserOperationTimeoutError):
+        except BrowserContractError, BrowserOperationTimeoutError:
             return None
         if result.get("kind") != "alpha_reconciled":
             return None
@@ -314,8 +316,18 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             environment["WQB_CDP_URL"] = self.settings.wqb_cdp_url
             environment["BROWSER_USE_CDP_URL"] = self.settings.wqb_cdp_url
         try:
+            command = [self.executable]
+            if (
+                self.executable == "browser-use"
+                and shutil.which(self.executable) is None
+            ):
+                command = [
+                    sys.executable,
+                    "-m",
+                    "brain_research.adapters.cdp_runner",
+                ]
             completed = subprocess.run(
-                [self.executable],
+                command,
                 input=script,
                 text=True,
                 capture_output=True,
@@ -357,12 +369,29 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         return [self.artifact_store.put_json(safe_payload)]
 
 
+def _runner_request(operation: str, **payload: str) -> str:
+    """Add a valid Python comment understood by the built-in CDP runner."""
+
+    return (
+        "# WQB_REQUEST: "
+        + json.dumps({"operation": operation, **payload}, separators=(",", ":"))
+        + "\n"
+    )
+
+
 def _simulation_script(
     platform_url: str,
     expression: str,
     api_base_url: str = "https://api.worldquantbrain.com",
 ) -> str:
-    return f"""
+    return (
+        _runner_request(
+            "simulate",
+            platform_url=platform_url,
+            expression=expression,
+            api_base_url=api_base_url,
+        )
+        + f"""
 import json, re, time, urllib.request
 
 def result(payload):
@@ -376,7 +405,7 @@ def api_get(path):
         if item.get('domain', '').endswith('worldquantbrain.com')
     )
     request = urllib.request.Request(
-        {json.dumps(api_base_url.rstrip('/'))} + path,
+        {json.dumps(api_base_url.rstrip("/"))} + path,
         headers={{
             'Cookie': cookie_jar,
             'Accept': 'application/json',
@@ -535,6 +564,7 @@ try:
 except Exception as exc:
     result({{"kind":"error","reason":type(exc).__name__}})
 """
+    )
 
 
 def _reconciliation_script(
@@ -543,7 +573,13 @@ def _reconciliation_script(
 ) -> str:
     """Build a read-only browser script for an already-created alpha."""
 
-    return f"""
+    return (
+        _runner_request(
+            "reconcile",
+            alpha_id=alpha_id,
+            api_base_url=api_base_url,
+        )
+        + f"""
 import json, urllib.request
 
 def result(payload):
@@ -557,7 +593,7 @@ def api_get(path):
         if item.get('domain', '').endswith('worldquantbrain.com')
     )
     request = urllib.request.Request(
-        {json.dumps(api_base_url.rstrip('/'))} + path,
+        {json.dumps(api_base_url.rstrip("/"))} + path,
         headers={{
             'Cookie': cookie_jar,
             'Accept': 'application/json',
@@ -618,6 +654,7 @@ try:
 except Exception as exc:
     result({{'kind': 'error', 'reason': type(exc).__name__}})
 """
+    )
 
 
 def _submission_script(
@@ -625,7 +662,14 @@ def _submission_script(
     alpha_id: str,
     api_base_url: str = "https://api.worldquantbrain.com",
 ) -> str:
-    return f"""
+    return (
+        _runner_request(
+            "submit",
+            platform_url=platform_url,
+            alpha_id=alpha_id,
+            api_base_url=api_base_url,
+        )
+        + f"""
 import json, re, time, urllib.request
 
 def result(payload):
@@ -639,7 +683,7 @@ def reconciled_status(alpha_id):
         if item.get('domain', '').endswith('worldquantbrain.com')
     )
     request = urllib.request.Request(
-        {json.dumps(api_base_url.rstrip('/'))} + '/users/self/alphas?limit=50&offset=0',
+        {json.dumps(api_base_url.rstrip("/"))} + '/users/self/alphas?limit=50&offset=0',
         headers={{
             'Cookie': cookie_jar,
             'Accept': 'application/json',
@@ -744,10 +788,13 @@ try:
 except Exception as exc:
     result({{"kind":"error","reason":type(exc).__name__}})
 """
+    )
 
 
 def _catalog_script(api_base_url: str) -> str:
-    return f"""
+    return (
+        _runner_request("catalog", api_base_url=api_base_url)
+        + f"""
 import json, urllib.request
 
 try:
@@ -780,6 +827,7 @@ try:
 except Exception as exc:
     print('WQB_RESULT:' + json.dumps({{'kind':'error','reason':type(exc).__name__}}))
 """
+    )
 
 
 def _finite_metrics(value: object) -> dict[str, float]:
@@ -872,9 +920,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
                 max_args=maximum if maximum is not None else 16,
             )
             current = specs.get(name)
-            if current is None or (
-                candidate.min_args != 0 or candidate.max_args != 16
-            ):
+            if current is None or (candidate.min_args != 0 or candidate.max_args != 16):
                 specs[name] = candidate
         for child in item.values():
             if isinstance(child, (dict, list)):

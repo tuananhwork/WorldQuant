@@ -42,9 +42,7 @@ def test_browser_scripts_are_python_syntax():
 
 
 def test_simulation_script_reaches_simulator_from_other_worldquant_pages():
-    script = _simulation_script(
-        "https://platform.worldquantbrain.com", "rank(close)"
-    )
+    script = _simulation_script("https://platform.worldquantbrain.com", "rank(close)")
 
     assert 'new_tab("https://platform.worldquantbrain.com/simulate")' in script
     assert "HTMLTextAreaElement.prototype" in script
@@ -60,8 +58,7 @@ def test_operator_catalog_preserves_explicit_arity_metadata():
     )
 
     assert [
-        (operator.name, operator.min_args, operator.max_args)
-        for operator in operators
+        (operator.name, operator.min_args, operator.max_args) for operator in operators
     ] == [
         ("add", 2, 2),
         ("rank", 1, 1),
@@ -75,9 +72,7 @@ def test_definition_arity_handles_optional_and_variadic_arguments():
 
 
 def test_metric_sets_normalize_brain_is_os_aliases():
-    metric_sets = _metric_sets(
-        {"is": {"sharpe": 1.2}, "os": {"sharpe": 0.8}}
-    )
+    metric_sets = _metric_sets({"is": {"sharpe": 1.2}, "os": {"sharpe": 0.8}})
 
     assert metric_sets["train"] == {"sharpe": 1.2}
     assert metric_sets["test"] == {"sharpe": 0.8}
@@ -248,17 +243,20 @@ def test_browser_adapter_enriches_existing_result_without_new_simulation(
     monkeypatch.setattr(
         adapter,
         "_run_script",
-        lambda **kwargs: calls.append(kwargs) or {
-            "kind": "alpha_reconciled",
-            "alpha_id": "alpha-1",
-            "metrics": {"sharpe": 1.0, "fitness": 0.9},
-            "metric_sets": {
-                "train": {"sharpe": 1.0, "fitness": 0.9},
-                "test": {"sharpe": 0.7, "fitness": 0.6},
-            },
-            "quality_grade": "SUPERIOR",
-            "checks": [],
-        },
+        lambda **kwargs: (
+            calls.append(kwargs)
+            or {
+                "kind": "alpha_reconciled",
+                "alpha_id": "alpha-1",
+                "metrics": {"sharpe": 1.0, "fitness": 0.9},
+                "metric_sets": {
+                    "train": {"sharpe": 1.0, "fitness": 0.9},
+                    "test": {"sharpe": 0.7, "fitness": 0.6},
+                },
+                "quality_grade": "SUPERIOR",
+                "checks": [],
+            }
+        ),
     )
 
     result = adapter.simulate(request)

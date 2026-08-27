@@ -1,0 +1,162 @@
+"""Authentication and session resolver for WorldQuant BRAIN direct API access."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from urllib.parse import urlparse
+from urllib.request import urlopen
+
+import httpx
+
+from brain_research.adapters.cdp_runner import CdpSession
+from brain_research.application.contracts import (
+    BrowserAuthenticationRequiredError,
+    BrowserContractError,
+)
+from brain_research.config import Settings
+
+logger = logging.getLogger(__name__)
+
+
+def extract_cookies_from_cdp(cdp_url: str) -> str:
+    """Fetch authenticated cookies via CDP without touching the DOM."""
+    parsed = urlparse(cdp_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise BrowserContractError(
+            "WQB_CDP_URL must be a valid HTTP Chrome debugging endpoint"
+        )
+
+    base = cdp_url.rstrip("/")
+    try:
+        with urlopen(f"{base}/json/list", timeout=10) as resp:
+            targets = json.load(resp)
+    except Exception as exc:
+        raise BrowserContractError(
+            f"Failed to connect to CDP target list at {base}: {exc}"
+        ) from exc
+
+    if not isinstance(targets, list):
+        raise BrowserContractError("CDP target list is invalid")
+
+    target = next(
+        (
+            item
+            for item in targets
+            if isinstance(item, dict)
+            and item.get("type") == "page"
+            and isinstance(item.get("webSocketDebuggerUrl"), str)
+        ),
+        None,
+    )
+    if not target or not isinstance(target.get("webSocketDebuggerUrl"), str):
+        raise BrowserContractError(
+            "No Chrome page target found with WebSocket debugger URL"
+        )
+
+    websocket_url = target["webSocketDebuggerUrl"]
+    try:
+        with CdpSession(websocket_url) as session:
+            payload = session.command("Network.getAllCookies")
+            raw = payload.get("cookies", [])
+            if not isinstance(raw, list):
+                return ""
+            pairs: list[str] = []
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                domain = str(item.get("domain", ""))
+                if not (
+                    domain.endswith("worldquantbrain.com") or "worldquant" in domain
+                ):
+                    continue
+                name = item.get("name")
+                value = item.get("value")
+                if isinstance(name, str) and isinstance(value, str):
+                    pairs.append(f"{name}={value}")
+            return "; ".join(pairs)
+    except Exception as exc:
+        raise BrowserContractError(f"Failed to fetch cookies via CDP: {exc}") from exc
+
+
+class BrainAuthSession:
+    """Manages session resolution and validation for direct API calls."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._cached_cookie: str | None = None
+
+    def get_cookie_header(self, *, force_refresh: bool = False) -> str:
+        """Resolve the Cookie header from configured sources."""
+        if self._cached_cookie and not force_refresh:
+            return self._cached_cookie
+
+        cookie_str = ""
+        # 1. Direct cookie string in settings
+        if self.settings.wqb_cookie_string is not None:
+            cookie_str = self.settings.wqb_cookie_string.get_secret_value().strip()
+
+        # 2. Cookie file
+        elif (
+            self.settings.wqb_cookie_file is not None
+            and self.settings.wqb_cookie_file.is_file()
+        ):
+            try:
+                cookie_str = self.settings.wqb_cookie_file.read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError as exc:
+                raise BrowserContractError(
+                    f"Cannot read cookie file: {exc}"
+                ) from exc
+
+        # 3. Seamless extraction from CDP if available
+        elif self.settings.wqb_cdp_url:
+            cookie_str = extract_cookies_from_cdp(self.settings.wqb_cdp_url)
+
+        if not cookie_str:
+            raise BrowserAuthenticationRequiredError(
+                "No WorldQuant Brain cookie found (set WQB_COOKIE_STRING)"
+            )
+
+        self._cached_cookie = cookie_str
+        return cookie_str
+
+    def validate_session(self, client: httpx.Client | None = None) -> dict[str, Any]:
+        """Verify that the resolved session is currently authenticated with WQB API."""
+        cookie_header = self.get_cookie_header()
+        api_url = self.settings.wqb_api_base_url.rstrip("/") + "/authentication"
+        headers = {
+            "Cookie": cookie_header,
+            "Accept": "application/json",
+            "User-Agent": "WorldQuantBrainResearch/0.2",
+        }
+
+        def _do_check(http_client: httpx.Client) -> dict[str, Any]:
+            resp = http_client.get(
+                api_url,
+                headers=headers,
+                timeout=self.settings.wqb_request_timeout_seconds,
+            )
+            if resp.status_code in {401, 403}:
+                raise BrowserAuthenticationRequiredError(
+                    "WorldQuant Brain session is unauthenticated or expired"
+                )
+            if resp.status_code != 200:
+                raise BrowserContractError(
+                    f"Authentication check failed with status {resp.status_code}"
+                )
+            try:
+                data = resp.json()
+                return data if isinstance(data, dict) else {}
+            except Exception as exc:
+                raise BrowserContractError(
+                    "Invalid JSON from authentication endpoint"
+                ) from exc
+
+        if client is not None:
+            return _do_check(client)
+
+        with httpx.Client() as standalone_client:
+            return _do_check(standalone_client)

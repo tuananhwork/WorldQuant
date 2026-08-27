@@ -1,0 +1,690 @@
+"""Direct HTTP API adapter for WorldQuant BRAIN simulation and catalog access."""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from brain_research.adapters.auth import BrainAuthSession
+from brain_research.application.artifacts import FileArtifactStore
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserAuthenticationRequiredError,
+    BrowserContractError,
+    BrowserOperationTimeoutError,
+    SimulationStore,
+)
+from brain_research.application.submission import request_hash
+from brain_research.config import Settings
+from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.models import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    SimulationRequest,
+    SimulationResult,
+    SubmissionRecord,
+    SubmissionRequest,
+    SubmissionStatus,
+)
+from brain_research.persistence.runtime import (
+    EmergencyStop,
+    PauseControl,
+    QuotaExceededError,
+    QuotaGuard,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_WQB_SETTINGS: dict[str, Any] = {
+    "instrumentType": "EQUITY",
+    "region": "USA",
+    "universe": "TOP3000",
+    "delay": 1,
+    "decay": 0,
+    "neutralization": "SUBINDUSTRY",
+    "truncation": 0.08,
+    "pasteurization": "ON",
+    "unitHandling": "VERIFY",
+    "nanHandling": "OFF",
+    "maxTrade": "OFF",
+    "maxPosition": "OFF",
+    "language": "FASTEXPR",
+    "visualization": False,
+}
+
+
+def _normalize_settings(settings: dict[str, Any] | None) -> dict[str, Any]:
+    merged = dict(DEFAULT_WQB_SETTINGS)
+    if not settings:
+        return merged
+    for key, value in settings.items():
+        if key in ("delay", "decay"):
+            try:
+                merged[key] = int(value)
+            except (ValueError, TypeError):
+                merged[key] = value
+        elif key == "truncation":
+            try:
+                merged[key] = float(value)
+            except (ValueError, TypeError):
+                merged[key] = value
+        elif key == "visualization":
+            if isinstance(value, str):
+                merged[key] = value.lower() in ("true", "1", "yes")
+            else:
+                merged[key] = bool(value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _finite_metrics(value: object) -> dict[str, float]:
+    if not isinstance(value, dict):
+        return {}
+    result: dict[str, float] = {}
+    for key, item in value.items():
+        if (
+            isinstance(key, str)
+            and isinstance(item, (int, float))
+            and not isinstance(item, bool)
+        ):
+            result[key] = float(item)
+    return result
+
+
+def _metric_sets(value: object) -> dict[str, dict[str, float]]:
+    if not isinstance(value, dict):
+        return {}
+    metric_sets = {
+        name: metrics
+        for name, raw_metrics in value.items()
+        if isinstance(name, str)
+        and isinstance(metrics := _finite_metrics(raw_metrics), dict)
+        and metrics
+    }
+    if "train" not in metric_sets and "is" in metric_sets:
+        metric_sets["train"] = metric_sets["is"]
+    if "test" not in metric_sets and "os" in metric_sets:
+        metric_sets["test"] = metric_sets["os"]
+    return metric_sets
+
+
+def _safe_checks(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    checks: list[dict[str, Any]] = []
+    for check in value:
+        if not isinstance(check, dict):
+            continue
+        safe = {
+            k: v
+            for k, v in check.items()
+            if isinstance(k, str)
+            and (isinstance(v, (str, int, float, bool)) or v is None)
+        }
+        checks.append(safe)
+    return checks
+
+
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _names(value: object) -> list[str]:
+    names: list[str] = []
+    if isinstance(value, str) and value.strip():
+        names.append(value.strip())
+    elif isinstance(value, list):
+        for item in value:
+            names.extend(_names(item))
+    elif isinstance(value, dict):
+        for key in ("name", "id", "operator", "field"):
+            val = value.get(key)
+            if isinstance(val, str) and val.strip():
+                names.append(val.strip())
+    return sorted(set(names))
+
+
+def _operator_specs(value: object) -> list[CatalogOperator]:
+    specs: list[CatalogOperator] = []
+    if isinstance(value, list):
+        for item in value:
+            specs.extend(_operator_specs(item))
+        return specs
+    if not isinstance(value, dict):
+        return specs
+    name = (
+        value.get("name")
+        or value.get("operator")
+        or value.get("symbol")
+        or value.get("id")
+    )
+    if not isinstance(name, str) or not name.strip():
+        return specs
+    op_name = name.strip()
+    arity = value.get("arity") or value.get("argCount") or value.get("args")
+    min_args = 0
+    max_args = 16
+    if isinstance(arity, int) and arity >= 0:
+        min_args = arity
+        max_args = arity
+    elif isinstance(arity, list) and arity:
+        int_arities = [item for item in arity if isinstance(item, int) and item >= 0]
+        if int_arities:
+            min_args = min(int_arities)
+            max_args = max(int_arities)
+    elif isinstance(value.get("minArgs"), int):
+        min_args = int(value["minArgs"])
+        if isinstance(value.get("maxArgs"), int):
+            max_args = int(value["maxArgs"])
+    return [CatalogOperator(name=op_name, min_args=min_args, max_args=max_args)]
+
+
+class BrainDirectApiAdapter(BrowserAdapter):
+    """Direct HTTP API adapter communicating with https://api.worldquantbrain.com."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        artifact_store: FileArtifactStore | None = None,
+        quota_guard: QuotaGuard | None = None,
+        simulation_store: SimulationStore | None = None,
+        emergency_stop: EmergencyStop | None = None,
+        pause_control: PauseControl | None = None,
+        auth_session: BrainAuthSession | None = None,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self.settings = settings
+        self.artifact_store = artifact_store
+        self.quota_guard = quota_guard
+        self.simulation_store = simulation_store
+        self.emergency_stop = emergency_stop or EmergencyStop(
+            settings.emergency_stop_path
+        )
+        self.pause_control = pause_control or PauseControl(settings.pause_path)
+        self.auth_session = auth_session or BrainAuthSession(settings)
+        self._http_client = http_client
+        self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
+
+    def _client(self) -> httpx.Client:
+        if self._http_client is not None:
+            return self._http_client
+        return httpx.Client(timeout=self.settings.wqb_request_timeout_seconds)
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Cookie": self.auth_session.get_cookie_header(),
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "WorldQuantBrainResearch/0.2",
+        }
+
+    def _before_external(self, counter_key: str, limit: int) -> None:
+        if not self.settings.wqb_browser_automation_enabled:
+            raise BrowserContractError(
+                "WorldQuant automation is disabled by policy "
+                "(set WQB_BROWSER_AUTOMATION_ENABLED=true)"
+            )
+        self.emergency_stop.assert_clear()
+        self.pause_control.assert_clear()
+        if self.quota_guard is not None:
+            self.quota_guard.reserve(counter_key=counter_key, limit=limit)
+
+    def _evidence(self, payload: dict[str, Any]) -> list[str]:
+        if self.artifact_store is None:
+            return [f"direct-api://{payload.get('operation', 'external')}"]
+        safe_payload = {
+            key: value
+            for key, value in payload.items()
+            if key not in {"body", "cookies", "headers", "cookie"}
+        }
+        return [self.artifact_store.put_json(safe_payload)]
+
+    def _api_get(self, client: httpx.Client, path: str) -> Any:
+        url = self.settings.wqb_api_base_url.rstrip("/") + path
+        try:
+            resp = client.get(url, headers=self._headers())
+        except httpx.RequestError as exc:
+            raise BrowserContractError(
+                f"HTTP GET {path} network failure: {exc}"
+            ) from exc
+
+        if resp.status_code in {401, 403}:
+            raise BrowserAuthenticationRequiredError(
+                f"Authentication failed on GET {path}: {resp.status_code}"
+            )
+        if resp.status_code == 429:
+            raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
+        if resp.status_code not in {200, 201}:
+            raise BrowserContractError(
+                f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"
+            )
+
+        try:
+            return resp.json()
+        except Exception as exc:
+            raise BrowserContractError(
+                f"Invalid JSON returned from GET {path}"
+            ) from exc
+
+    def _api_post(
+        self, client: httpx.Client, path: str, json_data: dict[str, Any]
+    ) -> httpx.Response:
+        url = self.settings.wqb_api_base_url.rstrip("/") + path
+        try:
+            resp = client.post(url, json=json_data, headers=self._headers())
+        except httpx.RequestError as exc:
+            raise BrowserContractError(
+                f"HTTP POST {path} network failure: {exc}"
+            ) from exc
+
+        if resp.status_code in {401, 403}:
+            raise BrowserAuthenticationRequiredError(
+                f"Authentication failed on POST {path}: {resp.status_code}"
+            )
+        if resp.status_code == 429:
+            raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
+        if resp.status_code not in {200, 201, 202}:
+            raise BrowserContractError(
+                f"Unexpected status code {resp.status_code} on POST {path}: {resp.text}"
+            )
+
+        return resp
+
+    def _fetch_alpha_details(
+        self, client: httpx.Client, alpha_id: str
+    ) -> dict[str, Any] | None:
+        try:
+            item = self._api_get(client, f"/alphas/{alpha_id}")
+        except (
+            BrowserContractError,
+            BrowserAuthenticationRequiredError,
+            QuotaExceededError,
+        ):
+            # Fallback to /users/self/alphas
+            try:
+                payload = self._api_get(client, "/users/self/alphas?limit=50&offset=0")
+            except Exception:
+                return None
+            records = (
+                payload
+                if isinstance(payload, list)
+                else payload.get("results", [])
+                if isinstance(payload, dict)
+                else []
+            )
+            item = next(
+                (
+                    rec
+                    for rec in records
+                    if isinstance(rec, dict)
+                    and (rec.get("id") == alpha_id or rec.get("alpha_id") == alpha_id)
+                ),
+                None,
+            )
+
+        if not isinstance(item, dict):
+            return None
+
+        metric_sets = _metric_sets(item)
+        if not metric_sets:
+            is_block = item.get("is")
+            os_block = item.get("os")
+            candidate_sets: dict[str, Any] = {}
+            if isinstance(is_block, dict):
+                candidate_sets["is"] = is_block
+            if isinstance(os_block, dict):
+                candidate_sets["os"] = os_block
+            metric_sets = _metric_sets(candidate_sets)
+
+        metrics = (
+            metric_sets.get("train")
+            or metric_sets.get("is")
+            or _finite_metrics(item.get("metrics"))
+        )
+        is_block_data = item.get("is")
+        is_dict: dict[str, Any] = (
+            is_block_data if isinstance(is_block_data, dict) else {}
+        )
+        checks = _safe_checks(is_dict.get("checks") or item.get("checks"))
+        grade = _optional_text(
+            item.get("grade")
+            or item.get("quality")
+            or is_dict.get("grade")
+            or is_dict.get("quality")
+        )
+
+        return {
+            "metrics": metrics,
+            "metric_sets": metric_sets,
+            "quality_grade": grade,
+            "checks": checks,
+        }
+
+    def simulate(self, request: SimulationRequest) -> SimulationResult:
+        if self.simulation_store is not None:
+            existing = self.simulation_store.get_simulation(request.operation_key)
+            if existing is not None:
+                if existing.candidate_id != request.candidate_id:
+                    raise BrowserContractError(
+                        "simulation operation key belongs to another candidate"
+                    )
+                if existing.status.value == "SUCCEEDED":
+                    if existing.alpha_id and not {
+                        "train",
+                        "test",
+                    }.issubset(existing.metric_sets):
+                        reconciled = self._reconcile_existing_simulation(
+                            existing, settings=request.settings
+                        )
+                        if reconciled is not None:
+                            self.simulation_store.complete_simulation(reconciled)
+                            return reconciled
+                    if not existing.settings:
+                        updated = existing.model_copy(
+                            update={"settings": request.settings}
+                        )
+                        self.simulation_store.complete_simulation(updated)
+                        return updated
+                    return existing
+                return existing.model_copy(
+                    update={
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        "settings": request.settings,
+                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                    }
+                )
+
+        self._before_external("simulation", self.settings.wqb_daily_simulation_limit)
+        reservation_created = False
+        if self.simulation_store is not None:
+            reserved, reservation_created = self.simulation_store.reserve_simulation(
+                operation_key=request.operation_key,
+                candidate_id=request.candidate_id,
+                settings=request.settings,
+            )
+            if not reservation_created:
+                if reserved.candidate_id != request.candidate_id:
+                    raise BrowserContractError(
+                        "simulation operation key belongs to another candidate"
+                    )
+                if reserved.status.value == "SUCCEEDED":
+                    return reserved
+                return reserved.model_copy(
+                    update={
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                    }
+                )
+
+        client_ctx = self._client()
+        try:
+            normalized_settings = _normalize_settings(request.settings)
+            payload = {
+                "type": "REGULAR",
+                "settings": normalized_settings,
+                "regular": request.expression,
+            }
+            resp = self._api_post(client_ctx, "/simulations", payload)
+            sim_id: str | None = None
+            if "Location" in resp.headers:
+                loc = resp.headers["Location"].rstrip("/").split("/")[-1]
+                if loc:
+                    sim_id = loc
+
+            if not sim_id:
+                try:
+                    resp_json = resp.json()
+                    if isinstance(resp_json, dict):
+                        sim_id = resp_json.get("id") or resp_json.get("simulation_id")
+                except Exception:
+                    pass
+
+            if not sim_id:
+                raise BrowserContractError(
+                    "Simulation submission succeeded but no simulation ID was returned"
+                )
+
+            # Polling loop
+            poll_interval = self.settings.wqb_simulation_poll_interval_seconds
+            timeout = self.settings.wqb_simulation_poll_timeout_seconds
+            deadline = time.monotonic() + timeout
+
+            while time.monotonic() < deadline:
+                poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
+                if not isinstance(poll_data, dict):
+                    time.sleep(poll_interval)
+                    continue
+
+                status = str(poll_data.get("status", "")).upper()
+                alpha_id = _optional_text(
+                    poll_data.get("alpha")
+                    or poll_data.get("alpha_id")
+                    or poll_data.get("alphaId")
+                )
+
+                if status == "COMPLETE" or alpha_id is not None:
+                    metrics: dict[str, float] = {}
+                    metric_sets: dict[str, dict[str, float]] = {}
+                    quality_grade: str | None = None
+                    checks: list[dict[str, Any]] = []
+
+                    if alpha_id:
+                        details = self._fetch_alpha_details(client_ctx, alpha_id)
+                        if details is not None:
+                            metrics = details.get("metrics", {})
+                            metric_sets = details.get("metric_sets", {})
+                            quality_grade = details.get("quality_grade")
+                            checks = details.get("checks", [])
+
+                    if not metrics:
+                        metrics = _finite_metrics(
+                            poll_data.get("metrics") or poll_data.get("is")
+                        )
+                        metric_sets = _metric_sets(
+                            poll_data.get("metric_sets") or poll_data
+                        )
+
+                    evidence = self._evidence(
+                        {
+                            "operation": "simulate",
+                            "request_key": request.operation_key,
+                            "simulation_id": sim_id,
+                            "alpha_id": alpha_id,
+                            "response": poll_data,
+                        }
+                    )
+
+                    simulation_res = SimulationResult(
+                        operation_key=request.operation_key,
+                        candidate_id=request.candidate_id,
+                        status=ExternalOperationStatus.SUCCEEDED,
+                        execution_mode=ExecutionMode.REAL,
+                        external_id=sim_id or alpha_id,
+                        alpha_id=alpha_id,
+                        settings=request.settings,
+                        metrics=metrics,
+                        metric_sets=metric_sets,
+                        metrics_source="worldquant_api",
+                        quality_grade=quality_grade,
+                        checks=checks,
+                        evidence_refs=evidence,
+                        observed_at=datetime.now(timezone.utc),
+                    )
+                    if self.simulation_store is not None and reservation_created:
+                        self.simulation_store.complete_simulation(simulation_res)
+                    return simulation_res
+
+                if status in {"ERROR", "FAILED", "CANCELLED"}:
+                    reason = (
+                        poll_data.get("message")
+                        or poll_data.get("error")
+                        or status
+                    )
+                    evidence = self._evidence(
+                        {
+                            "operation": "simulate",
+                            "request_key": request.operation_key,
+                            "simulation_id": sim_id,
+                            "status": status,
+                            "reason": str(reason),
+                        }
+                    )
+                    failed_res = SimulationResult(
+                        operation_key=request.operation_key,
+                        candidate_id=request.candidate_id,
+                        status=ExternalOperationStatus.FAILED,
+                        execution_mode=ExecutionMode.REAL,
+                        external_id=sim_id,
+                        settings=request.settings,
+                        error_code=f"SIMULATION_{status}: {reason}",
+                        evidence_refs=evidence,
+                        observed_at=datetime.now(timezone.utc),
+                    )
+                    if self.simulation_store is not None and reservation_created:
+                        self.simulation_store.complete_simulation(failed_res)
+                    return failed_res
+
+                time.sleep(poll_interval)
+
+            raise BrowserOperationTimeoutError(request.operation_key)
+
+        finally:
+            if self._http_client is None:
+                client_ctx.close()
+
+    def _reconcile_existing_simulation(
+        self, existing: SimulationResult, *, settings: dict[str, str]
+    ) -> SimulationResult | None:
+        if not existing.alpha_id:
+            return None
+        client_ctx = self._client()
+        try:
+            details = self._fetch_alpha_details(client_ctx, existing.alpha_id)
+            if details is None or not details.get("metric_sets"):
+                return None
+
+            evidence = self._evidence(
+                {
+                    "operation": "reconcile_simulation",
+                    "request_key": existing.operation_key,
+                    "alpha_id": existing.alpha_id,
+                    "details": details,
+                }
+            )
+            return existing.model_copy(
+                update={
+                    "metrics": details.get("metrics", {}),
+                    "metric_sets": details.get("metric_sets", {}),
+                    "settings": settings,
+                    "metrics_source": "worldquant_api",
+                    "quality_grade": details.get("quality_grade"),
+                    "checks": details.get("checks", []),
+                    "evidence_refs": [*existing.evidence_refs, *evidence],
+                    "observed_at": datetime.now(timezone.utc),
+                }
+            )
+        finally:
+            if self._http_client is None:
+                client_ctx.close()
+
+    def read_catalog(self) -> BrainCatalog:
+        try:
+            client_ctx = self._client()
+            try:
+                operators_data = self._api_get(client_ctx, "/operators")
+                fields_data = self._api_get(client_ctx, "/data-fields/summary")
+            finally:
+                if self._http_client is None:
+                    client_ctx.close()
+
+            fields = [
+                CatalogField(
+                    name=name, category="account", description="live catalog field"
+                )
+                for name in _names(fields_data)
+            ]
+            operators = _operator_specs(operators_data)
+            if not operators:
+                operators = [
+                    CatalogOperator(name=name, min_args=0, max_args=16)
+                    for name in _names(operators_data)
+                ]
+            if not fields or not operators:
+                raise BrowserContractError(
+                    "live catalog response did not contain fields/operators"
+                )
+
+            catalog = BrainCatalog(
+                catalog_version=f"live-api-{datetime.now(timezone.utc).date().isoformat()}",
+                fields=fields,
+                operators=operators,
+                settings={"language": "FASTEXPR"},
+            )
+            self.catalog_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.catalog_cache_path.write_text(
+                catalog.model_dump_json(), encoding="utf-8"
+            )
+            return catalog
+        except (
+            BrowserContractError,
+            BrowserAuthenticationRequiredError,
+            QuotaExceededError,
+        ):
+            return self._read_catalog_cache()
+
+    def _read_catalog_cache(self) -> BrainCatalog:
+        if not self.catalog_cache_path.is_file():
+            raise BrowserContractError(
+                "live catalog unavailable and no safe cache exists"
+            )
+        try:
+            return BrainCatalog.model_validate_json(
+                self.catalog_cache_path.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError) as exc:
+            raise BrowserContractError("catalog cache is invalid") from exc
+
+    def submit(self, request: SubmissionRequest) -> SubmissionRecord:
+        if not request.alpha_id:
+            raise BrowserContractError("submission requires a reconciled alpha id")
+        self._before_external("submission", self.settings.wqb_daily_submission_limit)
+
+        client_ctx = self._client()
+        try:
+            resp = self._api_post(
+                client_ctx, f"/alphas/{request.alpha_id}/submit", {}
+            )
+            submitted = resp.status_code in {200, 201, 204}
+            status = (
+                SubmissionStatus.SUCCEEDED
+                if submitted
+                else SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            )
+            evidence = self._evidence(
+                {
+                    "operation": "submit",
+                    "request_key": request.operation_key,
+                    "alpha_id": request.alpha_id,
+                    "status_code": resp.status_code,
+                }
+            )
+            return SubmissionRecord(
+                operation_key=request.operation_key,
+                candidate_id=request.candidate_id,
+                candidate_fingerprint=request.candidate_fingerprint,
+                request_hash=request_hash(request),
+                status=status,
+                external_id=request.alpha_id,
+                evidence_refs=evidence,
+            )
+        finally:
+            if self._http_client is None:
+                client_ctx.close()

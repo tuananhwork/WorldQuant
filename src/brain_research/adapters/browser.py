@@ -45,7 +45,12 @@ class FixtureBrowserAdapter(BrowserAdapter):
         if self.simulation_timeout:
             raise BrowserOperationTimeoutError(request.operation_key)
         if self.simulation_result is not None:
-            return self.simulation_result
+            return self.simulation_result.model_copy(
+                update={
+                    "operation_key": request.operation_key,
+                    "candidate_id": request.candidate_id,
+                }
+            )
         return SimulationResult(
             operation_key=request.operation_key,
             candidate_id=request.candidate_id,

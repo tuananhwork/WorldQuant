@@ -1,16 +1,14 @@
 # Đặc tả adapter contracts — WorldQuant Brain Alpha Factory
 
-**Trạng thái:** IMPLEMENTED — fixture + browser-use adapter; Submit write vẫn gated
+**Trạng thái:** IMPLEMENTED — direct HTTP API adapter + browser-use CDP adapter; Submit write vẫn gated
 **Ngày cập nhật:** 2026-08-27
-**Mục tiêu:** Tách graph khỏi browser, LLM và persistence implementation.
+**Mục tiêu:** Tách graph khỏi browser/API, LLM và persistence implementation.
 **Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md)
-**Assumption:** Adapter thật chỉ được bật sau contract validation và allowlisted host/tab.
-**Câu hỏi mở:** Payload/method/auth/confirmation của Simulate vẫn cần
-version-guard theo account; Submit write contract/confirmation thật chưa được
-xác minh.
-**Người/agent tạo:** Codex
+**Assumption:** Adapter thật chỉ được bật sau contract validation và allowlisted host.
+**Câu hỏi mở:** Submit write contract/confirmation thật chưa được xác minh.
+**Người/agent tạo:** AI Assistant
 **Change log:** 2026-08-25 — tạo Protocol và fixture adapter đầu tiên.
-2026-08-27 — đồng bộ trạng thái LLM adapter và browser-use implementation; live Submit vẫn gated.
+2026-08-27 — bổ sung Direct Authenticated API Adapter (httpx) và Session Resolver bên cạnh browser-use CDP runner.
 
 ## 1. BrowserAdapter
 
@@ -30,6 +28,17 @@ Adapter phải:
 - reserve `operation_key` bền vững trước khi gọi Simulate; reservation `PENDING`
   sau crash được chuyển thành `UNKNOWN_EXTERNAL_RESULT`, không bấm lại;
 - không ghi cookie/token/password vào exception, log hoặc evidence.
+
+## 1.1 Direct API Adapter & Auth Session
+
+Hệ thống hỗ trợ 2 chế độ adapter qua `WQB_ADAPTER_MODE`:
+- `direct_api` (mặc định tối ưu): Gửi trực tiếp `POST /simulations`, polling `GET /simulations/{id}` và trích xuất chỉ số authoritative qua `GET /users/self/alphas` bằng `httpx`.
+- `browser_cdp`: Điều khiển trình duyệt qua Chrome DevTools Protocol.
+
+Nguồn xác thực phiên (`BrainAuthSession`):
+1. Chuỗi cookie trực tiếp (`WQB_COOKIE_STRING`)
+2. File lưu cookie (`WQB_COOKIE_FILE`)
+3. Trích xuất cookie nền an toàn qua CDP (`WQB_CDP_URL`) mà không cần thao tác DOM.
 
 ## 2. SubmissionStore
 
