@@ -29,7 +29,9 @@ def upgrade() -> None:
     op.create_table(
         "iterations",
         sa.Column("iteration_id", sa.String(128), primary_key=True),
-        sa.Column("run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False),
+        sa.Column(
+            "run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False
+        ),
         sa.Column("status", sa.String(64), nullable=False),
         sa.Column("state_version", sa.Integer(), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
@@ -40,32 +42,50 @@ def upgrade() -> None:
     op.create_table(
         "research_packets",
         sa.Column("packet_id", sa.String(128), primary_key=True),
-        sa.Column("run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False),
+        sa.Column(
+            "run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False
+        ),
         sa.Column("source_manifest", sa.JSON(), nullable=False),
         sa.Column("packet_json", sa.JSON(), nullable=False),
         sa.Column("packet_hash", sa.String(128), nullable=False),
         sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_research_packets_run_id", "research_packets", ["run_id"])
-    op.create_index("ix_research_packets_packet_hash", "research_packets", ["packet_hash"])
+    op.create_index(
+        "ix_research_packets_packet_hash", "research_packets", ["packet_hash"]
+    )
     op.create_table(
         "candidates",
         sa.Column("candidate_id", sa.String(128), primary_key=True),
-        sa.Column("run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False),
+        sa.Column(
+            "run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False
+        ),
         sa.Column("iteration_id", sa.String(128), nullable=False),
         sa.Column("expression", sa.Text(), nullable=False),
         sa.Column("fingerprint", sa.String(128), nullable=False),
         sa.Column("status", sa.String(64), nullable=False),
         sa.Column("lineage", sa.JSON(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.UniqueConstraint("run_id", "fingerprint", name="uq_candidate_run_fingerprint"),
+        sa.UniqueConstraint(
+            "run_id", "fingerprint", name="uq_candidate_run_fingerprint"
+        ),
     )
-    for name, column in (("run_id", "run_id"), ("iteration_id", "iteration_id"), ("fingerprint", "fingerprint"), ("status", "status")):
+    for name, column in (
+        ("run_id", "run_id"),
+        ("iteration_id", "iteration_id"),
+        ("fingerprint", "fingerprint"),
+        ("status", "status"),
+    ):
         op.create_index(f"ix_candidates_{name}", "candidates", [column])
     op.create_table(
         "simulations",
         sa.Column("simulation_id", sa.String(128), primary_key=True),
-        sa.Column("candidate_id", sa.String(128), sa.ForeignKey("candidates.candidate_id"), nullable=False),
+        sa.Column(
+            "candidate_id",
+            sa.String(128),
+            sa.ForeignKey("candidates.candidate_id"),
+            nullable=False,
+        ),
         sa.Column("operation_key", sa.String(256), nullable=False, unique=True),
         sa.Column("execution_mode", sa.String(64), nullable=False),
         sa.Column("status", sa.String(64), nullable=False),
@@ -80,7 +100,12 @@ def upgrade() -> None:
     op.create_table(
         "evaluations",
         sa.Column("evaluation_id", sa.String(128), primary_key=True),
-        sa.Column("candidate_id", sa.String(128), sa.ForeignKey("candidates.candidate_id"), nullable=False),
+        sa.Column(
+            "candidate_id",
+            sa.String(128),
+            sa.ForeignKey("candidates.candidate_id"),
+            nullable=False,
+        ),
         sa.Column("policy_version", sa.String(128), nullable=False),
         sa.Column("passed", sa.Boolean(), nullable=False),
         sa.Column("scorecard", sa.JSON(), nullable=False),
@@ -91,7 +116,12 @@ def upgrade() -> None:
     op.create_table(
         "submission_operations",
         sa.Column("operation_key", sa.String(256), primary_key=True),
-        sa.Column("candidate_id", sa.String(128), sa.ForeignKey("candidates.candidate_id"), nullable=False),
+        sa.Column(
+            "candidate_id",
+            sa.String(128),
+            sa.ForeignKey("candidates.candidate_id"),
+            nullable=False,
+        ),
         sa.Column("candidate_fingerprint", sa.String(128), nullable=False),
         sa.Column("request_hash", sa.String(128), nullable=False),
         sa.Column("status", sa.String(64), nullable=False),
@@ -100,12 +130,20 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
     )
-    op.create_index("ix_submission_operations_candidate_id", "submission_operations", ["candidate_id"])
-    op.create_index("ix_submission_operations_status", "submission_operations", ["status"])
+    op.create_index(
+        "ix_submission_operations_candidate_id",
+        "submission_operations",
+        ["candidate_id"],
+    )
+    op.create_index(
+        "ix_submission_operations_status", "submission_operations", ["status"]
+    )
     op.create_table(
         "audit_events",
         sa.Column("event_id", sa.String(256), primary_key=True),
-        sa.Column("run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False),
+        sa.Column(
+            "run_id", sa.String(128), sa.ForeignKey("runs.run_id"), nullable=False
+        ),
         sa.Column("node", sa.String(128), nullable=False),
         sa.Column("event_type", sa.String(128), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
@@ -137,7 +175,9 @@ def downgrade() -> None:
     op.drop_index("ix_audit_events_run_id", table_name="audit_events")
     op.drop_table("audit_events")
     op.drop_index("ix_submission_operations_status", table_name="submission_operations")
-    op.drop_index("ix_submission_operations_candidate_id", table_name="submission_operations")
+    op.drop_index(
+        "ix_submission_operations_candidate_id", table_name="submission_operations"
+    )
     op.drop_table("submission_operations")
     op.drop_index("ix_evaluations_candidate_id", table_name="evaluations")
     op.drop_table("evaluations")

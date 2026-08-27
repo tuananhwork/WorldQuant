@@ -109,11 +109,11 @@ class ResearchPacketBuilder:
                 )
             claims.append(
                 ResearchClaim(
-                claim_id=str(uuid4()),
-                text=excerpt or f"Source available: {artifact.uri}",
-                source_ids=[artifact.source_id],
-                source_tier=artifact.tier,
-                as_of=artifact.publication_date or artifact.retrieved_at,
+                    claim_id=str(uuid4()),
+                    text=excerpt or f"Source available: {artifact.uri}",
+                    source_ids=[artifact.source_id],
+                    source_tier=artifact.tier,
+                    as_of=artifact.publication_date or artifact.retrieved_at,
                     published_at=artifact.publication_date,
                     leakage_checked=True,
                     leakage_reasons=[],

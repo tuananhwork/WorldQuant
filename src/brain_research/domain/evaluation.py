@@ -70,9 +70,7 @@ def evaluate_simulation(
             for value in values.values()
         )
     }
-    missing_sets = sorted(
-        set(policy.require_metric_sets) - finite_metric_sets.keys()
-    )
+    missing_sets = sorted(set(policy.require_metric_sets) - finite_metric_sets.keys())
     reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())
     reasons.extend(f"MISSING_METRIC:{name}" for name in missing)
