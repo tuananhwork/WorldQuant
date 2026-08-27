@@ -15,8 +15,13 @@ from brain_research.domain.models import (
     AuditEvent,
     CandidateExperiment,
     EvaluationDecision,
+    ExperimentDecision,
+    ExperimentPlan,
     ExternalOperation,
     PolicySnapshot,
+    ResearchFinding,
+    ResearchGoal,
+    ResearchHypothesis,
     ResearchPacket,
     RunStatus,
     SimulationResult,
@@ -59,6 +64,14 @@ class GraphState(TypedDict, total=False):
     current_node: str
     errors: list[str]
     audit_events: list[dict[str, Any]]
+    research_goal: dict[str, Any]
+    current_hypothesis: dict[str, Any]
+    hypotheses: list[dict[str, Any]]
+    current_experiment: dict[str, Any]
+    findings: list[dict[str, Any]]
+    research_memory: dict[str, Any]
+    experiment_plan: dict[str, Any]
+    research_decision: str
 
 
 class GraphStateModel(StrictModel):
@@ -105,6 +118,14 @@ class GraphStateModel(StrictModel):
     current_node: str = "START"
     errors: list[str] = Field(default_factory=list)
     audit_events: list[AuditEvent] = Field(default_factory=list)
+    research_goal: ResearchGoal | None = None
+    current_hypothesis: ResearchHypothesis | None = None
+    hypotheses: list[ResearchHypothesis] = Field(default_factory=list)
+    current_experiment: CandidateExperiment | None = None
+    findings: list[ResearchFinding] = Field(default_factory=list)
+    research_memory: dict[str, Any] = Field(default_factory=dict)
+    experiment_plan: ExperimentPlan | None = None
+    research_decision: ExperimentDecision | None = None
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

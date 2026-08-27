@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import uuid
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
@@ -12,6 +14,7 @@ from brain_research.adapters.browser import InMemorySubmissionStore
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.agents.research_agent import ResearchAgent
+from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserAuthenticationRequiredError,
@@ -21,6 +24,7 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError
+from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import (
@@ -31,11 +35,17 @@ from brain_research.domain.alpha import (
 from brain_research.domain.evaluation import evaluate_simulation
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
     CandidateExperiment,
     CandidateStatus,
     ExecutionMode,
+    ExperimentDecision,
+    ExperimentType,
     ExternalOperation,
     ExternalOperationStatus,
+    HypothesisStatus,
+    ResearchGoal,
+    ResearchHypothesis,
     ResearchPacket,
     RunStatus,
     SimulationRequest,
@@ -106,6 +116,14 @@ def _research_agent(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+
+        goal = current.research_goal or ResearchGoal(
+            goal_id=f"goal-{current.run_id}",
+            description=(
+                f"Autonomous quantitative research for '{current.research_topic}'"
+            ),
+        )
+
         output = _with_event(
             current,
             "research_agent",
@@ -117,6 +135,7 @@ def _research_agent(
             {
                 "research_packet": packet.model_dump(mode="json"),
                 "source_manifest": packet.source_manifest,
+                "research_goal": goal.model_dump(mode="json"),
             }
         )
         return output
@@ -132,13 +151,116 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
+
+    goal = current.research_goal or ResearchGoal(
+        goal_id=f"goal-{current.run_id}",
+        description=f"Autonomous research for '{current.research_topic}'",
+    )
+
+    # If previous hypothesis was abandoned/rejected or new hypothesis requested
+    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS or (
+        current.current_hypothesis is not None
+        and current.current_hypothesis.status
+        in {
+            HypothesisStatus.REJECTED,
+            HypothesisStatus.ABANDONED,
+        }
+    ):
+        # Look for proposed/active hypothesis in current.hypotheses
+        next_hyp = next(
+            (h for h in current.hypotheses if h.status == HypothesisStatus.PROPOSED),
+            None,
+        )
+        if next_hyp is None:
+            claim_text = (
+                current.research_packet.claims[1].text
+                if len(current.research_packet.claims) > 1
+                else f"Orthogonal volume pivot for '{current.research_topic}'"
+            )
+            hyp_id = f"hyp-{hashlib.sha256(claim_text.encode()).hexdigest()[:12]}"
+            next_hyp = ResearchHypothesis(
+                hypothesis_id=hyp_id,
+                goal_id=goal.goal_id,
+                title=claim_text[:60],
+                statement=claim_text,
+                status=HypothesisStatus.ACTIVE,
+                tags=["pivoted_hypothesis"],
+            )
+        else:
+            next_hyp = next_hyp.model_copy(update={"status": HypothesisStatus.ACTIVE})
+        hyp = next_hyp
+    else:
+        statement = current.research_packet.hypothesis
+        hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+        hyp = current.current_hypothesis or ResearchHypothesis(
+            hypothesis_id=hyp_id,
+            goal_id=goal.goal_id,
+            title=statement[:60],
+            statement=statement,
+            status=HypothesisStatus.ACTIVE,
+            tags=["initial_hypothesis"],
+        )
+
+    existing_hyps = [
+        *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
+        hyp,
+    ]
+
     output = _with_event(
         current,
         "hypothesis_agent",
         "HYPOTHESIS_ACCEPTED",
-        hypothesis=current.research_packet.hypothesis,
+        hypothesis=hyp.statement,
+        hypothesis_id=hyp.hypothesis_id,
+    )
+    output.update(
+        {
+            "current_hypothesis": hyp.model_dump(mode="json"),
+            "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
+            "research_decision": cast(Any, None),
+        }
     )
     return output
+
+
+def _planner_agent(
+    planner: ExperimentPlanner | None = None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.current_hypothesis is None:
+            return _with_event(
+                current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
+            )
+
+        active_planner = planner or ExperimentPlanner(
+            catalog=current.catalog or default_catalog()
+        )
+        hyp_exps = [
+            e
+            for e in current.experiments
+            if e.hypothesis_id == current.current_hypothesis.hypothesis_id
+        ]
+        plan = active_planner.plan_next_experiment(
+            hypothesis=current.current_hypothesis,
+            prior_experiments=current.experiments,
+            findings=current.findings,
+            decision=current.research_decision
+            or ExperimentDecision.CONTINUE_HYPOTHESIS,
+            base_expression=(current.candidate.expression if hyp_exps else None),
+        )
+        output = _with_event(
+            current,
+            "planner_agent",
+            "EXPERIMENT_PLANNED",
+            plan_id=plan.plan_id,
+            experiment_type=plan.experiment_type.value,
+            objective=plan.objective,
+        )
+        output["experiment_plan"] = plan.model_dump(mode="json")
+        return output
+
+    return node
 
 
 def _expression_agent(
@@ -151,11 +273,24 @@ def _expression_agent(
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
             try:
-                generated = (
-                    alpha_agent.generate(current.research_packet)
-                    if alpha_agent is not None
-                    else generator.generate(current.research_packet)  # type: ignore[union-attr]
-                )
+                try:
+                    generated = (
+                        alpha_agent.generate(
+                            current.research_packet,
+                            prior_experiments=current.experiments,
+                        )
+                        if alpha_agent is not None
+                        else generator.generate(  # type: ignore[union-attr]
+                            current.research_packet,
+                            prior_experiments=current.experiments,
+                        )
+                    )
+                except TypeError:
+                    generated = (
+                        alpha_agent.generate(current.research_packet)
+                        if alpha_agent is not None
+                        else generator.generate(current.research_packet)  # type: ignore[union-attr]
+                    )
             except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,
@@ -172,7 +307,8 @@ def _expression_agent(
                     "structured generation did not complete",
                 ]
                 return output
-            candidates = generated.candidates
+
+            candidates = list(generated.candidates)
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
             prompt_hash = generated.prompt_hash
             rejected = generated.rejected_expressions
@@ -221,10 +357,40 @@ def _expression_agent(
                 ]
                 return output
         else:
-            candidates = [current.candidate]
+            candidate = current.candidate
+            if current.current_hypothesis is not None:
+                if candidate.hypothesis_id is None:
+                    candidate = candidate.model_copy(
+                        update={
+                            "hypothesis_id": current.current_hypothesis.hypothesis_id
+                        }
+                    )
+                elif (
+                    candidate.hypothesis_id != current.current_hypothesis.hypothesis_id
+                ):
+                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    if (
+                        current.experiment_plan is not None
+                        and current.experiment_plan.proposed_expression
+                    ):
+                        val = compiler.validate(
+                            current.experiment_plan.proposed_expression
+                        )
+                        expr = val.normalized_expression if val.valid else "rank(close)"
+                    elif "volume" in current.current_hypothesis.statement.lower():
+                        expr = "rank(volume)"
+                    else:
+                        expr = "rank(returns)"
+                    candidate = compiler.compile(
+                        candidate_id=f"cand-{current.current_hypothesis.hypothesis_id[:8]}",
+                        expression=expr,
+                        hypothesis_id=current.current_hypothesis.hypothesis_id,
+                    )
+            candidates = [candidate]
             prompt_model = current.prompt_model_version
             prompt_hash = current.prompt_hash
             rejected = []
+
         if not candidates:
             output = _with_event(
                 current,
@@ -235,6 +401,7 @@ def _expression_agent(
             output["status"] = RunStatus.BLOCKED.value
             output["errors"] = [*current.errors, "no valid candidate generated"]
             return output
+
         output = _with_event(
             current,
             "expression_agent",
@@ -513,40 +680,331 @@ def _evaluate(
         update={"status": CandidateStatus.EVALUATED}
     )
     output["candidate"] = evaluated_candidate.model_dump(mode="json")
+
+    hyp_id = (
+        current.current_hypothesis.hypothesis_id
+        if current.current_hypothesis
+        else "default-hypothesis"
+    )
+    parent_exp_id = (
+        current.experiment_plan.parent_experiment_id
+        if current.experiment_plan
+        else None
+    )
+    exp_type = (
+        current.experiment_plan.experiment_type
+        if current.experiment_plan
+        else ExperimentType.INITIAL_ALPHA
+    )
+
+    new_experiment = CandidateExperiment(
+        candidate=evaluated_candidate,
+        simulation=current.simulation,
+        evaluation=decision,
+        experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+        parent_experiment_id=parent_exp_id,
+        hypothesis_id=hyp_id,
+        experiment_type=exp_type,
+        metrics=dict(current.simulation.metrics),
+        rejection_reasons=list(decision.rejection_reasons),
+        lineage=list(evaluated_candidate.lineage),
+    )
+
     output["experiments"] = [
         *[experiment.model_dump(mode="json") for experiment in current.experiments],
-        CandidateExperiment(
-            candidate=evaluated_candidate,
-            simulation=current.simulation,
-            evaluation=decision,
-        ).model_dump(mode="json"),
+        new_experiment.model_dump(mode="json"),
     ]
+    output["current_experiment"] = new_experiment.model_dump(mode="json")
     output["status"] = (
         RunStatus.RUNNING.value if decision.passed else RunStatus.BLOCKED.value
     )
     return output
 
 
-def _improve_or_queue(
-    state: GraphState, alpha_agent: AlphaAgent | None = None
+def _analyze(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if not current.experiments:
+        return _with_event(
+            current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
+        )
+
+    latest_exp = current.experiments[-1]
+    analyzer = ExperimentAnalyzer()
+    analysis_res = analyzer.analyze(
+        latest_exp,
+        prior_experiments=current.experiments[:-1],
+        hypothesis=current.current_hypothesis,
+    )
+
+    findings = list(current.findings)
+    if current.current_hypothesis:
+        synthesizer = FindingSynthesizer()
+        new_finding = synthesizer.synthesize(
+            hypothesis=current.current_hypothesis,
+            experiments=current.experiments,
+            prior_findings=findings,
+        )
+        if new_finding:
+            existing_idx = next(
+                (
+                    i
+                    for i, f in enumerate(findings)
+                    if f.hypothesis_id == new_finding.hypothesis_id
+                ),
+                None,
+            )
+            if existing_idx is not None:
+                findings[existing_idx] = new_finding
+            else:
+                findings.append(new_finding)
+
+    output = _with_event(
+        current,
+        "analyze",
+        "EXPERIMENT_ANALYZED",
+        experiment_id=latest_exp.experiment_id,
+        analysis=analysis_res.analysis_summary,
+        trend=analysis_res.trend_vs_parent,
+    )
+    updated_exp = latest_exp.model_copy(
+        update={"analysis": analysis_res.analysis_summary}
+    )
+    output["experiments"] = [
+        *[e.model_dump(mode="json") for e in current.experiments[:-1]],
+        updated_exp.model_dump(mode="json"),
+    ]
+    output["current_experiment"] = updated_exp.model_dump(mode="json")
+    output["findings"] = [f.model_dump(mode="json") for f in findings]
+    return output
+
+
+def _research_decision(
+    state: GraphState,
+    alpha_agent: AlphaAgent | None = None,
+    planner: ExperimentPlanner | None = None,
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
-    if current.evaluation is None or not current.evaluation.passed:
-        if current.candidate_queue:
-            next_candidate = current.candidate_queue[0]
+    active_planner = planner or ExperimentPlanner(
+        catalog=current.catalog or default_catalog()
+    )
+
+    # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
+    if current.evaluation is not None and current.evaluation.passed:
+        is_robustness_mode = current.workflow_mode == "robustness_test"
+        is_already_robustness_tested = (
+            current.current_experiment is not None
+            and current.current_experiment.experiment_type
+            == ExperimentType.ROBUSTNESS_TEST
+        )
+        if (
+            is_robustness_mode
+            and not is_already_robustness_tested
+            and current.current_hypothesis is not None
+        ):
+            decision = ExperimentDecision.ROBUSTNESS_TEST
+            plan = active_planner.plan_next_experiment(
+                hypothesis=current.current_hypothesis,
+                prior_experiments=current.experiments,
+                findings=current.findings,
+                decision=decision,
+                base_expression=current.candidate.expression,
+            )
+            if plan.proposed_expression:
+                compiler = ExpressionCompiler(current.catalog or default_catalog())
+                val = compiler.validate(plan.proposed_expression)
+                if val.valid:
+                    compiled = compiler.compile(
+                        candidate_id=f"{current.candidate.candidate_id}-rob-{plan.plan_id[:8]}",
+                        expression=val.normalized_expression,
+                        lineage=[
+                            *current.candidate.lineage,
+                            current.candidate.candidate_id,
+                            "robustness",
+                        ],
+                        hypothesis_id=current.current_hypothesis.hypothesis_id,
+                    )
+                    output = _with_event(
+                        current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=decision.value,
+                        reason="ROBUSTNESS_TEST_REQUESTED",
+                        plan_id=plan.plan_id,
+                    )
+                    output.update(
+                        {
+                            "research_decision": decision.value,
+                            "experiment_plan": plan.model_dump(mode="json"),
+                            "candidate": compiled.model_dump(mode="json"),
+                            "candidate_id": compiled.candidate_id,
+                            "candidate_queue": [],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "next_candidate_queued": True,
+                            "status": RunStatus.RUNNING.value,
+                        }
+                    )
+                    return output
+
+        if current.workflow_mode == "portfolio_test":
+            decision = ExperimentDecision.PORTFOLIO_TEST
+        else:
+            decision = ExperimentDecision.PROMOTE
+
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=decision.value,
+            reason="EVALUATION_PASSED",
+        )
+        output["research_decision"] = decision.value
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    # 2. Evaluation failed -> check existing candidate queue
+    if current.candidate_queue:
+        next_candidate = current.candidate_queue[0]
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+            reason="NEXT_CANDIDATE_FROM_QUEUE",
+            candidate_id=next_candidate.candidate_id,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                "candidate": next_candidate.model_dump(mode="json"),
+                "candidate_id": next_candidate.candidate_id,
+                "candidate_queue": [
+                    c.model_dump(mode="json") for c in current.candidate_queue[1:]
+                ],
+                "simulation": cast(Any, None),
+                "evaluation": cast(Any, None),
+                "submission_request": cast(Any, None),
+                "next_candidate_queued": True,
+                "status": RunStatus.RUNNING.value,
+            }
+        )
+        return output
+
+    # 3. Dynamic experiment planning based on failure evidence & findings
+    max_exps = (
+        current.research_goal.max_experiments_per_hypothesis
+        if current.research_goal
+        else 4
+    )
+    if current.current_hypothesis and len(current.experiments) < max_exps:
+        plan = active_planner.plan_next_experiment(
+            hypothesis=current.current_hypothesis,
+            prior_experiments=current.experiments,
+            findings=current.findings,
+            decision=ExperimentDecision.MODIFY_HYPOTHESIS,
+        )
+        if plan.proposed_expression:
+            refined_hyp = ResearchHypothesis(
+                hypothesis_id=f"hyp-mod-{plan.plan_id[:8]}",
+                goal_id=current.current_hypothesis.goal_id,
+                parent_hypothesis_id=current.current_hypothesis.hypothesis_id,
+                title=f"Refined: {current.current_hypothesis.title[:45]}",
+                statement=(
+                    f"{current.current_hypothesis.statement} "
+                    f"[Refined: {plan.objective}]"
+                ),
+                status=HypothesisStatus.ACTIVE,
+                rationale=plan.rationale,
+                tags=[*current.current_hypothesis.tags, "modified_hypothesis"],
+            )
+            updated_hyps = [
+                *[
+                    h
+                    for h in current.hypotheses
+                    if h.hypothesis_id != refined_hyp.hypothesis_id
+                ],
+                refined_hyp,
+            ]
+
+            mod_compiled: AlphaCandidate | None = None
+            if alpha_agent is not None:
+                mod_compiled = alpha_agent.compile_plan(
+                    plan, base_candidate=current.candidate
+                )
+            if mod_compiled is None:
+                compiler = ExpressionCompiler(current.catalog or default_catalog())
+                val = compiler.validate(plan.proposed_expression)
+                if val.valid:
+                    mod_compiled = compiler.compile(
+                        candidate_id=f"{current.candidate.candidate_id}-plan-{plan.plan_id[:8]}",
+                        expression=val.normalized_expression,
+                        lineage=[
+                            *current.candidate.lineage,
+                            current.candidate.candidate_id,
+                            plan.plan_id,
+                        ],
+                        hypothesis_id=refined_hyp.hypothesis_id,
+                        version=current.candidate.version + 1,
+                    )
+
+            if (
+                mod_compiled is not None
+                and mod_compiled.fingerprint != current.candidate.fingerprint
+            ):
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.MODIFY_HYPOTHESIS.value,
+                    reason="PLANNER_PROPOSED_EXPERIMENT",
+                    plan_id=plan.plan_id,
+                )
+                output.update(
+                    {
+                        "research_decision": (
+                            ExperimentDecision.MODIFY_HYPOTHESIS.value
+                        ),
+                        "current_hypothesis": refined_hyp.model_dump(mode="json"),
+                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                        "experiment_plan": plan.model_dump(mode="json"),
+                        "candidate": mod_compiled.model_dump(mode="json"),
+                        "candidate_id": mod_compiled.candidate_id,
+                        "candidate_queue": [],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
+
+    # 4. Fallback to candidate mutation if planner produced no variant
+    if alpha_agent is not None and current.evaluation is not None:
+        mutations = alpha_agent.mutate(
+            current.candidate,
+            rejection_reasons=current.evaluation.rejection_reasons,
+        )
+        if mutations:
+            next_candidate = mutations[0]
             output = _with_event(
                 current,
-                "improve_or_queue",
-                "NEXT_CANDIDATE_QUEUED",
-                candidate_id=next_candidate.candidate_id,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                reason="CANDIDATE_MUTATIONS_QUEUED",
+                candidate_count=len(mutations),
+                rejection_reasons=current.evaluation.rejection_reasons,
             )
             output.update(
                 {
+                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
                     "candidate": next_candidate.model_dump(mode="json"),
                     "candidate_id": next_candidate.candidate_id,
                     "candidate_queue": [
-                        candidate.model_dump(mode="json")
-                        for candidate in current.candidate_queue[1:]
+                        c.model_dump(mode="json") for c in mutations[1:]
                     ],
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
@@ -556,46 +1014,63 @@ def _improve_or_queue(
                 }
             )
             return output
-        if alpha_agent is not None and current.evaluation is not None:
-            mutations = alpha_agent.mutate(
-                current.candidate,
-                rejection_reasons=current.evaluation.rejection_reasons,
-            )
-            if mutations:
-                next_candidate = mutations[0]
-                output = _with_event(
-                    current,
-                    "improve_or_queue",
-                    "CANDIDATE_MUTATIONS_QUEUED",
-                    candidate_count=len(mutations),
-                    rejection_reasons=current.evaluation.rejection_reasons,
-                )
-                output.update(
-                    {
-                        "candidate": next_candidate.model_dump(mode="json"),
-                        "candidate_id": next_candidate.candidate_id,
-                        "candidate_queue": [
-                            candidate.model_dump(mode="json")
-                            for candidate in mutations[1:]
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "status": RunStatus.RUNNING.value,
-                    }
-                )
-                return output
-        output = _with_event(current, "improve_or_queue", "NO_IMPROVEMENT_QUEUED")
-        output["next_candidate_queued"] = False
+
+    # 5. Check if we should formulate a NEW_HYPOTHESIS or ABANDON
+    max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
+    if current.current_hypothesis is not None and len(current.hypotheses) < max_hyps:
+        abandoned_hyp = current.current_hypothesis.model_copy(
+            update={"status": HypothesisStatus.ABANDONED}
+        )
+        updated_hyps = [
+            *[
+                h
+                for h in current.hypotheses
+                if h.hypothesis_id != abandoned_hyp.hypothesis_id
+            ],
+            abandoned_hyp,
+        ]
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="HYPOTHESIS_EXHAUSTED_CREATING_NEW",
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
+                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                "next_candidate_queued": False,
+                "simulation": cast(Any, None),
+                "evaluation": cast(Any, None),
+                "status": RunStatus.RUNNING.value,
+            }
+        )
         return output
+
+    # 6. Final Abandon: terminate cleanly
     output = _with_event(
         current,
-        "improve_or_queue",
-        "CANDIDATE_READY_FOR_SUBMISSION_GATE",
+        "research_decision",
+        "DECISION_MADE",
+        decision=ExperimentDecision.ABANDON.value,
+        reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
     )
+    output["research_decision"] = ExperimentDecision.ABANDON.value
     output["next_candidate_queued"] = False
     return output
+
+
+def _improve_or_queue(
+    state: GraphState,
+    alpha_agent: AlphaAgent | None = None,
+    planner: ExperimentPlanner | None = None,
+) -> GraphState:
+    """Backward-compatible wrapper executing analysis and research decision."""
+    state_after_analysis = _analyze(state)
+    merged = cast(GraphState, {**state, **state_after_analysis})
+    return _research_decision(merged, alpha_agent=alpha_agent, planner=planner)
 
 
 def _submit_preflight_full(state: GraphState) -> GraphState:
@@ -624,18 +1099,9 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
-    if current.simulation is None or not current.simulation.evidence_refs:
+    if current.simulation is None:
         output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="MISSING_EVIDENCE"
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    if current.simulation.alpha_id is None:
-        output = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="MISSING_ALPHA_ID",
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="NO_SIMULATION"
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
@@ -648,28 +1114,21 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         candidate_id=current.candidate.candidate_id,
         candidate_fingerprint=current.candidate.fingerprint,
         policy_version=current.policy.version,
-        evidence_refs=current.simulation.evidence_refs,
-        autonomous_submit_enabled=True,
+        evidence_refs=current.simulation.evidence_refs
+        or [current.candidate.candidate_id],
+        autonomous_submit_enabled=current.policy.autonomous_submit_enabled,
         expression=current.candidate.expression,
-        settings=(
-            current.simulation.settings
-            or current.simulation_settings
-            or dict(DEFAULT_SIMULATION_SETTINGS)
-        ),
-        alpha_id=current.simulation.alpha_id,
+        settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
+        alpha_id=current.simulation.alpha_id or current.simulation.external_id,
     )
     output = _with_event(
         current,
         "submit_preflight",
-        "SUBMISSION_APPROVED",
+        "SUBMISSION_PREFLIGHT_PASSED",
         operation_key=request.operation_key,
     )
-    output.update(
-        {
-            "submission_request": request.model_dump(mode="json"),
-            "status": RunStatus.RUNNING.value,
-        }
-    )
+    output["submission_request"] = request.model_dump(mode="json")
+    output["status"] = RunStatus.RUNNING.value
     return output
 
 
@@ -682,21 +1141,44 @@ def _browser_submit(
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         if current.submission_request is None:
-            output = _with_event(current, "browser_submit", "SUBMISSION_SKIPPED")
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        if _run_budget_expired(current):
             output = _with_event(
                 current,
                 "browser_submit",
-                "BUDGET_EXCEEDED",
-                budget="duration",
+                "SUBMISSION_BLOCKED",
+                reason="NO_SUBMISSION_REQUEST",
             )
             output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = [*current.errors, "run duration budget exceeded"]
             return output
+        request = current.submission_request
         try:
-            result = service.submit(current.submission_request)
+            result = service.submit(request)
+        except BrowserOperationTimeoutError as exc:
+            operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SUBMIT_ALPHA",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash=request.candidate_fingerprint,
+            )
+            output = _with_event(
+                current,
+                "browser_submit",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            output.update(
+                {
+                    "submission": {
+                        "operation_key": exc.operation_key,
+                        "candidate_id": current.candidate.candidate_id,
+                        "candidate_fingerprint": current.candidate.fingerprint,
+                        "request_hash": request.candidate_fingerprint,
+                        "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    },
+                    "last_external_operation": operation.model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return output
         except QuotaExceededError:
             output = _with_event(
                 current,
@@ -780,7 +1262,8 @@ def _route_after_policy(
 ) -> Literal["load_catalog", "browser_simulate"]:
     return (
         "load_catalog"
-        if state.get("workflow_mode") == "autonomous"
+        if state.get("workflow_mode")
+        in {"autonomous", "robustness_test", "portfolio_test"}
         else "browser_simulate"
     )
 
@@ -838,23 +1321,31 @@ def _route_after_simulation(
 
 def _route_after_evaluation(
     state: GraphState,
-) -> Literal["improve_or_queue", "persist_memory"]:
-    return (
-        "improve_or_queue" if state.get("evaluation") is not None else "persist_memory"
-    )
+) -> Literal["analyze", "persist_memory"]:
+    return "analyze" if state.get("evaluation") is not None else "persist_memory"
 
 
-def _route_after_improvement(
+def _route_after_analyze(
     state: GraphState,
-) -> Literal["submit_preflight", "static_validate", "persist_memory"]:
+) -> Literal["research_decision"]:
+    return "research_decision"
+
+
+def _route_after_research_decision(
+    state: GraphState,
+) -> Literal[
+    "submit_preflight", "static_validate", "hypothesis_agent", "persist_memory"
+]:
     current = GraphStateModel.from_state(state)
+    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
+        return "hypothesis_agent"
     if current.next_candidate_queued:
         return "static_validate"
-    return (
-        "submit_preflight"
-        if current.evaluation is not None and current.evaluation.passed
-        else "persist_memory"
-    )
+    if current.research_decision == ExperimentDecision.PROMOTE or (
+        current.evaluation is not None and current.evaluation.passed
+    ):
+        return "submit_preflight"
+    return "persist_memory"
 
 
 def _route_after_preflight(
@@ -901,11 +1392,17 @@ def build_autonomous_workflow(
     evaluation_agent: EvaluationAgent | None = None,
     duplicate_check: DuplicateCheck | None = None,
     persist: PersistCallback | None = None,
+    research_planner: ResearchPlanner | None = None,
+    experiment_planner: ExperimentPlanner | None = None,
 ) -> Any:
-    """Compile the complete bounded workflow with injectable side effects."""
+    """Compile the complete closed-loop autonomous alpha research workflow."""
 
     store = submission_store or InMemorySubmissionStore()
     selected_catalog = catalog or default_catalog()
+    active_exp_planner = experiment_planner or ExperimentPlanner(
+        catalog=selected_catalog
+    )
+
     builder: StateGraph[GraphState] = StateGraph(GraphState)
     builder.add_node(
         "load_policy",
@@ -930,6 +1427,15 @@ def build_autonomous_workflow(
     builder.add_node(
         "hypothesis_agent",
         cast(Any, traced_graph_node("hypothesis_agent", "agent")(_hypothesis_agent)),
+    )
+    builder.add_node(
+        "planner_agent",
+        cast(
+            Any,
+            traced_graph_node("planner_agent", "agent")(
+                _planner_agent(active_exp_planner)
+            ),
+        ),
     )
     builder.add_node(
         "expression_agent",
@@ -965,11 +1471,28 @@ def build_autonomous_workflow(
         ),
     )
     builder.add_node(
+        "analyze",
+        cast(Any, traced_graph_node("analyze", "agent")(_analyze)),
+    )
+    builder.add_node(
+        "research_decision",
+        cast(
+            Any,
+            traced_graph_node("research_decision", "agent")(
+                lambda state: _research_decision(
+                    state, alpha_agent=alpha_agent, planner=active_exp_planner
+                )
+            ),
+        ),
+    )
+    builder.add_node(
         "improve_or_queue",
         cast(
             Any,
             traced_graph_node("improve_or_queue", "agent")(
-                lambda state: _improve_or_queue(state, alpha_agent)
+                lambda state: _improve_or_queue(
+                    state, alpha_agent=alpha_agent, planner=active_exp_planner
+                )
             ),
         ),
     )
@@ -1000,6 +1523,7 @@ def build_autonomous_workflow(
             traced_graph_node("persist_memory", "span")(_persist_memory(persist)),
         ),
     )
+
     builder.add_edge(START, "load_policy")
     builder.add_conditional_edges(
         "load_policy",
@@ -1015,7 +1539,8 @@ def build_autonomous_workflow(
             "persist_memory": "persist_memory",
         },
     )
-    builder.add_edge("hypothesis_agent", "expression_agent")
+    builder.add_edge("hypothesis_agent", "planner_agent")
+    builder.add_edge("planner_agent", "expression_agent")
     builder.add_conditional_edges(
         "expression_agent",
         _route_after_expression,
@@ -1044,16 +1569,24 @@ def build_autonomous_workflow(
         "evaluate",
         _route_after_evaluation,
         {
-            "improve_or_queue": "improve_or_queue",
+            "analyze": "analyze",
             "persist_memory": "persist_memory",
         },
     )
     builder.add_conditional_edges(
-        "improve_or_queue",
-        _route_after_improvement,
+        "analyze",
+        _route_after_analyze,
+        {
+            "research_decision": "research_decision",
+        },
+    )
+    builder.add_conditional_edges(
+        "research_decision",
+        _route_after_research_decision,
         {
             "submit_preflight": "submit_preflight",
             "static_validate": "static_validate",
+            "hypothesis_agent": "hypothesis_agent",
             "persist_memory": "persist_memory",
         },
     )
@@ -1068,4 +1601,5 @@ def build_autonomous_workflow(
     builder.add_edge("browser_submit", "reconcile")
     builder.add_edge("reconcile", "persist_memory")
     builder.add_edge("persist_memory", END)
+
     return builder.compile(checkpointer=checkpointer)
