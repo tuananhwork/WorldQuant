@@ -10,8 +10,8 @@ Các lớp chính:
 - Structured-output LLM adapter cho OpenAI-compatible `cli-proxy-api`.
 - LangGraph fixture workflow và autonomous workflow đầy đủ.
 - SQLAlchemy projection + Alembic migration, SQLite local/PostgreSQL Compose.
-- Browser-use subprocess adapter trên phiên Chrome đã đăng nhập; timeout sau
-  action luôn là `UNKNOWN_EXTERNAL_RESULT`, không retry mù.
+- Browser-use subprocess/built-in CDP adapter trên phiên Chrome đã đăng nhập;
+  timeout sau action luôn là `UNKNOWN_EXTERNAL_RESULT`, không retry mù.
 - FastAPI control plane và CLI (`doctor`, `run`, `emergency-stop`).
 
 ## Chạy local
@@ -25,13 +25,16 @@ uv run python main.py doctor
 uv run python main.py run --loop --max-iterations 10
 # Continuous bounded worker; stops on policy/auth/quota/unknown-result gates.
 RESEARCH_LOOP_ENABLED=true uv run python main.py worker
+# Chỉ sau khi đã kiểm tra account, policy và live metrics:
+uv run python main.py approve-policy --confirm
 ```
 
 Copy `.env.example` thành `.env` rồi đặt `LLM_API_KEY_FILE` tới config của
 CLIProxyAPI local đang chạy. Host dùng `http://127.0.0.1:8317/v1`; không copy
 raw key vào repo, và nên đặt quyền file config/proxy secret là `600`. Mặc định
 browser automation và autonomous submission đều tắt. Muốn chạy browser thật
-cần phiên Chrome/browser-use đang đăng nhập; không lưu cookie, token, password
+cần phiên Chrome/browser-use hoặc built-in CDP runner trên phiên Chrome đã đăng
+nhập; không lưu cookie, token, password
 hoặc API key vào repo.
 
 ```bash
@@ -87,8 +90,9 @@ hoặc `POST/DELETE /control/pause`. Pause chỉ chặn external action mới; e
 stop vẫn là circuit breaker riêng.
 
 Durable report: `uv run python main.py report --run-id <run-id>` hoặc
-`GET /runs/<run-id>/report` để xem counts/rates/evaluations/submissions/audit từ
-database projection.
+`uv run python main.py export-report --run-id <run-id> --output <path>` hoặc
+`GET /runs/<run-id>/report` để xem/export counts/rates/evaluations/submissions/
+audit từ database projection. Export không ghi đè file đã tồn tại.
 `uv run python main.py status` và `queue --run-id <run-id>` dùng cho vận hành;
 notification terminal được ghi ở `NOTIFICATION_PATH`.
 

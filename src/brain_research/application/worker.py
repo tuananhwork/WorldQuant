@@ -35,6 +35,9 @@ class RunService(Protocol):
     def close(self) -> None:
         """Release service resources."""
 
+    def record_worker_failure(self, *, run_id: str, error_code: str) -> GraphStateModel:
+        """Persist a worker-level failure outside the graph."""
+
 
 class StopSwitch(Protocol):
     """The worker only needs to inspect the emergency-stop switch."""
@@ -81,21 +84,58 @@ class AutonomousWorker:
 
         results: list[GraphStateModel] = []
         cycles = 0
+        consecutive_failures = 0
         while max_cycles is None or cycles < max_cycles:
             if self.service.stop.is_set():
                 break
 
-            batch = self.service.run_loop(
-                source_uris=source_uris,
-                run_id=f"worker-{uuid4()}",
-            )
+            run_id = f"worker-{uuid4()}"
+            try:
+                batch = self.service.run_loop(
+                    source_uris=source_uris,
+                    run_id=run_id,
+                )
+            except Exception as exc:  # noqa: BLE001 - circuit breaker boundary
+                cycles += 1
+                consecutive_failures += 1
+                error_code = f"WORKER_EXCEPTION:{type(exc).__name__}"
+                results.append(
+                    self.service.record_worker_failure(
+                        run_id=run_id,
+                        error_code=error_code,
+                    )
+                )
+                if (
+                    consecutive_failures
+                    >= self.service.settings.research_worker_max_failures
+                    or (max_cycles is not None and cycles >= max_cycles)
+                ):
+                    break
+                self._sleep_bounded(
+                    min(
+                        self.service.settings.research_worker_backoff_seconds
+                        * 2 ** (consecutive_failures - 1),
+                        60,
+                    )
+                )
+                continue
             results.extend(batch)
             cycles += 1
+            consecutive_failures = 0
             if not batch or batch[-1].status != RunStatus.COMPLETED:
                 break
             if max_cycles is not None and cycles >= max_cycles:
                 break
             if self.service.stop.is_set():
                 break
-            self.sleep_fn(self.service.settings.research_worker_interval_seconds)
+            self._sleep_bounded(self.service.settings.research_worker_interval_seconds)
         return results
+
+    def _sleep_bounded(self, seconds: int) -> None:
+        """Sleep in short chunks so emergency stop remains responsive."""
+
+        remaining = max(0, seconds)
+        while remaining and not self.service.stop.is_set():
+            chunk = min(remaining, 60)
+            self.sleep_fn(chunk)
+            remaining -= chunk

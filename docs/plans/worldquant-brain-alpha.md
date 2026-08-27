@@ -14,7 +14,7 @@ những integration target được phép chọn sau contract validation.
 **Câu hỏi mở:** performance threshold dài hạn và điều kiện account cho Submit.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — chuyển sang `docs/plans/` và đồng bộ rule tài liệu; triển khai runtime/graph/browser adapter.
-2026-08-27 — cập nhật implementation status, runtime verification, CLIProxyAPI và Docker migration.
+2026-08-27 — cập nhật implementation status, runtime verification, CLIProxyAPI và Docker migration; tách capability agents, worker circuit breaker và built-in CDP runner.
 **Thứ tự thực thi:** tuần tự theo gate; chỉ song song các task không chạm cùng state/schema
 
 ## Nguyên tắc triển khai
@@ -33,14 +33,16 @@ những integration target được phép chọn sau contract validation.
 ## Tình trạng implementation hiện tại
 
 - Step 1–9 đã có vertical slice trong `src/brain_research/`: source collector,
-  structured LLM generation, catalog/compiler, evaluation, browser-use
-  simulation/reconciliation, persistence, API/CLI và bounded loop.
-- Step 10 đã đạt unit/acceptance quality checks: 63 tests pass, Ruff, mypy và
-  compileall pass; local CLIProxyAPI structured smoke đã pass với
+  Research/Alpha/Evaluation/Browser capability agents, structured LLM
+  generation, catalog/compiler, evaluation, browser-use/CDP
+  simulation/reconciliation, persistence, API/CLI và bounded worker loop.
+- Step 10 đã đạt local unit/acceptance quality checks: 68 tests pass, Ruff,
+  mypy và compileall pass; local CLIProxyAPI structured smoke đã pass với
   `gpt-5.6-luna`.
 - Docker runtime đã được xác minh với PostgreSQL 17, Alembic head, API
-  `/healthz` và `/readyz`. Browser/CDP live simulation và Submit vẫn gated;
-  chưa có pilot 72 giờ hoặc Submit write contract.
+  `/healthz` và `/readyz`. Built-in CDP runner và explicit policy-approval gate
+  đã có; browser/CDP live simulation và Submit vẫn gated, chưa có pilot 72 giờ
+  hoặc Submit write contract.
 
 ## Kiến trúc repo mục tiêu
 

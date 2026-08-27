@@ -24,10 +24,7 @@ def test_repeated_same_node_events_have_unique_ids_and_chain():
     first_state = GraphStateModel.from_state({**state.to_state(), **first})
     second = _with_event(first_state, "node", "REPEATED")
 
-    assert (
-        first_state.audit_events[0].event_id
-        != second["audit_events"][1]["event_id"]
-    )
+    assert first_state.audit_events[0].event_id != second["audit_events"][1]["event_id"]
     assert (
         second["audit_events"][1]["payload"]["previous_hash"]
         == first_state.audit_events[0].payload["event_hash"]
