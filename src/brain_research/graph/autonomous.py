@@ -9,6 +9,9 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
 from brain_research.adapters.browser import InMemorySubmissionStore
+from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserAuthenticationRequiredError,
@@ -19,6 +22,7 @@ from brain_research.application.contracts import (
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError
 from brain_research.application.submission import SubmissionService
+from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -81,12 +85,21 @@ def _load_catalog(
 def _research_agent(
     provider: ResearchProvider | None,
     seed_packet: ResearchPacket | None,
+    research_agent: ResearchAgent | None = None,
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        packet = current.research_packet or seed_packet
-        if packet is None and provider is not None:
-            packet = provider(current.research_topic)
+        if research_agent is not None:
+            packet = research_agent.resolve_packet(
+                existing=current.research_packet,
+                seed=seed_packet,
+                topic=current.research_topic,
+                provider=provider,
+            )
+        else:
+            packet = current.research_packet or seed_packet
+            if packet is None and provider is not None:
+                packet = provider(current.research_topic)
         if packet is None:
             output = _with_event(
                 current, "research_agent", "RESEARCH_BLOCKED", reason="NO_PACKET"
@@ -130,13 +143,20 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
 
 def _expression_agent(
     generator: AlphaGenerator | None,
+    alpha_agent: AlphaAgent | None = None,
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        if generator is not None and current.research_packet is not None:
+        if (
+            alpha_agent is not None or generator is not None
+        ) and current.research_packet is not None:
             try:
-                generated = generator.generate(current.research_packet)
-            except (LLMContractError, ValueError, RuntimeError):
+                generated = (
+                    alpha_agent.generate(current.research_packet)
+                    if alpha_agent is not None
+                    else generator.generate(current.research_packet)  # type: ignore[union-attr]
+                )
+            except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,
                     "expression_agent",
@@ -158,9 +178,9 @@ def _expression_agent(
             rejected = generated.rejected_expressions
             budget_usage = dict(current.budget_usage)
             for name, value in generated.usage.items():
-                budget_usage[f"llm_{name}"] = (
-                    budget_usage.get(f"llm_{name}", 0.0) + float(value)
-                )
+                budget_usage[f"llm_{name}"] = budget_usage.get(
+                    f"llm_{name}", 0.0
+                ) + float(value)
             token_budget = current.policy.limits.max_llm_tokens
             total_tokens = budget_usage.get("llm_total_tokens", 0.0)
             if token_budget > 0 and total_tokens > token_budget:
@@ -235,7 +255,9 @@ def _expression_agent(
                 "prompt_hash": prompt_hash,
             }
         )
-        if generator is not None and current.research_packet is not None:
+        if (
+            alpha_agent is not None or generator is not None
+        ) and current.research_packet is not None:
             output["budget_usage"] = budget_usage
         return output
 
@@ -403,6 +425,18 @@ def _browser_simulate(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+        if (
+            result.operation_key != request.operation_key
+            or result.candidate_id != request.candidate_id
+        ):
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="RESULT_IDENTITY_MISMATCH",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
         operation = ExternalOperation(
             operation_key=result.operation_key,
             operation_type="SIMULATE",
@@ -434,7 +468,9 @@ def _browser_simulate(
     return node
 
 
-def _evaluate(state: GraphState) -> GraphState:
+def _evaluate(
+    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+) -> GraphState:
     current = GraphStateModel.from_state(state)
     if current.simulation is None:
         output = _with_event(
@@ -449,14 +485,21 @@ def _evaluate(state: GraphState) -> GraphState:
             "EVALUATION_SKIPPED",
             status=current.simulation.status.value,
         )
-    decision = evaluate_simulation(
-        candidate_id=current.candidate.candidate_id,
-        metrics=current.simulation.metrics,
-        metric_sets=current.simulation.metric_sets,
-        policy=current.evaluation_policy,
-        metrics_source=current.simulation.metrics_source,
-        quality_grade=current.simulation.quality_grade,
-        checks=current.simulation.checks,
+    decision = (
+        evaluation_agent.evaluate(
+            candidate_id=current.candidate.candidate_id,
+            simulation=current.simulation,
+        )
+        if evaluation_agent is not None
+        else evaluate_simulation(
+            candidate_id=current.candidate.candidate_id,
+            metrics=current.simulation.metrics,
+            metric_sets=current.simulation.metric_sets,
+            policy=current.evaluation_policy,
+            metrics_source=current.simulation.metrics_source,
+            quality_grade=current.simulation.quality_grade,
+            checks=current.simulation.checks,
+        )
     )
     output = _with_event(
         current,
@@ -484,7 +527,9 @@ def _evaluate(state: GraphState) -> GraphState:
     return output
 
 
-def _improve_or_queue(state: GraphState) -> GraphState:
+def _improve_or_queue(
+    state: GraphState, alpha_agent: AlphaAgent | None = None
+) -> GraphState:
     current = GraphStateModel.from_state(state)
     if current.evaluation is None or not current.evaluation.passed:
         if current.candidate_queue:
@@ -511,6 +556,36 @@ def _improve_or_queue(state: GraphState) -> GraphState:
                 }
             )
             return output
+        if alpha_agent is not None and current.evaluation is not None:
+            mutations = alpha_agent.mutate(
+                current.candidate,
+                rejection_reasons=current.evaluation.rejection_reasons,
+            )
+            if mutations:
+                next_candidate = mutations[0]
+                output = _with_event(
+                    current,
+                    "improve_or_queue",
+                    "CANDIDATE_MUTATIONS_QUEUED",
+                    candidate_count=len(mutations),
+                    rejection_reasons=current.evaluation.rejection_reasons,
+                )
+                output.update(
+                    {
+                        "candidate": next_candidate.model_dump(mode="json"),
+                        "candidate_id": next_candidate.candidate_id,
+                        "candidate_queue": [
+                            candidate.model_dump(mode="json")
+                            for candidate in mutations[1:]
+                        ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
         output = _with_event(current, "improve_or_queue", "NO_IMPROVEMENT_QUEUED")
         output["next_candidate_queued"] = False
         return output
@@ -525,6 +600,15 @@ def _improve_or_queue(state: GraphState) -> GraphState:
 
 def _submit_preflight_full(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
+    if not current.policy.submit_contract_verified:
+        output = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="SUBMIT_CONTRACT_UNVERIFIED",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
     if not current.policy.autonomous_submit_enabled:
         output = _with_event(
             current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
@@ -725,9 +809,7 @@ def _route_after_static_validate(
     state: GraphState,
 ) -> Literal["dedupe", "persist_memory"]:
     return (
-        "dedupe"
-        if state.get("status") != RunStatus.BLOCKED.value
-        else "persist_memory"
+        "dedupe" if state.get("status") != RunStatus.BLOCKED.value else "persist_memory"
     )
 
 
@@ -758,9 +840,7 @@ def _route_after_evaluation(
     state: GraphState,
 ) -> Literal["improve_or_queue", "persist_memory"]:
     return (
-        "improve_or_queue"
-        if state.get("evaluation") is not None
-        else "persist_memory"
+        "improve_or_queue" if state.get("evaluation") is not None else "persist_memory"
     )
 
 
@@ -780,9 +860,7 @@ def _route_after_improvement(
 def _route_after_preflight(
     state: GraphState,
 ) -> Literal["browser_submit", "persist_memory"]:
-    return (
-        "browser_submit" if "submission_request" in state else "persist_memory"
-    )
+    return "browser_submit" if "submission_request" in state else "persist_memory"
 
 
 def _persist_memory(
@@ -818,6 +896,9 @@ def build_autonomous_workflow(
     seed_packet: ResearchPacket | None = None,
     research_provider: ResearchProvider | None = None,
     generator: AlphaGenerator | None = None,
+    research_agent: ResearchAgent | None = None,
+    alpha_agent: AlphaAgent | None = None,
+    evaluation_agent: EvaluationAgent | None = None,
     duplicate_check: DuplicateCheck | None = None,
     persist: PersistCallback | None = None,
 ) -> Any:
@@ -826,22 +907,99 @@ def build_autonomous_workflow(
     store = submission_store or InMemorySubmissionStore()
     selected_catalog = catalog or default_catalog()
     builder: StateGraph[GraphState] = StateGraph(GraphState)
-    builder.add_node("load_policy", _load_policy)
-    builder.add_node("load_catalog", cast(Any, _load_catalog(selected_catalog)))
     builder.add_node(
-        "research_agent", cast(Any, _research_agent(research_provider, seed_packet))
+        "load_policy",
+        cast(Any, traced_graph_node("load_policy", "span")(_load_policy)),
     )
-    builder.add_node("hypothesis_agent", _hypothesis_agent)
-    builder.add_node("expression_agent", cast(Any, _expression_agent(generator)))
-    builder.add_node("static_validate", _static_validate)
-    builder.add_node("dedupe", cast(Any, _dedupe(duplicate_check)))
-    builder.add_node("browser_simulate", cast(Any, _browser_simulate(browser)))
-    builder.add_node("evaluate", _evaluate)
-    builder.add_node("improve_or_queue", _improve_or_queue)
-    builder.add_node("submit_preflight", _submit_preflight_full)
-    builder.add_node("browser_submit", cast(Any, _browser_submit(browser, store)))
-    builder.add_node("reconcile", _reconcile)
-    builder.add_node("persist_memory", cast(Any, _persist_memory(persist)))
+    builder.add_node(
+        "load_catalog",
+        cast(
+            Any,
+            traced_graph_node("load_catalog", "span")(_load_catalog(selected_catalog)),
+        ),
+    )
+    builder.add_node(
+        "research_agent",
+        cast(
+            Any,
+            traced_graph_node("research_agent", "agent")(
+                _research_agent(research_provider, seed_packet, research_agent)
+            ),
+        ),
+    )
+    builder.add_node(
+        "hypothesis_agent",
+        cast(Any, traced_graph_node("hypothesis_agent", "agent")(_hypothesis_agent)),
+    )
+    builder.add_node(
+        "expression_agent",
+        cast(
+            Any,
+            traced_graph_node("expression_agent", "agent")(
+                _expression_agent(generator, alpha_agent)
+            ),
+        ),
+    )
+    builder.add_node(
+        "static_validate",
+        cast(Any, traced_graph_node("static_validate", "span")(_static_validate)),
+    )
+    builder.add_node(
+        "dedupe",
+        cast(Any, traced_graph_node("dedupe", "span")(_dedupe(duplicate_check))),
+    )
+    builder.add_node(
+        "browser_simulate",
+        cast(
+            Any,
+            traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser)),
+        ),
+    )
+    builder.add_node(
+        "evaluate",
+        cast(
+            Any,
+            traced_graph_node("evaluate", "agent")(
+                lambda state: _evaluate(state, evaluation_agent)
+            ),
+        ),
+    )
+    builder.add_node(
+        "improve_or_queue",
+        cast(
+            Any,
+            traced_graph_node("improve_or_queue", "agent")(
+                lambda state: _improve_or_queue(state, alpha_agent)
+            ),
+        ),
+    )
+    builder.add_node(
+        "submit_preflight",
+        cast(
+            Any,
+            traced_graph_node("submit_preflight", "span")(_submit_preflight_full),
+        ),
+    )
+    builder.add_node(
+        "browser_submit",
+        cast(
+            Any,
+            traced_graph_node("browser_submit", "agent")(
+                _browser_submit(browser, store)
+            ),
+        ),
+    )
+    builder.add_node(
+        "reconcile",
+        cast(Any, traced_graph_node("reconcile", "span")(_reconcile)),
+    )
+    builder.add_node(
+        "persist_memory",
+        cast(
+            Any,
+            traced_graph_node("persist_memory", "span")(_persist_memory(persist)),
+        ),
+    )
     builder.add_edge(START, "load_policy")
     builder.add_conditional_edges(
         "load_policy",

@@ -10,11 +10,17 @@ from typing import Any, cast
 from uuid import uuid4
 
 from brain_research.adapters.browser_use import BrowserUseSubprocessAdapter
+from brain_research.adapters.direct_api import BrainDirectApiAdapter
+from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.agents.browser_agent import BrowserAgent
+from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.notifications import LocalNotificationSink
-from brain_research.application.research import ResearchPacketBuilder, SourceCollector
+from brain_research.application.research import ResearchPacketBuilder
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
@@ -26,7 +32,6 @@ from brain_research.domain.models import (
     RunLimits,
     RunStatus,
 )
-from brain_research.domain.research import SourceSpec
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.persistence.checkpoint import sqlite_checkpointer
@@ -35,6 +40,7 @@ from brain_research.persistence.runtime import (
     DomainStateRepository,
     EmergencyStop,
     PauseControl,
+    PolicyApproval,
     QuotaGuard,
     RunLeaseManager,
     create_runtime_engine,
@@ -52,8 +58,15 @@ class AutonomousRunService:
         initialize_database(self.engine)
         self.repository = DomainStateRepository(self.engine)
         self.stop = EmergencyStop(settings.emergency_stop_path)
+        self.policy_approval = PolicyApproval(settings.policy_approval_path)
         self.artifacts = FileArtifactStore(settings.artifact_root)
         self.notifications = LocalNotificationSink(settings.notification_path)
+        self.research_agent = ResearchAgent(
+            settings,
+            set(settings.research_allowed_hosts),
+            artifact_store=self.artifacts,
+            packet_builder=ResearchPacketBuilder(),
+        )
 
     def run_once(
         self,
@@ -96,7 +109,11 @@ class AutonomousRunService:
         packet = self._build_research_packet(source_uris or _default_sources())
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
-            autonomous_submit_enabled=self.settings.wqb_autonomous_submit_enabled,
+            autonomous_submit_enabled=(
+                self.settings.wqb_autonomous_submit_enabled
+                and self.policy_approval.is_approved()
+            ),
+            submit_contract_verified=self.settings.wqb_submit_contract_verified,
             browser_automation_enabled=self.settings.wqb_browser_automation_enabled,
             limits=RunLimits(
                 max_iterations=self.settings.research_max_iterations,
@@ -109,16 +126,11 @@ class AutonomousRunService:
             ),
         )
         quota = QuotaGuard(self.engine)
-        browser = BrowserUseSubprocessAdapter(
-            self.settings,
-            artifact_store=self.artifacts,
-            quota_guard=quota,
-            simulation_store=self.repository,
-            emergency_stop=self.stop,
-            pause_control=PauseControl(self.settings.pause_path),
-        )
+        browser = self._create_browser_adapter(quota)
         selected_catalog = default_catalog()
-        if self.settings.wqb_browser_automation_enabled:
+        if self.settings.wqb_browser_automation_enabled and hasattr(
+            browser, "read_catalog"
+        ):
             selected_catalog = browser.read_catalog()
         with OpenAICompatibleClient(self.settings) as llm_client:
             generator = AlphaGenerator(
@@ -139,14 +151,19 @@ class AutonomousRunService:
                 require_metric_sets=["train", "test"],
                 require_authoritative_metrics=True,
             )
+            alpha_agent = AlphaAgent(generator)
+            evaluation_agent = EvaluationAgent(evaluation_policy)
             with self._checkpoint() as checkpointer:
                 graph = build_autonomous_workflow(
-                    browser=browser,
+                    browser=BrowserAgent(browser),
                     checkpointer=checkpointer,
                     submission_store=SqlAlchemySubmissionStore(self.engine),
                     catalog=selected_catalog,
                     seed_packet=packet,
                     generator=generator,
+                    research_agent=self.research_agent,
+                    alpha_agent=alpha_agent,
+                    evaluation_agent=evaluation_agent,
                     duplicate_check=self.repository.candidate_fingerprint_exists,
                     persist=self._persist,
                 )
@@ -163,11 +180,42 @@ class AutonomousRunService:
                     ),
                 )
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
-                result = graph.invoke(
-                    state,
-                    {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
-                )
+                with LangfuseTracer.trace_iteration(
+                    run_id=run_id,
+                    iteration_id=iteration_id,
+                    metadata={
+                        "catalog_version": selected_catalog.catalog_version,
+                        "simulation_settings": state.get("simulation_settings"),
+                    },
+                    settings=self.settings,
+                ):
+                    result = graph.invoke(
+                        state,
+                        {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
+                    )
         return GraphStateModel.from_state(result)
+
+    def _create_browser_adapter(
+        self, quota: QuotaGuard
+    ) -> BrainDirectApiAdapter | BrowserUseSubprocessAdapter:
+        if self.settings.wqb_adapter_mode == "direct_api":
+            return BrainDirectApiAdapter(
+                self.settings,
+                artifact_store=self.artifacts,
+                quota_guard=quota,
+                simulation_store=self.repository,
+                emergency_stop=self.stop,
+                pause_control=PauseControl(self.settings.pause_path),
+            )
+        return BrowserUseSubprocessAdapter(
+            self.settings,
+            artifact_store=self.artifacts,
+            quota_guard=quota,
+            simulation_store=self.repository,
+            emergency_stop=self.stop,
+            pause_control=PauseControl(self.settings.pause_path),
+            executable=self.settings.wqb_browser_use_executable,
+        )
 
     def run_loop(
         self,
@@ -211,6 +259,18 @@ class AutonomousRunService:
     def close(self) -> None:
         self.engine.dispose()
 
+    def record_worker_failure(self, *, run_id: str, error_code: str) -> GraphStateModel:
+        """Persist an infrastructure failure so the worker circuit is observable."""
+
+        state = GraphStateModel(
+            run_id=run_id,
+            status=RunStatus.FAILED,
+            current_node="worker",
+            errors=[error_code],
+        )
+        self._persist(state)
+        return state
+
     def report(self, run_id: str) -> dict[str, object] | None:
         """Return the durable run report without reading checkpoint internals."""
 
@@ -231,24 +291,8 @@ class AutonomousRunService:
                 yield checkpointer
 
     def _build_research_packet(self, uris: list[str]) -> ResearchPacket:
-        allowed_hosts = set(self.settings.research_allowed_hosts)
-        collector = SourceCollector(
-            self.settings,
-            allowed_hosts,
-            artifact_store=self.artifacts,
-        )
-        specs = [
-            SourceSpec(
-                source_id=f"source-{index + 1}",
-                uri=uri,
-                tier=_source_tier(uri),
-                allowlisted=True,
-            )
-            for index, uri in enumerate(uris)
-        ]
-        artifacts = [collector.fetch(spec) for spec in specs]
-        return ResearchPacketBuilder().build(
-            artifacts,
+        return self.research_agent.build_packet(
+            uris,
             hypothesis=(
                 "Find a bounded cross-sectional price/volume signal without look-ahead."
             ),
@@ -321,39 +365,3 @@ class AutonomousRunService:
 
 def _default_sources() -> list[str]:
     return ["https://worldquantbrain.com/alpha-examples"]
-
-
-def _source_tier(uri: str) -> str:
-    """Classify an allowlisted source without trusting caller-provided labels."""
-
-    from urllib.parse import urlparse
-
-    host = (urlparse(uri).hostname or "").lower().rstrip(".")
-    if host in {"platform.worldquantbrain.com", "worldquantbrain.com"}:
-        return "worldquant-official"
-    if host in {
-        "arxiv.org",
-        "export.arxiv.org",
-        "nber.org",
-        "www.nber.org",
-        "ssrn.com",
-        "papers.ssrn.com",
-    }:
-        return "academic-paper"
-    if host in {
-        "sec.gov",
-        "www.sec.gov",
-        "data.sec.gov",
-        "api.edgarfiling.sec.gov",
-    }:
-        return "official-filing"
-    if host in {
-        "fred.stlouisfed.org",
-        "api.stlouisfed.org",
-        "worldbank.org",
-        "api.worldbank.org",
-        "oecd.org",
-        "data.oecd.org",
-    }:
-        return "official-macro"
-    return "public-allowlisted"
