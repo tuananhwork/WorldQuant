@@ -11,6 +11,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -126,40 +127,63 @@ class OpenAICompatibleClient:
                 },
             },
         }
-        response = self._post_with_retries(body)
-        if response.status_code in {400, 422}:
-            # Some compatible proxies expose JSON mode but not the newer
-            # json_schema response format.  Pydantic remains the final contract.
-            fallback_body = {
-                **body,
-                "response_format": {"type": "json_object"},
-            }
-            response = self._post_with_retries(fallback_body)
-        try:
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise LLMContractError(
-                "LLM provider returned an unusable response"
-            ) from exc
-        payload = response.json()
-        self._record_usage(payload)
-        try:
-            content = payload["choices"][0]["message"]["content"]
-            parsed = _parse_json_content(content)
-            return response_model.model_validate(parsed)
-        except (
-            KeyError,
-            IndexError,
-            TypeError,
-            json.JSONDecodeError,
-            ValidationError,
-        ) as exc:
-            raise LLMContractError(
-                f"structured completion did not match {response_model.__name__}"
-            ) from exc
+        with LangfuseTracer.trace_generation(
+            name=f"llm:{response_model.__name__}",
+            model=self.model_name,
+            input_messages=body["messages"],
+            metadata={
+                "response_model": response_model.__name__,
+                "temperature": temperature,
+            },
+        ) as generation_obs:
+            response = self._post_with_retries(body)
+            if response.status_code in {400, 422}:
+                # Some compatible proxies expose JSON mode but not the newer
+                # json_schema response format.  Pydantic remains the final contract.
+                fallback_body = {
+                    **body,
+                    "response_format": {"type": "json_object"},
+                }
+                response = self._post_with_retries(fallback_body)
+            try:
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise LLMContractError(
+                    "LLM provider returned an unusable response"
+                ) from exc
+            payload = response.json()
+            self._record_usage(payload)
+            try:
+                content = payload["choices"][0]["message"]["content"]
+                if generation_obs is not None and hasattr(generation_obs, "update"):
+                    try:
+                        usage_details = {
+                            "input": int(self._last_usage.get("prompt_tokens", 0)),
+                            "output": int(self._last_usage.get("completion_tokens", 0)),
+                            "total": int(self._last_usage.get("total_tokens", 0)),
+                        }
+                        generation_obs.update(
+                            output=content,
+                            usage_details=usage_details,
+                        )
+                    except Exception:
+                        pass
+                parsed = _parse_json_content(content)
+                return response_model.model_validate(parsed)
+            except (
+                KeyError,
+                IndexError,
+                TypeError,
+                json.JSONDecodeError,
+                ValidationError,
+            ) as exc:
+                raise LLMContractError(
+                    f"structured completion did not match {response_model.__name__}"
+                ) from exc
 
     def close(self) -> None:
         self._client.close()
+        LangfuseTracer.flush()
 
     def _post_with_retries(self, body: dict[str, Any]) -> httpx.Response:
         """Retry only transient provider failures with a bounded backoff."""
