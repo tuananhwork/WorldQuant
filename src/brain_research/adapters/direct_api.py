@@ -44,7 +44,7 @@ DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "region": "USA",
     "universe": "TOP3000",
     "delay": 1,
-    "decay": 0,
+    "decay": 4,
     "neutralization": "SUBINDUSTRY",
     "truncation": 0.08,
     "pasteurization": "ON",
@@ -65,12 +65,12 @@ def _normalize_settings(settings: dict[str, Any] | None) -> dict[str, Any]:
         if key in ("delay", "decay"):
             try:
                 merged[key] = int(value)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 merged[key] = value
         elif key == "truncation":
             try:
                 merged[key] = float(value)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 merged[key] = value
         elif key == "visualization":
             if isinstance(value, str):
@@ -524,9 +524,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
                 if status in {"ERROR", "FAILED", "CANCELLED"}:
                     reason = (
-                        poll_data.get("message")
-                        or poll_data.get("error")
-                        or status
+                        poll_data.get("message") or poll_data.get("error") or status
                     )
                     evidence = self._evidence(
                         {
@@ -659,9 +657,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         client_ctx = self._client()
         try:
-            resp = self._api_post(
-                client_ctx, f"/alphas/{request.alpha_id}/submit", {}
-            )
+            resp = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
             submitted = resp.status_code in {200, 201, 204}
             status = (
                 SubmissionStatus.SUCCEEDED

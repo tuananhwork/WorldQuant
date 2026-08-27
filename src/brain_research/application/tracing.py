@@ -29,21 +29,16 @@ class LangfuseTracer:
                 getattr(cfg, "langfuse_enabled", False)
                 or env_flag in ("true", "1", "yes")
             )
-            pub_key = (
-                getattr(cfg, "langfuse_public_key", None)
-                or os.getenv("LANGFUSE_PUBLIC_KEY")
+            pub_key = getattr(cfg, "langfuse_public_key", None) or os.getenv(
+                "LANGFUSE_PUBLIC_KEY"
             )
             sec_key = (
-                (
-                    cfg.langfuse_secret_key.get_secret_value()
-                    if cfg.langfuse_secret_key
-                    else None
-                )
-                or os.getenv("LANGFUSE_SECRET_KEY")
-            )
-            host = (
-                getattr(cfg, "langfuse_host", None)
-                or os.getenv("LANGFUSE_HOST", "http://127.0.0.1:3000")
+                cfg.langfuse_secret_key.get_secret_value()
+                if cfg.langfuse_secret_key
+                else None
+            ) or os.getenv("LANGFUSE_SECRET_KEY")
+            host = getattr(cfg, "langfuse_host", None) or os.getenv(
+                "LANGFUSE_HOST", "http://127.0.0.1:3000"
             )
 
             if enabled and pub_key and sec_key:

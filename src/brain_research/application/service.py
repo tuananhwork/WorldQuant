@@ -19,15 +19,19 @@ from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.notifications import LocalNotificationSink
+from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
     PolicySnapshot,
+    ResearchFinding,
+    ResearchHypothesis,
     ResearchPacket,
     RunLimits,
     RunStatus,
@@ -151,8 +155,23 @@ class AutonomousRunService:
                 require_metric_sets=["train", "test"],
                 require_authoritative_metrics=True,
             )
-            alpha_agent = AlphaAgent(generator)
+            alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
             evaluation_agent = EvaluationAgent(evaluation_policy)
+            memory_data = self.repository.load_research_memory()
+            memory = ResearchMemory(
+                findings=[
+                    ResearchFinding.model_validate(f)
+                    for f in memory_data.get("findings", [])
+                ],
+                hypotheses=[
+                    ResearchHypothesis.model_validate(h)
+                    for h in memory_data.get("hypotheses", [])
+                ],
+            )
+            research_planner = ResearchPlanner(memory=memory)
+            experiment_planner = ExperimentPlanner(
+                catalog=selected_catalog, memory=memory
+            )
             with self._checkpoint() as checkpointer:
                 graph = build_autonomous_workflow(
                     browser=BrowserAgent(browser),
@@ -166,6 +185,8 @@ class AutonomousRunService:
                     evaluation_agent=evaluation_agent,
                     duplicate_check=self.repository.candidate_fingerprint_exists,
                     persist=self._persist,
+                    research_planner=research_planner,
+                    experiment_planner=experiment_planner,
                 )
                 state = initial_state(
                     run_id=run_id,
@@ -348,6 +369,40 @@ class AutonomousRunService:
                 run_id=state.run_id,
                 iteration_id=state.iteration_id,
                 candidate=state.candidate,
+            )
+        for hyp in state.hypotheses:
+            self.repository.save_hypothesis(
+                run_id=state.run_id,
+                hypothesis_id=hyp.hypothesis_id,
+                goal_id=hyp.goal_id,
+                title=hyp.title,
+                statement=hyp.statement,
+                status=hyp.status.value,
+                rationale=hyp.rationale,
+                tags=hyp.tags,
+            )
+        for finding in state.findings:
+            self.repository.save_finding(
+                run_id=state.run_id,
+                finding_id=finding.finding_id,
+                hypothesis_id=finding.hypothesis_id,
+                conclusion=finding.conclusion,
+                confidence=finding.confidence,
+                evidence_summary=finding.evidence_summary,
+                finding_json=finding.model_dump(mode="json"),
+            )
+        for exp in experiments:
+            self.repository.save_experiment(
+                run_id=state.run_id,
+                experiment_id=exp.experiment_id,
+                hypothesis_id=exp.hypothesis_id,
+                candidate_id=exp.candidate.candidate_id,
+                parent_experiment_id=exp.parent_experiment_id,
+                experiment_type=exp.experiment_type.value,
+                decision=exp.decision.value if exp.decision else None,
+                metrics=exp.metrics,
+                rejection_reasons=exp.rejection_reasons,
+                analysis=exp.analysis,
             )
         self.repository.append_audit(state.audit_events)
         if state.status != RunStatus.RUNNING:

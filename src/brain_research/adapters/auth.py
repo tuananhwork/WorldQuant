@@ -107,9 +107,7 @@ class BrainAuthSession:
                     encoding="utf-8"
                 ).strip()
             except OSError as exc:
-                raise BrowserContractError(
-                    f"Cannot read cookie file: {exc}"
-                ) from exc
+                raise BrowserContractError(f"Cannot read cookie file: {exc}") from exc
 
         # 3. Seamless extraction from CDP if available
         elif self.settings.wqb_cdp_url:

@@ -94,9 +94,8 @@ def test_direct_api_simulate_success_with_polling(tmp_path: Path):
             assert body["regular"] == "rank(close)"
             return httpx.Response(201, json={"id": "sim-999"})
 
-        if (
-            request.method == "GET"
-            and request.url.path.endswith("/simulations/sim-999")
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-999"
         ):
             return httpx.Response(
                 200,
@@ -170,9 +169,8 @@ def test_direct_api_simulate_failed_status(tmp_path: Path):
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             return httpx.Response(201, json={"id": "sim-err"})
 
-        if (
-            request.method == "GET"
-            and request.url.path.endswith("/simulations/sim-err")
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-err"
         ):
             return httpx.Response(
                 200,

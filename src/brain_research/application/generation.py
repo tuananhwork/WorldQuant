@@ -4,13 +4,147 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 
 from pydantic import Field
 
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.models import AlphaCandidate, ResearchPacket, StrictModel
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateExperiment,
+    ResearchPacket,
+    StrictModel,
+)
+
+CORE_PROMPT_FIELDS: tuple[str, ...] = (
+    "close",
+    "open",
+    "high",
+    "low",
+    "volume",
+    "vwap",
+    "returns",
+    "cap",
+    "sharesout",
+    "subindustry",
+    "sector",
+    "industry",
+    "market",
+    "dividend",
+    "split",
+    "cash",
+    "debt",
+    "equity",
+    "assets",
+    "sales",
+    "ebit",
+    "ebitda",
+    "net_income",
+    "operating_income",
+    "roe",
+    "roa",
+    "eps",
+    "bookvalue",
+    "free_cash_flow",
+    "gross_profit",
+    "interest_expense",
+    "inventory",
+    "liabilities",
+    "pe",
+    "pb",
+    "ps",
+)
+
+
+def _select_prompt_fields(catalog: BrainCatalog, packet: ResearchPacket) -> list[str]:
+    """Select a focused subset of catalog fields to minimize prompt tokens."""
+    available = set(catalog.field_names)
+    selected: set[str] = set()
+
+    for field in CORE_PROMPT_FIELDS:
+        if field in available:
+            selected.add(field)
+
+    claims_text = " ".join(c.text for c in packet.claims)
+    pats_text = " ".join(packet.formula_patterns)
+    packet_text = f"{packet.hypothesis} {pats_text} {claims_text}"
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", packet_text)
+    for token in tokens:
+        if token.lower() in available:
+            selected.add(token.lower())
+        elif token in available:
+            selected.add(token)
+
+    if not selected:
+        return sorted(catalog.field_names)[:60]
+
+    return sorted(selected)[:64]
+
+
+def _build_prior_feedback(
+    prior_experiments: list[CandidateExperiment] | None,
+) -> str:
+    """Format recent simulation results and metrics into actionable prompt feedback."""
+    if not prior_experiments:
+        return ""
+
+    lines: list[str] = ["Prior Simulation Results & Metric Feedback:"]
+    count = 0
+    for exp in reversed(prior_experiments):
+        if count >= 4:
+            break
+        expr = exp.candidate.expression
+        sim = exp.simulation
+        eval_dec = exp.evaluation
+
+        if sim is None:
+            continue
+
+        count += 1
+        if sim.status.value == "FAILED":
+            reason = sim.error_code or "Simulation error on backend"
+            lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
+            lines.append(
+                "  => Lesson: Avoid invalid operator usage or event-type arguments."
+            )
+        elif sim.status.value == "SUCCEEDED":
+            metrics = sim.metrics
+            sharpe = metrics.get("sharpe", 0.0)
+            turnover = metrics.get("turnover", 0.0)
+            fitness = metrics.get("fitness", 0.0)
+            reasons = eval_dec.rejection_reasons if eval_dec else []
+            reasons_str = ", ".join(reasons) or "None"
+
+            lines.append(
+                f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                f"Rejections: {reasons_str}"
+            )
+
+            if turnover > 0.70:
+                lines.append(
+                    "  => High Turnover Lesson: Signal has high turnover (> 0.70). "
+                    "Apply time-series smoothing such as ts_decay_linear(expr, 5) "
+                    "or ts_mean(expr, 10) to reduce turnover below 0.70."
+                )
+            elif sharpe < 1.0:
+                lines.append(
+                    "  => Low Sharpe Lesson: Combine cross-sectional group ranking "
+                    "(group_rank(..., subindustry)) or volume normalization."
+                )
+            else:
+                lines.append("  => Positive Pattern: Keep this structural pattern.")
+
+    if count == 0:
+        return ""
+
+    lines.append(
+        "Directives: Learn from prior feedback above. "
+        "Aim for Sharpe > 1.25, Fitness > 1.0, and Turnover < 0.70."
+    )
+    return "\n".join(lines)
 
 
 class GeneratedAlphaBatch(StrictModel):
@@ -41,7 +175,7 @@ class AlphaGenerator:
         *,
         client: OpenAICompatibleClient,
         catalog: BrainCatalog,
-        prompt_version: str = "alpha-generation-v1",
+        prompt_version: str = "alpha-generation-v2",
         max_candidates: int = 8,
     ) -> None:
         self.client = client
@@ -49,31 +183,54 @@ class AlphaGenerator:
         self.prompt_version = prompt_version
         self.max_candidates = max(1, min(max_candidates, 32))
 
-    def generate(self, packet: ResearchPacket) -> GenerationResult:
+    def generate(
+        self,
+        packet: ResearchPacket,
+        *,
+        prior_experiments: list[CandidateExperiment] | None = None,
+    ) -> GenerationResult:
         context = "\n".join(
             f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
             for claim in packet.claims
         )
+        prompt_fields = _select_prompt_fields(self.compiler.catalog, packet)
+        feedback_section = _build_prior_feedback(prior_experiments)
+
         system_prompt = (
-            "You generate WorldQuant BRAIN FASTEXPR candidates. "
-            "Return only the requested JSON schema. Use only catalog-resolved "
-            "fields/operators supplied by the user. Never invent citations, "
-            "future information, credentials, browser state, or submit actions."
+            "You are a WorldQuant BRAIN quantitative alpha researcher generating "
+            "FASTEXPR expressions. Return only the requested JSON schema. "
+            "Use only catalog-resolved fields/operators. "
+            "Aim for high Sharpe (> 1.25), Fitness (> 1.0), and low Turnover (< 0.70). "
+            "Never invent citations, credentials, or submit actions."
         )
-        user_prompt = (
-            f"Prompt version: {self.prompt_version}\n"
-            f"Research hypothesis: {packet.hypothesis}\n"
-            "Allowed fields: "
-            f"{', '.join(sorted(self.compiler.catalog.field_names))}\n"
-            "Allowed operators: "
-            f"{', '.join(sorted(self.compiler.catalog.operator_map))}\n"
-            "Formula patterns extracted from cited sources: "
-            f"{', '.join(packet.formula_patterns) or 'none'}\n"
-            f"Cited claims:\n{context}\n"
-            f"Produce a concise hypothesis and 1 to {self.max_candidates} distinct "
-            "expressions. The expressions array must not be empty; use "
-            "rank(close) if no other expression is justified."
+
+        user_prompt_parts = [
+            f"Prompt version: {self.prompt_version}",
+            f"Research hypothesis: {packet.hypothesis}",
+            f"Allowed fields: {', '.join(prompt_fields)}",
+            (
+                f"Allowed operators: "
+                f"{', '.join(sorted(self.compiler.catalog.operator_map))}"
+            ),
+            (
+                f"Formula patterns extracted from cited sources: "
+                f"{', '.join(packet.formula_patterns) or 'none'}"
+            ),
+            f"Cited claims:\n{context}",
+        ]
+        if feedback_section:
+            user_prompt_parts.append(feedback_section)
+
+        user_prompt_parts.append(
+            f"Produce a concise hypothesis and 1 to {self.max_candidates} "
+            "distinct expressions. Always include smoothing (e.g. ts_decay_linear "
+            "or ts_mean) or cross-sectional ranking (rank, group_rank) to ensure "
+            "low turnover (< 0.70). The expressions array must not be empty; "
+            "use rank(close) if no other expression is justified."
         )
+
+        user_prompt = "\n\n".join(user_prompt_parts)
+
         prompt_hash = hashlib.sha256(
             json.dumps(
                 {"system": system_prompt, "user": user_prompt},
@@ -81,12 +238,14 @@ class AlphaGenerator:
                 separators=(",", ":"),
             ).encode()
         ).hexdigest()
+
         response = self.client.complete_json(
             system=system_prompt,
             user=user_prompt,
             response_model=GeneratedAlphaBatch,
             temperature=0.2,
         )
+
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         seen: set[str] = set()
@@ -94,6 +253,7 @@ class AlphaGenerator:
             *packet.formula_patterns,
             *response.expressions,
         ][: self.max_candidates]
+
         for index, expression in enumerate(expressions):
             validation = self.compiler.validate(expression)
             if not validation.valid:
@@ -109,6 +269,7 @@ class AlphaGenerator:
                 continue
             seen.add(candidate.fingerprint)
             candidates.append(candidate)
+
         return GenerationResult(
             prompt_version=self.prompt_version,
             prompt_hash=prompt_hash,
