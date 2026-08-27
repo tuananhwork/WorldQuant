@@ -31,10 +31,19 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     wqb_platform_url: str = "https://platform.worldquantbrain.com"
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
+    wqb_adapter_mode: str = "direct_api"
     wqb_auth_mode: str = "browser_session"
     wqb_cdp_url: str | None = None
+    wqb_cookie_string: SecretStr | None = None
+    wqb_cookie_file: Path | None = None
+    wqb_browser_use_executable: str = Field(
+        default="browser-use", min_length=1, max_length=512
+    )
     wqb_browser_automation_enabled: bool = False
+    wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
+    wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
     wqb_autonomous_submit_enabled: bool = False
+    wqb_submit_contract_verified: bool = False
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
@@ -54,6 +63,8 @@ class Settings(BaseSettings):
     research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
     research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
     research_worker_interval_seconds: int = Field(default=300, ge=5, le=86_400)
+    research_worker_max_failures: int = Field(default=3, ge=1, le=10)
+    research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)
     research_allowed_hosts: list[str] = Field(
         default_factory=lambda: [
             "platform.worldquantbrain.com",
@@ -83,14 +94,41 @@ class Settings(BaseSettings):
     )
     emergency_stop_path: Path = Path(".local/emergency_stop")
     pause_path: Path = Path(".local/research_pause")
+    policy_approval_path: Path = Path(".local/policy_approved")
     notification_path: Path = Path(".local/notifications.jsonl")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
     source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    langfuse_enabled: bool = False
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = "http://127.0.0.1:3000"
+
+    @field_validator("wqb_cookie_file", mode="before")
+    @classmethod
+    def empty_cookie_file_as_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("wqb_cookie_string", mode="before")
+    @classmethod
+    def empty_cookie_string_as_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("wqb_adapter_mode")
+    @classmethod
+    def valid_adapter_mode(cls, value: str) -> str:
+        allowed = {"direct_api", "browser_cdp", "fixture"}
+        if value not in allowed:
+            raise ValueError(f"wqb_adapter_mode must be one of {sorted(allowed)}")
+        return value
 
     @field_validator("wqb_auth_mode")
     @classmethod
     def valid_auth_mode(cls, value: str) -> str:
-        allowed = {"browser_session", "profile", "credentials"}
+        allowed = {"browser_session", "profile", "credentials", "cookie", "direct"}
         if value not in allowed:
             raise ValueError(f"wqb_auth_mode must be one of {sorted(allowed)}")
         return value
@@ -142,6 +180,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "autonomous submission requires a positive daily submission limit"
             )
+        if self.wqb_autonomous_submit_enabled and not self.wqb_submit_contract_verified:
+            raise ValueError(
+                "autonomous submission requires a verified Submit contract"
+            )
         return self
 
     def redacted(self) -> dict[str, Any]:
@@ -150,6 +192,10 @@ class Settings(BaseSettings):
         data = self.model_dump(mode="json")
         if data.get("llm_api_key"):
             data["llm_api_key"] = "<redacted>"
+        if data.get("wqb_cookie_string"):
+            data["wqb_cookie_string"] = "<redacted>"
+        if data.get("langfuse_secret_key"):
+            data["langfuse_secret_key"] = "<redacted>"
         return data
 
 
