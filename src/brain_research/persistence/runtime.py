@@ -52,9 +52,10 @@ def create_runtime_engine(settings: Settings) -> Engine:
 
 
 def initialize_database(engine: Engine) -> None:
-    """Initialize a fresh local database; production uses Alembic migrations."""
+    """Initialize SQLite locally; PostgreSQL schema is managed by Alembic."""
 
-    Base.metadata.create_all(engine)
+    if engine.url.get_backend_name() == "sqlite":
+        Base.metadata.create_all(engine)
 
 
 class QuotaExceededError(Exception):

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
     research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
     research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
+    research_worker_interval_seconds: int = Field(default=300, ge=5, le=86_400)
     research_allowed_hosts: list[str] = Field(
         default_factory=lambda: [
             "platform.worldquantbrain.com",

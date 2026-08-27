@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -308,6 +309,10 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             self.quota_guard.reserve(counter_key=counter_key, limit=limit)
 
     def _run_script(self, *, operation_key: str, script: str) -> dict[str, Any]:
+        environment = os.environ.copy()
+        if self.settings.wqb_cdp_url:
+            environment["WQB_CDP_URL"] = self.settings.wqb_cdp_url
+            environment["BROWSER_USE_CDP_URL"] = self.settings.wqb_cdp_url
         try:
             completed = subprocess.run(
                 [self.executable],
@@ -316,7 +321,12 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
                 capture_output=True,
                 timeout=self.settings.wqb_request_timeout_seconds,
                 check=False,
+                env=environment,
             )
+        except FileNotFoundError as exc:
+            raise BrowserContractError(
+                f"browser executable is not installed: {self.executable}"
+            ) from exc
         except subprocess.TimeoutExpired as exc:
             raise BrowserOperationTimeoutError(operation_key) from exc
         if completed.returncode != 0:

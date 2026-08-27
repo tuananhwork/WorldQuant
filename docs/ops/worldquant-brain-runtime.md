@@ -1,6 +1,7 @@
 # Vận hành runtime WorldQuant Brain
 
 **Trạng thái:** IMPLEMENTED — bounded local runtime; live Submit vẫn gated
+**Ngày cập nhật:** 2026-08-27
 
 ## Thành phần
 
@@ -12,7 +13,23 @@ checkpoint và SQLAlchemy projection.
 
 Production dùng PostgreSQL cho domain projection/submission idempotency và
 Postgres checkpointer; local dùng SQLite. `migrations/versions/0001_initial_runtime.py`
-là migration nền đầu tiên.
+là migration nền đầu tiên. Dockerfile chạy `alembic upgrade head` trước khi
+khởi động Uvicorn; local SQLite được khởi tạo bằng `Base.metadata.create_all`.
+
+## Khởi động local/Docker
+
+```bash
+uv sync --frozen --extra dev
+docker compose up --build -d
+docker compose ps
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/readyz
+```
+
+`.env` phải đặt `LLM_BASE_URL` tới CLIProxyAPI local và
+`LLM_API_KEY_FILE` tới config proxy bên ngoài repository. Host gọi
+`127.0.0.1:8317`; Compose mount file này read-only và gọi proxy qua
+`host.docker.internal:8317`. Model runtime mặc định là `gpt-5.6-luna`.
 
 ## Chạy và dừng
 

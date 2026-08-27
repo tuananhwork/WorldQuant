@@ -1,23 +1,25 @@
 # PRD — WorldQuant Brain Autonomous Alpha Factory
 
-**Trạng thái:** IMPLEMENTED MVP — live Submit vẫn phụ thuộc account/UI quality gate
+**Trạng thái:** IMPLEMENTED MVP — local/Docker runtime và LLM smoke đã xác minh; live Submit vẫn phụ thuộc account/UI quality gate
 
 **Ngôn ngữ tài liệu:** Tiếng Việt
 
 **Tài liệu liên quan:** `docs/plans/worldquant-brain-alpha.md`,
 `docs/research/worldquant-brain-alpha-sources.md`
 
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Định nghĩa sản phẩm alpha factory autonomous end-to-end và các
 điều kiện để research, simulation, evaluation và submit có thể kiểm soát.
 **Nguồn tham chiếu:** tài liệu quan sát UI BRAIN và yêu cầu người dùng trong
 workspace.
 **Assumption:** tài khoản có quyền automation; contract UI/write vẫn cần probe
 trước khi bật submit.
-**Câu hỏi mở:** ngưỡng performance dài hạn cần baseline 72 giờ; Submit Alpha của
-account hiện tại bị UI disable khi alpha ở trạng thái `Needs Improvement`.
+**Câu hỏi mở:** browser/CDP profile và điều kiện account cho live simulation;
+ngưỡng performance dài hạn cần baseline 72 giờ; Submit Alpha của account hiện
+tại bị UI disable khi alpha ở trạng thái `Needs Improvement`.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — chuyển từ project-specific path sang `docs/prds/`; bổ sung implementation MVP và controlled live probe.
+2026-08-27 — đồng bộ runtime config với implementation, Docker migration và local CLIProxyAPI smoke.
 
 ## 1. Bối cảnh và vấn đề
 
@@ -152,27 +154,32 @@ Tên biến chỉ là contract ban đầu; implementation phải validate type, 
 secret handling.
 
 ```dotenv
-LLM_BASE_URL=http://host.docker.internal:<cli-proxy-port>/v1
+LLM_BASE_URL=http://127.0.0.1:8317/v1  # Compose overrides with host.docker.internal
 LLM_MODEL_NAME=gpt-5.6-luna
-LLM_AUTH_MODE=bearer
-LLM_API_KEY=<secret>
+LLM_API_KEY_FILE=/absolute/path/to/cli-proxy-api/config.yaml
 
-BRAIN_BROWSER_MODE=local_cdp
-BRAIN_PROFILE_NAME=<local-profile>
-BRAIN_AUTH_MODE=profile|credentials
-BRAIN_USERNAME=<secret>
-BRAIN_PASSWORD=<secret>
-BRAIN_AUTOMATION_ENABLED=false
-AUTONOMOUS_SUBMIT_ENABLED=false
-BRAIN_DAILY_SIMULATION_LIMIT=<bounded-integer>
-BRAIN_DAILY_SUBMISSION_LIMIT=<bounded-integer>
-BRAIN_SIMULATION_MATRIX=<bounded-json-array-of-settings>
+WQB_AUTH_MODE=browser_session
+WQB_CDP_URL=
+WQB_BROWSER_AUTOMATION_ENABLED=false
+WQB_AUTONOMOUS_SUBMIT_ENABLED=false
+WQB_DAILY_SIMULATION_LIMIT=10
+WQB_DAILY_SUBMISSION_LIMIT=0
+WQB_SIMULATION_MATRIX=<bounded-json-array-of-settings>
+
+DATABASE_URL=sqlite:///./.local/brain-research.db
+ARTIFACT_ROOT=.local/artifacts
+POSTGRES_PASSWORD=<local-only-secret-for-compose>
 
 RESEARCH_LOOP_ENABLED=false
 RESEARCH_MAX_ITERATIONS=<bounded-integer>
 RESEARCH_MAX_COST=<bounded-number>
 RESEARCH_MAX_TOKENS=<bounded-integer>
 ```
+
+Host runtime uses SQLite and `127.0.0.1:8317`; Docker Compose overrides the
+database URL to PostgreSQL, mounts `LLM_API_KEY_FILE` read-only and routes LLM
+traffic through `host.docker.internal:8317`. The Docker image runs
+`alembic upgrade head` before starting Uvicorn.
 
 Credential phải được cấp cho worker bằng environment/secret mount; không đưa
 credential vào prompt của LLM, graph state, log hoặc artifact. `profile` là mode
@@ -213,7 +220,6 @@ local và phải dừng khi gặp MFA, consent, CAPTCHA hoặc account ambiguity
 - WorldQuant account có giới hạn simulation/submission/ngày và rule đặc thù nào?
 - Submission trên UI có bước confirmation, modal, CAPTCHA hoặc asynchronous
   status nào cần reconcile?
-- `cli-proxy-api` expose auth/request/response schema cụ thể ra sao?
 - Ngưỡng evaluation đầu tiên lấy từ account setting, challenge rule hay baseline?
 - Máy cá nhân có thể chạy Docker worker 24/7 với resource budget bao nhiêu?
 

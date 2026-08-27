@@ -6,6 +6,7 @@ import argparse
 import json
 
 from brain_research.application.service import AutonomousRunService
+from brain_research.application.worker import AutonomousWorker
 from brain_research.config import load_settings
 from brain_research.persistence.runtime import EmergencyStop, PauseControl
 
@@ -21,6 +22,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--loop", action="store_true")
     run.add_argument("--max-iterations", type=int, default=None)
     run.set_defaults(handler=_run)
+    worker = subparsers.add_parser("worker")
+    worker.add_argument("--source", action="append", dest="sources", default=[])
+    worker.add_argument(
+        "--max-cycles",
+        type=int,
+        default=None,
+        help="worker cycles for pilot/smoke tests; omit for continuous mode",
+    )
+    worker.set_defaults(handler=_worker)
     stop = subparsers.add_parser("emergency-stop")
     stop.set_defaults(handler=_stop)
     clear = subparsers.add_parser("clear-emergency-stop")
@@ -86,6 +96,34 @@ def _run(args: argparse.Namespace) -> int:
                     sort_keys=True,
                 )
             )
+    finally:
+        service.close()
+    return 0
+
+
+def _worker(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        results = AutonomousWorker(service).run_forever(
+            source_uris=args.sources or None,
+            max_cycles=args.max_cycles,
+        )
+        print(
+            json.dumps(
+                {
+                    "iterations": [
+                        {
+                            "run_id": result.run_id,
+                            "iteration_id": result.iteration_id,
+                            "status": result.status.value,
+                            "current_node": result.current_node,
+                        }
+                        for result in results
+                    ]
+                },
+                sort_keys=True,
+            )
+        )
     finally:
         service.close()
     return 0

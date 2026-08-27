@@ -1,13 +1,16 @@
 # Đặc tả adapter contracts — WorldQuant Brain Alpha Factory
 
 **Trạng thái:** IMPLEMENTED — fixture + browser-use adapter; Submit write vẫn gated
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Tách graph khỏi browser, LLM và persistence implementation.
 **Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md)
 **Assumption:** Adapter thật chỉ được bật sau contract validation và allowlisted host/tab.
-**Câu hỏi mở:** Payload/method/auth/confirmation thật của Simulate và Submit chưa được xác minh.
+**Câu hỏi mở:** Payload/method/auth/confirmation của Simulate vẫn cần
+version-guard theo account; Submit write contract/confirmation thật chưa được
+xác minh.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — tạo Protocol và fixture adapter đầu tiên.
+2026-08-27 — đồng bộ trạng thái LLM adapter và browser-use implementation; live Submit vẫn gated.
 
 ## 1. BrowserAdapter
 

@@ -136,7 +136,7 @@ def _expression_agent(
         if generator is not None and current.research_packet is not None:
             try:
                 generated = generator.generate(current.research_packet)
-            except LLMContractError, ValueError, RuntimeError:
+            except (LLMContractError, ValueError, RuntimeError):
                 output = _with_event(
                     current,
                     "expression_agent",
@@ -144,6 +144,9 @@ def _expression_agent(
                     reason="LLM_CONTRACT_OR_RUNTIME_ERROR",
                 )
                 output["status"] = RunStatus.BLOCKED.value
+                output["candidate"] = current.candidate.model_copy(
+                    update={"status": CandidateStatus.BLOCKED}
+                ).model_dump(mode="json")
                 output["errors"] = [
                     *current.errors,
                     "structured generation did not complete",
@@ -251,10 +254,16 @@ def _static_validate(state: GraphState) -> GraphState:
             errors=validation.errors,
         )
         output["status"] = RunStatus.BLOCKED.value
+        output["candidate"] = current.candidate.model_copy(
+            update={"status": CandidateStatus.BLOCKED}
+        ).model_dump(mode="json")
         output["errors"] = [*current.errors, *validation.errors]
         return output
     candidate = current.candidate.model_copy(
-        update={"expression": validation.normalized_expression}
+        update={
+            "expression": validation.normalized_expression,
+            "status": CandidateStatus.STATIC_VALID,
+        }
     )
     output = _with_event(current, "static_validate", "STATIC_VALIDATION_PASSED")
     output["candidate"] = candidate.model_dump(mode="json")
@@ -281,6 +290,9 @@ def _dedupe(
                 fingerprint=current.candidate.fingerprint,
             )
             output["status"] = RunStatus.BLOCKED.value
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.DUPLICATE}
+            ).model_dump(mode="json")
             return output
         seen.add(key)
         output = _with_event(

@@ -17,17 +17,22 @@ Các lớp chính:
 ## Chạy local
 
 ```bash
-uv sync --extra dev
+uv sync --frozen --extra dev
 uv run pytest -q
 uv run ruff check src tests main.py
 uv run mypy src/brain_research main.py
 uv run python main.py doctor
 uv run python main.py run --loop --max-iterations 10
+# Continuous bounded worker; stops on policy/auth/quota/unknown-result gates.
+RESEARCH_LOOP_ENABLED=true uv run python main.py worker
 ```
 
-Copy `.env.example` thành `.env`. Mặc định browser automation và autonomous
-submission đều tắt. Muốn chạy browser thật cần phiên Chrome/browser-use đang
-đăng nhập; không lưu cookie, token, password hoặc API key vào repo.
+Copy `.env.example` thành `.env` rồi đặt `LLM_API_KEY_FILE` tới config của
+CLIProxyAPI local đang chạy. Host dùng `http://127.0.0.1:8317/v1`; không copy
+raw key vào repo, và nên đặt quyền file config/proxy secret là `600`. Mặc định
+browser automation và autonomous submission đều tắt. Muốn chạy browser thật
+cần phiên Chrome/browser-use đang đăng nhập; không lưu cookie, token, password
+hoặc API key vào repo.
 
 ```bash
 uv run uvicorn brain_research.api:app --reload
@@ -36,13 +41,26 @@ uv run uvicorn brain_research.api:app --reload
 ## Docker/PostgreSQL
 
 ```bash
-export POSTGRES_PASSWORD='local-only-secret'
-docker compose up --build
+docker compose up --build -d
+docker compose ps
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/readyz
 ```
 
-Compose khởi động PostgreSQL và API với browser write tắt. Worker browser nên
+Compose đọc `POSTGRES_PASSWORD` và `LLM_API_KEY_FILE` từ `.env`, mount config
+proxy vào API ở chế độ read-only, dùng `host.docker.internal:8317` để gọi proxy
+trên host và chạy Alembic migration trước khi API khởi động. Compose khởi động
+PostgreSQL và API với browser write tắt. Worker browser nên
 chạy trên host có Chrome profile được cấp quyền; không bật submit chỉ bằng cách
-đổi Docker default. Migration production:
+đổi Docker default. Khi chạy migration thủ công:
+
+Worker Compose là profile riêng, để không tự tạo LLM/browser activity sau khi
+`docker compose up`:
+
+```bash
+RESEARCH_LOOP_ENABLED=true docker compose --profile worker up --build -d worker
+docker compose logs -f worker
+```
 
 ```bash
 uv run alembic upgrade head

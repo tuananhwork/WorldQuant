@@ -1,0 +1,89 @@
+"""Tests for the bounded autonomous worker loop."""
+
+from __future__ import annotations
+
+import pytest
+
+from brain_research.application.worker import AutonomousWorker
+from brain_research.config import Settings
+from brain_research.domain.models import RunStatus
+from brain_research.graph.state import GraphStateModel
+
+
+class FakeStop:
+    def __init__(self) -> None:
+        self.active = False
+
+    def is_set(self) -> bool:
+        return self.active
+
+
+class FakeService:
+    def __init__(self, *, enabled: bool = True) -> None:
+        self.settings = Settings(
+            research_loop_enabled=enabled,
+            research_worker_interval_seconds=5,
+        )
+        self.stop = FakeStop()
+        self.calls = 0
+        self.run_ids: list[str | None] = []
+
+    def run_loop(
+        self,
+        *,
+        source_uris: list[str] | None = None,
+        run_id: str | None = None,
+        max_iterations: int | None = None,
+    ) -> list[GraphStateModel]:
+        del source_uris, max_iterations
+        self.calls += 1
+        self.run_ids.append(run_id)
+        return [
+            GraphStateModel(
+                run_id=run_id or "run-worker-test",
+                status=(
+                    RunStatus.COMPLETED
+                    if self.calls == 1
+                    else RunStatus.BLOCKED
+                ),
+            )
+        ]
+
+    def close(self) -> None:
+        pass
+
+
+def test_worker_continues_after_completed_cycle_and_stops_on_terminal_error():
+    service = FakeService()
+    sleeps: list[float] = []
+
+    results = AutonomousWorker(service, sleep_fn=sleeps.append).run_forever()
+
+    assert [result.status for result in results] == [
+        RunStatus.COMPLETED,
+        RunStatus.BLOCKED,
+    ]
+    assert service.calls == 2
+    assert all(run_id and run_id.startswith("worker-") for run_id in service.run_ids)
+    assert sleeps == [5]
+
+
+def test_worker_honors_emergency_stop_and_max_cycles():
+    service = FakeService()
+    sleeps: list[float] = []
+    worker = AutonomousWorker(service, sleep_fn=sleeps.append)
+
+    results = worker.run_forever(max_cycles=1)
+
+    assert len(results) == 1
+    assert service.calls == 1
+    assert sleeps == []
+
+    service.stop.active = True
+    assert worker.run_forever(max_cycles=1) == []
+    assert service.calls == 1
+
+
+def test_worker_requires_loop_policy():
+    with pytest.raises(RuntimeError, match="loop is disabled"):
+        AutonomousWorker(FakeService(enabled=False)).run_forever(max_cycles=1)

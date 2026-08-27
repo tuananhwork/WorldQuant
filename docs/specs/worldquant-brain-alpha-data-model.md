@@ -1,13 +1,14 @@
 # Đặc tả data model — WorldQuant Brain Alpha Factory
 
 **Trạng thái:** IMPLEMENTED — SQLAlchemy/Alembic projection contract
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Định nghĩa dữ liệu domain cần lưu để restart, audit và reconcile.
 **Tài liệu liên quan:** [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md), [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md)
 **Assumption:** PostgreSQL là source of truth production; JSON columns giữ payload versioned đã redact.
-**Câu hỏi mở:** Retention/artifact store và migration deployment policy cần chốt trước production.
+**Câu hỏi mở:** Retention/artifact store và policy dọn dữ liệu production.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — tạo model SQLAlchemy trong `persistence/models.py`.
+2026-08-27 — chốt migration deployment: Docker chạy Alembic trước API, SQLite local dùng `create_all`.
 
 ## 1. Quan hệ dữ liệu
 
@@ -50,4 +51,6 @@ truy vấn độc lập.
 ## 4. Ánh xạ implementation
 
 Model SQLAlchemy nằm tại `src/brain_research/persistence/models.py`; migration
-Alembic nền nằm tại `migrations/versions/0001_initial_runtime.py`.
+Alembic nền nằm tại `migrations/versions/0001_initial_runtime.py`. Dockerfile
+chạy `alembic upgrade head` trước Uvicorn; `initialize_database` chỉ gọi
+`Base.metadata.create_all` cho SQLite local.

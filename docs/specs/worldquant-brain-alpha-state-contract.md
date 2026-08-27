@@ -1,13 +1,17 @@
 # Đặc tả state contract — WorldQuant Brain Alpha Factory
 
 **Trạng thái:** IMPLEMENTED — fixture và autonomous state contract
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Định nghĩa state JSON được LangGraph checkpoint ở mỗi node.
 **Tài liệu liên quan:** [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md), [`worldquant-brain-alpha-data-model.md`](worldquant-brain-alpha-data-model.md), [`worldquant-brain-alpha-adapter-contracts.md`](worldquant-brain-alpha-adapter-contracts.md)
-**Assumption:** Checkpoint local dùng SQLite cho development/test; production sẽ inject PostgreSQL checkpointer.
-**Câu hỏi mở:** Package/version PostgreSQL checkpointer và schema migration production cần chốt ở Phase 1.
+**Assumption:** Checkpoint local dùng SQLite cho development/test; khi
+`DATABASE_URL` là PostgreSQL, service inject PostgreSQL checkpointer. Docker
+chạy Alembic migration trước khi khởi động API; SQLite local dùng
+`Base.metadata.create_all`.
+**Câu hỏi mở:** retention của checkpoint/artifact và policy dọn dữ liệu production.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — tạo state contract và ánh xạ vào `src/brain_research/graph/state.py`.
+2026-08-27 — đồng bộ fields, graph transitions và PostgreSQL migration/checkpointer với implementation.
 
 ## 1. Quy tắc chung
 
@@ -34,6 +38,14 @@
 | `prompt_hash` | `str` | SHA-256 canonical hash của system/user prompt thực tế đã gửi LLM |
 | `budget_usage` | `dict[str, float]` | Cost/token/quota đã dùng |
 | `candidate` | `AlphaCandidate` | Expression, fingerprint, lineage |
+| `candidate_queue` | `list[AlphaCandidate]` | Candidate chờ thử tiếp trong bounded iteration |
+| `experiments` | `list[CandidateExperiment]` | Projection bất biến của candidate, simulation và evaluation |
+| `simulation_settings` | `dict[str, str]` | Profile region/universe/delay/instrument hiện tại |
+| `catalog` | `BrainCatalog?` | Catalog field/operator đã load |
+| `evaluation_policy` | `EvaluationPolicy` | Threshold và metric-set policy của run |
+| `workflow_mode` | `str` | `fixture` hoặc `autonomous` |
+| `research_topic` | `str` | Chủ đề dùng khi research provider cần |
+| `next_candidate_queued` | `bool` | Cho biết iteration còn candidate cần validate |
 | `research_packet` | `ResearchPacket?` | Evidence và leakage metadata |
 | `simulation` | `SimulationResult?` | Kết quả simulation/reconciliation |
 | `evaluation` | `EvaluationDecision?` | Decision theo policy |
@@ -41,19 +53,25 @@
 | `submission` | `SubmissionRecord?` | Idempotency record |
 | `last_external_operation` | `ExternalOperation?` | Operation có thể mơ hồ |
 | `status` | `RunStatus` | Trạng thái điều khiển graph |
+| `current_node` | `str` | Node cuối cùng đã ghi vào state |
 | `errors` | `list[str]` | Lỗi đã redact |
 | `audit_events` | `list[AuditEvent]` | Event append-only trong run |
 
 ## 3. Trạng thái chuyển tiếp chính
 
 ```text
-START -> load_policy -> browser_simulate
-browser_simulate(SUCCEEDED) -> submit_preflight
+START -> load_policy -> load_catalog -> research_agent
+research_agent -> hypothesis_agent -> expression_agent
+expression_agent -> static_validate -> dedupe -> browser_simulate
+browser_simulate(SUCCEEDED) -> evaluate -> improve_or_queue
+improve_or_queue -> submit_preflight
+improve_or_queue(queued) -> static_validate
 browser_simulate(UNKNOWN) -> reconcile(NEEDS_REVIEW) -> END
 submit_preflight(POLICY_DISABLED/MISSING_EVIDENCE) -> BLOCKED -> END
 submit_preflight(approved) -> browser_submit -> reconcile
 browser_submit(SUCCEEDED) -> COMPLETED
 browser_submit(UNKNOWN) -> NEEDS_REVIEW -> END
+* -> persist_memory -> END
 ```
 
 ## 4. Acceptance invariant

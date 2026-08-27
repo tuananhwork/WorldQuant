@@ -248,5 +248,5 @@ UI có các nút `Simulate`, `Submit Alpha`, `Mark as Read`, tạo/chỉnh sửa
 - Phần lớn endpoint UI quan sát được dùng `GET`.
 - Query chính phụ thuộc context UI: `instrumentType`, `region`, `delay`, `universe`, `limit`, `offset`, trạng thái team và loại message.
 - Không nên dùng trực tiếp các endpoint này nếu chưa xử lý cơ chế xác thực, CSRF/CORS, rate limit và quyền truy cập tương ứng của tài khoản.
-- Contract `Simulate` và `Submit` vẫn `UNKNOWN`; tài liệu này chưa đủ làm đặc tả
-  cho browser/API write adapter.
+- Contract `Simulate` hiện là `OBSERVED` với version guard/reconciliation; Submit
+  vẫn `UNKNOWN`. Tài liệu này chưa đủ làm đặc tả cho browser/API write adapter.

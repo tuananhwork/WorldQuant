@@ -3,7 +3,7 @@
 **PRD:** [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md)
 **Trạng thái:** IMPLEMENTED MVP — còn live quality/submit gate theo account
 **Ngôn ngữ:** Tiếng Việt
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Chuyển PRD thành các bước triển khai có gate, acceptance và
 rollback/stop condition cho autonomous research và submit.
 **Nguồn tham chiếu:** [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md),
@@ -14,6 +14,7 @@ những integration target được phép chọn sau contract validation.
 **Câu hỏi mở:** performance threshold dài hạn và điều kiện account cho Submit.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — chuyển sang `docs/plans/` và đồng bộ rule tài liệu; triển khai runtime/graph/browser adapter.
+2026-08-27 — cập nhật implementation status, runtime verification, CLIProxyAPI và Docker migration.
 **Thứ tự thực thi:** tuần tự theo gate; chỉ song song các task không chạm cùng state/schema
 
 ## Nguyên tắc triển khai
@@ -28,6 +29,18 @@ những integration target được phép chọn sau contract validation.
   gate. Không có gate nào được LLM tự sửa.
 - Mọi PRD/plan/report/runbook do AI sinh viết tiếng Việt và lưu trong thư mục
   loại tài liệu tương ứng dưới `docs/`.
+
+## Tình trạng implementation hiện tại
+
+- Step 1–9 đã có vertical slice trong `src/brain_research/`: source collector,
+  structured LLM generation, catalog/compiler, evaluation, browser-use
+  simulation/reconciliation, persistence, API/CLI và bounded loop.
+- Step 10 đã đạt unit/acceptance quality checks: 63 tests pass, Ruff, mypy và
+  compileall pass; local CLIProxyAPI structured smoke đã pass với
+  `gpt-5.6-luna`.
+- Docker runtime đã được xác minh với PostgreSQL 17, Alembic head, API
+  `/healthz` và `/readyz`. Browser/CDP live simulation và Submit vẫn gated;
+  chưa có pilot 72 giờ hoặc Submit write contract.
 
 ## Kiến trúc repo mục tiêu
 
@@ -111,9 +124,9 @@ mọi tài liệu do agent sinh.
   mục loại tài liệu, có status/source/assumptions/open questions/change log.
 - Cấu hình OpenAI-compatible client từ `.env`, mặc định `gpt-5.6-luna`.
 
-**Acceptance:** container khởi động được bằng Docker; restart không mất config
-hoặc migration; thiếu secret/URL/model thì readiness fail; tài liệu sinh thử
-được lưu đúng path và không chứa credential.
+**Acceptance:** container khởi động được bằng Docker; startup chạy migration;
+restart không mất config hoặc migration; thiếu secret/URL/model thì readiness
+fail; tài liệu sinh thử được lưu đúng path và không chứa credential.
 
 **Ngoài phạm vi:** deploy cloud, web UI quản trị đầy đủ và multi-user auth.
 
@@ -284,10 +297,14 @@ set `AUTONOMOUS_SUBMIT_ENABLED=true`.
 
 ```text
 docker compose config --quiet
-docker compose run --rm api alembic upgrade head
-docker compose run --rm api pytest -q
-docker compose run --rm api ruff check .
-docker compose run --rm api python -m compileall -q src
+docker compose up --build -d
+docker compose exec -T api uv run alembic current
+docker compose exec -T api uv run python -m compileall -q src
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/readyz
+uv run pytest -q
+uv run ruff check src tests main.py
+uv run mypy src/brain_research main.py
 ```
 
 ## Gate mở khóa theo thứ tự
@@ -303,6 +320,12 @@ G0 config/secret valid
  -> G7 submit preflight + idempotency
  -> G8 autonomous submit enabled
 ```
+
+Trạng thái hiện tại: G0 đã xác minh cho local/Docker và G2 đã xác minh bằng
+structured smoke với CLIProxyAPI; G1/G3 đã có implementation và test coverage.
+G4–G5 chờ browser/CDP và simulation thật; G6 chờ authoritative metrics live;
+G7–G8 tiếp tục bị khóa cho tới khi Submit contract, preflight và pilot được
+xác nhận.
 
 ---
 

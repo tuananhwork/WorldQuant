@@ -2,7 +2,7 @@
 
 **Trạng thái:** IMPLEMENTED — bounded allowlist và provenance tier đã nối vào collector
 **Ngôn ngữ:** Tiếng Việt
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-08-27
 **Mục tiêu:** Đề xuất allowlist nguồn cho Research Agent và quy tắc provenance,
 as-of date, citation và chống look-ahead.
 **Nguồn tham chiếu:** tài liệu BRAIN chính thức, arXiv/NBER và API dữ liệu chính
@@ -14,6 +14,7 @@ phép sử dụng.
 **Người/agent tạo:** Codex
 **Change log:** 2026-08-25 — chuyển sang `docs/research/` và tách khỏi feature
 folder legacy.
+2026-08-27 — đồng bộ research packet example với Pydantic domain model.
 
 ## Chiến lược nguồn theo tầng
 
@@ -55,22 +56,27 @@ folder legacy.
 
 ```yaml
 packet_id: ...
-topic: ...
-source_refs:
-  - uri: ...
-    source_type: paper|filing|macro|worldquant_doc
-    retrieved_at: ...
-    published_at: ...
+source_manifest:
+  - sha256-of-source-artifact
+artifact_refs:
+  - artifact://source-snapshot
+claims:
+  - claim_id: ...
+    text: ...
+    source_ids: [source-1]
+    source_tier: worldquant-official|academic-paper|official-filing|official-macro
     as_of: ...
-    sha256: ...
-claims: []
-hypotheses: []
-candidate_fields: []
-candidate_operators: []
-leakage_risks: []
-unsupported_assumptions: []
-confidence: low|medium|high
+    published_at: ...
+    leakage_checked: true
+    leakage_reasons: []
+hypothesis: ...
+formula_patterns: []
+created_at: ...
 ```
+
+Đây là shape của `ResearchPacket`/`ResearchClaim` hiện tại. `SourceArtifact`
+giữ `uri`, `tier`, `retrieved_at`, `content_type`, `sha256`, `byte_size`,
+`publication_date`, `snapshot_ref` và text snapshot trước khi builder tạo packet.
 
 ## Quy tắc chống look-ahead và hallucination
 
