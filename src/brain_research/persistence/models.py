@@ -192,3 +192,69 @@ class RunLeaseRecord(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
+
+
+class ResearchHypothesisRecord(Base):
+    __tablename__ = "research_hypotheses"
+
+    hypothesis_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("runs.run_id"), nullable=False, index=True
+    )
+    goal_id: Mapped[str | None] = mapped_column(String(128))
+    title: Mapped[str] = mapped_column(String(256), default="")
+    statement: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    rationale: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class ResearchFindingRecord(Base):
+    __tablename__ = "research_findings"
+
+    finding_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("runs.run_id"), nullable=False, index=True
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    conclusion: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(nullable=False, default=0.5)
+    evidence_summary: Mapped[str] = mapped_column(Text, default="")
+    finding_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
+class ExperimentRecord(Base):
+    __tablename__ = "experiments"
+
+    experiment_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("runs.run_id"), nullable=False, index=True
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    candidate_id: Mapped[str] = mapped_column(
+        ForeignKey("candidates.candidate_id"), nullable=False, index=True
+    )
+    parent_experiment_id: Mapped[str | None] = mapped_column(String(128))
+    experiment_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    decision: Mapped[str | None] = mapped_column(String(64))
+    metrics: Mapped[dict[str, float]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    rejection_reasons: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    analysis: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

@@ -7,6 +7,7 @@ represented as a normal failure that is safe to retry.
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timezone
 from enum import StrEnum
 from math import isfinite
@@ -142,6 +143,9 @@ class AlphaCandidate(StrictModel):
     fingerprint: str = Field(min_length=1, max_length=128)
     status: CandidateStatus = CandidateStatus.GENERATED
     lineage: list[str] = Field(default_factory=list)
+    alpha_id: str | None = Field(default=None, max_length=128)
+    version: int = Field(default=1, ge=1)
+    hypothesis_id: str | None = Field(default=None, max_length=128)
 
 
 class SimulationRequest(StrictModel):
@@ -247,12 +251,162 @@ class EvaluationDecision(StrictModel):
     rejection_reasons: list[str] = Field(default_factory=list)
 
 
+class ResearchGoal(StrictModel):
+    """Long-term research objective guiding hypothesis formation and experiments."""
+
+    goal_id: str = Field(min_length=1, max_length=128)
+    description: str = Field(min_length=1, max_length=8_192)
+    target_universe: str = "TOP3000"
+    target_region: str = "USA"
+    target_delay: str = "1"
+    max_hypotheses: int = Field(default=5, ge=1, le=100)
+    max_experiments_per_hypothesis: int = Field(default=5, ge=1, le=100)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class HypothesisStatus(StrEnum):
+    PROPOSED = "PROPOSED"
+    ACTIVE = "ACTIVE"
+    VALIDATED = "VALIDATED"
+    REJECTED = "REJECTED"
+    ABANDONED = "ABANDONED"
+    EXHAUSTED = "EXHAUSTED"
+
+
+class ResearchHypothesis(StrictModel):
+    """An economic or market hypothesis to be tested by experiments."""
+
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    goal_id: str | None = None
+    title: str = ""
+    statement: str = Field(min_length=1, max_length=8_192)
+    status: HypothesisStatus = HypothesisStatus.PROPOSED
+    rationale: str = ""
+    tags: list[str] = Field(default_factory=list)
+    parent_hypothesis_id: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+Hypothesis = ResearchHypothesis
+
+
+class ExperimentType(StrEnum):
+    INITIAL_ALPHA = "INITIAL_ALPHA"
+    MUTATION = "MUTATION"
+    SMOOTHING = "SMOOTHING"
+    PARAMETER_TUNING = "PARAMETER_TUNING"
+    NEUTRALIZATION = "NEUTRALIZATION"
+    DECAY_TEST = "DECAY_TEST"
+    SUBUNIVERSE_TEST = "SUBUNIVERSE_TEST"
+    ROBUSTNESS_TEST = "ROBUSTNESS_TEST"
+    PORTFOLIO_TEST = "PORTFOLIO_TEST"
+
+
+class ExperimentDecision(StrEnum):
+    CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
+    MODIFY_HYPOTHESIS = "MODIFY_HYPOTHESIS"
+    NEW_HYPOTHESIS = "NEW_HYPOTHESIS"
+    ROBUSTNESS_TEST = "ROBUSTNESS_TEST"
+    PORTFOLIO_TEST = "PORTFOLIO_TEST"
+    ABANDON = "ABANDON"
+    PROMOTE = "PROMOTE"
+
+
+class ExperimentPlan(StrictModel):
+    """Structured plan for the next experiment selected by the planner."""
+
+    plan_id: str = Field(min_length=1, max_length=128)
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    objective: str = Field(min_length=1, max_length=8_192)
+    experiment_type: ExperimentType = ExperimentType.INITIAL_ALPHA
+    proposed_expression: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    rationale: str = ""
+    expected_information_gain: float = Field(default=0.5, ge=0.0, le=1.0)
+    expected_cost: float = Field(default=0.0, ge=0.0)
+    priority: int = Field(default=1, ge=1, le=10)
+    parent_experiment_id: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class ResearchFinding(StrictModel):
+    """Structured knowledge synthesized from completed experiments."""
+
+    finding_id: str = Field(min_length=1, max_length=128)
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    hypothesis_statement: str = Field(default="", max_length=8_192)
+    conclusion: str = Field(min_length=1, max_length=8_192)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    evidence_summary: str = Field(default="", max_length=16_384)
+    supporting_experiments: list[str] = Field(default_factory=list)
+    contradicting_experiments: list[str] = Field(default_factory=list)
+    failure_patterns: list[str] = Field(default_factory=list)
+    recommended_next_actions: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+Finding = ResearchFinding
+
+
+class ResearchMemoryItem(StrictModel):
+    """A prioritized knowledge item retrieved across research runs."""
+
+    item_id: str = Field(min_length=1, max_length=128)
+    item_type: str = Field(min_length=1, max_length=64)
+    key: str = Field(min_length=1, max_length=256)
+    summary: str = Field(min_length=1, max_length=8_192)
+    content: dict[str, Any] = Field(default_factory=dict)
+    tags: list[str] = Field(default_factory=list)
+    relevance_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+def _default_experiment_id() -> str:
+    return f"exp-{uuid.uuid4().hex[:12]}"
+
+
 class CandidateExperiment(StrictModel):
-    """Immutable per-candidate projection retained across queue iterations."""
+    """Tracked experiment recording candidate, simulation, evaluation, and decision."""
 
     candidate: AlphaCandidate
     simulation: SimulationResult | None = None
     evaluation: EvaluationDecision | None = None
+    experiment_id: str = Field(default_factory=_default_experiment_id)
+    parent_experiment_id: str | None = None
+    hypothesis_id: str = "default-hypothesis"
+    experiment_type: ExperimentType = ExperimentType.INITIAL_ALPHA
+    experiment_config: dict[str, Any] = Field(default_factory=dict)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    rejection_reasons: list[str] = Field(default_factory=list)
+    analysis: str = ""
+    decision: ExperimentDecision | None = None
+    lineage: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+
+    def model_post_init(self, __context: Any) -> None:
+        if not self.metrics and self.simulation is not None:
+            object.__setattr__(self, "metrics", dict(self.simulation.metrics))
+        if not self.rejection_reasons and self.evaluation is not None:
+            object.__setattr__(
+                self, "rejection_reasons", list(self.evaluation.rejection_reasons)
+            )
+
+    @property
+    def simulation_result(self) -> SimulationResult | None:
+        return self.simulation
+
+    @property
+    def alpha(self) -> AlphaCandidate:
+        return self.candidate
+
+    @property
+    def expression(self) -> str:
+        return self.candidate.expression
+
+
+Experiment = CandidateExperiment
 
 
 class AuditEvent(StrictModel):

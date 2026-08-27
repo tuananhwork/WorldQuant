@@ -173,6 +173,8 @@ class ExpressionCompiler:
         candidate_id: str,
         expression: str,
         lineage: list[str] | None = None,
+        hypothesis_id: str | None = None,
+        version: int = 1,
     ) -> AlphaCandidate:
         validation = self.validate(expression)
         if not validation.valid:
@@ -187,6 +189,8 @@ class ExpressionCompiler:
             fingerprint=fingerprint,
             status=CandidateStatus.STATIC_VALID,
             lineage=lineage or [],
+            hypothesis_id=hypothesis_id,
+            version=version,
         )
 
     @staticmethod
@@ -237,8 +241,8 @@ def default_catalog() -> BrainCatalog:
         operators=[
             CatalogOperator(name="add", min_args=2, max_args=2),
             CatalogOperator(name="abs", min_args=1, max_args=1),
-            CatalogOperator(name="delta", min_args=2, max_args=2),
             CatalogOperator(name="divide", min_args=2, max_args=2),
+            CatalogOperator(name="group_neutralize", min_args=2, max_args=2),
             CatalogOperator(name="group_rank", min_args=2, max_args=2),
             CatalogOperator(name="log", min_args=1, max_args=1),
             CatalogOperator(name="max", min_args=2, max_args=2),
@@ -248,6 +252,8 @@ def default_catalog() -> BrainCatalog:
             CatalogOperator(name="scale", min_args=1, max_args=1),
             CatalogOperator(name="subtract", min_args=2, max_args=2),
             CatalogOperator(name="signed_power", min_args=2, max_args=2),
+            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2),
+            CatalogOperator(name="ts_delta", min_args=2, max_args=2),
             CatalogOperator(name="ts_mean", min_args=2, max_args=2),
             CatalogOperator(name="ts_rank", min_args=2, max_args=2),
             CatalogOperator(name="ts_std_dev", min_args=2, max_args=2),

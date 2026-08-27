@@ -7,6 +7,7 @@ import json
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -31,8 +32,11 @@ from brain_research.persistence.models import (
     Base,
     CandidateRecord,
     EvaluationRecord,
+    ExperimentRecord,
     IterationRecord,
     QuotaCounterRecord,
+    ResearchFindingRecord,
+    ResearchHypothesisRecord,
     ResearchPacketRecord,
     RunLeaseRecord,
     RunRecord,
@@ -495,6 +499,162 @@ class DomainStateRepository:
                         occurred_at=event.occurred_at,
                     )
                 )
+
+    def save_hypothesis(
+        self,
+        *,
+        run_id: str,
+        hypothesis_id: str,
+        statement: str,
+        status: str,
+        goal_id: str | None = None,
+        title: str = "",
+        rationale: str = "",
+        tags: list[str] | None = None,
+    ) -> None:
+        now = utc_now()
+        with Session(self.engine) as session, session.begin():
+            existing = session.get(ResearchHypothesisRecord, hypothesis_id)
+            if existing is not None:
+                existing.status = status
+                existing.statement = statement
+                existing.rationale = rationale
+                existing.tags = tags or []
+                existing.updated_at = now
+            else:
+                session.add(
+                    ResearchHypothesisRecord(
+                        hypothesis_id=hypothesis_id,
+                        run_id=run_id,
+                        goal_id=goal_id,
+                        title=title,
+                        statement=statement,
+                        status=status,
+                        rationale=rationale,
+                        tags=tags or [],
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+
+    def save_finding(
+        self,
+        *,
+        run_id: str,
+        finding_id: str,
+        hypothesis_id: str,
+        conclusion: str,
+        confidence: float = 0.5,
+        evidence_summary: str = "",
+        finding_json: dict[str, Any] | None = None,
+    ) -> None:
+        now = utc_now()
+        with Session(self.engine) as session, session.begin():
+            existing = session.get(ResearchFindingRecord, finding_id)
+            if existing is None:
+                session.add(
+                    ResearchFindingRecord(
+                        finding_id=finding_id,
+                        run_id=run_id,
+                        hypothesis_id=hypothesis_id,
+                        conclusion=conclusion,
+                        confidence=confidence,
+                        evidence_summary=evidence_summary,
+                        finding_json=finding_json or {},
+                        created_at=now,
+                    )
+                )
+
+    def save_experiment(
+        self,
+        *,
+        run_id: str,
+        experiment_id: str,
+        hypothesis_id: str,
+        candidate_id: str,
+        experiment_type: str,
+        metrics: dict[str, float],
+        rejection_reasons: list[str],
+        analysis: str = "",
+        decision: str | None = None,
+        parent_experiment_id: str | None = None,
+    ) -> None:
+        now = utc_now()
+        with Session(self.engine) as session, session.begin():
+            existing = session.get(ExperimentRecord, experiment_id)
+            if existing is None:
+                session.add(
+                    ExperimentRecord(
+                        experiment_id=experiment_id,
+                        run_id=run_id,
+                        hypothesis_id=hypothesis_id,
+                        candidate_id=candidate_id,
+                        parent_experiment_id=parent_experiment_id,
+                        experiment_type=experiment_type,
+                        decision=decision,
+                        metrics=metrics,
+                        rejection_reasons=rejection_reasons,
+                        analysis=analysis,
+                        created_at=now,
+                    )
+                )
+
+    def load_research_memory(self, *, limit: int = 50) -> dict[str, Any]:
+        """Load cross-run findings, hypotheses, and experiments into memory."""
+        with Session(self.engine) as session:
+            findings_records = list(
+                session.execute(
+                    select(ResearchFindingRecord)
+                    .order_by(ResearchFindingRecord.created_at.desc())
+                    .limit(limit)
+                ).scalars()
+            )
+            hyp_records = list(
+                session.execute(
+                    select(ResearchHypothesisRecord)
+                    .order_by(ResearchHypothesisRecord.created_at.desc())
+                    .limit(limit)
+                ).scalars()
+            )
+            exp_records = list(
+                session.execute(
+                    select(ExperimentRecord)
+                    .order_by(ExperimentRecord.created_at.desc())
+                    .limit(limit)
+                ).scalars()
+            )
+
+        findings = [
+            {
+                "finding_id": r.finding_id,
+                "hypothesis_id": r.hypothesis_id,
+                "conclusion": r.conclusion,
+                "confidence": r.confidence,
+                "evidence_summary": r.evidence_summary,
+                **(r.finding_json or {}),
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in findings_records
+        ]
+        hypotheses = [
+            {
+                "hypothesis_id": r.hypothesis_id,
+                "goal_id": r.goal_id,
+                "title": r.title,
+                "statement": r.statement,
+                "status": r.status,
+                "rationale": r.rationale,
+                "tags": r.tags,
+                "created_at": r.created_at.isoformat(),
+                "updated_at": r.updated_at.isoformat(),
+            }
+            for r in hyp_records
+        ]
+        return {
+            "findings": findings,
+            "hypotheses": hypotheses,
+            "raw_experiment_count": len(exp_records),
+        }
 
     def run_report(self, run_id: str) -> dict[str, object] | None:
         """Build a secret-free durable report for one run."""

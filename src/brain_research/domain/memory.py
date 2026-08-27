@@ -1,0 +1,241 @@
+"""Cross-run Research Memory object model and ranked retrieval."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+from pydantic import Field
+
+from brain_research.domain.models import (
+    Experiment,
+    ResearchFinding,
+    ResearchHypothesis,
+    ResearchMemoryItem,
+    StrictModel,
+    utc_now,
+)
+
+
+def _tokenize(text: str) -> set[str]:
+    """Tokenize text into lowercase alphanumeric keywords."""
+    return {
+        token.lower() for token in re.findall(r"[A-Za-z0-9_]+", text) if len(token) > 2
+    }
+
+
+def _compute_match_score(query_tokens: set[str], target_tokens: set[str]) -> float:
+    """Compute normalized token overlap score."""
+    if not query_tokens or not target_tokens:
+        return 0.2
+    intersection = len(query_tokens & target_tokens)
+    if intersection == 0:
+        return 0.1
+    return intersection / len(query_tokens | target_tokens)
+
+
+class ResearchMemory(StrictModel):
+    """In-memory or persisted structured research knowledge bank."""
+
+    findings: list[ResearchFinding] = Field(default_factory=list)
+    hypotheses: list[ResearchHypothesis] = Field(default_factory=list)
+    experiments: list[Experiment] = Field(default_factory=list)
+    rejected_patterns: list[str] = Field(default_factory=list)
+    promising_alphas: list[str] = Field(default_factory=list)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    def add_finding(self, finding: ResearchFinding | dict[str, object]) -> None:
+        """Record or update a structured research finding."""
+        obj = (
+            finding
+            if isinstance(finding, ResearchFinding)
+            else ResearchFinding.model_validate(finding)
+        )
+        existing_idx = next(
+            (i for i, f in enumerate(self.findings) if f.finding_id == obj.finding_id),
+            None,
+        )
+        if existing_idx is not None:
+            self.findings[existing_idx] = obj
+        else:
+            self.findings.append(obj)
+        self.updated_at = utc_now()
+
+    def add_hypothesis(
+        self, hypothesis: ResearchHypothesis | dict[str, object]
+    ) -> None:
+        """Record or update a research hypothesis."""
+        obj = (
+            hypothesis
+            if isinstance(hypothesis, ResearchHypothesis)
+            else ResearchHypothesis.model_validate(hypothesis)
+        )
+        existing_idx = next(
+            (
+                i
+                for i, h in enumerate(self.hypotheses)
+                if h.hypothesis_id == obj.hypothesis_id
+            ),
+            None,
+        )
+        if existing_idx is not None:
+            self.hypotheses[existing_idx] = obj
+        else:
+            self.hypotheses.append(obj)
+        self.updated_at = utc_now()
+
+    def add_experiment(self, experiment: Experiment | dict[str, object]) -> None:
+        """Record an experiment and extract automatic patterns."""
+        obj = (
+            experiment
+            if isinstance(experiment, Experiment)
+            else Experiment.model_validate(experiment)
+        )
+        self.experiments.append(obj)
+        metrics = obj.metrics
+        sharpe = metrics.get("sharpe", 0.0)
+        passed = obj.evaluation.passed if obj.evaluation else False
+        if passed or sharpe >= 1.25:
+            if obj.expression not in self.promising_alphas:
+                self.promising_alphas.append(obj.expression)
+        for reason in obj.rejection_reasons:
+            if reason not in self.rejected_patterns:
+                self.rejected_patterns.append(reason)
+        self.updated_at = utc_now()
+
+    def record_rejected_pattern(self, pattern: str) -> None:
+        if pattern not in self.rejected_patterns:
+            self.rejected_patterns.append(pattern)
+            self.updated_at = utc_now()
+
+    def record_promising_alpha(self, expression: str) -> None:
+        if expression not in self.promising_alphas:
+            self.promising_alphas.append(expression)
+            self.updated_at = utc_now()
+
+    def retrieve(
+        self,
+        query: str,
+        *,
+        limit: int = 6,
+        min_relevance: float = 0.05,
+    ) -> list[ResearchMemoryItem]:
+        """Rank and retrieve the most relevant knowledge items."""
+        query_tokens = _tokenize(query)
+        scored_items: list[tuple[float, ResearchMemoryItem]] = []
+
+        # 1. Findings (Priority 3.0)
+        for finding in self.findings:
+            target_text = (
+                f"{finding.hypothesis_statement} {finding.conclusion} "
+                f"{finding.evidence_summary} {' '.join(finding.tags)}"
+            )
+            target_tokens = _tokenize(target_text)
+            match_score = _compute_match_score(query_tokens, target_tokens)
+            score = 3.0 * match_score * finding.confidence
+            if score >= min_relevance:
+                item = ResearchMemoryItem(
+                    item_id=f"mem-find-{finding.finding_id}",
+                    item_type="finding",
+                    key=finding.finding_id,
+                    summary=finding.conclusion,
+                    content=finding.model_dump(mode="json"),
+                    tags=finding.tags,
+                    relevance_score=min(1.0, score / 3.0),
+                    created_at=finding.created_at,
+                )
+                scored_items.append((score, item))
+
+        # 2. Promising Alphas & Failure Patterns (Priority 2.0)
+        for pattern in self.rejected_patterns:
+            p_tokens = _tokenize(pattern)
+            match_score = _compute_match_score(query_tokens, p_tokens)
+            score = 2.0 * match_score
+            if score >= min_relevance:
+                item = ResearchMemoryItem(
+                    item_id=f"mem-pat-{pattern}",
+                    item_type="rejected_pattern",
+                    key=pattern,
+                    summary=f"Known failure pattern: {pattern}",
+                    content={"pattern": pattern},
+                    tags=["failure_pattern"],
+                    relevance_score=min(1.0, score / 2.0),
+                )
+                scored_items.append((score, item))
+
+        for alpha_expr in self.promising_alphas:
+            a_tokens = _tokenize(alpha_expr)
+            match_score = _compute_match_score(query_tokens, a_tokens)
+            score = 2.0 * match_score
+            if score >= min_relevance:
+                item = ResearchMemoryItem(
+                    item_id=f"mem-alpha-{hash(alpha_expr) & 0xFFFFFFFF}",
+                    item_type="promising_alpha",
+                    key=alpha_expr,
+                    summary=f"Promising alpha structure: {alpha_expr}",
+                    content={"expression": alpha_expr},
+                    tags=["promising_alpha"],
+                    relevance_score=min(1.0, score / 2.0),
+                )
+                scored_items.append((score, item))
+
+        # 3. Raw Experiments (Priority 1.0)
+        for exp in reversed(self.experiments[-20:]):
+            reasons_str = " ".join(exp.rejection_reasons)
+            e_text = f"{exp.expression} {reasons_str} {exp.analysis}"
+            e_tokens = _tokenize(e_text)
+            match_score = _compute_match_score(query_tokens, e_tokens)
+            score = 1.0 * match_score
+            if score >= min_relevance:
+                e_sharpe = exp.metrics.get("sharpe", 0.0)
+                e_turnover = exp.metrics.get("turnover", 0.0)
+                summary_line = (
+                    f"Experiment '{exp.expression}': Sharpe={e_sharpe:.2f}, "
+                    f"Turnover={e_turnover:.2f}"
+                )
+                item = ResearchMemoryItem(
+                    item_id=f"mem-exp-{exp.experiment_id}",
+                    item_type="experiment",
+                    key=exp.experiment_id,
+                    summary=summary_line,
+                    content=exp.model_dump(mode="json"),
+                    tags=exp.rejection_reasons,
+                    relevance_score=min(1.0, score),
+                    created_at=exp.created_at,
+                )
+                scored_items.append((score, item))
+
+        # Sort descending by score
+        scored_items.sort(key=lambda x: x[0], reverse=True)
+        return [item for _, item in scored_items[:limit]]
+
+    def format_for_planner(self, query: str, limit: int = 5) -> str:
+        """Format retrieved memory into actionable context for planner and agents."""
+        items = self.retrieve(query, limit=limit)
+        if not items:
+            return ""
+
+        findings = [i for i in items if i.item_type == "finding"]
+        patterns = [i for i in items if i.item_type == "rejected_pattern"]
+        promising = [i for i in items if i.item_type == "promising_alpha"]
+        experiments = [i for i in items if i.item_type == "experiment"]
+
+        sections: list[str] = ["Cross-Run Research Memory Context:"]
+        if findings:
+            sections.append("  [Key Findings]:")
+            for f in findings:
+                sections.append(f"    - {f.summary}")
+        if patterns:
+            sections.append("  [Avoided Failure Patterns]:")
+            for p in patterns:
+                sections.append(f"    - {p.summary}")
+        if promising:
+            sections.append("  [Promising Structural Directions]:")
+            for a in promising:
+                sections.append(f"    - {a.summary}")
+        if experiments and not findings:
+            sections.append("  [Recent Experiments]:")
+            for e in experiments[:3]:
+                sections.append(f"    - {e.summary}")
+
+        return "\n".join(sections)
