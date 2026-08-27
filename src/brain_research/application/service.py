@@ -209,11 +209,21 @@ class AutonomousRunService:
                         "simulation_settings": state.get("simulation_settings"),
                     },
                     settings=self.settings,
-                ):
+                ) as iter_obs:
                     result = graph.invoke(
                         state,
                         {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
                     )
+                    if iter_obs is not None and hasattr(iter_obs, "update"):
+                        try:
+                            iter_obs.update(
+                                output={
+                                    "status": result.get("status"),
+                                    "current_node": result.get("current_node"),
+                                }
+                            )
+                        except Exception:
+                            pass
         return GraphStateModel.from_state(result)
 
     def _create_browser_adapter(
@@ -254,27 +264,51 @@ class AutonomousRunService:
         run_identifier = run_id or f"run-{uuid4()}"
         run_started_at = datetime.now(timezone.utc)
         results: list[GraphStateModel] = []
-        for index in range(1, iteration_limit + 1):
-            result = self.run_once(
-                source_uris=source_uris,
-                run_id=run_identifier,
-                iteration_id=f"iteration-{index}",
-                simulation_settings=self.settings.wqb_simulation_matrix[
-                    (index - 1) % len(self.settings.wqb_simulation_matrix)
-                ],
-                started_at=run_started_at,
-            )
-            results.append(result)
-            if result.status in {
-                RunStatus.PAUSED,
-                RunStatus.BLOCKED,
-                RunStatus.NEEDS_REVIEW,
-                RunStatus.UNKNOWN_EXTERNAL_RESULT,
-                RunStatus.RATE_LIMITED,
-                RunStatus.AUTH_REQUIRED,
-                RunStatus.FAILED,
-            }:
-                break
+        with LangfuseTracer.trace_run(
+            run_id=run_identifier,
+            metadata={
+                "requested_iterations": requested,
+                "iteration_limit": iteration_limit,
+                "research_loop_enabled": self.settings.research_loop_enabled,
+                "wqb_adapter_mode": self.settings.wqb_adapter_mode,
+                "source_uris": source_uris or [],
+            },
+            settings=self.settings,
+        ) as run_obs:
+            for index in range(1, iteration_limit + 1):
+                result = self.run_once(
+                    source_uris=source_uris,
+                    run_id=run_identifier,
+                    iteration_id=f"iteration-{index}",
+                    simulation_settings=self.settings.wqb_simulation_matrix[
+                        (index - 1) % len(self.settings.wqb_simulation_matrix)
+                    ],
+                    started_at=run_started_at,
+                )
+                results.append(result)
+                if result.status in {
+                    RunStatus.PAUSED,
+                    RunStatus.BLOCKED,
+                    RunStatus.NEEDS_REVIEW,
+                    RunStatus.UNKNOWN_EXTERNAL_RESULT,
+                    RunStatus.RATE_LIMITED,
+                    RunStatus.AUTH_REQUIRED,
+                    RunStatus.FAILED,
+                }:
+                    break
+            if run_obs is not None and hasattr(run_obs, "update"):
+                try:
+                    run_obs.update(
+                        output={
+                            "total_iterations": len(results),
+                            "final_status": (
+                                results[-1].status.value if results else "EMPTY"
+                            ),
+                            "statuses": [r.status.value for r in results],
+                        }
+                    )
+                except Exception:
+                    pass
         return results
 
     def close(self) -> None:

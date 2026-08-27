@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from brain_research.application.tracing import LangfuseTracer, traced_graph_node
 from brain_research.config import Settings
 from brain_research.graph.state import GraphState
@@ -14,6 +16,9 @@ def test_tracer_disabled_by_default() -> None:
     settings = Settings(langfuse_enabled=False)
     client = LangfuseTracer.get_client(settings)
     assert client is None
+
+    with LangfuseTracer.trace_run("run-1") as obs:
+        assert obs is None
 
     with LangfuseTracer.trace_iteration("run-1", "iter-1") as obs:
         assert obs is None
@@ -35,6 +40,53 @@ def test_traced_graph_node_decorator_passthrough() -> None:
     assert output["status"] == "COMPLETED"
 
 
+def test_traced_graph_node_records_error_on_exception() -> None:
+    mock_obs = MagicMock()
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = "trace-err"
+    obs_enter = mock_client.start_as_current_observation.return_value.__enter__
+    obs_enter.return_value = mock_obs
+
+    @traced_graph_node("failing_node", as_type="agent")
+    def failing_node(state: GraphState) -> GraphState:
+        raise ValueError("simulated node failure")
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        with pytest.raises(ValueError, match="simulated node failure"):
+            failing_node({"status": "RUNNING", "iteration_id": "iter-1"})
+
+    mock_obs.update.assert_called_once_with(
+        level="ERROR",
+        status_message="simulated node failure",
+        output={"error": "simulated node failure", "status": "ERROR"},
+    )
+
+
+def test_trace_node_requires_active_trace_by_default() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = None
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        with LangfuseTracer.trace_node("standalone_node", as_type="span") as obs:
+            assert obs is None
+        mock_client.start_as_current_observation.assert_not_called()
+
+
+def test_trace_node_executes_when_trace_is_active() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = "active-trace-1"
+    mock_obs = MagicMock()
+    obs_enter = mock_client.start_as_current_observation.return_value.__enter__
+    obs_enter.return_value = mock_obs
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        with LangfuseTracer.trace_node("active_node", as_type="span") as obs:
+            assert obs is mock_obs
+        mock_client.start_as_current_observation.assert_called_once()
+
+
 def test_tracer_records_scores_when_available() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
@@ -49,3 +101,24 @@ def test_tracer_records_scores_when_available() -> None:
             data_type="NUMERIC",
             metadata=None,
         )
+
+
+def test_trace_run_and_iteration_hierarchy_mocked() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+    # Initially no trace is active
+    mock_client.get_current_trace_id.side_effect = [None, "trace-run-1", "trace-run-1"]
+
+    run_obs = MagicMock()
+    iter_obs = MagicMock()
+
+    mock_client.start_as_current_observation.side_effect = [
+        MagicMock(__enter__=MagicMock(return_value=run_obs), __exit__=MagicMock()),
+        MagicMock(__enter__=MagicMock(return_value=iter_obs), __exit__=MagicMock()),
+    ]
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        with LangfuseTracer.trace_run("run-100", metadata={"key": "val"}) as r_obs:
+            assert r_obs is run_obs
+            with LangfuseTracer.trace_iteration("run-100", "iter-1") as i_obs:
+                assert i_obs is iter_obs

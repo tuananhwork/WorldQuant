@@ -63,47 +63,49 @@ class LangfuseTracer:
 
     @classmethod
     @contextmanager
-    def trace_iteration(
+    def trace_run(
         cls,
         run_id: str,
-        iteration_id: str,
         metadata: dict[str, Any] | None = None,
+        tags: list[str] | None = None,
         settings: Settings | None = None,
     ) -> Generator[Any, None, None]:
-        """Root trace for one full LangGraph autonomous research iteration."""
+        """Root trace for an entire multi-iteration autonomous research run."""
         client = cls.get_client(settings)
         if client is None:
             yield None
             return
 
+        full_meta = {
+            "run_id": run_id,
+            **(metadata or {}),
+        }
         prop_cm = None
         obs_cm = None
+        obs = None
         try:
             from langfuse import propagate_attributes
 
-            full_meta = {
-                "run_id": run_id,
-                "iteration_id": iteration_id,
-                **(metadata or {}),
-            }
             prop_cm = propagate_attributes(
-                trace_name="worldquant:autonomous_iteration",
+                trace_name="worldquant:autonomous_run",
                 session_id=run_id,
                 metadata=full_meta,
-                tags=["worldquant", "langgraph", "alpha-research"],
+                tags=tags or ["worldquant", "langgraph", "alpha-research"],
             )
             prop_cm.__enter__()
 
             obs_cm = client.start_as_current_observation(
-                name="worldquant:autonomous_iteration",
+                name="worldquant:autonomous_run",
                 as_type="chain",
-                input={"run_id": run_id, "iteration_id": iteration_id},
+                input={"run_id": run_id, **(metadata or {})},
                 metadata=full_meta,
             )
             obs = obs_cm.__enter__()
-            yield obs
         except Exception:
-            yield None
+            obs = None
+
+        try:
+            yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -122,20 +124,119 @@ class LangfuseTracer:
 
     @classmethod
     @contextmanager
+    def trace_iteration(
+        cls,
+        run_id: str,
+        iteration_id: str,
+        metadata: dict[str, Any] | None = None,
+        settings: Settings | None = None,
+    ) -> Generator[Any, None, None]:
+        """Trace observation for one autonomous research iteration.
+
+        When called inside an active trace_run, nests as a child chain span.
+        When called standalone, establishes the root trace for the iteration.
+        """
+        client = cls.get_client(settings)
+        if client is None:
+            yield None
+            return
+
+        full_meta = {
+            "run_id": run_id,
+            "iteration_id": iteration_id,
+            **(metadata or {}),
+        }
+
+        is_nested = False
+        try:
+            is_nested = client.get_current_trace_id() is not None
+        except Exception:
+            is_nested = False
+
+        prop_cm = None
+        obs_cm = None
+        obs = None
+        try:
+            if not is_nested:
+                from langfuse import propagate_attributes
+
+                prop_cm = propagate_attributes(
+                    trace_name="worldquant:autonomous_iteration",
+                    session_id=run_id,
+                    metadata=full_meta,
+                    tags=["worldquant", "langgraph", "alpha-research"],
+                )
+                prop_cm.__enter__()
+
+            obs_name = (
+                f"worldquant:{iteration_id}"
+                if is_nested
+                else "worldquant:autonomous_iteration"
+            )
+            obs_cm = client.start_as_current_observation(
+                name=obs_name,
+                as_type="chain",
+                input={
+                    "run_id": run_id,
+                    "iteration_id": iteration_id,
+                    **(metadata or {}),
+                },
+                metadata=full_meta,
+            )
+            obs = obs_cm.__enter__()
+        except Exception:
+            obs = None
+
+        try:
+            yield obs
+        finally:
+            if obs_cm is not None:
+                try:
+                    obs_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+            if prop_cm is not None:
+                try:
+                    prop_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+            if not is_nested:
+                try:
+                    client.flush()
+                except Exception:
+                    pass
+
+    @classmethod
+    @contextmanager
     def trace_node(
         cls,
         name: str,
         as_type: str = "span",
         input_data: Any = None,
         metadata: dict[str, Any] | None = None,
+        require_active_trace: bool = True,
     ) -> Generator[Any, None, None]:
-        """Span for an individual node or subagent in the LangGraph pipeline."""
+        """Span for an individual node or subagent in the LangGraph pipeline.
+
+        By default require_active_trace=True prevents creating fragmented,
+        orphaned single-node root traces when graph is invoked without an iteration/run.
+        """
         client = cls.get_client()
         if client is None:
             yield None
             return
 
+        if require_active_trace:
+            try:
+                if client.get_current_trace_id() is None:
+                    yield None
+                    return
+            except Exception:
+                yield None
+                return
+
         obs_cm = None
+        obs = None
         try:
             obs_cm = client.start_as_current_observation(
                 name=name,
@@ -144,9 +245,11 @@ class LangfuseTracer:
                 metadata=metadata or {},
             )
             obs = obs_cm.__enter__()
-            yield obs
         except Exception:
-            yield None
+            obs = None
+
+        try:
+            yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -163,25 +266,18 @@ class LangfuseTracer:
         input_messages: Any,
         metadata: dict[str, Any] | None = None,
     ) -> Generator[Any, None, None]:
-        """Observation for LLM structured output generation."""
+        """Observation for LLM structured output generation.
+
+        Nests under the current active observation without mutating trace name/metadata.
+        """
         client = cls.get_client()
         if client is None:
             yield None
             return
 
-        prop_cm = None
         obs_cm = None
+        obs = None
         try:
-            from langfuse import propagate_attributes
-
-            # Propagate attributes so standalone calls also receive proper trace naming
-            prop_cm = propagate_attributes(
-                trace_name=name,
-                metadata=metadata,
-                tags=["worldquant", "llm-generation"],
-            )
-            prop_cm.__enter__()
-
             obs_cm = client.start_as_current_observation(
                 name=name,
                 as_type="generation",
@@ -190,18 +286,15 @@ class LangfuseTracer:
                 metadata=metadata or {},
             )
             obs = obs_cm.__enter__()
-            yield obs
         except Exception:
-            yield None
+            obs = None
+
+        try:
+            yield obs
         finally:
             if obs_cm is not None:
                 try:
                     obs_cm.__exit__(None, None, None)
-                except Exception:
-                    pass
-            if prop_cm is not None:
-                try:
-                    prop_cm.__exit__(None, None, None)
                 except Exception:
                     pass
 
@@ -258,7 +351,20 @@ def traced_graph_node(
                     "iteration_id": state.get("iteration_id"),
                 },
             ) as obs:
-                result = fn(state)
+                try:
+                    result = fn(state)
+                except Exception as exc:
+                    if obs is not None and hasattr(obs, "update"):
+                        try:
+                            obs.update(
+                                level="ERROR",
+                                status_message=str(exc),
+                                output={"error": str(exc), "status": "ERROR"},
+                            )
+                        except Exception:
+                            pass
+                    raise
+
                 if obs is not None and hasattr(obs, "update"):
                     try:
                         output_summary: dict[str, Any] = {
