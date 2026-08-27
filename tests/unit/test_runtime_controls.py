@@ -23,6 +23,7 @@ from brain_research.persistence.runtime import (
     EmergencyStop,
     EmergencyStopError,
     PauseControl,
+    PolicyApproval,
     QuotaExceededError,
     QuotaGuard,
     RunLeaseManager,
@@ -75,6 +76,17 @@ def test_pause_control_is_resumable(tmp_path):
         pause.assert_clear()
     pause.clear()
     pause.assert_clear()
+
+
+def test_policy_approval_requires_a_local_marker(tmp_path):
+    approval = PolicyApproval(tmp_path / "policy-approved")
+
+    assert approval.is_approved() is False
+    approval.approve()
+    assert approval.is_approved() is True
+    assert oct((tmp_path / "policy-approved").stat().st_mode & 0o777) == "0o600"
+    approval.clear()
+    assert approval.is_approved() is False
 
 
 def test_artifact_store_is_content_addressed_and_rejects_secret_fields(tmp_path):

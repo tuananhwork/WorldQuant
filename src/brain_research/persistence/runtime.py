@@ -114,6 +114,36 @@ class PauseControl:
             self.path.unlink()
 
 
+class PolicyApproval:
+    """Local explicit approval marker for enabling autonomous submission."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def is_approved(self) -> bool:
+        try:
+            payload = json.loads(self.path.read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            return False
+        return isinstance(payload, dict) and payload.get("approved") is True
+
+    def approve(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps(
+                {"approved": True, "approved_at": utc_now().isoformat()},
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.path.chmod(0o600)
+
+    def clear(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+
 class QuotaGuard:
     """Reserve external-operation quota atomically in the shared database."""
 
@@ -312,9 +342,7 @@ class DomainStateRepository:
                 )
             ).scalar_one_or_none()
             if existing is not None:
-                _update_simulation_record(
-                    existing, result=result, settings=settings
-                )
+                _update_simulation_record(existing, result=result, settings=settings)
                 return
             session.add(
                 SimulationRecord(

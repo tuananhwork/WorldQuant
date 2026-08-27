@@ -29,6 +29,21 @@ def test_api_health_readiness_and_emergency_stop(tmp_path):
     assert client.delete("/control/pause").json() == {"paused": False}
 
 
+def test_api_policy_approval_requires_explicit_confirmation(tmp_path):
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'api.db'}",
+        policy_approval_path=tmp_path / "policy-approved",
+    )
+    client = TestClient(create_app(settings))
+
+    assert client.post("/control/policy-approval", json={}).status_code == 400
+    assert not settings.policy_approval_path.exists()
+    assert client.post("/control/policy-approval", json={"confirm": True}).json() == {
+        "approved": True
+    }
+    assert settings.policy_approval_path.exists()
+
+
 def test_api_returns_not_found_for_unknown_run(tmp_path):
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}")
     client = TestClient(create_app(settings))

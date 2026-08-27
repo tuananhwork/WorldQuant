@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from brain_research.application.service import AutonomousRunService
 from brain_research.application.worker import AutonomousWorker
 from brain_research.config import load_settings
-from brain_research.persistence.runtime import EmergencyStop, PauseControl
+from brain_research.persistence.runtime import (
+    EmergencyStop,
+    PauseControl,
+    PolicyApproval,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -42,12 +47,23 @@ def build_parser() -> argparse.ArgumentParser:
     report = subparsers.add_parser("report")
     report.add_argument("--run-id", required=True)
     report.set_defaults(handler=_report)
+    export_report = subparsers.add_parser("export-report")
+    export_report.add_argument("--run-id", required=True)
+    export_report.add_argument("--output", required=True)
+    export_report.set_defaults(handler=_export_report)
     status = subparsers.add_parser("status")
     status.add_argument("--run-id", default=None)
     status.set_defaults(handler=_status)
     queue = subparsers.add_parser("queue")
     queue.add_argument("--run-id", required=True)
     queue.set_defaults(handler=_queue)
+    approve = subparsers.add_parser("approve-policy")
+    approve.add_argument(
+        "--confirm",
+        action="store_true",
+        help="explicitly approve the current local policy for autonomous submit",
+    )
+    approve.set_defaults(handler=_approve_policy)
     return parser
 
 
@@ -157,6 +173,16 @@ def _resume(_: argparse.Namespace) -> int:
     return 0
 
 
+def _approve_policy(args: argparse.Namespace) -> int:
+    if not args.confirm:
+        print("refusing policy approval without --confirm")
+        return 2
+    settings = load_settings()
+    PolicyApproval(settings.policy_approval_path).approve()
+    print("autonomous submit policy approved locally")
+    return 0
+
+
 def _report(args: argparse.Namespace) -> int:
     service = AutonomousRunService(load_settings())
     try:
@@ -165,6 +191,31 @@ def _report(args: argparse.Namespace) -> int:
             print(json.dumps({"error": "run not found", "run_id": args.run_id}))
             return 1
         print(json.dumps(report, sort_keys=True))
+    finally:
+        service.close()
+    return 0
+
+
+def _export_report(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        report = service.report(args.run_id)
+        if report is None:
+            print(json.dumps({"error": "run not found", "run_id": args.run_id}))
+            return 1
+        destination = Path(args.output)
+        if destination.exists():
+            print(
+                json.dumps({"error": "output already exists", "path": str(destination)})
+            )
+            return 2
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        destination.chmod(0o600)
+        print(json.dumps({"output": str(destination), "run_id": args.run_id}))
     finally:
         service.close()
     return 0

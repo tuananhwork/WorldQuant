@@ -94,6 +94,7 @@ class PolicySnapshot(StrictModel):
 
     version: str = Field(min_length=1, max_length=128)
     autonomous_submit_enabled: bool = False
+    submit_contract_verified: bool = False
     browser_automation_enabled: bool = False
     limits: RunLimits = Field(default_factory=RunLimits)
     allowed_hosts: list[str] = Field(

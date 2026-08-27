@@ -15,6 +15,7 @@ from brain_research.persistence.runtime import (
     DomainStateRepository,
     EmergencyStop,
     PauseControl,
+    PolicyApproval,
     create_runtime_engine,
     initialize_database,
 )
@@ -27,6 +28,12 @@ class RunStartRequest(BaseModel):
     source_uris: list[str] = Field(default_factory=list, max_length=8)
     loop: bool = False
     max_iterations: int | None = Field(default=None, ge=1, le=10_000)
+
+
+class PolicyApprovalRequest(BaseModel):
+    """Require an explicit acknowledgement before enabling submit in service."""
+
+    confirm: bool = False
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -132,6 +139,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pause = PauseControl(runtime_settings.pause_path)
         pause.clear()
         return {"paused": False}
+
+    @app.post("/control/policy-approval")
+    def approve_policy(request: PolicyApprovalRequest) -> dict[str, bool]:
+        if not request.confirm:
+            raise HTTPException(status_code=400, detail="confirm must be true")
+        approval = PolicyApproval(runtime_settings.policy_approval_path)
+        approval.approve()
+        return {"approved": True}
 
     @app.post("/runs")
     def start_run(request: RunStartRequest) -> dict[str, Any]:

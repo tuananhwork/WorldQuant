@@ -162,6 +162,7 @@ WQB_AUTH_MODE=browser_session
 WQB_CDP_URL=
 WQB_BROWSER_AUTOMATION_ENABLED=false
 WQB_AUTONOMOUS_SUBMIT_ENABLED=false
+WQB_SUBMIT_CONTRACT_VERIFIED=false
 WQB_DAILY_SIMULATION_LIMIT=10
 WQB_DAILY_SUBMISSION_LIMIT=0
 WQB_SIMULATION_MATRIX=<bounded-json-array-of-settings>
@@ -180,6 +181,10 @@ Host runtime uses SQLite and `127.0.0.1:8317`; Docker Compose overrides the
 database URL to PostgreSQL, mounts `LLM_API_KEY_FILE` read-only and routes LLM
 traffic through `host.docker.internal:8317`. The Docker image runs
 `alembic upgrade head` before starting Uvicorn.
+
+`WQB_AUTONOMOUS_SUBMIT_ENABLED=true` chỉ có hiệu lực khi
+`WQB_SUBMIT_CONTRACT_VERIFIED=true`, submission quota dương và operator đã tạo
+local policy approval marker bằng CLI/API. Mặc định cả hai cờ đều tắt.
 
 Credential phải được cấp cho worker bằng environment/secret mount; không đưa
 credential vào prompt của LLM, graph state, log hoặc artifact. `profile` là mode

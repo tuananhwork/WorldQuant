@@ -14,7 +14,7 @@ from brain_research.adapters.browser import InMemorySubmissionStore
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserOperationTimeoutError,
-SubmissionStore,
+    SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
 from brain_research.domain.models import (
@@ -32,9 +32,7 @@ from brain_research.domain.models import (
 from brain_research.graph.state import GraphState, GraphStateModel
 
 
-def _simulation_operation_key(
-    run_id: str, iteration_id: str, candidate_id: str
-) -> str:
+def _simulation_operation_key(run_id: str, iteration_id: str, candidate_id: str) -> str:
     """Build a bounded, candidate-specific idempotency key."""
 
     raw = f"{run_id}:{iteration_id}:simulation:{candidate_id}"
@@ -43,9 +41,7 @@ def _simulation_operation_key(
     return f"simulation:{hashlib.sha256(raw.encode()).hexdigest()}"
 
 
-def _submission_operation_key(
-    run_id: str, iteration_id: str, candidate_id: str
-) -> str:
+def _submission_operation_key(run_id: str, iteration_id: str, candidate_id: str) -> str:
     """Build a bounded idempotency key for the external submit operation."""
 
     raw = f"{run_id}:{iteration_id}:submit:{candidate_id}"
@@ -259,6 +255,15 @@ def _reconcile(state: GraphState) -> GraphState:
 
 def _submit_preflight(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
+    if not current.policy.submit_contract_verified:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="SUBMIT_CONTRACT_UNVERIFIED",
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
     if not current.policy.autonomous_submit_enabled:
         result = _with_event(
             current,

@@ -31,6 +31,25 @@ curl -fsS http://127.0.0.1:8000/readyz
 `127.0.0.1:8317`; Compose mount file này read-only và gọi proxy qua
 `host.docker.internal:8317`. Model runtime mặc định là `gpt-5.6-luna`.
 
+## Cấp quyền phiên Chrome/CDP
+
+Chrome đang chạy bình thường không tự có CDP. Người vận hành phải đóng Chrome
+đang mở, khởi động lại bằng `--remote-debugging-port=9222`, rồi tự xử lý đăng
+nhập, MFA, CAPTCHA hoặc consent nếu xuất hiện:
+
+```bash
+/opt/google/chrome/chrome \
+  --remote-debugging-port=9222 \
+  --user-data-dir=/home/anhcbt/.config/google-chrome \
+  https://platform.worldquantbrain.com
+curl -fsS http://127.0.0.1:9222/json/version
+```
+
+Sau khi kiểm tra account thủ công, đặt `WQB_CDP_URL` và bật
+`WQB_BROWSER_AUTOMATION_ENABLED=true`; giữ autonomous submit tắt trong lần
+simulation đầu. Built-in CDP runner không tự nhập credential và không vượt
+qua security gate.
+
 ## Chạy và dừng
 
 ```bash
@@ -53,7 +72,11 @@ Terminal/needs-review/auth/quota states được append vào
 
 ## Browser contract
 
-Adapter gọi executable `browser-use` trên phiên Chrome local hiện có. Script
+Adapter gọi executable cấu hình bởi `WQB_BROWSER_USE_EXECUTABLE` (mặc định
+`browser-use`) trên phiên Chrome local hiện có. Nếu executable này không có,
+adapter dùng built-in CDP runner trong `brain_research.adapters.cdp_runner`.
+Runner chỉ dùng `WQB_CDP_URL`, không tự login và không xử lý MFA/CAPTCHA/consent.
+Script
 chỉ thao tác host WorldQuant allowlist, kiểm tra editor/button/result sau mỗi
 bước và phát ra marker JSON đã redact. Cookie/session chỉ nằm trong browser
 daemon; không đưa vào graph state, database, artifact hay log.
@@ -75,6 +98,7 @@ dừng ở trạng thái an toàn, không retry tự động.
 - simulation có alpha id, metrics finite và evidence artifact;
 - evaluation policy pass không bị sửa để “lách” candidate;
 - `WQB_BROWSER_AUTOMATION_ENABLED=true`, `WQB_AUTONOMOUS_SUBMIT_ENABLED=true`
-  và submission quota dương;
+  `WQB_SUBMIT_CONTRACT_VERIFIED=true` và submission quota dương;
+- policy approval marker đã được tạo bằng `approve-policy --confirm` hoặc API;
 - emergency stop clear, database migration đã chạy, worker lease độc quyền;
 - theo dõi audit event và reconcile trước khi chạy vòng tiếp theo.

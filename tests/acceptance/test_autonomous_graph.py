@@ -37,6 +37,7 @@ def test_autonomous_graph_runs_all_gates_and_persists_after_submit(
     policy = PolicySnapshot(
         version="acceptance-policy",
         autonomous_submit_enabled=True,
+        submit_contract_verified=True,
         browser_automation_enabled=True,
     )
     graph = build_autonomous_workflow(
