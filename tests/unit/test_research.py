@@ -111,9 +111,7 @@ def test_source_collector_snapshots_bounded_allowlisted_content(monkeypatch, tmp
             return Response()
 
     monkeypatch.setattr(research_module.httpx, "Client", Client)
-    monkeypatch.setattr(
-        research_module, "_host_resolves_private", lambda _host: False
-    )
+    monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
     collector = SourceCollector(
         Settings(
             source_max_bytes=2_000,

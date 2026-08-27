@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
+from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
 from brain_research.config import Settings
@@ -45,6 +46,32 @@ def test_expression_fingerprint_is_stable():
     assert first.fingerprint == second.fingerprint
     assert second.expression == "rank(close)"
     assert first.status == "STATIC_VALID"
+
+
+def test_alpha_agent_mutates_once_with_rejection_lineage():
+    class Generator:
+        def generate(self, _packet):
+            raise AssertionError("mutation must not call the LLM")
+
+    candidate = ExpressionCompiler(default_catalog()).compile(
+        candidate_id="candidate-mutation",
+        expression="rank(close)",
+        lineage=["packet-1"],
+    )
+    agent = AlphaAgent(Generator(), catalog=default_catalog())
+
+    mutations = agent.mutate(
+        candidate,
+        rejection_reasons=["THRESHOLD_FAILED:test.sharpe"],
+    )
+
+    assert [item.expression for item in mutations] == [
+        "rank(rank(close))",
+        "zscore(rank(close))",
+        "abs(rank(close))",
+    ]
+    assert all("mutation-v1" in item.lineage for item in mutations)
+    assert agent.mutate(mutations[0], rejection_reasons=["again"]) == []
 
 
 def test_evaluation_policy_reports_missing_and_failed_metrics():
@@ -90,9 +117,7 @@ def test_evaluation_rejects_inferior_worldquant_result_and_ui_metrics():
         candidate_id="candidate",
         metrics={"sharpe": 2.0, "fitness": 2.0},
         metrics_source="ui",
-        policy=EvaluationPolicy(
-            version="eval-v1", require_authoritative_metrics=True
-        ),
+        policy=EvaluationPolicy(version="eval-v1", require_authoritative_metrics=True),
     )
     assert non_authoritative.rejection_reasons == ["NON_AUTHORITATIVE_METRICS"]
 
@@ -233,8 +258,7 @@ def test_llm_client_retries_transient_provider_failure(monkeypatch):
                         {
                             "message": {
                                 "content": (
-                                    '{"hypothesis":"h",'
-                                    '"expressions":["rank(close)"]}'
+                                    '{"hypothesis":"h","expressions":["rank(close)"]}'
                                 )
                             }
                         }
