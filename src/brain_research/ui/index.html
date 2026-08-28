@@ -72,6 +72,22 @@
       background: #3b82f6;
     }
 
+    /* DAG Node Hover & Glow Styles (Smooth without jitter) */
+    .dag-node {
+      cursor: pointer;
+    }
+    .dag-node rect {
+      transition: stroke 0.18s ease, fill 0.18s ease, filter 0.18s ease;
+    }
+    .dag-node:hover rect {
+      stroke: #60a5fa !important;
+      fill: #181c28 !important;
+      filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.5));
+    }
+    .dag-node:hover text {
+      fill: #ffffff !important;
+    }
+
     /* Glowing & Pulsing Animations */
     @keyframes pulseGlow {
       0%, 100% {
@@ -1111,7 +1127,7 @@
         const pos = nodeCoords[node.id] || { x: 100, y: 350 };
         const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         g.setAttribute('transform', `translate(${pos.x}, ${pos.y})`);
-        g.setAttribute('class', 'cursor-pointer transition-transform hover:scale-105');
+        g.setAttribute('class', 'dag-node');
         g.setAttribute('onclick', `selectNode('${node.id}')`);
         g.setAttribute('id', `node-group-${node.id}`);
 
