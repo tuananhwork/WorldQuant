@@ -53,12 +53,13 @@ class PromotionDecision(StrictModel):
 class AlphaPromotionPolicy(StrictModel):
     """Deterministic multi-stage promotion gate policy."""
 
-    min_sharpe: float = 1.25
-    min_fitness: float = 1.0
+    min_sharpe: float = 1.0
+    min_fitness: float = 0.5
     max_turnover: float = 0.70
     require_robustness: bool = True
     require_portfolio_novelty: bool = True
     min_robustness_confidence: float = 0.70
+    min_deflated_sharpe_ratio: float = 0.85
 
     def evaluate_promotion(
         self,
@@ -94,12 +95,12 @@ class AlphaPromotionPolicy(StrictModel):
 
         # Check basic metrics
         sharpe = evaluation.scorecard.get("sharpe", 0.0)
-        fitness = evaluation.scorecard.get("fitness", 0.0)
+        fitness = evaluation.scorecard.get("fitness")
         turnover = evaluation.scorecard.get("turnover", 0.0)
 
         if sharpe < self.min_sharpe:
             reasons.append(f"SHARPE_BELOW_MIN:{sharpe:.2f}<{self.min_sharpe:.2f}")
-        if fitness < self.min_fitness:
+        if fitness is not None and fitness < self.min_fitness:
             reasons.append(f"FITNESS_BELOW_MIN:{fitness:.2f}<{self.min_fitness:.2f}")
         if turnover > self.max_turnover and turnover > 0.0:
             reasons.append(
@@ -131,9 +132,19 @@ class AlphaPromotionPolicy(StrictModel):
                     f"ROBUSTNESS_CONFIDENCE_LOW:{robustness.confidence:.2f}<"
                     f"{self.min_robustness_confidence:.2f}"
                 )
+            elif robustness.deflated_sharpe_ratio < self.min_deflated_sharpe_ratio:
+                reasons.append(
+                    f"DSR_BELOW_MIN:{robustness.deflated_sharpe_ratio:.2f}<"
+                    f"{self.min_deflated_sharpe_ratio:.2f}"
+                )
+            elif robustness.parameter_cliff_detected:
+                reasons.append("PARAMETER_CLIFF_OVERFIT_DETECTED")
 
             if any(
-                r.startswith("ROBUSTNESS_") or r == "MISSING_ROBUSTNESS_REPORT"
+                r.startswith("ROBUSTNESS_")
+                or r.startswith("DSR_")
+                or r.startswith("PARAMETER_CLIFF_")
+                or r == "MISSING_ROBUSTNESS_REPORT"
                 for r in reasons
             ):
                 return PromotionDecision(
@@ -156,8 +167,7 @@ class AlphaPromotionPolicy(StrictModel):
                 reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
 
             if any(
-                r.startswith("FAILED_PORTFOLIO")
-                or r == "MISSING_PORTFOLIO_ASSESSMENT"
+                r.startswith("FAILED_PORTFOLIO") or r == "MISSING_PORTFOLIO_ASSESSMENT"
                 for r in reasons
             ):
                 return PromotionDecision(
@@ -177,13 +187,13 @@ class AlphaPromotionPolicy(StrictModel):
         passed_gates.append("ALL_PROMOTION_GATES_PASSED")
 
         rob_status = robustness.status.value if robustness else "N/A"
-        port_score = (
-            f"{portfolio.structural_novelty_score:.2f}" if portfolio else "N/A"
-        )
+        port_score = f"{portfolio.structural_novelty_score:.2f}" if portfolio else "N/A"
+        dsr_score = f"{robustness.deflated_sharpe_ratio:.2f}" if robustness else "N/A"
+        fit_str = f"{fitness:.2f}" if fitness is not None else "N/A"
         summary = (
             f"Alpha candidate '{candidate.expression}' successfully PROMOTED. "
-            f"Sharpe={sharpe:.2f}, Fitness={fitness:.2f}, Turnover={turnover:.2f}. "
-            f"Robustness={rob_status}. Structural Novelty={port_score}."
+            f"Sharpe={sharpe:.2f}, Fitness={fit_str}, Turnover={turnover:.2f}. "
+            f"Robustness={rob_status} (DSR={dsr_score}). Novelty={port_score}."
         )
 
         return PromotionDecision(

@@ -227,11 +227,12 @@ class LangfuseTracer:
             return
 
         if require_active_trace:
+            has_active = False
             try:
-                if client.get_current_trace_id() is None:
-                    yield None
-                    return
+                has_active = client.get_current_trace_id() is not None
             except Exception:
+                has_active = False
+            if not has_active:
                 yield None
                 return
 

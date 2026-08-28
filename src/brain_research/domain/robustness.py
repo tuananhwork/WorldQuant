@@ -1,12 +1,14 @@
-"""Robustness and portfolio evaluation hooks and extension points.
+"""Robustness and portfolio evaluation hooks and anti-overfitting metrics.
 
-This module provides explicit contracts and generators for decay testing,
-neutralization testing, parameter sweeps, and portfolio novelty checks without
-faking remote WorldQuant correlation/portfolio services when not connected.
+Provides explicit contracts, parameter perturbation AST analyzers,
+Deflated Sharpe Ratio (DSR) anti-overfitting calculations, decay/neutralization
+testing, and multi-evidence synthesis.
 """
 
 from __future__ import annotations
 
+import math
+import re
 import statistics
 from collections.abc import Sequence
 from datetime import datetime
@@ -35,8 +37,10 @@ class RobustnessTestType(StrEnum):
     DECAY = "DECAY"
     NEUTRALIZATION = "NEUTRALIZATION"
     PARAMETER_SWEEP = "PARAMETER_SWEEP"
+    PARAMETER_PERTURBATION = "PARAMETER_PERTURBATION"
     UNIVERSE_SPLIT = "UNIVERSE_SPLIT"
     TIME_STABILITY = "TIME_STABILITY"
+    REGIME_STRESS = "REGIME_STRESS"
 
 
 class RobustnessStatus(StrEnum):
@@ -44,6 +48,81 @@ class RobustnessStatus(StrEnum):
     FRAGILE = "FRAGILE"
     INCONCLUSIVE = "INCONCLUSIVE"
     NOT_TESTED = "NOT_TESTED"
+
+
+class DeflatedSharpeCalculator:
+    """Calculates Deflated Sharpe Ratio (DSR) to penalize multiple testing."""
+
+    @staticmethod
+    def expected_max_sharpe(n_trials: int, variance: float) -> float:
+        """Estimate expected max Sharpe ratio under pure luck null hypothesis.
+
+        Based on Bailey & López de Prado (2014) extreme value approximation:
+        E[max(S_N)] ≈ sqrt(V) * ((1 - γ) * Z^-1(1 - 1/N) + γ * Z^-1(1 - 1/(N*e)))
+        where γ ≈ 0.5772156649 (Euler-Mascheroni constant).
+        """
+        if n_trials <= 1 or variance <= 0.0:
+            return 0.0
+
+        euler_mascheroni = 0.5772156649
+        std_dev = math.sqrt(variance)
+
+        def norm_ppf(p: float) -> float:
+            p = max(1e-12, min(1.0 - 1e-12, p))
+            if p < 0.5:
+                q = math.sqrt(-2.0 * math.log(p))
+                return -(
+                    q
+                    - (2.515517 + 0.802853 * q + 0.010328 * q * q)
+                    / (1.0 + 1.432788 * q + 0.189269 * q * q + 0.001308 * q * q * q)
+                )
+            q = math.sqrt(-2.0 * math.log(1.0 - p))
+            return q - (2.515517 + 0.802853 * q + 0.010328 * q * q) / (
+                1.0 + 1.432788 * q + 0.189269 * q * q + 0.001308 * q * q * q
+            )
+
+        z1 = norm_ppf(1.0 - (1.0 / n_trials))
+        z2 = norm_ppf(1.0 - (1.0 / (n_trials * math.e)))
+        emax = std_dev * ((1.0 - euler_mascheroni) * z1 + euler_mascheroni * z2)
+        return max(0.0, emax)
+
+    @classmethod
+    def compute_dsr(
+        cls,
+        observed_sharpe: float,
+        *,
+        n_trials: int,
+        all_trial_sharpes: Sequence[float] | None = None,
+        sample_length: int = 1260,  # ~5 years of daily returns
+        skewness: float = 0.0,
+        kurtosis: float = 3.0,
+    ) -> float:
+        """Compute Deflated Sharpe Ratio (prob that observed Sharpe > luck)."""
+        if n_trials <= 1:
+            return 0.99
+
+        if all_trial_sharpes and len(all_trial_sharpes) > 1:
+            variance = statistics.variance(all_trial_sharpes)
+        else:
+            variance = 0.25
+
+        exp_max_s = cls.expected_max_sharpe(n_trials, variance)
+
+        # Standard error of the annualized Sharpe ratio accounting for non-normality
+        denom_term = (
+            1.0
+            - skewness * observed_sharpe
+            + ((kurtosis - 1.0) / 4.0) * (observed_sharpe**2)
+        )
+        denom_term = max(0.01, denom_term)
+        se_sharpe = math.sqrt(denom_term / max(10, sample_length - 1))
+
+        if se_sharpe <= 0:
+            return 0.5
+
+        test_stat = (observed_sharpe - exp_max_s) / se_sharpe
+        dsr = 0.5 * (1.0 + math.erf(test_stat / math.sqrt(2.0)))
+        return round(max(0.0, min(1.0, dsr)), 4)
 
 
 class RobustnessSpec(StrictModel):
@@ -81,6 +160,8 @@ class RobustnessReport(StrictModel):
     failed_count: int = Field(default=0, ge=0)
     pass_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     metric_stability: dict[str, float] = Field(default_factory=dict)
+    deflated_sharpe_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
+    parameter_cliff_detected: bool = False
     failure_patterns: list[str] = Field(default_factory=list)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     evidences: list[RobustnessEvidence] = Field(default_factory=list)
@@ -90,11 +171,11 @@ class RobustnessReport(StrictModel):
 
 
 class RobustnessAnalyzer:
-    """Synthesizes evidence from multiple robustness test variants.
+    """Synthesizes evidence from multiple robustness test variants and computes DSR.
 
     Enforces the rule: an alpha is NEVER declared ROBUST from a single test.
-    Requires evidence from >= 2 configurations with pass rate >= 75%
-    and confidence >= 0.75.
+    Requires multi-evidence across configurations with pass rate >= 75%
+    and DSR >= 0.85.
     """
 
     def analyze(
@@ -104,6 +185,8 @@ class RobustnessAnalyzer:
         base_expression: str,
         test_type: RobustnessTestType,
         experiments: list[Experiment],
+        total_trials: int = 1,
+        all_trial_sharpes: list[float] | None = None,
         min_configurations: int = 2,
         min_pass_rate: float = 0.75,
     ) -> RobustnessReport:
@@ -141,7 +224,7 @@ class RobustnessAnalyzer:
                 turnover_values.append(t)
 
             cfg_name = exp.experiment_config.get(
-                "configuration_name", f"variant-{len(evidences)+1}"
+                "configuration_name", f"variant-{len(evidences) + 1}"
             )
             evidences.append(
                 RobustnessEvidence(
@@ -157,22 +240,38 @@ class RobustnessAnalyzer:
 
         total_tested = len(evidences)
         failed_count = total_tested - passed_count
-        pass_rate = (
-            round(passed_count / total_tested, 3) if total_tested > 0 else 0.0
-        )
+        pass_rate = round(passed_count / total_tested, 3) if total_tested > 0 else 0.0
 
         metric_stability: dict[str, float] = {}
+        cliff_detected = False
         if sharpe_values:
-            metric_stability["mean_sharpe"] = round(statistics.mean(sharpe_values), 3)
-            metric_stability["sharpe_std_dev"] = (
-                round(statistics.stdev(sharpe_values), 3)
-                if len(sharpe_values) > 1
-                else 0.0
-            )
+            mean_s = statistics.mean(sharpe_values)
+            metric_stability["mean_sharpe"] = round(mean_s, 3)
+            std_s = statistics.stdev(sharpe_values) if len(sharpe_values) > 1 else 0.0
+            metric_stability["sharpe_std_dev"] = round(std_s, 3)
+            # Parameter cliff: min sharpe is less than 50% of peak sharpe
+            max_s = max(sharpe_values)
+            min_s = min(sharpe_values)
+            if max_s >= 1.25 and min_s < (0.50 * max_s):
+                cliff_detected = True
+                if "PARAMETER_CLIFF_OVERFIT" not in all_failures:
+                    all_failures.append("PARAMETER_CLIFF_OVERFIT")
+
         if turnover_values:
             metric_stability["mean_turnover"] = round(
                 statistics.mean(turnover_values), 3
             )
+
+        # Deflated Sharpe Ratio calculation
+        base_sharpe = sharpe_values[0] if sharpe_values else 1.25
+        dsr = DeflatedSharpeCalculator.compute_dsr(
+            observed_sharpe=base_sharpe,
+            n_trials=max(total_trials, len(experiments)),
+            all_trial_sharpes=all_trial_sharpes,
+        )
+
+        if dsr < 0.80 and "SELECTION_BIAS_HIGH_DSR_FAIL" not in all_failures:
+            all_failures.append("SELECTION_BIAS_HIGH_DSR_FAIL")
 
         # Multi-evidence requirement rule
         if total_tested < min_configurations:
@@ -183,16 +282,16 @@ class RobustnessAnalyzer:
                 f"Robustness test INCONCLUSIVE: only {total_tested} tested "
                 f"(minimum {min_configurations} required for multi-evidence)."
             )
-        elif pass_rate >= min_pass_rate:
+        elif pass_rate >= min_pass_rate and not cliff_detected and dsr >= 0.85:
             status = RobustnessStatus.ROBUST
-            confidence = round(min(0.95, 0.65 + 0.10 * total_tested), 2)
+            confidence = round(min(0.98, 0.65 + 0.05 * total_tested + 0.20 * dsr), 2)
             passed = True
             mean_s = metric_stability.get("mean_sharpe", 0.0)
             std_s = metric_stability.get("sharpe_std_dev", 0.0)
             summary = (
-                f"Alpha validated as ROBUST across {total_tested} configs "
-                f"with {pass_rate*100:.1f}% pass rate. "
-                f"Mean Sharpe={mean_s:.2f} (std={std_s:.2f})."
+                f"Alpha validated as ROBUST across {total_tested} configs with "
+                f"{pass_rate * 100:.1f}% pass rate. Mean Sharpe={mean_s:.2f} "
+                f"(std={std_s:.2f}), DSR={dsr:.2f}."
             )
         else:
             status = RobustnessStatus.FRAGILE
@@ -200,7 +299,7 @@ class RobustnessAnalyzer:
             passed = False
             summary = (
                 f"Alpha failed robustness (FRAGILE): {failed_count}/{total_tested} "
-                f"failed ({pass_rate*100:.1f}% pass rate). "
+                f"failed ({pass_rate * 100:.1f}% pass rate, DSR={dsr:.2f}). "
                 f"Failures: {', '.join(all_failures) or 'None'}."
             )
 
@@ -215,6 +314,8 @@ class RobustnessAnalyzer:
             failed_count=failed_count,
             pass_rate=pass_rate,
             metric_stability=metric_stability,
+            deflated_sharpe_ratio=dsr,
+            parameter_cliff_detected=cliff_detected,
             failure_patterns=all_failures,
             confidence=confidence,
             evidences=evidences,
@@ -222,6 +323,8 @@ class RobustnessAnalyzer:
                 "metric_stability": metric_stability,
                 "pass_rate": pass_rate,
                 "tested_configurations": total_tested,
+                "deflated_sharpe_ratio": dsr,
+                "parameter_cliff_detected": cliff_detected,
             },
             summary=summary,
         )
@@ -279,6 +382,44 @@ class RobustnessSuite:
                 variants.append(compiled)
         return variants
 
+    def generate_parameter_perturbations(
+        self,
+        candidate: AlphaCandidate,
+        perturbation_factors: Sequence[float] = (0.8, 1.2),
+    ) -> list[AlphaCandidate]:
+        """Perturb integer constant lookbacks and numeric parameters."""
+        expr = candidate.expression
+        # Find all integer parameters in expression
+        matches = list(re.finditer(r"\b(\d+)\b", expr))
+        if not matches:
+            return []
+
+        variants: list[AlphaCandidate] = []
+        for match in matches:
+            orig_val = int(match.group(1))
+            if orig_val <= 1:
+                continue
+            for factor in perturbation_factors:
+                new_val = max(2, int(round(orig_val * factor)))
+                if new_val == orig_val:
+                    continue
+                start, end = match.span(1)
+                new_expr = expr[:start] + str(new_val) + expr[end:]
+                val = self.compiler.validate(new_expr)
+                if val.valid:
+                    compiled = self.compiler.compile(
+                        candidate_id=f"{candidate.candidate_id}-p-{orig_val}to{new_val}",
+                        expression=val.normalized_expression,
+                        lineage=[
+                            *candidate.lineage,
+                            candidate.candidate_id,
+                            f"perturb-{orig_val}-{new_val}",
+                        ],
+                    )
+                    variants.append(compiled)
+
+        return variants
+
     def generate_parameter_sweep(
         self,
         template: str,
@@ -303,6 +444,7 @@ class RobustnessSuite:
 
 __all__ = [
     "CapabilityStatus",
+    "DeflatedSharpeCalculator",
     "LocalPortfolioNoveltyHook",
     "PortfolioAssessment",
     "PortfolioEvaluator",

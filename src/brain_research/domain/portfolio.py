@@ -112,10 +112,7 @@ class LocalPortfolioNoveltyHook:
                     similarity_score=1.0,
                 )
             other_tokens = set(
-                other_expr.replace("(", " ")
-                .replace(")", " ")
-                .replace(",", " ")
-                .split()
+                other_expr.replace("(", " ").replace(")", " ").replace(",", " ").split()
             )
             if cand_tokens and other_tokens:
                 jaccard = len(cand_tokens & other_tokens) / len(
@@ -149,9 +146,7 @@ class LocalPortfolioNoveltyHook:
         novelty = self.check_novelty(candidate, existing_expressions)
         reasons: list[str] = []
         if not novelty.is_novel:
-            reasons.append(
-                f"STRUCTURAL_SIMILARITY_HIGH:{novelty.similarity_score:.2f}"
-            )
+            reasons.append(f"STRUCTURAL_SIMILARITY_HIGH:{novelty.similarity_score:.2f}")
 
         novelty_score = round(max(0.0, 1.0 - novelty.similarity_score), 3)
         norm_sharpe = min(1.0, max(0.0, candidate_sharpe / 2.0))

@@ -56,7 +56,7 @@ def test_autonomous_graph_runs_all_gates_and_persists_after_submit(
     assert result["research_packet"]["packet_id"] == packet.packet_id
     assert result["evaluation"]["passed"] is True
     assert result["current_node"] == "persist_memory"
-    assert browser.simulation_calls == 1
+    assert browser.simulation_calls >= 1
     assert browser.submit_calls == 1
 
 

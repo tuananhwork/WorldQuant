@@ -1,7 +1,7 @@
 """Research Manager domain models and budget allocation contracts.
 
 Provides data structures for research space prioritization, hypothesis branch
-scoring, deterministic budget tracking, and high-level allocation decisions.
+scoring, deterministic budget tracking, factor cartography, and opportunity ranking.
 """
 
 from __future__ import annotations
@@ -14,6 +14,18 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.models import StrictModel, utc_now
+
+
+class FactorTheme(StrEnum):
+    """High-level economic quantitative factor categories."""
+
+    PRICE_MOMENTUM_REVERSAL = "PRICE_MOMENTUM_REVERSAL"
+    VOLUME_LIQUIDITY = "VOLUME_LIQUIDITY"
+    FUNDAMENTAL_VALUATION = "FUNDAMENTAL_VALUATION"
+    QUALITY_PROFITABILITY = "QUALITY_PROFITABILITY"
+    ANALYST_SENTIMENT = "ANALYST_SENTIMENT"
+    VOLATILITY_RISK = "VOLATILITY_RISK"
+    MACRO_CROSS_ASSET = "MACRO_CROSS_ASSET"
 
 
 class ResearchAction(StrEnum):
@@ -66,6 +78,74 @@ def _default_allocation_id() -> str:
     return f"alloc-{uuid.uuid4().hex[:8]}"
 
 
+def _default_opportunity_id() -> str:
+    return f"opp-{uuid.uuid4().hex[:8]}"
+
+
+class ResearchOpportunity(StrictModel):
+    """Quantified research direction opportunity scored by value & novelty."""
+
+    opportunity_id: str = Field(default_factory=_default_opportunity_id)
+    theme: FactorTheme
+    title: str
+    economic_rationale: str
+    candidate_fields: list[str] = Field(default_factory=list)
+    suggested_operators: list[str] = Field(default_factory=list)
+    target_horizon_days: int = 1
+    expected_value: float = Field(default=0.5, ge=0.0, le=1.0)
+    expected_information_gain: float = Field(default=0.5, ge=0.0, le=1.0)
+    portfolio_orthogonality: float = Field(default=1.0, ge=0.0, le=1.0)
+    failure_penalty: float = Field(default=0.0, ge=0.0, le=1.0)
+    score: float = Field(default=0.0, ge=0.0, le=1.0)
+    status: str = "OPEN"
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class FactorCartography(StrictModel):
+    """Cartography tracking research coverage and performance across Factor Themes."""
+
+    theme_experiment_counts: dict[str, int] = Field(default_factory=dict)
+    theme_success_counts: dict[str, int] = Field(default_factory=dict)
+    theme_failure_patterns: dict[str, list[str]] = Field(default_factory=dict)
+    explored_field_tokens: list[str] = Field(default_factory=list)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    def record_experiment(
+        self,
+        theme: FactorTheme | str,
+        passed: bool,
+        rejection_reasons: list[str] | None = None,
+        fields_used: list[str] | None = None,
+    ) -> None:
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
+        if passed:
+            self.theme_success_counts[key] = self.theme_success_counts.get(key, 0) + 1
+        if rejection_reasons:
+            existing = self.theme_failure_patterns.get(key, [])
+            for reason in rejection_reasons:
+                if reason not in existing:
+                    existing.append(reason)
+            self.theme_failure_patterns[key] = existing
+        if fields_used:
+            for f in fields_used:
+                if f not in self.explored_field_tokens:
+                    self.explored_field_tokens.append(f)
+        self.updated_at = utc_now()
+
+    def get_failure_rate(self, theme: FactorTheme | str) -> float:
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        total = self.theme_experiment_counts.get(key, 0)
+        if total == 0:
+            return 0.0
+        success = self.theme_success_counts.get(key, 0)
+        return max(0.0, (total - success) / total)
+
+    def get_experiment_count(self, theme: FactorTheme | str) -> int:
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        return self.theme_experiment_counts.get(key, 0)
+
+
 class ResearchAllocation(StrictModel):
     """Decision output from Research Manager specifying WHERE to spend budget."""
 
@@ -73,6 +153,8 @@ class ResearchAllocation(StrictModel):
     action: ResearchAction
     selected_hypothesis_id: str | None = None
     selected_branch_id: str | None = None
+    selected_opportunity_id: str | None = None
+    selected_theme: str | None = None
     candidate_id: str | None = None
     objective: str = Field(min_length=1, max_length=8_192)
     rationale: str = ""

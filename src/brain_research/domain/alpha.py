@@ -235,7 +235,16 @@ def default_catalog() -> BrainCatalog:
                 "low",
                 "volume",
                 "returns",
+                "vwap",
                 "subindustry",
+                "pe",
+                "pb",
+                "ebitda",
+                "roe",
+                "roic",
+                "gross_margin",
+                "adv20",
+                "turnover",
             )
         ],
         operators=[

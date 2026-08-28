@@ -10,6 +10,11 @@ from typing import Any
 
 from pydantic import Field
 
+from brain_research.domain.manager import (
+    FactorCartography,
+    FactorTheme,
+    ResearchOpportunity,
+)
 from brain_research.domain.models import (
     Experiment,
     ResearchFinding,
@@ -45,6 +50,8 @@ class ResearchMemory(StrictModel):
     experiments: list[Experiment] = Field(default_factory=list)
     rejected_patterns: list[str] = Field(default_factory=list)
     promising_alphas: list[str] = Field(default_factory=list)
+    cartography: FactorCartography = Field(default_factory=FactorCartography)
+    opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
 
     def add_finding(self, finding: ResearchFinding | dict[str, object]) -> None:
@@ -87,8 +94,31 @@ class ResearchMemory(StrictModel):
             self.hypotheses.append(obj)
         self.updated_at = utc_now()
 
+    def add_opportunity(
+        self, opportunity: ResearchOpportunity | dict[str, object]
+    ) -> None:
+        """Record or update a research opportunity."""
+        obj = (
+            opportunity
+            if isinstance(opportunity, ResearchOpportunity)
+            else ResearchOpportunity.model_validate(opportunity)
+        )
+        existing_idx = next(
+            (
+                i
+                for i, o in enumerate(self.opportunities)
+                if o.opportunity_id == obj.opportunity_id
+            ),
+            None,
+        )
+        if existing_idx is not None:
+            self.opportunities[existing_idx] = obj
+        else:
+            self.opportunities.append(obj)
+        self.updated_at = utc_now()
+
     def add_experiment(self, experiment: Experiment | dict[str, object]) -> None:
-        """Record an experiment and extract automatic patterns."""
+        """Record an experiment, extract patterns, and update cartography."""
         obj = (
             experiment
             if isinstance(experiment, Experiment)
@@ -104,7 +134,67 @@ class ResearchMemory(StrictModel):
         for reason in obj.rejection_reasons:
             if reason not in self.rejected_patterns:
                 self.rejected_patterns.append(reason)
+
+        # Update cartography
+        theme_key = self._infer_theme_for_experiment(obj)
+        self.cartography.record_experiment(
+            theme=theme_key,
+            passed=passed,
+            rejection_reasons=obj.rejection_reasons,
+            fields_used=self._extract_fields(obj.expression),
+        )
+
         self.updated_at = utc_now()
+
+    def _infer_theme_for_experiment(self, exp: Experiment) -> FactorTheme:
+        expr = exp.expression.lower()
+        if any(
+            w in expr for w in ["pe", "pb", "book_value", "ebitda", "fcf", "earnings"]
+        ):
+            return FactorTheme.FUNDAMENTAL_VALUATION
+        if any(w in expr for w in ["roe", "roic", "margin", "growth", "net_income"]):
+            return FactorTheme.QUALITY_PROFITABILITY
+        if any(
+            w in expr for w in ["target_price", "est_", "recommendation", "revision"]
+        ):
+            return FactorTheme.ANALYST_SENTIMENT
+        if any(w in expr for w in ["volume", "adv20", "turnover", "vwap"]):
+            return FactorTheme.VOLUME_LIQUIDITY
+        if any(w in expr for w in ["volatility", "stddev", "iv_", "atr", "beta"]):
+            return FactorTheme.VOLATILITY_RISK
+        if any(w in expr for w in ["yield", "oil", "gdp", "cpi", "fed"]):
+            return FactorTheme.MACRO_CROSS_ASSET
+        return FactorTheme.PRICE_MOMENTUM_REVERSAL
+
+    def _extract_fields(self, expression: str) -> list[str]:
+        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expression)
+        common_ops = {
+            "rank",
+            "zscore",
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_delta",
+            "ts_rank",
+            "ts_std_dev",
+            "ts_delay",
+            "group_rank",
+            "group_neutralize",
+            "group_zscore",
+            "multiply",
+            "divide",
+            "add",
+            "subtract",
+            "abs",
+            "signed_power",
+            "max",
+            "min",
+            "if_else",
+            "subindustry",
+            "sector",
+            "industry",
+            "market",
+        }
+        return [t for t in tokens if t not in common_ops]
 
     def record_rejected_pattern(self, pattern: str) -> None:
         if pattern not in self.rejected_patterns:
@@ -250,12 +340,8 @@ class ResearchMemory(StrictModel):
     def get_hypothesis_summary(self, hypothesis_id: str) -> dict[str, Any]:
         """Aggregate performance and history metrics for a specific hypothesis."""
         exps = [e for e in self.experiments if e.hypothesis_id == hypothesis_id]
-        passed_count = sum(
-            1 for e in exps if (e.evaluation and e.evaluation.passed)
-        )
-        sharpes = [
-            e.metrics.get("sharpe", 0.0) for e in exps if "sharpe" in e.metrics
-        ]
+        passed_count = sum(1 for e in exps if (e.evaluation and e.evaluation.passed))
+        sharpes = [e.metrics.get("sharpe", 0.0) for e in exps if "sharpe" in e.metrics]
         best_sharpe = max(sharpes) if sharpes else 0.0
         avg_sharpe = sum(sharpes) / len(sharpes) if sharpes else 0.0
 
@@ -319,9 +405,7 @@ class ResearchMemory(StrictModel):
             if count >= min_occurrences
         ]
 
-    def get_unexplored_directions(
-        self, catalog_fields: Sequence[str]
-    ) -> list[str]:
+    def get_unexplored_directions(self, catalog_fields: Sequence[str]) -> list[str]:
         """Detect allowlisted data fields not yet explored in experiments."""
         tested_exprs = " ".join(e.expression for e in self.experiments)
         return [f for f in catalog_fields if f not in tested_exprs]
@@ -331,10 +415,7 @@ class ResearchMemory(StrictModel):
     ) -> list[tuple[str, float]]:
         """Find historical expressions with high token/structural similarity."""
         cand_tokens = set(
-            expression.replace("(", " ")
-            .replace(")", " ")
-            .replace(",", " ")
-            .split()
+            expression.replace("(", " ").replace(")", " ").replace(",", " ").split()
         )
         if not cand_tokens:
             return []
@@ -361,16 +442,20 @@ class ResearchMemory(StrictModel):
         """Retrieve research findings that have high empirical backing."""
         return [f for f in self.findings if f.confidence >= min_confidence]
 
-    def get_exhausted_hypotheses(
-        self, max_experiments: int = 4
-    ) -> list[str]:
+    def get_exhausted_hypotheses(self, max_experiments: int = 4) -> list[str]:
         """Identify hypotheses that have exhausted budget without passing."""
         exhausted: list[str] = []
         for h in self.hypotheses:
             h_exps = [e for e in self.experiments if e.hypothesis_id == h.hypothesis_id]
-            has_passed = any(
-                e.evaluation.passed for e in h_exps if e.evaluation
-            )
+            has_passed = any(e.evaluation.passed for e in h_exps if e.evaluation)
             if len(h_exps) >= max_experiments and not has_passed:
                 exhausted.append(h.hypothesis_id)
         return exhausted
+
+    def get_unexplored_themes(self) -> list[FactorTheme]:
+        """Return FactorThemes that have zero recorded experiments."""
+        return [
+            theme
+            for theme in FactorTheme
+            if self.cartography.get_experiment_count(theme) == 0
+        ]

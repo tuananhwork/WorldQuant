@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     Experiment,
@@ -73,6 +74,33 @@ class ResearchPlanner:
             rationale=rationale,
             tags=tags or [],
             parent_hypothesis_id=parent_hypothesis_id,
+            created_at=utc_now(),
+            updated_at=utc_now(),
+        )
+        self.memory.add_hypothesis(hyp)
+        return hyp
+
+    def formulate_hypothesis_from_opportunity(
+        self,
+        *,
+        goal: ResearchGoal,
+        opportunity: ResearchOpportunity,
+    ) -> ResearchHypothesis:
+        """Formulate a structured ResearchHypothesis directly from an Opportunity."""
+        fields_str = ", ".join(opportunity.candidate_fields[:4])
+        statement = (
+            f"{opportunity.title}: {opportunity.economic_rationale} "
+            f"(Utilizing key factors: {fields_str})"
+        )
+        hyp_id = f"hyp-{opportunity.theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+        hyp = ResearchHypothesis(
+            hypothesis_id=hyp_id,
+            goal_id=goal.goal_id,
+            title=opportunity.title[:60],
+            statement=statement,
+            status=HypothesisStatus.ACTIVE,
+            rationale=opportunity.economic_rationale,
+            tags=[opportunity.theme.value, "autonomous_opportunity"],
             created_at=utc_now(),
             updated_at=utc_now(),
         )

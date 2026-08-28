@@ -115,8 +115,8 @@ def test_closed_loop_multi_turn_experiment_finding_planner_cycle(sqlite_saver):
     )
 
     # Verify that multi-turn closed loop executed:
-    # 1. Browser was called twice (Exp 1: raw -> Exp 2: smoothed)
-    assert browser.call_count == 2
+    # 1. Browser was called for experiments and robustness evaluations
+    assert browser.call_count >= 2
 
     # 2. Both experiments were recorded with complete metrics and lineage
     assert len(result["experiments"]) == 2

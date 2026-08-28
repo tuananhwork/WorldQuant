@@ -24,10 +24,14 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError
-from brain_research.application.manager import ResearchManager
+from brain_research.application.manager import (
+    ResearchManager,
+    ResearchOpportunityEngine,
+)
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
+from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import (
@@ -59,6 +63,9 @@ from brain_research.domain.models import (
     SimulationRequest,
     SubmissionRequest,
     SubmissionStatus,
+)
+from brain_research.domain.robustness import (
+    RobustnessTestType,
 )
 from brain_research.graph.state import GraphState, GraphStateModel
 from brain_research.graph.workflow import (
@@ -241,6 +248,39 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             (h for h in current.hypotheses if h.status == HypothesisStatus.PROPOSED),
             None,
         )
+        alloc = current.research_allocation
+        if alloc and (
+            alloc.metadata.get("opportunity_id")
+            or alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+        ):
+            memory = (
+                ResearchMemory.model_validate(current.research_memory)
+                if current.research_memory
+                else ResearchMemory()
+            )
+            cartography = memory.cartography
+            opp_engine = ResearchOpportunityEngine()
+            opps = opp_engine.discover_and_rank(
+                cartography=cartography,
+                memory=memory,
+                portfolio=current.portfolio_assessment,
+            )
+            opp_id = alloc.metadata.get("opportunity_id")
+            matched_opp = next(
+                (o for o in opps if o.opportunity_id == opp_id),
+                opps[0] if opps else None,
+            )
+            if matched_opp:
+                r_planner = ResearchPlanner(memory=memory)
+                next_hyp = r_planner.formulate_hypothesis_from_opportunity(
+                    goal=goal,
+                    opportunity=matched_opp,
+                )
+            else:
+                next_hyp = None
+        else:
+            next_hyp = None
+
         if next_hyp is None:
             claim_text = (
                 current.research_packet.claims[1].text
@@ -1143,6 +1183,142 @@ def _improve_or_queue(
     return _research_decision(merged, alpha_agent=alpha_agent, planner=planner)
 
 
+def _robustness_agent(
+    browser: BrowserAdapter,
+    robustness_service: RobustnessService | None = None,
+    catalog: BrainCatalog | None = None,
+) -> Callable[[GraphState], GraphState]:
+    service = robustness_service or RobustnessService(catalog or default_catalog())
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        variants = service.generate_full_suite(current.candidate)
+        if not variants:
+            variants = service.generate_decay_suite(
+                current.candidate
+            ) + service.generate_neutralization_suite(current.candidate)
+
+        experiments: list[CandidateExperiment] = []
+        trial_sharpes: list[float] = []
+        for exp_model in current.experiments:
+            if exp_model.metrics and "sharpe" in exp_model.metrics:
+                trial_sharpes.append(float(exp_model.metrics["sharpe"]))
+        if current.research_memory:
+            mem = ResearchMemory.model_validate(current.research_memory)
+            for m_exp in mem.experiments:
+                if m_exp.metrics and "sharpe" in m_exp.metrics:
+                    trial_sharpes.append(float(m_exp.metrics["sharpe"]))
+
+        for variant in variants[:4]:
+            req = SimulationRequest(
+                operation_key=_simulation_operation_key(
+                    current.run_id, current.iteration_id, variant.candidate_id
+                ),
+                candidate_id=variant.candidate_id,
+                expression=variant.expression,
+                settings=current.simulation_settings,
+            )
+            sim_res = browser.simulate(req)
+            eval_dec = evaluate_simulation(
+                policy=current.evaluation_policy,
+                metrics=sim_res.metrics,
+                candidate_id=variant.candidate_id,
+            )
+            exp = CandidateExperiment(
+                candidate=variant,
+                simulation=sim_res,
+                evaluation=eval_dec,
+                experiment_id=f"rob-{variant.candidate_id}",
+                experiment_config={
+                    "configuration_name": variant.candidate_id,
+                    "variant_type": "robustness",
+                },
+            )
+            experiments.append(exp)
+
+        report = service.evaluate_results(
+            candidate_id=current.candidate.candidate_id,
+            base_expression=current.candidate.expression,
+            test_type=(
+                RobustnessTestType.PARAMETER_PERTURBATION
+                if any("p-" in v.candidate_id for v in variants)
+                else RobustnessTestType.DECAY
+            ),
+            experiments=experiments,
+            total_trials=max(len(trial_sharpes), len(experiments)),
+            all_trial_sharpes=trial_sharpes if trial_sharpes else None,
+        )
+
+        output = _with_event(
+            current,
+            "robustness_agent",
+            "ROBUSTNESS_EVALUATED",
+            status=report.status.value,
+            passed=report.passed,
+            pass_rate=report.pass_rate,
+            dsr=report.deflated_sharpe_ratio,
+            cliff_detected=report.parameter_cliff_detected,
+        )
+        output["robustness_report"] = report.model_dump(mode="json")
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
+def _promotion_agent(
+    portfolio_intelligence: PortfolioIntelligence | None = None,
+    promotion_service: PromotionService | None = None,
+) -> Callable[[GraphState], GraphState]:
+    port_intel = portfolio_intelligence or PortfolioIntelligence()
+    promo_svc = promotion_service or PromotionService()
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        existing_portfolio: list[str] = []
+        if current.research_memory:
+            mem = ResearchMemory.model_validate(current.research_memory)
+            existing_portfolio = [
+                e.expression
+                for e in mem.experiments
+                if e.metrics.get("sharpe", 0) >= 1.25
+            ]
+
+        candidate_sharpe = (
+            current.evaluation.scorecard.get("sharpe", 0.0)
+            if current.evaluation
+            else 0.0
+        )
+        port_assessment = port_intel.assess_candidate(
+            candidate=current.candidate,
+            existing_portfolio=existing_portfolio,
+            candidate_sharpe=candidate_sharpe,
+        )
+
+        promo_decision = promo_svc.certify_candidate(
+            candidate=current.candidate,
+            evaluation=current.evaluation,
+            robustness=current.robustness_report,
+            portfolio=port_assessment,
+        )
+
+        output = _with_event(
+            current,
+            "promotion_agent",
+            "PROMOTION_EVALUATED",
+            stage=promo_decision.stage.value,
+            promoted=promo_decision.promoted,
+            passed_gates=promo_decision.passed_gates,
+            rejection_reasons=promo_decision.rejection_reasons,
+        )
+        output["portfolio_assessment"] = port_assessment.model_dump(mode="json")
+        output["promotion_decision"] = promo_decision.model_dump(mode="json")
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
 def _submit_preflight_full(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
     if not current.policy.submit_contract_verified:
@@ -1350,7 +1526,12 @@ def _route_after_research(
 
 def _route_after_manager(
     state: GraphState,
-) -> Literal["hypothesis_agent", "submit_preflight", "persist_memory"]:
+) -> Literal[
+    "hypothesis_agent",
+    "robustness_agent",
+    "submit_preflight",
+    "persist_memory",
+]:
     alloc_dict = state.get("research_allocation")
     if not alloc_dict:
         return "hypothesis_agent"
@@ -1360,10 +1541,11 @@ def _route_after_manager(
         and state.get("status") == RunStatus.BLOCKED.value
     ):
         return "persist_memory"
+    if action == ResearchAction.RUN_ROBUSTNESS.value:
+        return "robustness_agent"
     if action == ResearchAction.PROMOTE_ALPHA.value:
         return "submit_preflight"
     return "hypothesis_agent"
-
 
 
 def _route_after_expression(
@@ -1422,7 +1604,10 @@ def _route_after_analyze(
 def _route_after_research_decision(
     state: GraphState,
 ) -> Literal[
-    "submit_preflight", "static_validate", "hypothesis_agent", "persist_memory"
+    "robustness_agent",
+    "static_validate",
+    "hypothesis_agent",
+    "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
     if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
@@ -1432,6 +1617,24 @@ def _route_after_research_decision(
     if current.research_decision == ExperimentDecision.PROMOTE or (
         current.evaluation is not None and current.evaluation.passed
     ):
+        return "robustness_agent"
+    return "persist_memory"
+
+
+def _route_after_robustness(
+    state: GraphState,
+) -> Literal["promotion_agent", "persist_memory"]:
+    rob_dict = state.get("robustness_report")
+    if rob_dict and rob_dict.get("passed"):
+        return "promotion_agent"
+    return "persist_memory"
+
+
+def _route_after_promotion(
+    state: GraphState,
+) -> Literal["submit_preflight", "persist_memory"]:
+    promo_dict = state.get("promotion_decision")
+    if promo_dict and promo_dict.get("promoted"):
         return "submit_preflight"
     return "persist_memory"
 
@@ -1453,10 +1656,22 @@ def _persist_memory(
             and current.submission.status == SubmissionStatus.SUCCEEDED
             else current.status
         )
+        memory = (
+            ResearchMemory.model_validate(current.research_memory)
+            if current.research_memory
+            else ResearchMemory()
+        )
+        for exp in current.experiments:
+            if not any(
+                e.experiment_id == exp.experiment_id for e in memory.experiments
+            ):
+                memory.add_experiment(exp)
+
         output = _with_event(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value
         )
         output["status"] = status.value
+        output["research_memory"] = memory.model_dump(mode="json")
         if persist is not None:
             persisted_state = current.to_state()
             persisted_state.update(output)
@@ -1485,9 +1700,9 @@ def build_autonomous_workflow(
     research_manager: ResearchManager | None = None,
     portfolio_intelligence: PortfolioIntelligence | None = None,
     promotion_service: PromotionService | None = None,
+    robustness_service: RobustnessService | None = None,
 ) -> Any:
     """Compile the complete closed-loop autonomous alpha research workflow."""
-
     store = submission_store or InMemorySubmissionStore()
     selected_catalog = catalog or default_catalog()
     active_exp_planner = experiment_planner or ExperimentPlanner(
@@ -1597,6 +1812,24 @@ def build_autonomous_workflow(
         ),
     )
     builder.add_node(
+        "robustness_agent",
+        cast(
+            Any,
+            traced_graph_node("robustness_agent", "agent")(
+                _robustness_agent(browser, robustness_service, selected_catalog)
+            ),
+        ),
+    )
+    builder.add_node(
+        "promotion_agent",
+        cast(
+            Any,
+            traced_graph_node("promotion_agent", "agent")(
+                _promotion_agent(portfolio_intelligence, promotion_service)
+            ),
+        ),
+    )
+    builder.add_node(
         "submit_preflight",
         cast(
             Any,
@@ -1644,6 +1877,7 @@ def build_autonomous_workflow(
         _route_after_manager,
         {
             "hypothesis_agent": "hypothesis_agent",
+            "robustness_agent": "robustness_agent",
             "submit_preflight": "submit_preflight",
             "persist_memory": "persist_memory",
         },
@@ -1693,9 +1927,25 @@ def build_autonomous_workflow(
         "research_decision",
         _route_after_research_decision,
         {
-            "submit_preflight": "submit_preflight",
+            "robustness_agent": "robustness_agent",
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
+            "persist_memory": "persist_memory",
+        },
+    )
+    builder.add_conditional_edges(
+        "robustness_agent",
+        _route_after_robustness,
+        {
+            "promotion_agent": "promotion_agent",
+            "persist_memory": "persist_memory",
+        },
+    )
+    builder.add_conditional_edges(
+        "promotion_agent",
+        _route_after_promotion,
+        {
+            "submit_preflight": "submit_preflight",
             "persist_memory": "persist_memory",
         },
     )
