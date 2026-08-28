@@ -24,7 +24,10 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError
+from brain_research.application.manager import ResearchManager
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
+from brain_research.application.portfolio import PortfolioIntelligence
+from brain_research.application.promotion import PromotionService
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import (
@@ -33,6 +36,11 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import evaluate_simulation
+from brain_research.domain.manager import (
+    ResearchAction,
+    ResearchBudget,
+)
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -138,6 +146,68 @@ def _research_agent(
                 "research_goal": goal.model_dump(mode="json"),
             }
         )
+        return output
+
+    return node
+
+
+def _research_manager(
+    manager: ResearchManager | None = None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        goal = current.research_goal or ResearchGoal(
+            goal_id=f"goal-{current.run_id}",
+            description=(
+                f"Autonomous quantitative research for '{current.research_topic}'"
+            ),
+        )
+        budget = current.research_budget or ResearchBudget(
+            max_total_experiments=current.policy.limits.max_iterations * 4 or 20,
+            experiments_consumed=len(current.experiments),
+            max_hypotheses=goal.max_hypotheses,
+            per_hypothesis_budget=goal.max_experiments_per_hypothesis,
+        )
+        object.__setattr__(budget, "experiments_consumed", len(current.experiments))
+
+        active_manager = manager or ResearchManager(
+            memory=ResearchMemory.model_validate(current.research_memory)
+            if current.research_memory
+            else None,
+            budget=budget,
+        )
+        alloc = active_manager.allocate(
+            goal=goal,
+            hypotheses=current.hypotheses,
+            experiments=current.experiments,
+            findings=current.findings,
+            latest_robustness=current.robustness_report,
+            latest_portfolio=current.portfolio_assessment,
+        )
+        output = _with_event(
+            current,
+            "research_manager",
+            "RESEARCH_ALLOCATED",
+            action=alloc.action.value,
+            priority=alloc.priority,
+            objective=alloc.objective,
+            hypothesis_id=alloc.selected_hypothesis_id,
+            branch_id=alloc.selected_branch_id,
+        )
+        output.update(
+            {
+                "research_allocation": alloc.model_dump(mode="json"),
+                "research_budget": budget.model_dump(mode="json"),
+                "research_goal": goal.model_dump(mode="json"),
+            }
+        )
+        if alloc.action == ResearchAction.TERMINATE:
+            output["status"] = (
+                RunStatus.COMPLETED.value
+                if current.submission
+                and current.submission.status == SubmissionStatus.SUCCEEDED
+                else RunStatus.BLOCKED.value
+            )
         return output
 
     return node
@@ -1270,12 +1340,30 @@ def _route_after_policy(
 
 def _route_after_research(
     state: GraphState,
-) -> Literal["hypothesis_agent", "persist_memory"]:
+) -> Literal["research_manager", "persist_memory"]:
     return (
-        "hypothesis_agent"
+        "research_manager"
         if state.get("status") != RunStatus.BLOCKED.value
         else "persist_memory"
     )
+
+
+def _route_after_manager(
+    state: GraphState,
+) -> Literal["hypothesis_agent", "submit_preflight", "persist_memory"]:
+    alloc_dict = state.get("research_allocation")
+    if not alloc_dict:
+        return "hypothesis_agent"
+    action = alloc_dict.get("action")
+    if (
+        action in {ResearchAction.TERMINATE.value, ResearchAction.ABANDON_BRANCH.value}
+        and state.get("status") == RunStatus.BLOCKED.value
+    ):
+        return "persist_memory"
+    if action == ResearchAction.PROMOTE_ALPHA.value:
+        return "submit_preflight"
+    return "hypothesis_agent"
+
 
 
 def _route_after_expression(
@@ -1394,6 +1482,9 @@ def build_autonomous_workflow(
     persist: PersistCallback | None = None,
     research_planner: ResearchPlanner | None = None,
     experiment_planner: ExperimentPlanner | None = None,
+    research_manager: ResearchManager | None = None,
+    portfolio_intelligence: PortfolioIntelligence | None = None,
+    promotion_service: PromotionService | None = None,
 ) -> Any:
     """Compile the complete closed-loop autonomous alpha research workflow."""
 
@@ -1421,6 +1512,15 @@ def build_autonomous_workflow(
             Any,
             traced_graph_node("research_agent", "agent")(
                 _research_agent(research_provider, seed_packet, research_agent)
+            ),
+        ),
+    )
+    builder.add_node(
+        "research_manager",
+        cast(
+            Any,
+            traced_graph_node("research_manager", "agent")(
+                _research_manager(research_manager)
             ),
         ),
     )
@@ -1535,7 +1635,16 @@ def build_autonomous_workflow(
         "research_agent",
         _route_after_research,
         {
+            "research_manager": "research_manager",
+            "persist_memory": "persist_memory",
+        },
+    )
+    builder.add_conditional_edges(
+        "research_manager",
+        _route_after_manager,
+        {
             "hypothesis_agent": "hypothesis_agent",
+            "submit_preflight": "submit_preflight",
             "persist_memory": "persist_memory",
         },
     )

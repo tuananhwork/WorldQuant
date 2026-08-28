@@ -9,6 +9,7 @@ from pydantic import Field
 
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.manager import ResearchAllocation, ResearchBudget
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -30,6 +31,9 @@ from brain_research.domain.models import (
     SubmissionRequest,
     utc_now,
 )
+from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.promotion import PromotionDecision
+from brain_research.domain.robustness import RobustnessReport
 
 
 class GraphState(TypedDict, total=False):
@@ -72,6 +76,11 @@ class GraphState(TypedDict, total=False):
     research_memory: dict[str, Any]
     experiment_plan: dict[str, Any]
     research_decision: str
+    research_allocation: dict[str, Any]
+    research_budget: dict[str, Any]
+    robustness_report: dict[str, Any]
+    portfolio_assessment: dict[str, Any]
+    promotion_decision: dict[str, Any]
 
 
 class GraphStateModel(StrictModel):
@@ -126,6 +135,11 @@ class GraphStateModel(StrictModel):
     research_memory: dict[str, Any] = Field(default_factory=dict)
     experiment_plan: ExperimentPlan | None = None
     research_decision: ExperimentDecision | None = None
+    research_allocation: ResearchAllocation | None = None
+    research_budget: ResearchBudget | None = None
+    robustness_report: RobustnessReport | None = None
+    portfolio_assessment: PortfolioAssessment | None = None
+    promotion_decision: PromotionDecision | None = None
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":
@@ -164,5 +178,11 @@ def initial_state(
         ),
         simulation_settings=simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         workflow_mode=workflow_mode,
+        research_budget=ResearchBudget(
+            max_total_experiments=20,
+            experiments_consumed=0,
+            max_hypotheses=5,
+            per_hypothesis_budget=4,
+        ),
     )
     return state.to_state()
