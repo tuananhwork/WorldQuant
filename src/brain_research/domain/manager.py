@@ -1,0 +1,103 @@
+"""Research Manager domain models and budget allocation contracts.
+
+Provides data structures for research space prioritization, hypothesis branch
+scoring, deterministic budget tracking, and high-level allocation decisions.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from pydantic import Field
+
+from brain_research.domain.models import StrictModel, utc_now
+
+
+class ResearchAction(StrEnum):
+    """High-level action decided by the Research Manager."""
+
+    CONTINUE = "CONTINUE"
+    EXPLORE_NEW_HYPOTHESIS = "EXPLORE_NEW_HYPOTHESIS"
+    DEEPEN_PROMISING_BRANCH = "DEEPEN_PROMISING_BRANCH"
+    RUN_ROBUSTNESS = "RUN_ROBUSTNESS"
+    RUN_PORTFOLIO_TEST = "RUN_PORTFOLIO_TEST"
+    ABANDON_BRANCH = "ABANDON_BRANCH"
+    PROMOTE_ALPHA = "PROMOTE_ALPHA"
+    TERMINATE = "TERMINATE"
+
+
+class ResearchBudget(StrictModel):
+    """Hard-gated experiment and hypothesis budget tracking."""
+
+    max_total_experiments: int = Field(default=20, ge=1, le=10_000)
+    experiments_consumed: int = Field(default=0, ge=0)
+    max_hypotheses: int = Field(default=5, ge=1, le=100)
+    active_hypotheses_count: int = Field(default=0, ge=0)
+    per_hypothesis_budget: int = Field(default=4, ge=1, le=100)
+    estimated_experiment_cost: float = Field(default=1.0, ge=0.0)
+
+    @property
+    def remaining_experiments(self) -> int:
+        return max(0, self.max_total_experiments - self.experiments_consumed)
+
+    @property
+    def is_exhausted(self) -> bool:
+        return self.remaining_experiments <= 0
+
+    def can_allocate_experiment(self, cost: float = 1.0) -> bool:
+        """Deterministic hard gate: LLM or manager cannot bypass total budget."""
+        return (self.experiments_consumed + int(cost)) <= self.max_total_experiments
+
+    def can_create_hypothesis(self) -> bool:
+        """Deterministic hard gate on maximum hypothesis count."""
+        return self.active_hypotheses_count < self.max_hypotheses
+
+    def consume(self, cost: float = 1.0) -> None:
+        """Record experiment consumption."""
+        object.__setattr__(
+            self, "experiments_consumed", self.experiments_consumed + int(cost)
+        )
+
+
+def _default_allocation_id() -> str:
+    return f"alloc-{uuid.uuid4().hex[:8]}"
+
+
+class ResearchAllocation(StrictModel):
+    """Decision output from Research Manager specifying WHERE to spend budget."""
+
+    allocation_id: str = Field(default_factory=_default_allocation_id)
+    action: ResearchAction
+    selected_hypothesis_id: str | None = None
+    selected_branch_id: str | None = None
+    candidate_id: str | None = None
+    objective: str = Field(min_length=1, max_length=8_192)
+    rationale: str = ""
+    priority: int = Field(default=1, ge=1, le=10)
+    expected_value: float = Field(default=0.5, ge=0.0, le=1.0)
+    expected_information_gain: float = Field(default=0.5, ge=0.0, le=1.0)
+    estimated_cost: float = Field(default=1.0, ge=0.0)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class HypothesisScoreCard(StrictModel):
+    """Quantitative scoring card for evaluating competing research hypotheses."""
+
+    hypothesis_id: str
+    statement: str
+    experiments_count: int = 0
+    passed_count: int = 0
+    best_sharpe: float = 0.0
+    best_fitness: float = 0.0
+    average_turnover: float = 0.0
+    failure_count: int = 0
+    failure_patterns: list[str] = Field(default_factory=list)
+    remaining_hypothesis_budget: int = 0
+    score: float = 0.0
+    is_exhausted: bool = False
+    is_promising: bool = False
+    is_abandoned: bool = False

@@ -1,0 +1,198 @@
+"""Alpha Promotion Policy and multi-stage lifecycle verification.
+
+Guarantees that an alpha is never promoted directly from a single baseline pass.
+Requires passing all gates:
+BASIC_PASS -> PROMISING -> ROBUST -> PORTFOLIO_CANDIDATE -> PROMOTED.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import Field
+
+from brain_research.domain.models import (
+    AlphaCandidate,
+    EvaluationDecision,
+    Experiment,
+    StrictModel,
+    utc_now,
+)
+from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+
+
+class PromotionStage(StrEnum):
+    """Sequential stages of alpha maturity toward promotion and submission."""
+
+    UNASSESSED = "UNASSESSED"
+    BASIC_PASS = "BASIC_PASS"
+    PROMISING = "PROMISING"
+    ROBUST = "ROBUST"
+    PORTFOLIO_CANDIDATE = "PORTFOLIO_CANDIDATE"
+    PROMOTED = "PROMOTED"
+    SUBMITTED = "SUBMITTED"
+    REJECTED = "REJECTED"
+
+
+class PromotionDecision(StrictModel):
+    """Formal audit decision certifying whether an alpha qualifies for promotion."""
+
+    candidate_id: str = Field(min_length=1, max_length=128)
+    expression: str = Field(min_length=1, max_length=16_384)
+    stage: PromotionStage
+    promoted: bool = False
+    rejection_reasons: list[str] = Field(default_factory=list)
+    passed_gates: list[str] = Field(default_factory=list)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    summary: str = ""
+    evaluated_at: datetime = Field(default_factory=utc_now)
+
+
+class AlphaPromotionPolicy(StrictModel):
+    """Deterministic multi-stage promotion gate policy."""
+
+    min_sharpe: float = 1.25
+    min_fitness: float = 1.0
+    max_turnover: float = 0.70
+    require_robustness: bool = True
+    require_portfolio_novelty: bool = True
+    min_robustness_confidence: float = 0.70
+
+    def evaluate_promotion(
+        self,
+        *,
+        candidate: AlphaCandidate,
+        evaluation: EvaluationDecision | None,
+        robustness: RobustnessReport | None = None,
+        portfolio: PortfolioAssessment | None = None,
+        experiments: list[Experiment] | None = None,
+    ) -> PromotionDecision:
+        """Evaluate candidate against all sequential promotion stages."""
+        reasons: list[str] = []
+        passed_gates: list[str] = []
+        current_stage = PromotionStage.UNASSESSED
+
+        # 1. Gate: BASIC_PASS (evaluation decision exists and passed)
+        if evaluation is None or not evaluation.passed:
+            eval_reasons = (
+                evaluation.rejection_reasons if evaluation else ["NO_EVALUATION"]
+            )
+            reasons.extend(eval_reasons)
+            return PromotionDecision(
+                candidate_id=candidate.candidate_id,
+                expression=candidate.expression,
+                stage=PromotionStage.REJECTED,
+                promoted=False,
+                rejection_reasons=reasons,
+                passed_gates=passed_gates,
+                summary=f"Rejected at Basic Evaluation gate: {'; '.join(reasons)}",
+            )
+        passed_gates.append("BASIC_PASS")
+        current_stage = PromotionStage.BASIC_PASS
+
+        # Check basic metrics
+        sharpe = evaluation.scorecard.get("sharpe", 0.0)
+        fitness = evaluation.scorecard.get("fitness", 0.0)
+        turnover = evaluation.scorecard.get("turnover", 0.0)
+
+        if sharpe < self.min_sharpe:
+            reasons.append(f"SHARPE_BELOW_MIN:{sharpe:.2f}<{self.min_sharpe:.2f}")
+        if fitness < self.min_fitness:
+            reasons.append(f"FITNESS_BELOW_MIN:{fitness:.2f}<{self.min_fitness:.2f}")
+        if turnover > self.max_turnover and turnover > 0.0:
+            reasons.append(
+                f"TURNOVER_EXCEEDS_MAX:{turnover:.2f}>{self.max_turnover:.2f}"
+            )
+
+        if reasons:
+            return PromotionDecision(
+                candidate_id=candidate.candidate_id,
+                expression=candidate.expression,
+                stage=PromotionStage.REJECTED,
+                promoted=False,
+                rejection_reasons=reasons,
+                passed_gates=passed_gates,
+                summary=f"Rejected at Metric Thresholds: {'; '.join(reasons)}",
+            )
+
+        passed_gates.append("METRIC_THRESHOLDS_PASSED")
+        current_stage = PromotionStage.PROMISING
+
+        # 2. Gate: ROBUST (Robustness Intelligence Report)
+        if self.require_robustness:
+            if robustness is None:
+                reasons.append("MISSING_ROBUSTNESS_REPORT")
+            elif robustness.status != RobustnessStatus.ROBUST:
+                reasons.append(f"ROBUSTNESS_FAILED:{robustness.status.value}")
+            elif robustness.confidence < self.min_robustness_confidence:
+                reasons.append(
+                    f"ROBUSTNESS_CONFIDENCE_LOW:{robustness.confidence:.2f}<"
+                    f"{self.min_robustness_confidence:.2f}"
+                )
+
+            if any(
+                r.startswith("ROBUSTNESS_") or r == "MISSING_ROBUSTNESS_REPORT"
+                for r in reasons
+            ):
+                return PromotionDecision(
+                    candidate_id=candidate.candidate_id,
+                    expression=candidate.expression,
+                    stage=current_stage,
+                    promoted=False,
+                    rejection_reasons=reasons,
+                    passed_gates=passed_gates,
+                    summary=f"Held at Promising stage: {'; '.join(reasons)}",
+                )
+            passed_gates.append("ROBUSTNESS_PASSED")
+            current_stage = PromotionStage.ROBUST
+
+        # 3. Gate: PORTFOLIO_CANDIDATE (Structural Novelty)
+        if self.require_portfolio_novelty:
+            if portfolio is None:
+                reasons.append("MISSING_PORTFOLIO_ASSESSMENT")
+            elif not portfolio.is_structurally_novel:
+                reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
+
+            if any(
+                r.startswith("FAILED_PORTFOLIO")
+                or r == "MISSING_PORTFOLIO_ASSESSMENT"
+                for r in reasons
+            ):
+                return PromotionDecision(
+                    candidate_id=candidate.candidate_id,
+                    expression=candidate.expression,
+                    stage=current_stage,
+                    promoted=False,
+                    rejection_reasons=reasons,
+                    passed_gates=passed_gates,
+                    summary=f"Held at Robust stage: {'; '.join(reasons)}",
+                )
+            passed_gates.append("PORTFOLIO_NOVELTY_PASSED")
+            current_stage = PromotionStage.PORTFOLIO_CANDIDATE
+
+        # 4. Final: PROMOTED
+        current_stage = PromotionStage.PROMOTED
+        passed_gates.append("ALL_PROMOTION_GATES_PASSED")
+
+        rob_status = robustness.status.value if robustness else "N/A"
+        port_score = (
+            f"{portfolio.structural_novelty_score:.2f}" if portfolio else "N/A"
+        )
+        summary = (
+            f"Alpha candidate '{candidate.expression}' successfully PROMOTED. "
+            f"Sharpe={sharpe:.2f}, Fitness={fitness:.2f}, Turnover={turnover:.2f}. "
+            f"Robustness={rob_status}. Structural Novelty={port_score}."
+        )
+
+        return PromotionDecision(
+            candidate_id=candidate.candidate_id,
+            expression=candidate.expression,
+            stage=current_stage,
+            promoted=True,
+            rejection_reasons=[],
+            passed_gates=passed_gates,
+            confidence=0.90,
+            summary=summary,
+        )

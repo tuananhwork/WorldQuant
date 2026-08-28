@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from pydantic import Field
 
@@ -239,3 +242,135 @@ class ResearchMemory(StrictModel):
                 sections.append(f"    - {e.summary}")
 
         return "\n".join(sections)
+
+    # =========================================================================
+    # Strategic Manager Query Extensions
+    # =========================================================================
+
+    def get_hypothesis_summary(self, hypothesis_id: str) -> dict[str, Any]:
+        """Aggregate performance and history metrics for a specific hypothesis."""
+        exps = [e for e in self.experiments if e.hypothesis_id == hypothesis_id]
+        passed_count = sum(
+            1 for e in exps if (e.evaluation and e.evaluation.passed)
+        )
+        sharpes = [
+            e.metrics.get("sharpe", 0.0) for e in exps if "sharpe" in e.metrics
+        ]
+        best_sharpe = max(sharpes) if sharpes else 0.0
+        avg_sharpe = sum(sharpes) / len(sharpes) if sharpes else 0.0
+
+        all_failures: list[str] = []
+        for e in exps:
+            all_failures.extend(e.rejection_reasons)
+
+        return {
+            "hypothesis_id": hypothesis_id,
+            "experiment_count": len(exps),
+            "passed_count": passed_count,
+            "best_sharpe": best_sharpe,
+            "avg_sharpe": avg_sharpe,
+            "failure_counts": dict(Counter(all_failures)),
+            "last_expression": exps[-1].expression if exps else None,
+        }
+
+    def get_branch_hierarchy(
+        self, hypothesis_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Return parent-child experiment lineage trees."""
+        target_exps = (
+            [e for e in self.experiments if e.hypothesis_id == hypothesis_id]
+            if hypothesis_id
+            else self.experiments
+        )
+        hierarchy: list[dict[str, Any]] = []
+        for exp in target_exps:
+            hierarchy.append(
+                {
+                    "experiment_id": exp.experiment_id,
+                    "parent_id": exp.parent_experiment_id,
+                    "hypothesis_id": exp.hypothesis_id,
+                    "expression": exp.expression,
+                    "sharpe": exp.metrics.get("sharpe", 0.0),
+                    "turnover": exp.metrics.get("turnover", 0.0),
+                    "passed": exp.evaluation.passed if exp.evaluation else False,
+                }
+            )
+        return hierarchy
+
+    def get_promising_branches(self, min_sharpe: float = 1.25) -> list[Experiment]:
+        """Retrieve experiments with strong signal exceeding threshold."""
+        return [
+            e
+            for e in self.experiments
+            if e.metrics.get("sharpe", 0.0) >= min_sharpe
+            and e.metrics.get("turnover", 1.0) <= 0.70
+        ]
+
+    def get_frequent_failure_patterns(
+        self, min_occurrences: int = 2
+    ) -> list[tuple[str, int]]:
+        """Identify recurrent failure modes across all research branches."""
+        counter: Counter[str] = Counter()
+        for e in self.experiments:
+            counter.update(e.rejection_reasons)
+        return [
+            (pat, count)
+            for pat, count in counter.most_common()
+            if count >= min_occurrences
+        ]
+
+    def get_unexplored_directions(
+        self, catalog_fields: Sequence[str]
+    ) -> list[str]:
+        """Detect allowlisted data fields not yet explored in experiments."""
+        tested_exprs = " ".join(e.expression for e in self.experiments)
+        return [f for f in catalog_fields if f not in tested_exprs]
+
+    def find_similar_alphas(
+        self, expression: str, threshold: float = 0.7
+    ) -> list[tuple[str, float]]:
+        """Find historical expressions with high token/structural similarity."""
+        cand_tokens = set(
+            expression.replace("(", " ")
+            .replace(")", " ")
+            .replace(",", " ")
+            .split()
+        )
+        if not cand_tokens:
+            return []
+
+        results: list[tuple[str, float]] = []
+        for exp in self.experiments:
+            other_tokens = set(
+                exp.expression.replace("(", " ")
+                .replace(")", " ")
+                .replace(",", " ")
+                .split()
+            )
+            if other_tokens:
+                jaccard = len(cand_tokens & other_tokens) / len(
+                    cand_tokens | other_tokens
+                )
+                if jaccard >= threshold:
+                    results.append((exp.expression, round(jaccard, 3)))
+        return results
+
+    def get_high_confidence_findings(
+        self, min_confidence: float = 0.8
+    ) -> list[ResearchFinding]:
+        """Retrieve research findings that have high empirical backing."""
+        return [f for f in self.findings if f.confidence >= min_confidence]
+
+    def get_exhausted_hypotheses(
+        self, max_experiments: int = 4
+    ) -> list[str]:
+        """Identify hypotheses that have exhausted budget without passing."""
+        exhausted: list[str] = []
+        for h in self.hypotheses:
+            h_exps = [e for e in self.experiments if e.hypothesis_id == h.hypothesis_id]
+            has_passed = any(
+                e.evaluation.passed for e in h_exps if e.evaluation
+            )
+            if len(h_exps) >= max_experiments and not has_passed:
+                exhausted.append(h.hypothesis_id)
+        return exhausted
