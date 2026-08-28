@@ -1,0 +1,1859 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WorldQuant BRAIN — Pipeline Visualizer & Management Dashboard</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#22c55e',
+              600: '#16a34a',
+              900: '#14532d',
+            },
+            quant: {
+              bg: '#090a0f',
+              card: '#12141c',
+              border: '#232736',
+              accent: '#3b82f6',
+              success: '#10b981',
+              warning: '#f59e0b',
+              danger: '#ef4444',
+            }
+          },
+          fontFamily: {
+            mono: ['JetBrains Mono', 'Fira Code', 'Courier New', 'monospace'],
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Lucide Icons & ECharts -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+    
+    body {
+      background-color: #090a0f;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+    
+    .code-font {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Custom Scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d1017;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #232736;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b82f6;
+    }
+
+    /* Glowing & Pulsing Animations */
+    @keyframes pulseGlow {
+      0%, 100% {
+        box-shadow: 0 0 15px rgba(59, 130, 246, 0.4), inset 0 0 10px rgba(59, 130, 246, 0.2);
+        border-color: #3b82f6;
+      }
+      50% {
+        box-shadow: 0 0 25px rgba(59, 130, 246, 0.8), inset 0 0 15px rgba(59, 130, 246, 0.4);
+        border-color: #60a5fa;
+      }
+    }
+
+    .node-running {
+      animation: pulseGlow 1.8s infinite ease-in-out;
+    }
+
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -20;
+      }
+    }
+    .edge-animated {
+      stroke-dasharray: 6, 4;
+      animation: dashFlow 1s linear infinite;
+    }
+
+    /* Expression Syntax Highlighting */
+    .token-op { color: #38bdf8; font-weight: 600; }
+    .token-field { color: #34d399; font-weight: 500; }
+    .token-num { color: #fbbf24; }
+    .token-punct { color: #94a3b8; }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- ========================================================================= -->
+  <!-- 1. TOP HEADER & MISSION CONTROL STATUS BAR                                -->
+  <!-- ========================================================================= -->
+  <header class="h-16 bg-[#12141c] border-b border-[#232736] px-5 flex items-center justify-between z-30 shrink-0">
+    <!-- Brand & System Status -->
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-600 flex items-center justify-center font-black text-white text-lg tracking-wider shadow-lg shadow-blue-500/20">
+          WQ
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-base text-white tracking-tight">WorldQuant BRAIN</span>
+            <span class="text-[10px] uppercase font-bold tracking-widest bg-blue-500/20 text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded">Mission Control</span>
+          </div>
+          <p class="text-[11px] text-gray-400">Autonomous Alpha Pipeline & Management Visualizer</p>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-zinc-700/60 mx-1"></div>
+
+      <!-- Live Status Badge -->
+      <div id="system-status-badge" class="flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-800/80 border border-zinc-700 text-xs font-semibold text-gray-300">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span id="system-status-text">SYSTEM IDLE</span>
+      </div>
+
+      <!-- SSE Connection Indicator -->
+      <div id="sse-badge" class="flex items-center gap-1.5 text-[11px] text-gray-400 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800">
+        <span id="sse-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        <span id="sse-status-text">SSE Live</span>
+      </div>
+    </div>
+
+    <!-- Telemetry & Quota Gauges -->
+    <div class="hidden lg:flex items-center gap-6">
+      <!-- Daily Simulation Quota -->
+      <div class="flex flex-col gap-1 w-44">
+        <div class="flex justify-between text-[11px]">
+          <span class="text-gray-400">Daily Quota</span>
+          <span id="quota-text" class="font-mono text-gray-200 font-semibold">42 / 100</span>
+        </div>
+        <div class="w-full bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+          <div id="quota-bar" class="bg-gradient-to-r from-blue-500 to-emerald-500 h-full rounded-full transition-all duration-500" style="width: 42%;"></div>
+        </div>
+      </div>
+
+      <!-- Pass Rate Yield -->
+      <div class="flex items-center gap-2 bg-zinc-900/80 px-3 py-1.5 rounded border border-zinc-800">
+        <i data-lucide="award" class="w-4 h-4 text-emerald-400"></i>
+        <div>
+          <div class="text-[10px] text-gray-400 uppercase font-semibold">Alpha Yield</div>
+          <div id="yield-text" class="text-xs font-mono font-bold text-emerald-400">18.5%</div>
+        </div>
+      </div>
+
+      <!-- Duration Budget -->
+      <div class="flex items-center gap-2 bg-zinc-900/80 px-3 py-1.5 rounded border border-zinc-800">
+        <i data-lucide="timer" class="w-4 h-4 text-blue-400"></i>
+        <div>
+          <div class="text-[10px] text-gray-400 uppercase font-semibold">Budget Left</div>
+          <div id="budget-text" class="text-xs font-mono font-bold text-blue-400">14,200s</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Action Controls -->
+    <div class="flex items-center gap-2.5">
+      <!-- Submit Policy Switch Toggle -->
+      <button id="btn-submit-gate" onclick="toggleSubmitGateModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-zinc-800 text-amber-400 border border-amber-500/30 hover:bg-amber-500/10 transition-colors">
+        <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
+        <span id="submit-gate-label">Submit Gate: GATED</span>
+      </button>
+
+      <!-- Pause / Resume -->
+      <button id="btn-pause-toggle" onclick="togglePauseState()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-zinc-800 text-gray-200 border border-zinc-700 hover:bg-zinc-700 transition-colors">
+        <i id="pause-icon" data-lucide="pause" class="w-3.5 h-3.5"></i>
+        <span id="pause-btn-text">Pause</span>
+      </button>
+
+      <!-- Start Run / Loop Modal Trigger -->
+      <button onclick="openRunModal()" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30 transition-colors">
+        <i data-lucide="play" class="w-3.5 h-3.5"></i>
+        <span>New Run</span>
+      </button>
+
+      <!-- Emergency Stop Button -->
+      <button onclick="openEmergencyModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold bg-rose-600/90 hover:bg-rose-500 text-white shadow-md shadow-rose-600/20 transition-colors">
+        <i data-lucide="octagon-alert" class="w-3.5 h-3.5"></i>
+        <span>E-Stop</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================= -->
+  <!-- 2. SUBSYSTEM NAVIGATION TABS                                              -->
+  <!-- ========================================================================= -->
+  <nav class="h-11 bg-[#0d1017] border-b border-[#232736] px-5 flex items-center gap-2 shrink-0">
+    <button onclick="switchTab('tab-pipeline')" class="nav-tab active flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-blue-500 text-blue-400 bg-[#12141c]">
+      <i data-lucide="git-merge" class="w-4 h-4"></i>
+      <span>Live Pipeline Visualizer</span>
+    </button>
+    <button onclick="switchTab('tab-alpha-lab')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+      <i data-lucide="dna" class="w-4 h-4"></i>
+      <span>Alpha Lab & Lineage Tree</span>
+    </button>
+    <button onclick="switchTab('tab-analytics')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+      <i data-lucide="line-chart" class="w-4 h-4"></i>
+      <span>Quant Portfolio Analytics</span>
+    </button>
+    <button onclick="switchTab('tab-knowledge')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+      <i data-lucide="book-open-check" class="w-4 h-4"></i>
+      <span>Research Knowledge Base</span>
+    </button>
+    <button onclick="switchTab('tab-history')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+      <i data-lucide="history" class="w-4 h-4"></i>
+      <span>Run History & Audit Logs</span>
+    </button>
+  </nav>
+
+  <!-- ========================================================================= -->
+  <!-- 3. MAIN CONTENT PANELS (5 TABS)                                           -->
+  <!-- ========================================================================= -->
+  <main class="flex-1 relative overflow-hidden bg-[#090a0f]">
+
+    <!-- --------------------------------------------------------------------- -->
+    <!-- TAB 1: LIVE PIPELINE VISUALIZER (DAG CANVAS)                          -->
+    <!-- --------------------------------------------------------------------- -->
+    <div id="tab-pipeline" class="tab-panel h-full flex flex-col relative">
+      <!-- Canvas Control Bar -->
+      <div class="h-10 bg-[#12141c]/90 backdrop-blur border-b border-[#232736] px-4 flex items-center justify-between text-xs text-gray-400 shrink-0 z-10">
+        <div class="flex items-center gap-4">
+          <div class="flex items-center gap-1.5 font-medium text-gray-300">
+            <i data-lucide="cpu" class="w-4 h-4 text-blue-400"></i>
+            <span>LangGraph State Machine DAG</span>
+            <span class="bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded text-[10px] font-mono">19 Nodes / 21 Edges</span>
+          </div>
+          <div class="h-4 w-px bg-zinc-700"></div>
+          <div class="flex items-center gap-3 text-[11px]">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span> Active Node</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Succeeded</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Mutation Loop</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Blocked</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="zoomCanvas(1.15)" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Zoom In'"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+          <button onclick="zoomCanvas(0.85)" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Zoom Out'"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+          <button onclick="resetCanvasView()" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Reset View'"><i data-lucide="maximize-2" class="w-4 h-4"></i></button>
+          <button onclick="simulateStepTransition()" class="ml-2 flex items-center gap-1 bg-blue-600/80 hover:bg-blue-600 text-white px-2.5 py-1 rounded text-xs font-semibold">
+            <i data-lucide="step-forward" class="w-3.5 h-3.5"></i>
+            <span>Simulate Step</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive SVG Graph Container -->
+      <div id="dag-viewport" class="flex-1 w-full h-full relative overflow-auto cursor-grab active:cursor-grabbing bg-[radial-gradient(#1e2433_1px,transparent_1px)] [background-size:24px_24px]">
+        <svg id="dag-svg" class="w-[2800px] h-[950px]" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow-default" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+            </marker>
+            <marker id="arrow-active" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+            </marker>
+            <marker id="arrow-mutate" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+            </marker>
+          </defs>
+
+          <!-- SVG Edges Group -->
+          <g id="dag-edges-group"></g>
+
+          <!-- SVG Nodes Group -->
+          <g id="dag-nodes-group"></g>
+        </svg>
+      </div>
+
+      <!-- Slide-Over Node Details Drawer -->
+      <div id="node-drawer" class="absolute top-10 right-0 bottom-0 w-96 bg-[#12141c] border-l border-[#232736] shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300 ease-in-out z-20">
+        <div class="h-12 border-b border-[#232736] px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <i data-lucide="layers" class="w-4 h-4 text-blue-400"></i>
+            <span id="drawer-node-title" class="font-bold text-sm text-white">Node Inspector</span>
+          </div>
+          <button onclick="closeNodeDrawer()" class="p-1 rounded hover:bg-zinc-800 text-gray-400 hover:text-white">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          <!-- Node Meta Card -->
+          <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736] space-y-2">
+            <div class="flex justify-between items-center">
+              <span class="text-gray-400">Category:</span>
+              <span id="drawer-node-category" class="font-mono px-2 py-0.5 rounded bg-zinc-800 text-blue-400 font-semibold uppercase text-[10px]">Simulation</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-gray-400">Execution Status:</span>
+              <span id="drawer-node-status" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold text-[10px]">SUCCEEDED</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-gray-400">Duration:</span>
+              <span id="drawer-node-duration" class="font-mono text-gray-200">1,420 ms</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-gray-400">Audit Hash (SHA-256):</span>
+              <button onclick="copyAuditHash()" class="text-blue-400 hover:underline flex items-center gap-1 font-mono text-[10px]">
+                <span id="drawer-node-hash">e3b0c442...b855</span>
+                <i data-lucide="copy" class="w-3 h-3"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Input Payload -->
+          <div>
+            <div class="text-gray-400 font-semibold mb-1 flex items-center justify-between">
+              <span>Input Payload:</span>
+              <button onclick="copyJson('drawer-input-json')" class="text-blue-400 hover:underline text-[10px]">Copy JSON</button>
+            </div>
+            <pre id="drawer-input-json" class="p-3 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-[11px] text-emerald-400 overflow-x-auto max-h-48"></pre>
+          </div>
+
+          <!-- Output Result -->
+          <div>
+            <div class="text-gray-400 font-semibold mb-1 flex items-center justify-between">
+              <span>Output Result:</span>
+              <button onclick="copyJson('drawer-output-json')" class="text-blue-400 hover:underline text-[10px]">Copy JSON</button>
+            </div>
+            <pre id="drawer-output-json" class="p-3 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-[11px] text-blue-300 overflow-x-auto max-h-56"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- --------------------------------------------------------------------- -->
+    <!-- TAB 2: ALPHA LAB & LINEAGE TREE EXPLORER                              -->
+    <!-- --------------------------------------------------------------------- -->
+    <div id="tab-alpha-lab" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="dna" class="w-5 h-5 text-emerald-400"></i>
+            <span>Alpha Evolution & Lineage Tree</span>
+          </h2>
+          <p class="text-xs text-gray-400">Inspect mutation ancestry, syntax breakdown, and parameter optimization delta.</p>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <label class="text-xs text-gray-400 font-medium">Select Alpha Candidate:</label>
+          <select id="lineage-candidate-select" onchange="loadCandidateLineage(this.value)" class="bg-[#12141c] border border-[#232736] rounded px-3 py-1.5 text-xs text-gray-200 font-mono focus:border-blue-500 outline-none">
+            <option value="cand-9f8a2b-v3">cand-9f8a2b-v3 (Current Best — Sharpe 1.88)</option>
+            <option value="cand-9f8a2b-v2">cand-9f8a2b-v2 (Mutation 2 — Sharpe 1.42)</option>
+            <option value="cand-9f8a2b">cand-9f8a2b (Root Hypothesis v1)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Lineage Evolution Flow Diagram -->
+      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 shadow-lg">
+        <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider mb-4 flex items-center gap-2">
+          <i data-lucide="git-branch" class="w-4 h-4 text-blue-400"></i>
+          <span>Ancestry Path & Mutation Chain</span>
+        </h3>
+        
+        <div id="lineage-timeline" class="flex flex-col md:flex-row items-center gap-4 justify-between relative overflow-x-auto pb-2">
+          <!-- Dynamically populated lineage steps -->
+        </div>
+      </div>
+
+      <!-- Expression Inspector & Side-by-Side Diff Viewer -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Current Expression Highlighter -->
+        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="code" class="w-4 h-4 text-emerald-400"></i>
+              <span>Expression AST Syntax Colorizer</span>
+            </h3>
+            <button onclick="copyHighlightedExpr()" class="text-blue-400 text-xs hover:underline flex items-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Formula
+            </button>
+          </div>
+          <div id="highlighted-expr-box" class="p-4 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-sm leading-relaxed overflow-x-auto">
+            <!-- Highlighted Expression -->
+          </div>
+          <div class="flex items-center gap-4 text-[11px] text-gray-400 pt-2 border-t border-zinc-800">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8]"></span> Operators (<span class="code-font text-sky-400">ts_rank, ts_mean</span>)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#34d399]"></span> Fields (<span class="code-font text-emerald-400">close</span>)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#fbbf24]"></span> Lookback (<span class="code-font text-amber-400">20, 10</span>)</span>
+          </div>
+        </div>
+
+        <!-- Mutation Diff Comparison -->
+        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-3">
+          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+            <i data-lucide="split" class="w-4 h-4 text-amber-400"></i>
+            <span>Mutation Optimization Impact</span>
+          </h3>
+
+          <div class="grid grid-cols-3 gap-3 text-center">
+            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
+              <div class="text-[10px] text-gray-400 uppercase">Sharpe Delta</div>
+              <div id="diff-sharpe-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">+0.73 <span class="text-[10px] font-normal text-gray-400">(+63%)</span></div>
+            </div>
+            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
+              <div class="text-[10px] text-gray-400 uppercase">Fitness Delta</div>
+              <div id="diff-fitness-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">+0.80 <span class="text-[10px] font-normal text-gray-400">(+94%)</span></div>
+            </div>
+            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
+              <div class="text-[10px] text-gray-400 uppercase">Turnover Delta</div>
+              <div id="diff-turnover-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">-58% <span class="text-[10px] font-normal text-gray-400">(0.86 &rarr; 0.28)</span></div>
+            </div>
+          </div>
+
+          <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736] text-xs space-y-1">
+            <div class="text-gray-400 font-semibold">Strategic Decision:</div>
+            <p id="diff-strategy-note" class="text-gray-300">
+              Toán tử <code class="text-sky-400">ts_rank</code> 10-day lookback kết hợp làm mượt chuỗi giá đã khắc phục hoàn toàn lỗi <code class="text-rose-400">HIGH_TURNOVER</code> của Version 1, nâng Sharpe lên 1.88 và đạt chuẩn đánh giá định lượng.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- --------------------------------------------------------------------- -->
+    <!-- TAB 3: QUANT PORTFOLIO ANALYTICS                                      -->
+    <!-- --------------------------------------------------------------------- -->
+    <div id="tab-analytics" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-5 h-5 text-blue-400"></i>
+            <span>Quant Performance Tearsheet & Portfolio Analytics</span>
+          </h2>
+          <p class="text-xs text-gray-400">Real-time risk factor decomposition, multi-axis scorecard, and alpha correlation matrix.</p>
+        </div>
+
+        <button onclick="refreshPortfolioData()" class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-gray-200 border border-zinc-700">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Analytics
+        </button>
+      </div>
+
+      <!-- Performance Metrics Cards Grid -->
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Sharpe Ratio</div>
+          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">2.45</div>
+          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+            <i data-lucide="check" class="w-3 h-3"></i> Passed (&ge; 1.25)
+          </div>
+        </div>
+
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Fitness Score</div>
+          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">2.18</div>
+          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+            <i data-lucide="check" class="w-3 h-3"></i> Passed (&ge; 1.00)
+          </div>
+        </div>
+
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Annualized Return</div>
+          <div class="text-2xl font-bold font-mono text-blue-400 mt-1">+24.5%</div>
+          <div class="text-[10px] text-gray-400 mt-1">In-Sample 5Y Window</div>
+        </div>
+
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Daily Turnover</div>
+          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">21.0%</div>
+          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+            <i data-lucide="check" class="w-3 h-3"></i> Optimal (&le; 70%)
+          </div>
+        </div>
+
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Max Drawdown</div>
+          <div class="text-2xl font-bold font-mono text-amber-400 mt-1">-6.8%</div>
+          <div class="text-[10px] text-gray-400 mt-1">Recovery: 14 Days</div>
+        </div>
+
+        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
+          <div class="text-[11px] text-gray-400 uppercase font-semibold">Average Margin</div>
+          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">15 bps</div>
+          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+            <i data-lucide="check" class="w-3 h-3"></i> Safe (&ge; 10 bps)
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Section: Equity Curve & Radar & Correlation Heatmap -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <!-- PnL Cumulative Equity Curve -->
+        <div class="lg:col-span-2 bg-[#12141c] border border-[#232736] rounded-xl p-5 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400"></i>
+              <span>Cumulative PnL & Drawdown Curve</span>
+            </h3>
+            <span class="text-xs text-gray-400 font-mono">252 Trading Days</span>
+          </div>
+          <div id="chart-pnl" class="w-full h-72"></div>
+        </div>
+
+        <!-- Radar 5-Axis Assessment -->
+        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 flex flex-col">
+          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider mb-2 flex items-center gap-2">
+            <i data-lucide="radar" class="w-4 h-4 text-purple-400"></i>
+            <span>5-Axis Alpha Quality Radar</span>
+          </h3>
+          <div id="chart-radar" class="w-full h-72"></div>
+        </div>
+      </div>
+
+      <!-- Correlation Heatmap Matrix -->
+      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="grid" class="w-4 h-4 text-blue-400"></i>
+              <span>Cross-Alpha Correlation Heatmap</span>
+            </h3>
+            <p class="text-[11px] text-gray-400 mt-0.5">Ensure low pairwise correlation to maximize portfolio diversification.</p>
+          </div>
+          <div class="flex items-center gap-2 text-[10px] text-gray-400 font-mono">
+            <span>Low (-0.2)</span>
+            <div class="w-24 h-2.5 rounded bg-gradient-to-r from-emerald-600 via-blue-600 to-rose-600"></div>
+            <span>High (1.0)</span>
+          </div>
+        </div>
+
+        <div id="chart-heatmap" class="w-full h-64"></div>
+      </div>
+    </div>
+
+    <!-- --------------------------------------------------------------------- -->
+    <!-- TAB 4: RESEARCH KNOWLEDGE BASE & CATALOG                              -->
+    <!-- --------------------------------------------------------------------- -->
+    <div id="tab-knowledge" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="book-open-check" class="w-5 h-5 text-emerald-400"></i>
+            <span>Research Knowledge Base & Operator Catalog</span>
+          </h2>
+          <p class="text-xs text-gray-400">Synthesized lessons, rejection insights, 66 mathematical operators, and 4,500+ data fields.</p>
+        </div>
+      </div>
+
+      <!-- Knowledge Base Lessons Table -->
+      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+            <i data-lucide="lightbulb" class="w-4 h-4 text-amber-400"></i>
+            <span>Synthesized Research Lessons & Failure Mode Corrections</span>
+          </h3>
+          <div class="flex items-center gap-2">
+            <input id="findings-search-input" onkeyup="filterFindings(this.value)" placeholder="Search lessons & anti-patterns..." class="bg-[#090a0f] border border-[#232736] rounded px-3 py-1 text-xs text-gray-200 w-64 focus:border-blue-500 outline-none">
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[#232736] text-gray-400 font-semibold bg-[#090a0f]/50">
+                <th class="p-3">ID / Hypothesis</th>
+                <th class="p-3">Empirical Observation</th>
+                <th class="p-3">Actionable Recommendation</th>
+                <th class="p-3">Confidence</th>
+                <th class="p-3">Evidence</th>
+              </tr>
+            </thead>
+            <tbody id="findings-table-body" class="divide-y divide-[#232736] text-gray-300">
+              <!-- Dynamically populated findings -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Operator & Data Fields Catalog Explorer -->
+      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="database" class="w-4 h-4 text-blue-400"></i>
+              <span>WorldQuant BRAIN Operator & Field Catalog</span>
+            </h3>
+            <p class="text-[11px] text-gray-400">Explore supported mathematical primitives and validated market variables.</p>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <div class="flex bg-[#090a0f] p-0.5 rounded border border-[#232736]">
+              <button onclick="switchCatalogView('operators')" id="cat-btn-operators" class="px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white">Operators (66)</button>
+              <button onclick="switchCatalogView('fields')" id="cat-btn-fields" class="px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200">Data Fields (4,500+)</button>
+            </div>
+            <input id="catalog-search-input" onkeyup="filterCatalogItems(this.value)" placeholder="Search operators or fields..." class="bg-[#090a0f] border border-[#232736] rounded px-3 py-1 text-xs text-gray-200 w-52 focus:border-blue-500 outline-none">
+          </div>
+        </div>
+
+        <!-- Catalog Items Grid -->
+        <div id="catalog-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-96 overflow-y-auto p-1">
+          <!-- Dynamically populated operators / fields -->
+        </div>
+      </div>
+    </div>
+
+    <!-- --------------------------------------------------------------------- -->
+    <!-- TAB 5: RUN HISTORY & AUDIT LOGS                                       -->
+    <!-- --------------------------------------------------------------------- -->
+    <div id="tab-history" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="history" class="w-5 h-5 text-purple-400"></i>
+            <span>Research Run History & Immutable Audit Ledger</span>
+          </h2>
+          <p class="text-xs text-gray-400">Complete audit trail of autonomous iterations, candidate yields, and simulation verifications.</p>
+        </div>
+
+        <button onclick="loadRunsHistory()" class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-gray-200 border border-zinc-700">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Ledger
+        </button>
+      </div>
+
+      <div class="bg-[#12141c] border border-[#232736] rounded-xl overflow-hidden shadow-lg">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-[#232736] text-gray-400 font-semibold bg-[#090a0f]">
+              <th class="p-3.5">Run Identifier</th>
+              <th class="p-3.5">Status</th>
+              <th class="p-3.5">Policy Version</th>
+              <th class="p-3.5">Started At</th>
+              <th class="p-3.5">Last Updated</th>
+              <th class="p-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="runs-table-body" class="divide-y divide-[#232736] text-gray-300">
+            <!-- Dynamically populated runs -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========================================================================= -->
+  <!-- 4. MODALS & DIALOGS                                                       -->
+  <!-- ========================================================================= -->
+
+  <!-- Modal: Start New Run / Loop -->
+  <div id="modal-new-run" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[#12141c] border border-[#232736] rounded-xl w-full max-w-lg shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#232736] pb-3">
+        <h3 class="font-bold text-base text-white flex items-center gap-2">
+          <i data-lucide="play-circle" class="w-5 h-5 text-blue-400"></i>
+          <span>Launch Autonomous Research Run</span>
+        </h3>
+        <button onclick="closeRunModal()" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+
+      <div class="space-y-3.5 text-xs">
+        <div>
+          <label class="block text-gray-400 font-semibold mb-1">Execution Mode:</label>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex items-center gap-2 p-2.5 rounded bg-[#090a0f] border border-[#232736] cursor-pointer hover:border-blue-500">
+              <input type="radio" name="run_mode" value="single" checked onchange="toggleLoopSettings(false)" class="text-blue-500">
+              <div>
+                <div class="font-bold text-gray-200">Single Run (Once)</div>
+                <div class="text-[10px] text-gray-400">Execute 1 full pass of DAG</div>
+              </div>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded bg-[#090a0f] border border-[#232736] cursor-pointer hover:border-blue-500">
+              <input type="radio" name="run_mode" value="loop" onchange="toggleLoopSettings(true)" class="text-blue-500">
+              <div>
+                <div class="font-bold text-gray-200">Autonomous Loop</div>
+                <div class="text-[10px] text-gray-400">Iterate until budget / target</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div id="loop-iterations-wrapper" class="hidden">
+          <label class="block text-gray-400 font-semibold mb-1">Max Loop Iterations:</label>
+          <input id="input-max-iterations" type="number" value="10" min="1" max="1000" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none">
+        </div>
+
+        <div>
+          <label class="block text-gray-400 font-semibold mb-1">Custom Run ID (Optional):</label>
+          <input id="input-run-id" type="text" placeholder="e.g. run-momentum-opt-2026" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none">
+        </div>
+
+        <div>
+          <label class="block text-gray-400 font-semibold mb-1">Allowlisted Research Source URIs (One per line):</label>
+          <textarea id="input-source-uris" rows="3" placeholder="https://arxiv.org/abs/2301.00001&#10;https://ssrn.com/abstract=3500000" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-3 border-t border-[#232736]">
+        <button onclick="closeRunModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Cancel</button>
+        <button onclick="submitNewRun()" class="px-5 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/30">Launch Pipeline</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Emergency Stop Confirmation -->
+  <div id="modal-emergency-stop" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[#12141c] border-2 border-rose-600 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
+      <div class="flex items-center gap-3 text-rose-500">
+        <i data-lucide="alert-triangle" class="w-8 h-8 shrink-0"></i>
+        <div>
+          <h3 class="font-bold text-base text-white">Emergency Stop Confirmation</h3>
+          <p class="text-xs text-rose-400">Immediate Halt of All Research Workers</p>
+        </div>
+      </div>
+
+      <div class="text-xs text-gray-300 space-y-2 bg-rose-950/30 p-3 rounded border border-rose-900/50">
+        <p>Bấm xác nhận sẽ kích hoạt cờ <code class="text-rose-400 font-mono font-bold">EMERGENCY_STOP</code> ngay lập tức.</p>
+        <ul class="list-disc list-inside space-y-1 text-gray-400">
+          <li>Mọi request mô phỏng hoặc submit WorldQuant đang chạy sẽ bị chặn.</li>
+          <li>Các tác vụ nền sẽ dừng ở bước hiện tại và ghi nhật ký kiểm toán.</li>
+        </ul>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button onclick="closeEmergencyModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Hủy bỏ</button>
+        <button onclick="executeEmergencyStop()" class="px-5 py-2 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/40">DỪNG KHẨN CẤP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Submit Policy Gate Approval -->
+  <div id="modal-submit-gate" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[#12141c] border-2 border-amber-500/80 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
+      <div class="flex items-center gap-3 text-amber-400">
+        <i data-lucide="shield-alert" class="w-8 h-8 shrink-0"></i>
+        <div>
+          <h3 class="font-bold text-base text-white">Policy Submit Gate Approval</h3>
+          <p class="text-xs text-amber-300">Cấp quyền Duyệt Gửi Alpha lên WorldQuant BRAIN</p>
+        </div>
+      </div>
+
+      <div class="text-xs text-gray-300 space-y-2 bg-amber-950/20 p-3 rounded border border-amber-900/40">
+        <p>Mặc định hệ thống chạy ở chế độ an toàn (Safe Mode / Simulated). Việc phê duyệt Submit Gate sẽ cho phép pipeline gửi Alpha đạt chuẩn lên tài khoản thực.</p>
+      </div>
+
+      <div class="flex justify-end gap-2.5 pt-2">
+        <button onclick="closeSubmitGateModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Đóng</button>
+        <button onclick="executePolicyApproval()" class="px-5 py-2 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-lg shadow-amber-600/30">XÁC NHẬN PHÊ DUYỆT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- 5. JAVASCRIPT APPLICATION CORE & CONTROLLERS                              -->
+  <!-- ========================================================================= -->
+  <script>
+    // Global State
+    let currentTab = 'tab-pipeline';
+    let activeRunId = 'run-live';
+    let activeNodeId = 'browser_simulate';
+    let graphData = null;
+    let sseEventSource = null;
+    let sseReconnectAttempts = 0;
+    let catalogView = 'operators';
+    let allOperators = [];
+    let allFields = [];
+    let allFindings = [];
+
+    // Initialize application on load
+    document.addEventListener('DOMContentLoaded', async () => {
+      lucide.createIcons();
+      setupCanvasPan();
+      await fetchWorkflowGraph();
+      await fetchTelemetryStats();
+      await fetchCatalogData();
+      await fetchFindingsData();
+      await fetchPortfolioData();
+      await loadRunsHistory();
+      await loadCandidateLineage('cand-9f8a2b-v3');
+      renderDAGCanvas();
+      setupSSEStream();
+      initCharts();
+
+      // Poll telemetry every 4 seconds
+      setInterval(fetchTelemetryStats, 4000);
+    });
+
+    // -------------------------------------------------------------------------
+    // Navigation Controller
+    // -------------------------------------------------------------------------
+    function switchTab(tabId) {
+      currentTab = tabId;
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const activePanel = document.getElementById(tabId);
+      if (activePanel) {
+        activePanel.classList.remove('hidden');
+        activePanel.classList.add('flex');
+      }
+
+      document.querySelectorAll('.nav-tab').forEach(b => {
+        b.classList.remove('active', 'border-blue-500', 'text-blue-400', 'bg-[#12141c]');
+        b.classList.add('border-transparent', 'text-gray-400');
+      });
+
+      const activeBtn = event && event.currentTarget ? event.currentTarget : document.querySelector(`button[onclick="switchTab('${tabId}')"]`);
+      if (activeBtn) {
+        activeBtn.classList.add('active', 'border-blue-500', 'text-blue-400', 'bg-[#12141c]');
+        activeBtn.classList.remove('border-transparent', 'text-gray-400');
+      }
+
+      if (tabId === 'tab-analytics') {
+        setTimeout(() => {
+          if (!pnlChart || !radarChart || !heatmapChart) {
+            initCharts();
+          }
+          resizeCharts();
+        }, 60);
+      }
+      lucide.createIcons();
+    }
+
+    // -------------------------------------------------------------------------
+    // API & Telemetry Fetching
+    // -------------------------------------------------------------------------
+    async function fetchTelemetryStats() {
+      try {
+        const res = await fetch('/api/stats');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        // Update status badge
+        const badge = document.getElementById('system-status-badge');
+        const text = document.getElementById('system-status-text');
+        if (text) text.innerText = `SYSTEM ${data.status}`;
+
+        if (badge) {
+          if (data.emergency_stop) {
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-rose-950/80 border border-rose-600 text-xs font-bold text-rose-400';
+          } else if (data.paused) {
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-600 text-xs font-bold text-amber-400';
+          } else if (data.status === 'RUNNING') {
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-blue-950/80 border border-blue-500 text-xs font-bold text-blue-400';
+          } else {
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-800/80 border border-zinc-700 text-xs font-semibold text-gray-300';
+          }
+        }
+
+        // Update Quota Bar
+        const used = data.daily_simulations_used || 0;
+        const limit = data.daily_simulations_limit || 100;
+        const pct = Math.min(100, Math.round((used / limit) * 100));
+        const qText = document.getElementById('quota-text');
+        const qBar = document.getElementById('quota-bar');
+        if (qText) qText.innerText = `${used} / ${limit}`;
+        if (qBar) qBar.style.width = `${pct}%`;
+
+        // Update Yield and Budget
+        const yieldText = document.getElementById('yield-text');
+        const budgetText = document.getElementById('budget-text');
+        if (yieldText) yieldText.innerText = `${data.pass_yield_pct}%`;
+        if (budgetText) budgetText.innerText = `${data.duration_budget_seconds_left}s`;
+
+        // Update Pause button
+        const pauseBtn = document.getElementById('pause-btn-text');
+        if (pauseBtn) pauseBtn.innerText = data.paused ? 'Resume' : 'Pause';
+
+        // Update Submit Gate Button
+        const gateLabel = document.getElementById('submit-gate-label');
+        if (gateLabel) gateLabel.innerText = data.policy_approval ? 'Submit Gate: APPROVED' : 'Submit Gate: GATED';
+      } catch (err) {
+        console.warn('Telemetry fetch error:', err);
+      }
+    }
+
+    async function fetchWorkflowGraph() {
+      try {
+        const res = await fetch('/api/workflow/graph');
+        if (res.ok) {
+          graphData = await res.json();
+        }
+      } catch (err) {
+        console.warn('Workflow graph fetch error:', err);
+      }
+
+      if (!graphData || !graphData.nodes) {
+        // Mock fallback DAG topology
+        graphData = {
+          nodes: [
+            { id: "load_policy", label: "Load Policy", category: "policy" },
+            { id: "load_catalog", label: "Load Catalog", category: "catalog" },
+            { id: "research_agent", label: "Research Agent", category: "agent" },
+            { id: "research_manager", label: "Research Manager", category: "agent" },
+            { id: "hypothesis_agent", label: "Hypothesis Agent", category: "agent" },
+            { id: "planner_agent", label: "Planner Agent", category: "agent" },
+            { id: "expression_agent", label: "Expression Agent", category: "agent" },
+            { id: "static_validate", label: "Static Validate", category: "validation" },
+            { id: "dedupe", label: "Dedupe Filter", category: "validation" },
+            { id: "browser_simulate", label: "Browser Simulate", category: "simulation" },
+            { id: "evaluate", label: "Evaluation Agent", category: "evaluation" },
+            { id: "analyze", label: "Analysis Agent", category: "analysis" },
+            { id: "research_decision", label: "Research Decision", category: "decision" },
+            { id: "robustness_agent", label: "Robustness Agent", category: "evaluation" },
+            { id: "promotion_agent", label: "Promotion Agent", category: "promotion" },
+            { id: "submit_preflight", label: "Submit Preflight", category: "preflight" },
+            { id: "browser_submit", label: "Browser Submit", category: "submission" },
+            { id: "reconcile", label: "Reconcile State", category: "reconciliation" },
+            { id: "persist_memory", label: "Persist Memory", category: "persistence" }
+          ],
+          edges: [
+            { id: "e1", source: "load_policy", target: "load_catalog" },
+            { id: "e2", source: "load_catalog", target: "research_agent" },
+            { id: "e3", source: "research_agent", target: "research_manager" },
+            { id: "e4", source: "research_manager", target: "hypothesis_agent" },
+            { id: "e5", source: "hypothesis_agent", target: "planner_agent" },
+            { id: "e6", source: "planner_agent", target: "expression_agent" },
+            { id: "e7", source: "expression_agent", target: "static_validate" },
+            { id: "e8", source: "static_validate", target: "dedupe" },
+            { id: "e9", source: "dedupe", target: "browser_simulate" },
+            { id: "e10", source: "browser_simulate", target: "evaluate" },
+            { id: "e11", source: "evaluate", target: "analyze" },
+            { id: "e12", source: "analyze", target: "research_decision" },
+            { id: "e13", source: "research_decision", target: "robustness_agent" },
+            { id: "e14", source: "robustness_agent", target: "promotion_agent" },
+            { id: "e15", source: "promotion_agent", target: "submit_preflight" },
+            { id: "e16", source: "submit_preflight", target: "browser_submit" },
+            { id: "e17", source: "browser_submit", target: "reconcile" },
+            { id: "e18", source: "reconcile", target: "persist_memory" },
+            { id: "e19_mutate", source: "analyze", target: "expression_agent", style: "dashed" },
+            { id: "e20_mutate", source: "research_decision", target: "hypothesis_agent", style: "dashed" },
+            { id: "e21_retry", source: "static_validate", target: "expression_agent", style: "dashed" }
+          ]
+        };
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Server-Sent Events (SSE) Stream Controller
+    // -------------------------------------------------------------------------
+    function setupSSEStream() {
+      const runId = activeRunId || 'run-live';
+      const sseDot = document.getElementById('sse-dot');
+      const sseText = document.getElementById('sse-status-text');
+
+      if (sseEventSource) {
+        sseEventSource.close();
+      }
+
+      try {
+        sseEventSource = new EventSource(`/api/runs/${runId}/stream`);
+
+        sseEventSource.onopen = () => {
+          sseReconnectAttempts = 0;
+          if (sseDot) sseDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+          if (sseText) sseText.innerText = 'SSE Live';
+        };
+
+        sseEventSource.addEventListener('node_start', (e) => {
+          try {
+            const evt = JSON.parse(e.data);
+            setActiveNode(evt.node, 'RUNNING');
+          } catch (_) {}
+        });
+
+        sseEventSource.addEventListener('node_complete', (e) => {
+          try {
+            const evt = JSON.parse(e.data);
+            setActiveNode(evt.node, 'SUCCEEDED');
+            fetchTelemetryStats();
+          } catch (_) {}
+        });
+
+        sseEventSource.addEventListener('node_blocked', (e) => {
+          try {
+            const evt = JSON.parse(e.data);
+            setActiveNode(evt.node, 'BLOCKED');
+          } catch (_) {}
+        });
+
+        sseEventSource.addEventListener('quota_update', (e) => {
+          try {
+            const evt = JSON.parse(e.data);
+            const qText = document.getElementById('quota-text');
+            if (qText) qText.innerText = `${evt.daily_simulations_used} / ${evt.daily_simulations_limit}`;
+          } catch (_) {}
+        });
+
+        sseEventSource.onerror = () => {
+          if (sseDot) sseDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping';
+          if (sseText) sseText.innerText = 'Reconnecting...';
+          sseEventSource.close();
+          const delay = Math.min(30000, 1000 * Math.pow(1.5, sseReconnectAttempts++));
+          setTimeout(setupSSEStream, delay);
+        };
+      } catch (err) {
+        if (sseDot) sseDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
+        if (sseText) sseText.innerText = 'Offline';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Interactive DAG Graph Canvas Renderer & Pan Dragging
+    // -------------------------------------------------------------------------
+    const nodeCoords = {
+      load_policy: { x: 50, y: 350 },
+      load_catalog: { x: 190, y: 350 },
+      research_agent: { x: 330, y: 350 },
+      research_manager: { x: 470, y: 350 },
+      hypothesis_agent: { x: 610, y: 350 },
+      planner_agent: { x: 750, y: 350 },
+      expression_agent: { x: 890, y: 350 },
+      static_validate: { x: 1030, y: 350 },
+      dedupe: { x: 1170, y: 350 },
+      browser_simulate: { x: 1310, y: 350 },
+      evaluate: { x: 1450, y: 350 },
+      analyze: { x: 1590, y: 350 },
+      research_decision: { x: 1730, y: 350 },
+      robustness_agent: { x: 1870, y: 350 },
+      promotion_agent: { x: 2010, y: 350 },
+      submit_preflight: { x: 2150, y: 350 },
+      browser_submit: { x: 2290, y: 350 },
+      reconcile: { x: 2430, y: 350 },
+      persist_memory: { x: 2570, y: 350 },
+    };
+
+    function setupCanvasPan() {
+      const viewport = document.getElementById('dag-viewport');
+      if (!viewport) return;
+      let isDown = false;
+      let startX = 0;
+      let startY = 0;
+      let scrollLeft = 0;
+      let scrollTop = 0;
+
+      viewport.addEventListener('mousedown', (e) => {
+        if (e.target.closest('g[id^="node-group-"]') || e.target.closest('button')) return;
+        isDown = true;
+        viewport.classList.add('cursor-grabbing');
+        startX = e.pageX - viewport.offsetLeft;
+        startY = e.pageY - viewport.offsetTop;
+        scrollLeft = viewport.scrollLeft;
+        scrollTop = viewport.scrollTop;
+      });
+
+      window.addEventListener('mouseup', () => {
+        isDown = false;
+        viewport.classList.remove('cursor-grabbing');
+      });
+
+      viewport.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        const x = e.pageX - viewport.offsetLeft;
+        const y = e.pageY - viewport.offsetTop;
+        const walkX = (x - startX) * 1.5;
+        const walkY = (y - startY) * 1.5;
+        viewport.scrollLeft = scrollLeft - walkX;
+        viewport.scrollTop = scrollTop - walkY;
+      });
+    }
+
+    function renderDAGCanvas() {
+      if (!graphData || !graphData.nodes) return;
+
+      const nodesGroup = document.getElementById('dag-nodes-group');
+      const edgesGroup = document.getElementById('dag-edges-group');
+      if (!nodesGroup || !edgesGroup) return;
+
+      nodesGroup.innerHTML = '';
+      edgesGroup.innerHTML = '';
+
+      // Draw Edges
+      graphData.edges.forEach(edge => {
+        const src = nodeCoords[edge.source];
+        const tgt = nodeCoords[edge.target];
+        if (!src || !tgt) return;
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        let d = '';
+
+        if (edge.style === 'dashed') {
+          const midY = edge.target === 'static_validate' ? 160 : 100;
+          d = `M ${src.x + 45} ${src.y} C ${src.x} ${midY}, ${tgt.x} ${midY}, ${tgt.x + 45} ${tgt.y}`;
+          path.setAttribute('stroke', '#f59e0b');
+          path.setAttribute('stroke-dasharray', '5,5');
+          path.setAttribute('marker-end', 'url(#arrow-mutate)');
+        } else {
+          d = `M ${src.x + 90} ${src.y + 35} L ${tgt.x} ${tgt.y + 35}`;
+          path.setAttribute('stroke', '#334155');
+          path.setAttribute('marker-end', 'url(#arrow-default)');
+        }
+
+        path.setAttribute('id', `edge-${edge.id}`);
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke-width', '2');
+        edgesGroup.appendChild(path);
+      });
+
+      // Draw Nodes
+      graphData.nodes.forEach(node => {
+        const pos = nodeCoords[node.id] || { x: 100, y: 350 };
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('transform', `translate(${pos.x}, ${pos.y})`);
+        g.setAttribute('class', 'cursor-pointer transition-transform hover:scale-105');
+        g.setAttribute('onclick', `selectNode('${node.id}')`);
+        g.setAttribute('id', `node-group-${node.id}`);
+
+        const isSimNode = node.id === activeNodeId;
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('width', '95');
+        rect.setAttribute('height', '70');
+        rect.setAttribute('rx', '10');
+        rect.setAttribute('fill', '#12141c');
+        rect.setAttribute('stroke', isSimNode ? '#3b82f6' : '#232736');
+        rect.setAttribute('stroke-width', isSimNode ? '2.5' : '1.5');
+        rect.setAttribute('id', `node-rect-${node.id}`);
+        if (isSimNode) rect.setAttribute('class', 'node-running');
+
+        // Status badge circle
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', '16');
+        circle.setAttribute('cy', '20');
+        circle.setAttribute('r', '5');
+        circle.setAttribute('fill', isSimNode ? '#3b82f6' : '#10b981');
+        circle.setAttribute('id', `node-dot-${node.id}`);
+
+        // Node Label
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', '26');
+        text.setAttribute('y', '23');
+        text.setAttribute('fill', '#f1f5f9');
+        text.setAttribute('font-size', '10');
+        text.setAttribute('font-weight', '600');
+        text.textContent = node.label.length > 12 ? node.label.substring(0, 11) + '..' : node.label;
+
+        // Node Category / Subtitle
+        const sub = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        sub.setAttribute('x', '12');
+        sub.setAttribute('y', '46');
+        sub.setAttribute('fill', '#64748b');
+        sub.setAttribute('font-size', '8.5');
+        sub.setAttribute('font-family', 'JetBrains Mono');
+        sub.textContent = (node.category || 'NODE').toUpperCase();
+
+        // Node Duration
+        const dur = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        dur.setAttribute('x', '12');
+        dur.setAttribute('y', '58');
+        dur.setAttribute('fill', '#94a3b8');
+        dur.setAttribute('font-size', '8');
+        dur.setAttribute('font-family', 'JetBrains Mono');
+        dur.textContent = '1.42s';
+
+        g.appendChild(rect);
+        g.appendChild(circle);
+        g.appendChild(text);
+        g.appendChild(sub);
+        g.appendChild(dur);
+        nodesGroup.appendChild(g);
+      });
+    }
+
+    function setActiveNode(nodeId, status) {
+      activeNodeId = nodeId;
+      const rect = document.getElementById(`node-rect-${nodeId}`);
+      const dot = document.getElementById(`node-dot-${nodeId}`);
+      if (!rect || !dot) return;
+
+      if (status === 'RUNNING') {
+        rect.setAttribute('stroke', '#3b82f6');
+        rect.setAttribute('class', 'node-running');
+        dot.setAttribute('fill', '#3b82f6');
+      } else if (status === 'SUCCEEDED') {
+        rect.setAttribute('stroke', '#10b981');
+        rect.removeAttribute('class');
+        dot.setAttribute('fill', '#10b981');
+      } else if (status === 'BLOCKED') {
+        rect.setAttribute('stroke', '#ef4444');
+        rect.removeAttribute('class');
+        dot.setAttribute('fill', '#ef4444');
+      }
+    }
+
+    function selectNode(nodeId) {
+      activeNodeId = nodeId;
+      const node = (graphData && graphData.nodes ? graphData.nodes.find(n => n.id === nodeId) : null) || { label: nodeId, category: 'PIPELINE' };
+
+      const titleEl = document.getElementById('drawer-node-title');
+      const catEl = document.getElementById('drawer-node-category');
+      const statusEl = document.getElementById('drawer-node-status');
+      const durEl = document.getElementById('drawer-node-duration');
+      const hashEl = document.getElementById('drawer-node-hash');
+
+      if (titleEl) titleEl.innerText = node.label;
+      if (catEl) catEl.innerText = (node.category || 'PIPELINE').toUpperCase();
+      if (statusEl) statusEl.innerText = 'SUCCEEDED';
+      if (durEl) durEl.innerText = '1,420 ms';
+      if (hashEl) hashEl.innerText = 'e3b0c442...9f24';
+
+      const inJson = document.getElementById('drawer-input-json');
+      const outJson = document.getElementById('drawer-output-json');
+
+      if (inJson) {
+        inJson.innerText = JSON.stringify({
+          node: nodeId,
+          candidate_id: "cand-9f8a2b-v3",
+          expression: "ts_rank(close / ts_mean(close, 20), 10)",
+          universe: "TOP3000",
+          settings: { neutralization: "SUBINDUSTRY", language: "FASTEXPR" }
+        }, null, 2);
+      }
+
+      if (outJson) {
+        outJson.innerText = JSON.stringify({
+          status: "SUCCEEDED",
+          metrics: { sharpe: 1.88, fitness: 1.65, turnover: 0.28, margin: 0.0015 },
+          audit_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }, null, 2);
+      }
+
+      const drawer = document.getElementById('node-drawer');
+      if (drawer) drawer.classList.remove('translate-x-full');
+      lucide.createIcons();
+    }
+
+    function closeNodeDrawer() {
+      const drawer = document.getElementById('node-drawer');
+      if (drawer) drawer.classList.add('translate-x-full');
+    }
+
+    // Step Transition Simulation
+    const stepOrder = ['load_policy', 'load_catalog', 'research_agent', 'research_manager', 'hypothesis_agent', 'planner_agent', 'expression_agent', 'static_validate', 'dedupe', 'browser_simulate', 'evaluate', 'analyze', 'research_decision', 'robustness_agent', 'promotion_agent', 'submit_preflight', 'browser_submit', 'reconcile', 'persist_memory'];
+    let stepIndex = 0;
+    function simulateStepTransition() {
+      if (stepIndex > 0) {
+        setActiveNode(stepOrder[(stepIndex - 1) % stepOrder.length], 'SUCCEEDED');
+      }
+      const nextNode = stepOrder[stepIndex % stepOrder.length];
+      setActiveNode(nextNode, 'RUNNING');
+      selectNode(nextNode);
+      stepIndex++;
+    }
+
+    // -------------------------------------------------------------------------
+    // Tab 2: Alpha Lab & Lineage Controller
+    // -------------------------------------------------------------------------
+    async function loadCandidateLineage(candId) {
+      try {
+        const res = await fetch(`/api/runs/${activeRunId}/lineage/${candId}`);
+        let data;
+        if (res.ok) {
+          data = await res.json();
+        } else {
+          data = {
+            candidate_id: candId,
+            current_expression: "ts_rank(close / ts_mean(close, 20), 10)",
+            history: [
+              { version: 1, candidate_id: "cand-9f8a2b", expression: "close / ts_mean(close, 20)", sharpe: 1.15, fitness: 0.85, turnover: 0.86, status: "EVALUATED", rejection_reasons: ["LOW_SHARPE", "HIGH_TURNOVER"] },
+              { version: 2, candidate_id: "cand-9f8a2b-v2", expression: "ts_rank(close / ts_mean(close, 20), 5)", sharpe: 1.42, fitness: 1.10, turnover: 0.45, status: "EVALUATED", rejection_reasons: ["HIGH_TURNOVER"] },
+              { version: 3, candidate_id: "cand-9f8a2b-v3", expression: "ts_rank(close / ts_mean(close, 20), 10)", sharpe: 1.88, fitness: 1.65, turnover: 0.28, status: "VALIDATED", rejection_reasons: [] }
+            ]
+          };
+        }
+
+        renderLineageTimeline(data.history && data.history.length > 0 ? data.history : [
+          { version: 1, candidate_id: "cand-9f8a2b", expression: "close / ts_mean(close, 20)", sharpe: 1.15, fitness: 0.85, turnover: 0.86, status: "EVALUATED", rejection_reasons: ["LOW_SHARPE", "HIGH_TURNOVER"] },
+          { version: 2, candidate_id: "cand-9f8a2b-v2", expression: "ts_rank(close / ts_mean(close, 20), 5)", sharpe: 1.42, fitness: 1.10, turnover: 0.45, status: "EVALUATED", rejection_reasons: ["HIGH_TURNOVER"] },
+          { version: 3, candidate_id: "cand-9f8a2b-v3", expression: "ts_rank(close / ts_mean(close, 20), 10)", sharpe: 1.88, fitness: 1.65, turnover: 0.28, status: "VALIDATED", rejection_reasons: [] }
+        ]);
+        renderExpressionSyntax(data.current_expression || "ts_rank(close / ts_mean(close, 20), 10)");
+      } catch (err) {
+        console.warn('Lineage load error:', err);
+      }
+    }
+
+    function renderLineageTimeline(history) {
+      const container = document.getElementById('lineage-timeline');
+      if (!container) return;
+      container.innerHTML = '';
+
+      history.forEach((step, idx) => {
+        const isLast = idx === history.length - 1;
+        const card = document.createElement('div');
+        card.className = `flex-1 min-w-[240px] bg-[#090a0f] border ${isLast ? 'border-emerald-500 shadow-emerald-500/10' : 'border-[#232736]'} rounded-xl p-4 space-y-2 relative shadow-md`;
+
+        card.innerHTML = `
+          <div class="flex justify-between items-center">
+            <span class="text-[10px] uppercase font-bold tracking-widest ${isLast ? 'text-emerald-400 bg-emerald-500/20' : 'text-blue-400 bg-blue-500/20'} px-2 py-0.5 rounded">Version ${step.version}</span>
+            <span class="text-[10px] font-mono text-gray-400">${step.candidate_id}</span>
+          </div>
+          <div class="code-font text-xs text-gray-200 truncate font-semibold" title="${step.expression}">${step.expression}</div>
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800 text-[11px] text-center font-mono">
+            <div><span class="text-gray-500 block text-[9px]">SHARPE</span><span class="${step.sharpe >= 1.25 ? 'text-emerald-400 font-bold' : 'text-amber-400'}">${step.sharpe.toFixed(2)}</span></div>
+            <div><span class="text-gray-500 block text-[9px]">FITNESS</span><span class="${step.fitness >= 1.0 ? 'text-emerald-400 font-bold' : 'text-amber-400'}">${step.fitness.toFixed(2)}</span></div>
+            <div><span class="text-gray-500 block text-[9px]">TURNOVER</span><span class="${step.turnover <= 0.70 ? 'text-emerald-400 font-bold' : 'text-rose-400'}">${(step.turnover * 100).toFixed(0)}%</span></div>
+          </div>
+          ${step.rejection_reasons && step.rejection_reasons.length > 0 ? `<div class="text-[10px] text-rose-400 bg-rose-950/30 px-2 py-0.5 rounded border border-rose-900/50 truncate">Fail: ${step.rejection_reasons.join(', ')}</div>` : `<div class="text-[10px] text-emerald-400 bg-emerald-950/30 px-2 py-0.5 rounded border border-emerald-900/50 font-semibold">Status: VALIDATED PASS</div>`}
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderExpressionSyntax(expr) {
+      const box = document.getElementById('highlighted-expr-box');
+      if (!box) return;
+
+      const tokenRegex = /(\b(?:ts_rank|ts_mean|group_rank|group_neutralize|ts_decay_linear|rank|scale|zscore)\b)|(\b(?:close|open|high|low|volume|returns|vwap|subindustry|pe|fcf|cap)\b)|(\b\d+(?:\.\d+)?\b)|([(),/+\-*=\<>!]+)|(\s+)|([a-zA-Z_][a-zA-Z0-9_]*)/g;
+
+      const parts = [];
+      let match;
+      while ((match = tokenRegex.exec(expr)) !== null) {
+        const [full, op, field, num, punct, space, ident] = match;
+        if (op) {
+          parts.push(`<span class="token-op">${op}</span>`);
+        } else if (field) {
+          parts.push(`<span class="token-field">${field}</span>`);
+        } else if (num) {
+          parts.push(`<span class="token-num">${num}</span>`);
+        } else if (punct) {
+          const safePunct = punct.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          parts.push(`<span class="token-punct">${safePunct}</span>`);
+        } else if (space) {
+          parts.push(space);
+        } else if (ident) {
+          parts.push(`<span class="text-gray-300 font-mono">${ident}</span>`);
+        } else {
+          parts.push(full);
+        }
+      }
+
+      box.innerHTML = parts.join('');
+    }
+
+    // -------------------------------------------------------------------------
+    // Tab 3: Charts Controller (PnL, Radar, Heatmap)
+    // -------------------------------------------------------------------------
+    let pnlChart = null;
+    let radarChart = null;
+    let heatmapChart = null;
+
+    function initCharts() {
+      // 1. PnL Equity Curve Chart
+      const pnlEl = document.getElementById('chart-pnl');
+      if (pnlEl && !pnlChart) {
+        pnlChart = echarts.init(pnlEl, 'dark');
+        const days = 252;
+        const xData = [];
+        const yData = [];
+        let cum = 100.0;
+        for (let i = 1; i <= days; i++) {
+          xData.push(`Day ${i}`);
+          cum += (Math.sin(i * 0.08) * 0.4 + (i * 0.10) + (Math.random() - 0.45) * 0.8);
+          yData.push(cum.toFixed(2));
+        }
+
+        pnlChart.setOption({
+          backgroundColor: 'transparent',
+          tooltip: { trigger: 'axis', backgroundColor: '#12141c', borderColor: '#232736', textStyle: { color: '#e2e8f0', fontSize: 11 } },
+          grid: { left: '4%', right: '3%', top: '10%', bottom: '10%', containLabel: true },
+          xAxis: { type: 'category', data: xData, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { fontSize: 10, interval: 40 } },
+          yAxis: { type: 'value', axisLine: { lineStyle: { color: '#334155' } }, splitLine: { lineStyle: { color: '#1e293b' } }, axisLabel: { fontSize: 10 } },
+          series: [{
+            name: 'Portfolio Cumulative Equity ($)',
+            type: 'line',
+            smooth: true,
+            showSymbol: false,
+            data: yData,
+            lineStyle: { width: 2.5, color: '#10b981' },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: 'rgba(16, 185, 129, 0.35)' },
+                { offset: 1, color: 'rgba(16, 185, 129, 0.0)' }
+              ])
+            }
+          }]
+        });
+      }
+
+      // 2. Radar 5-Axis Chart
+      const radarEl = document.getElementById('chart-radar');
+      if (radarEl && !radarChart) {
+        radarChart = echarts.init(radarEl, 'dark');
+        radarChart.setOption({
+          backgroundColor: 'transparent',
+          tooltip: { backgroundColor: '#12141c', borderColor: '#232736' },
+          radar: {
+            indicator: [
+              { name: 'Profitability (Sharpe/Fitness)', max: 100 },
+              { name: 'Liquidity & Turnover', max: 100 },
+              { name: 'Stability (Max Drawdown)', max: 100 },
+              { name: 'Executability (Margin bps)', max: 100 },
+              { name: 'Portfolio Independence', max: 100 }
+            ],
+            shape: 'polygon',
+            splitArea: { show: false },
+            splitLine: { lineStyle: { color: '#334155' } },
+            axisLine: { lineStyle: { color: '#475569' } },
+            name: { textStyle: { color: '#94a3b8', fontSize: 10 } }
+          },
+          series: [{
+            name: 'Alpha Candidate vs Baseline',
+            type: 'radar',
+            data: [
+              {
+                value: [92, 85, 88, 90, 82],
+                name: 'cand-9f8a2b-v3',
+                lineStyle: { color: '#3b82f6', width: 2 },
+                areaStyle: { color: 'rgba(59, 130, 246, 0.3)' }
+              },
+              {
+                value: [65, 45, 60, 55, 70],
+                name: 'Baseline V1',
+                lineStyle: { color: '#64748b', width: 1.5, type: 'dashed' },
+                areaStyle: { color: 'rgba(100, 116, 139, 0.1)' }
+              }
+            ]
+          }]
+        });
+      }
+
+      // 3. Correlation Heatmap Chart
+      const heatmapEl = document.getElementById('chart-heatmap');
+      if (heatmapEl && !heatmapChart) {
+        heatmapChart = echarts.init(heatmapEl, 'dark');
+        const alphas = ['Alpha 01', 'Alpha 02', 'Alpha 03', 'Alpha 04', 'Alpha 05'];
+        const matrixData = [];
+        for (let i = 0; i < 5; i++) {
+          for (let j = 0; j < 5; j++) {
+            const val = i === j ? 1.0 : (Math.sin(i * 3 + j * 5) * 0.25).toFixed(2);
+            matrixData.push([i, j, parseFloat(val)]);
+          }
+        }
+
+        heatmapChart.setOption({
+          backgroundColor: 'transparent',
+          tooltip: { position: 'top', backgroundColor: '#12141c', borderColor: '#232736' },
+          grid: { top: '5%', bottom: '15%', left: '10%', right: '5%' },
+          xAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: '#94a3b8' } },
+          yAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: '#94a3b8' } },
+          visualMap: { min: -0.3, max: 1.0, calculable: false, orient: 'horizontal', left: 'center', bottom: '0%', show: false, inRange: { color: ['#059669', '#2563eb', '#dc2626'] } },
+          series: [{
+            name: 'Correlation',
+            type: 'heatmap',
+            data: matrixData,
+            label: { show: true, fontSize: 11, fontWeight: 'bold' },
+            emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0, 0, 0, 0.5)' } }
+          }]
+        });
+      }
+    }
+
+    function resizeCharts() {
+      if (pnlChart) pnlChart.resize();
+      if (radarChart) radarChart.resize();
+      if (heatmapChart) heatmapChart.resize();
+    }
+
+    async function fetchPortfolioData() {
+      try {
+        const res = await fetch('/api/portfolio/summary');
+        if (res.ok) {
+          const data = await res.json();
+          // Update heatmap labels if present
+          if (data.correlation_matrix && heatmapChart) {
+            const labels = data.correlation_matrix.labels;
+            const matrix = data.correlation_matrix.matrix;
+            const mData = [];
+            for (let i = 0; i < matrix.length; i++) {
+              for (let j = 0; j < matrix[i].length; j++) {
+                mData.push([i, j, matrix[i][j]]);
+              }
+            }
+            heatmapChart.setOption({
+              xAxis: { data: labels },
+              yAxis: { data: labels },
+              series: [{ data: mData }]
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Portfolio fetch error:', err);
+      }
+    }
+
+    const refreshPortfolioData = async () => {
+      await fetchPortfolioData();
+      resizeCharts();
+    };
+
+    // -------------------------------------------------------------------------
+    // Tab 4: Knowledge Base & Catalog Controller
+    // -------------------------------------------------------------------------
+    async function fetchFindingsData() {
+      try {
+        const res = await fetch('/api/memory/findings?limit=50');
+        if (res.ok) {
+          const data = await res.json();
+          allFindings = data.findings || [];
+          renderFindingsTable(allFindings);
+        }
+      } catch (err) {
+        console.warn('Findings fetch error:', err);
+      }
+    }
+
+    function renderFindingsTable(findings) {
+      const tbody = document.getElementById('findings-table-body');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      findings.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-zinc-900/60 transition-colors';
+        tr.innerHTML = `
+          <td class="p-3 font-mono font-semibold text-blue-400">${f.finding_id}<div class="text-[10px] text-gray-500 font-normal">${f.hypothesis_id}</div></td>
+          <td class="p-3 text-gray-200 font-medium max-w-sm">${f.observation || f.conclusion}</td>
+          <td class="p-3 text-emerald-400 font-medium max-w-xs">${f.recommendation || 'Apply smoothing filter or group ranking'}</td>
+          <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono font-semibold">${Math.round(f.confidence * 100)}%</span></td>
+          <td class="p-3 font-mono text-gray-400">${f.evidence_count || 8} trials</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function filterFindings(query) {
+      const q = query.toLowerCase();
+      const filtered = allFindings.filter(f => 
+        f.finding_id.toLowerCase().includes(q) ||
+        (f.observation && f.observation.toLowerCase().includes(q)) ||
+        (f.recommendation && f.recommendation.toLowerCase().includes(q))
+      );
+      renderFindingsTable(filtered);
+    }
+
+    async function fetchCatalogData() {
+      try {
+        const res = await fetch('/api/catalog/search');
+        if (res.ok) {
+          const data = await res.json();
+          allOperators = data.operators || [];
+          allFields = data.fields || [];
+          renderCatalogItems();
+        }
+      } catch (err) {
+        console.warn('Catalog fetch error:', err);
+      }
+    }
+
+    function switchCatalogView(view) {
+      catalogView = view;
+      const opBtn = document.getElementById('cat-btn-operators');
+      const fieldBtn = document.getElementById('cat-btn-fields');
+      if (opBtn && fieldBtn) {
+        if (view === 'operators') {
+          opBtn.className = 'px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white';
+          fieldBtn.className = 'px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200';
+        } else {
+          fieldBtn.className = 'px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white';
+          opBtn.className = 'px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200';
+        }
+      }
+      renderCatalogItems();
+    }
+
+    function renderCatalogItems() {
+      const container = document.getElementById('catalog-items-grid');
+      if (!container) return;
+      container.innerHTML = '';
+      const items = catalogView === 'operators' ? allOperators : allFields;
+
+      items.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'p-3 bg-[#090a0f] border border-[#232736] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors';
+        
+        if (catalogView === 'operators') {
+          card.innerHTML = `
+            <div class="flex justify-between items-center">
+              <span class="font-mono font-bold text-sky-400 text-xs">${item.signature || item.name}</span>
+              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+            </div>
+            <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
+            ${item.example ? `<div class="code-font text-[10px] text-emerald-400 bg-zinc-900 p-1.5 rounded border border-zinc-800 truncate">Example: ${item.example}</div>` : ''}
+          `;
+        } else {
+          card.innerHTML = `
+            <div class="flex justify-between items-center">
+              <span class="font-mono font-bold text-emerald-400 text-xs">${item.name}</span>
+              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+            </div>
+            <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
+          `;
+        }
+        container.appendChild(card);
+      });
+    }
+
+    function filterCatalogItems(query) {
+      const q = query.toLowerCase();
+      const container = document.getElementById('catalog-items-grid');
+      if (!container) return;
+      const items = catalogView === 'operators' ? allOperators : allFields;
+      const filtered = items.filter(i => i.name.toLowerCase().includes(q) || (i.description && i.description.toLowerCase().includes(q)));
+      
+      container.innerHTML = '';
+      filtered.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'p-3 bg-[#090a0f] border border-[#232736] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors';
+        card.innerHTML = `
+          <div class="flex justify-between items-center">
+            <span class="font-mono font-bold text-${catalogView === 'operators' ? 'sky-400' : 'emerald-400'} text-xs">${item.signature || item.name}</span>
+            <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+          </div>
+          <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Tab 5: Run History Controller
+    // -------------------------------------------------------------------------
+    async function loadRunsHistory() {
+      try {
+        const res = await fetch('/api/runs');
+        if (!res.ok) return;
+        const data = await res.json();
+        const tbody = document.getElementById('runs-table-body');
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        const runs = data.runs || [];
+        if (runs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-500 italic">Chưa có research run nào được ghi nhận. Bấm "New Run" để khởi chạy.</td></tr>';
+          return;
+        }
+
+        runs.forEach(r => {
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-zinc-900/60 transition-colors';
+          const isCurrent = r.run_id === activeRunId;
+          tr.innerHTML = `
+            <td class="p-3.5 font-mono font-bold ${isCurrent ? 'text-blue-400' : 'text-gray-200'}">${r.run_id}</td>
+            <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${r.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/20 text-blue-400'}">${r.status}</span></td>
+            <td class="p-3.5 font-mono text-gray-400">${r.policy_version}</td>
+            <td class="p-3.5 text-gray-400">${new Date(r.created_at).toLocaleString()}</td>
+            <td class="p-3.5 text-gray-400">${new Date(r.updated_at).toLocaleString()}</td>
+            <td class="p-3.5 text-right">
+              <button onclick="inspectRun('${r.run_id}')" class="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-blue-400 rounded text-xs font-semibold">Inspect</button>
+            </td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        console.warn('Run history load error:', err);
+      }
+    }
+
+    function inspectRun(runId) {
+      activeRunId = runId;
+      setupSSEStream();
+      loadCandidateLineage('cand-9f8a2b-v3');
+      switchTab('tab-pipeline');
+    }
+
+    // -------------------------------------------------------------------------
+    // Control Actions (Emergency Stop, Pause/Resume, Policy Approval, New Run)
+    // -------------------------------------------------------------------------
+    function openRunModal() { 
+      const el = document.getElementById('modal-new-run');
+      if (el) el.classList.remove('hidden'); 
+    }
+    function closeRunModal() { 
+      const el = document.getElementById('modal-new-run');
+      if (el) el.classList.add('hidden'); 
+    }
+    function toggleLoopSettings(isLoop) {
+      const el = document.getElementById('loop-iterations-wrapper');
+      if (el) el.classList.toggle('hidden', !isLoop);
+    }
+
+    async function submitNewRun() {
+      const modeRadio = document.querySelector('input[name="run_mode"]:checked');
+      const mode = modeRadio ? modeRadio.value : 'single';
+      const runId = (document.getElementById('input-run-id') ? document.getElementById('input-run-id').value.trim() : '') || undefined;
+      const maxIter = parseInt(document.getElementById('input-max-iterations') ? document.getElementById('input-max-iterations').value : '10') || 10;
+      const sourceInput = document.getElementById('input-source-uris');
+      const sourceText = sourceInput ? sourceInput.value.trim() : '';
+      const sources = sourceText ? sourceText.split('\n').map(s => s.trim()).filter(Boolean) : [];
+
+      try {
+        const payload = {
+          run_id: runId,
+          source_uris: sources,
+          loop: mode === 'loop',
+          max_iterations: mode === 'loop' ? maxIter : undefined,
+        };
+
+        const res = await fetch('/api/runs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+          const result = await res.json();
+          activeRunId = result.run_id || 'run-live';
+          closeRunModal();
+          setupSSEStream();
+          loadRunsHistory();
+          switchTab('tab-pipeline');
+        } else {
+          alert('Lỗi khởi chạy run: ' + (await res.text()));
+        }
+      } catch (err) {
+        alert('Network error: ' + err.message);
+      }
+    }
+
+    async function togglePauseState() {
+      const pauseBtn = document.getElementById('pause-btn-text');
+      const isPaused = pauseBtn && pauseBtn.innerText === 'Resume';
+      const method = isPaused ? 'DELETE' : 'POST';
+      try {
+        await fetch('/api/control/pause', { method });
+        await fetchTelemetryStats();
+      } catch (err) {
+        console.warn('Toggle pause error:', err);
+      }
+    }
+
+    function openEmergencyModal() { 
+      const el = document.getElementById('modal-emergency-stop');
+      if (el) el.classList.remove('hidden'); 
+    }
+    function closeEmergencyModal() { 
+      const el = document.getElementById('modal-emergency-stop');
+      if (el) el.classList.add('hidden'); 
+    }
+
+    async function executeEmergencyStop() {
+      try {
+        await fetch('/api/control/emergency-stop', { method: 'POST' });
+        closeEmergencyModal();
+        await fetchTelemetryStats();
+      } catch (err) {
+        alert('Lỗi dừng khẩn cấp: ' + err.message);
+      }
+    }
+
+    function toggleSubmitGateModal() { 
+      const el = document.getElementById('modal-submit-gate');
+      if (el) el.classList.remove('hidden'); 
+    }
+    function closeSubmitGateModal() { 
+      const el = document.getElementById('modal-submit-gate');
+      if (el) el.classList.add('hidden'); 
+    }
+
+    async function executePolicyApproval() {
+      try {
+        await fetch('/api/control/policy-approval', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm: true })
+        });
+        closeSubmitGateModal();
+        await fetchTelemetryStats();
+      } catch (err) {
+        alert('Lỗi duyệt chính sách submit: ' + err.message);
+      }
+    }
+
+    // Helper functions
+    function copyAuditHash() {
+      const hashEl = document.getElementById('drawer-node-hash');
+      const hash = hashEl ? hashEl.innerText : '';
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(hash);
+      }
+      alert('Đã copy SHA-256 Audit Hash: ' + hash);
+    }
+
+    function copyJson(elementId) {
+      const el = document.getElementById(elementId);
+      const text = el ? el.innerText : '';
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text);
+      }
+      alert('Đã copy JSON payload!');
+    }
+
+    function copyHighlightedExpr() {
+      const el = document.getElementById('highlighted-expr-box');
+      const text = el ? el.innerText : '';
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text);
+      }
+      alert('Đã copy biểu thức Alpha: ' + text);
+    }
+
+    let zoomScale = 1.0;
+    function zoomCanvas(factor) {
+      zoomScale *= factor;
+      const svg = document.getElementById('dag-svg');
+      if (svg) {
+        svg.style.transform = `scale(${zoomScale})`;
+        svg.style.transformOrigin = '0 0';
+      }
+    }
+
+    function resetCanvasView() {
+      zoomScale = 1.0;
+      const svg = document.getElementById('dag-svg');
+      if (svg) {
+        svg.style.transform = 'scale(1)';
+      }
+    }
+
+    // Expose functions globally on window for inline HTML onclick compatibility
+    window.switchTab = switchTab;
+    window.toggleSubmitGateModal = toggleSubmitGateModal;
+    window.closeSubmitGateModal = closeSubmitGateModal;
+    window.executePolicyApproval = executePolicyApproval;
+    window.togglePauseState = togglePauseState;
+    window.openRunModal = openRunModal;
+    window.closeRunModal = closeRunModal;
+    window.toggleLoopSettings = toggleLoopSettings;
+    window.submitNewRun = submitNewRun;
+    window.openEmergencyModal = openEmergencyModal;
+    window.closeEmergencyModal = closeEmergencyModal;
+    window.executeEmergencyStop = executeEmergencyStop;
+    window.zoomCanvas = zoomCanvas;
+    window.resetCanvasView = resetCanvasView;
+    window.simulateStepTransition = simulateStepTransition;
+    window.selectNode = selectNode;
+    window.closeNodeDrawer = closeNodeDrawer;
+    window.copyAuditHash = copyAuditHash;
+    window.copyJson = copyJson;
+    window.copyHighlightedExpr = copyHighlightedExpr;
+    window.loadCandidateLineage = loadCandidateLineage;
+    window.refreshPortfolioData = refreshPortfolioData;
+    window.filterFindings = filterFindings;
+    window.switchCatalogView = switchCatalogView;
+    window.filterCatalogItems = filterCatalogItems;
+    window.loadRunsHistory = loadRunsHistory;
+    window.inspectRun = inspectRun;
+  </script>
+</body>
+</html>

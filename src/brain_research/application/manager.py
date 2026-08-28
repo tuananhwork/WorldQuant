@@ -6,6 +6,7 @@ enforcing hard budget gates, factor cartography, and multi-criteria opportunitie
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -170,10 +171,13 @@ class ResearchOpportunityEngine:
         """Score all Factor Themes and return ranked opportunities."""
         opportunities: list[ResearchOpportunity] = []
 
+        total_exps = sum(cartography.theme_experiment_counts.values())
+
         for theme, meta in self.THEME_TEMPLATES.items():
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
+            portfolio_count = cartography.get_portfolio_count(theme)
 
             # 1. Failure Penalty: Penalize repeated structural failures
             failure_penalty = 0.0
@@ -184,7 +188,12 @@ class ResearchOpportunityEngine:
                 if "HIGH_TURNOVER" in rejection_patterns and exp_count >= 2:
                     failure_penalty += 0.10
 
-            # 2. Portfolio Orthogonality: Favor themes not yet represented in portfolio
+            # 2. Satiation Penalty: Prevent over-concentration
+            satiation_penalty = 0.0
+            if portfolio_count > 0:
+                satiation_penalty = min(0.70, portfolio_count * 0.35)
+
+            # 3. Portfolio Orthogonality: Favor unrepresented themes
             portfolio_orthogonality = 1.0
             if portfolio is not None:
                 existing_expressions = [
@@ -196,10 +205,11 @@ class ResearchOpportunityEngine:
                     any(tf in expr for tf in theme_fields)
                     for expr in existing_expressions
                 )
-                if theme_represented:
-                    portfolio_orthogonality = 0.40
+                if theme_represented or portfolio_count > 0:
+                    sat_factor = max(1, portfolio_count)
+                    portfolio_orthogonality = max(0.20, 1.0 - 0.35 * sat_factor)
 
-            # 3. Expected Value & Information Gain
+            # 4. Expected Value & Information Gain
             expected_value = 0.70
             if exp_count > 0 and failure_rate < 0.50:
                 expected_value = 0.90
@@ -210,18 +220,18 @@ class ResearchOpportunityEngine:
                 0.85 if exp_count == 0 else max(0.20, 0.70 - 0.10 * exp_count)
             )
 
-            # 4. Unexplored Discovery Bonus
-            unexplored_bonus = (
-                0.25 if exp_count == 0 else max(0.0, 0.15 * (1.0 - exp_count / 5.0))
-            )
+            # 5. UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
+            log_n = math.log(max(2, total_exps + 2))
+            ucb_term = 0.25 * math.sqrt(log_n / (exp_count + 1))
 
-            # Multi-criteria score computation
+            # Multi-criteria score computation with UCB and anti-satiation
             raw_score = (
-                (0.35 * expected_value)
-                + (0.25 * expected_info_gain)
+                (0.30 * expected_value)
+                + (0.20 * expected_info_gain)
                 + (0.25 * portfolio_orthogonality)
+                + ucb_term
                 - (0.20 * failure_penalty)
-                + unexplored_bonus
+                - (0.35 * satiation_penalty)
             )
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
 
@@ -238,6 +248,7 @@ class ResearchOpportunityEngine:
                     expected_information_gain=round(expected_info_gain, 2),
                     portfolio_orthogonality=round(portfolio_orthogonality, 2),
                     failure_penalty=round(failure_penalty, 2),
+                    satiation_penalty=round(satiation_penalty, 2),
                     score=final_score,
                     status="OPEN",
                 )

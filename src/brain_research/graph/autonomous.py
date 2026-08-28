@@ -43,6 +43,7 @@ from brain_research.domain.evaluation import evaluate_simulation
 from brain_research.domain.manager import (
     ResearchAction,
     ResearchBudget,
+    ResearchOpportunity,
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
@@ -206,6 +207,7 @@ def _research_manager(
                 "research_allocation": alloc.model_dump(mode="json"),
                 "research_budget": budget.model_dump(mode="json"),
                 "research_goal": goal.model_dump(mode="json"),
+                "research_memory": active_manager.memory.model_dump(mode="json"),
             }
         )
         if alloc.action == ResearchAction.TERMINATE:
@@ -268,8 +270,17 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             opp_id = alloc.metadata.get("opportunity_id")
             matched_opp = next(
                 (o for o in opps if o.opportunity_id == opp_id),
-                opps[0] if opps else None,
+                None,
             )
+            if not matched_opp and alloc.metadata:
+                try:
+                    matched_opp = ResearchOpportunity.model_validate(
+                        alloc.metadata
+                    )
+                except Exception:
+                    matched_opp = None
+            if not matched_opp and opps:
+                matched_opp = opps[0]
             if matched_opp:
                 r_planner = ResearchPlanner(memory=memory)
                 next_hyp = r_planner.formulate_hypothesis_from_opportunity(

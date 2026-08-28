@@ -60,6 +60,9 @@ class AlphaPromotionPolicy(StrictModel):
     require_portfolio_novelty: bool = True
     min_robustness_confidence: float = 0.70
     min_deflated_sharpe_ratio: float = 0.85
+    max_portfolio_correlation: float = 0.50
+    min_structural_novelty: float = 0.50
+    min_marginal_sharpe_gain: float = 0.0
 
     def evaluate_promotion(
         self,
@@ -163,11 +166,29 @@ class AlphaPromotionPolicy(StrictModel):
         if self.require_portfolio_novelty:
             if portfolio is None:
                 reasons.append("MISSING_PORTFOLIO_ASSESSMENT")
-            elif not portfolio.is_structurally_novel:
-                reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
+            else:
+                if (
+                    not portfolio.is_structurally_novel
+                    or portfolio.structural_novelty_score < self.min_structural_novelty
+                ):
+                    reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
+                if (
+                    portfolio.max_correlation is not None
+                    and portfolio.max_correlation > self.max_portfolio_correlation
+                ):
+                    reasons.append(
+                        f"PORTFOLIO_CORRELATION_EXCEEDS_MAX:{portfolio.max_correlation:.2f}>{self.max_portfolio_correlation:.2f}"
+                    )
+                if portfolio.marginal_sharpe_gain < self.min_marginal_sharpe_gain:
+                    reasons.append(
+                        f"NEGATIVE_MARGINAL_SHARPE_GAIN:{portfolio.marginal_sharpe_gain:.3f}<{self.min_marginal_sharpe_gain:.2f}"
+                    )
 
             if any(
-                r.startswith("FAILED_PORTFOLIO") or r == "MISSING_PORTFOLIO_ASSESSMENT"
+                r.startswith("FAILED_PORTFOLIO")
+                or r.startswith("PORTFOLIO_CORRELATION")
+                or r.startswith("NEGATIVE_MARGINAL")
+                or r == "MISSING_PORTFOLIO_ASSESSMENT"
                 for r in reasons
             ):
                 return PromotionDecision(

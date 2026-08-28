@@ -96,18 +96,23 @@ class ResearchOpportunity(StrictModel):
     expected_information_gain: float = Field(default=0.5, ge=0.0, le=1.0)
     portfolio_orthogonality: float = Field(default=1.0, ge=0.0, le=1.0)
     failure_penalty: float = Field(default=0.0, ge=0.0, le=1.0)
+    satiation_penalty: float = Field(default=0.0, ge=0.0, le=1.0)
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     status: str = "OPEN"
     created_at: datetime = Field(default_factory=utc_now)
 
 
 class FactorCartography(StrictModel):
-    """Cartography tracking research coverage and performance across Factor Themes."""
+    """Cartography tracking research coverage and portfolio representation."""
 
     theme_experiment_counts: dict[str, int] = Field(default_factory=dict)
     theme_success_counts: dict[str, int] = Field(default_factory=dict)
     theme_failure_patterns: dict[str, list[str]] = Field(default_factory=dict)
+    sub_theme_coverage: dict[str, int] = Field(default_factory=dict)
+    archetype_coverage: dict[str, int] = Field(default_factory=dict)
+    theme_portfolio_counts: dict[str, int] = Field(default_factory=dict)
     explored_field_tokens: list[str] = Field(default_factory=list)
+    anti_patterns: list[str] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
 
     def record_experiment(
@@ -144,6 +149,16 @@ class FactorCartography(StrictModel):
     def get_experiment_count(self, theme: FactorTheme | str) -> int:
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         return self.theme_experiment_counts.get(key, 0)
+
+    def record_promoted_alpha(self, theme: FactorTheme | str) -> None:
+        """Record an alpha successfully promoted into the portfolio."""
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        self.theme_portfolio_counts[key] = self.theme_portfolio_counts.get(key, 0) + 1
+        self.updated_at = utc_now()
+
+    def get_portfolio_count(self, theme: FactorTheme | str) -> int:
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        return self.theme_portfolio_counts.get(key, 0)
 
 
 class ResearchAllocation(StrictModel):

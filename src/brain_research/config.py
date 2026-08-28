@@ -186,6 +186,18 @@ class Settings(BaseSettings):
             )
         return self
 
+    @property
+    def autonomous_submit_enabled(self) -> bool:
+        return self.wqb_autonomous_submit_enabled
+
+    @property
+    def max_simulations_per_day(self) -> int:
+        return self.wqb_daily_simulation_limit
+
+    @property
+    def run_duration_budget_seconds(self) -> int:
+        return self.research_max_duration_seconds
+
     def redacted(self) -> dict[str, Any]:
         """Return a log-safe configuration snapshot."""
 
