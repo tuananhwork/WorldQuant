@@ -41,6 +41,7 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.evaluation import evaluate_simulation
 from brain_research.domain.manager import (
+    FactorTheme,
     ResearchAction,
     ResearchBudget,
     ResearchOpportunity,
@@ -1677,6 +1678,20 @@ def _persist_memory(
                 e.experiment_id == exp.experiment_id for e in memory.experiments
             ):
                 memory.add_experiment(exp)
+
+        if (
+            current.promotion_decision is not None
+            and current.promotion_decision.promoted
+        ):
+            theme_val = None
+            if current.current_hypothesis:
+                theme_val = getattr(current.current_hypothesis, "theme", None)
+            if not theme_val and current.research_allocation:
+                theme_val = current.research_allocation.metadata.get("theme")
+            if not theme_val:
+                theme_val = FactorTheme.PRICE_MOMENTUM_REVERSAL
+            expr = current.candidate.expression if current.candidate else None
+            memory.cartography.record_promoted_alpha(theme_val, expression=expr)
 
         output = _with_event(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value

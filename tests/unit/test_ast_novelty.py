@@ -114,3 +114,43 @@ def test_local_portfolio_novelty_hook_rejects_duplicate_or_near_identical() -> N
     res_novel = hook.check_novelty(cand_novel, portfolio)
     assert res_novel.is_novel is True
     assert res_novel.structural_novelty_score > 0.60
+
+
+def test_effective_independent_count_pca_trace() -> None:
+    """N_eff evaluates to 1.0 for correlated expressions and ~3.0 for orthogonal."""
+    from brain_research.domain.manager import (
+        FactorCartography,
+        FactorTheme,
+        compute_effective_independent_count,
+    )
+
+    # 3 parameter variants of the exact same template
+    correlated_exprs = [
+        "rank(ts_mean(close, 10))",
+        "rank(ts_mean(close, 20))",
+        "rank(ts_mean(close, 30))",
+    ]
+    n_eff_corr = compute_effective_independent_count(correlated_exprs)
+    assert n_eff_corr == 1.0  # 3 Alphas contribute 1.0 effective signal
+
+    # 3 structurally orthogonal expressions
+    orthogonal_exprs = [
+        "rank(close - open)",
+        "group_rank(pe, subindustry)",
+        "ts_delta(target_price, 5)",
+    ]
+    n_eff_ortho = compute_effective_independent_count(orthogonal_exprs)
+    assert n_eff_ortho > 2.0  # 3 Alphas contribute nearly 3.0 effective signals
+
+    # Verify integration with FactorCartography
+    cartography = FactorCartography()
+    for expr in correlated_exprs:
+        cartography.record_promoted_alpha(
+            FactorTheme.PRICE_MOMENTUM_REVERSAL, expression=expr
+        )
+
+    assert cartography.get_portfolio_count(FactorTheme.PRICE_MOMENTUM_REVERSAL) == 3
+    assert (
+        cartography.get_effective_portfolio_count(FactorTheme.PRICE_MOMENTUM_REVERSAL)
+        == 1.0
+    )

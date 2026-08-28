@@ -7,6 +7,7 @@ scoring, deterministic budget tracking, factor cartography, and opportunity rank
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -102,6 +103,53 @@ class ResearchOpportunity(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+def compute_effective_independent_count(
+    expressions: list[str],
+    returns_map: dict[str, Sequence[float]] | None = None,
+) -> float:
+    """Compute Effective Number of Independent Alphas (N_eff) via PCA Trace Matrix.
+
+    Formula: N_eff = k^2 / sum_{i,j} rho_{i,j}^2
+    - If k Alphas are 100% correlated (rho = 1.0), N_eff = 1.0 (no true satiation).
+    - If k Alphas are orthogonal (rho = 0.0), N_eff = k (full independent coverage).
+    """
+    k = len(expressions)
+    if k == 0:
+        return 0.0
+    if k == 1:
+        return 1.0
+
+    sum_sq_corr = 0.0
+    for i in range(k):
+        for j in range(k):
+            if i == j:
+                rho = 1.0
+            else:
+                e1, e2 = expressions[i], expressions[j]
+                if (
+                    returns_map
+                    and e1 in returns_map
+                    and e2 in returns_map
+                    and len(returns_map[e1]) >= 2
+                    and len(returns_map[e2]) >= 2
+                ):
+                    from brain_research.domain.portfolio import PortfolioMatrixEngine
+
+                    rho = PortfolioMatrixEngine._pearson_correlation(
+                        list(returns_map[e1]), list(returns_map[e2])
+                    )
+                else:
+                    from brain_research.domain.portfolio import ASTDistanceCalculator
+
+                    rho = ASTDistanceCalculator.compute_similarity(e1, e2)
+            sum_sq_corr += rho * rho
+
+    if sum_sq_corr <= 0.0:
+        return float(k)
+    n_eff = (k * k) / sum_sq_corr
+    return round(max(1.0, min(float(k), n_eff)), 4)
+
+
 class FactorCartography(StrictModel):
     """Cartography tracking research coverage and portfolio representation."""
 
@@ -111,6 +159,7 @@ class FactorCartography(StrictModel):
     sub_theme_coverage: dict[str, int] = Field(default_factory=dict)
     archetype_coverage: dict[str, int] = Field(default_factory=dict)
     theme_portfolio_counts: dict[str, int] = Field(default_factory=dict)
+    theme_promoted_expressions: dict[str, list[str]] = Field(default_factory=dict)
     explored_field_tokens: list[str] = Field(default_factory=list)
     anti_patterns: list[str] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -150,15 +199,34 @@ class FactorCartography(StrictModel):
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         return self.theme_experiment_counts.get(key, 0)
 
-    def record_promoted_alpha(self, theme: FactorTheme | str) -> None:
+    def record_promoted_alpha(
+        self, theme: FactorTheme | str, expression: str | None = None
+    ) -> None:
         """Record an alpha successfully promoted into the portfolio."""
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         self.theme_portfolio_counts[key] = self.theme_portfolio_counts.get(key, 0) + 1
+        if expression:
+            exprs = self.theme_promoted_expressions.get(key, [])
+            if expression not in exprs:
+                exprs.append(expression)
+            self.theme_promoted_expressions[key] = exprs
         self.updated_at = utc_now()
 
     def get_portfolio_count(self, theme: FactorTheme | str) -> int:
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         return self.theme_portfolio_counts.get(key, 0)
+
+    def get_effective_portfolio_count(
+        self,
+        theme: FactorTheme | str,
+        returns_map: dict[str, Sequence[float]] | None = None,
+    ) -> float:
+        """Return Effective Independent Alphas count N_eff for a theme."""
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        exprs = self.theme_promoted_expressions.get(key, [])
+        if not exprs:
+            return float(self.theme_portfolio_counts.get(key, 0))
+        return compute_effective_independent_count(exprs, returns_map=returns_map)
 
 
 class ResearchAllocation(StrictModel):

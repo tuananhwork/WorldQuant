@@ -177,7 +177,7 @@ class ResearchOpportunityEngine:
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
-            portfolio_count = cartography.get_portfolio_count(theme)
+            portfolio_count = cartography.get_effective_portfolio_count(theme)
 
             # 1. Failure Penalty: Penalize repeated structural failures
             failure_penalty = 0.0
