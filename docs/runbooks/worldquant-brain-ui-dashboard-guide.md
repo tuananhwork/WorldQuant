@@ -71,6 +71,7 @@ Nằm cố định ở đầu màn hình, cung cấp các chỉ số đo lườn
    - **SSE Live Indicator:** Đèn tín hiệu xanh lá nhấp nháy xác nhận kết nối luồng sự kiện Server-Sent Events đang hoạt động.
 
 2. **Các nút tác vụ điều khiển:**
+   - **`Theme Switcher (Sun/Moon)`:** Chuyển đổi liền mạch giữa **Dark Mode** (Quant Terminal tối cao cấp) và **Light Mode** (Giao diện ban ngày sáng rõ, độ tương phản cao), tự động lưu trạng thái vào `localStorage`.
    - **`New Run` (Nút xanh dương):** Mở hộp thoại khởi tạo phiên nghiên cứu mới:
      - Chọn chế độ: **Single Run** (chạy 1 lượt) hoặc **Autonomous Loop** (chạy lặp tự hành kèm số vòng lặp tối đa).
      - Nhập danh sách URL nghiên cứu hợp lệ (Allowlisted Source URIs: arXiv, SSRN, ...).
@@ -78,6 +79,10 @@ Nằm cố định ở đầu màn hình, cung cấp các chỉ số đo lườn
    - **`Pause / Resume` (Nút xám):** Tạm dừng hoặc tiếp tục các tác vụ nghiên cứu nền mà không làm mất trạng thái.
    - **`Submit Gate: GATED / APPROVED` (Nút vàng):** Khóa an toàn ngăn việc tự động gửi lệnh lên WorldQuant thật. Bấm vào để mở modal xác nhận phê duyệt chính sách (`Policy Approval`).
    - **`E-Stop` (Nút đỏ):** Nút dừng khẩn cấp lập tức ngắt toàn bộ worker và đóng băng mọi tác vụ mạng/mô phỏng.
+
+3. **Hệ thống Trợ năng Tương tác (Tooltips & Toasts):**
+   - **Smart Tooltips:** Rê chuột (hover) vào bất kỳ thành phần nào (nút điều khiển, thẻ chỉ số, thanh hạn ngạch, tab danh mục, node DAG) để xem hộp chú giải tiếng Việt giải thích ý nghĩa tham số và hướng dẫn thao tác tức thì.
+   - **Non-blocking Toast Notifications:** Các thao tác sao chép hash, công thức, chuyển bước hoặc đổi trạng thái hiển thị thông báo toast trượt mượt mà ở góc dưới phải màn hình.
 
 ---
 

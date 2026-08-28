@@ -1,4 +1,6 @@
-<!DOCTYPE html>
+import os
+
+content = '''<!DOCTYPE html>
 <html lang="vi" class="dark">
 <head>
   <meta charset="UTF-8">
@@ -21,9 +23,9 @@
               900: '#14532d',
             },
             quant: {
-              bg: '#090a0f',
-              card: '#12141c',
-              border: '#232736',
+              bg: 'var(--bg-main)',
+              card: 'var(--bg-card)',
+              border: 'var(--border-main)',
               accent: '#3b82f6',
               success: '#10b981',
               warning: '#f59e0b',
@@ -46,10 +48,52 @@
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
     
+    /* Dynamic Theme Variables */
+    :root {
+      --bg-main: #f8fafc;
+      --bg-header: #ffffff;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --bg-hover: #e2e8f0;
+      --border-main: #e2e8f0;
+      --border-subtle: #cbd5e1;
+      --text-main: #0f172a;
+      --text-subtle: #334155;
+      --text-muted: #64748b;
+      --canvas-bg: #f8fafc;
+      --canvas-dot: #cbd5e1;
+      --dag-node-bg: #ffffff;
+      --dag-node-stroke: #cbd5e1;
+      --dag-node-text: #0f172a;
+      --dag-node-sub: #64748b;
+      --dag-edge: #94a3b8;
+    }
+
+    html.dark {
+      --bg-main: #090a0f;
+      --bg-header: #12141c;
+      --bg-card: #12141c;
+      --bg-subtle: #090a0f;
+      --bg-hover: #1e2433;
+      --border-main: #232736;
+      --border-subtle: #1a1d29;
+      --text-main: #f1f5f9;
+      --text-subtle: #94a3b8;
+      --text-muted: #64748b;
+      --canvas-bg: #090a0f;
+      --canvas-dot: #1e2433;
+      --dag-node-bg: #12141c;
+      --dag-node-stroke: #232736;
+      --dag-node-text: #f1f5f9;
+      --dag-node-sub: #64748b;
+      --dag-edge: #334155;
+    }
+
     body {
-      background-color: #090a0f;
-      color: #e2e8f0;
+      background-color: var(--bg-main);
+      color: var(--text-main);
       font-family: 'Inter', sans-serif;
+      transition: background-color 0.25s ease, color 0.25s ease;
     }
     
     .code-font {
@@ -62,40 +106,40 @@
       height: 6px;
     }
     ::-webkit-scrollbar-track {
-      background: #0d1017;
+      background: var(--bg-main);
     }
     ::-webkit-scrollbar-thumb {
-      background: #232736;
+      background: var(--border-main);
       border-radius: 3px;
     }
     ::-webkit-scrollbar-thumb:hover {
       background: #3b82f6;
     }
 
-    /* DAG Node Hover & Glow Styles (Smooth without jitter) */
+    /* DAG Node Hover & Smooth Lighting */
     .dag-node {
       cursor: pointer;
     }
     .dag-node rect {
-      transition: stroke 0.18s ease, fill 0.18s ease, filter 0.18s ease;
+      transition: stroke 0.2s ease, fill 0.2s ease, filter 0.2s ease;
     }
     .dag-node:hover rect {
-      stroke: #60a5fa !important;
-      fill: #181c28 !important;
-      filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.5));
+      stroke: #3b82f6 !important;
+      fill: var(--bg-hover) !important;
+      filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.45));
     }
-    .dag-node:hover text {
-      fill: #ffffff !important;
+    .dag-node:hover text.node-title-text {
+      fill: #3b82f6 !important;
     }
 
     /* Glowing & Pulsing Animations */
     @keyframes pulseGlow {
       0%, 100% {
-        box-shadow: 0 0 15px rgba(59, 130, 246, 0.4), inset 0 0 10px rgba(59, 130, 246, 0.2);
+        box-shadow: 0 0 14px rgba(59, 130, 246, 0.35), inset 0 0 10px rgba(59, 130, 246, 0.15);
         border-color: #3b82f6;
       }
       50% {
-        box-shadow: 0 0 25px rgba(59, 130, 246, 0.8), inset 0 0 15px rgba(59, 130, 246, 0.4);
+        box-shadow: 0 0 24px rgba(59, 130, 246, 0.75), inset 0 0 15px rgba(59, 130, 246, 0.3);
         border-color: #60a5fa;
       }
     }
@@ -115,44 +159,126 @@
     }
 
     /* Expression Syntax Highlighting */
-    .token-op { color: #38bdf8; font-weight: 600; }
-    .token-field { color: #34d399; font-weight: 500; }
-    .token-num { color: #fbbf24; }
-    .token-punct { color: #94a3b8; }
+    .token-op { color: #0284c7; font-weight: 600; }
+    html.dark .token-op { color: #38bdf8; }
+    .token-field { color: #059669; font-weight: 500; }
+    html.dark .token-field { color: #34d399; }
+    .token-num { color: #d97706; font-weight: 500; }
+    html.dark .token-num { color: #fbbf24; }
+    .token-punct { color: #64748b; }
+    html.dark .token-punct { color: #94a3b8; }
+
+    /* Interactive Tooltip System */
+    #global-tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 9999;
+      opacity: 0;
+      transform: scale(0.95) translateY(4px);
+      transition: opacity 0.15s cubic-bezier(0.16, 1, 0.3, 1), transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+      max-width: 320px;
+      font-size: 11.5px;
+      line-height: 1.4;
+      padding: 7px 11px;
+      border-radius: 8px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+    }
+    html.dark #global-tooltip {
+      background: rgba(18, 20, 28, 0.96);
+      color: #f1f5f9;
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      backdrop-filter: blur(12px);
+    }
+    html:not(.dark) #global-tooltip {
+      background: rgba(15, 23, 42, 0.95);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(12px);
+    }
+    #global-tooltip.visible {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+
+    /* Toast Notification System */
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      min-width: 300px;
+      max-width: 420px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+      transform: translateX(100%);
+      opacity: 0;
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .toast-item.show {
+      transform: translateX(0);
+      opacity: 1;
+    }
+    html.dark .toast-item {
+      background: #12141c;
+      border: 1px solid #232736;
+      color: #f1f5f9;
+    }
+    html:not(.dark) .toast-item {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      color: #0f172a;
+    }
   </style>
 </head>
-<body class="h-screen flex flex-col overflow-hidden select-none">
+<body class="h-screen flex flex-col overflow-hidden select-none bg-[var(--bg-main)] text-[var(--text-main)]">
+
+  <!-- Global Tooltip Floating Element -->
+  <div id="global-tooltip" role="tooltip"></div>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container"></div>
 
   <!-- ========================================================================= -->
   <!-- 1. TOP HEADER & MISSION CONTROL STATUS BAR                                -->
   <!-- ========================================================================= -->
-  <header class="h-16 bg-[#12141c] border-b border-[#232736] px-5 flex items-center justify-between z-30 shrink-0">
+  <header class="h-16 bg-[var(--bg-header)] border-b border-[var(--border-main)] px-5 flex items-center justify-between z-30 shrink-0 shadow-sm transition-colors duration-200">
     <!-- Brand & System Status -->
     <div class="flex items-center gap-4">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 cursor-pointer" data-tooltip="WorldQuant BRAIN Terminal — Nền tảng Nghiên cứu Định lượng Tự động hóa">
         <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-600 to-emerald-600 flex items-center justify-center font-black text-white text-lg tracking-wider shadow-lg shadow-blue-500/20">
           WQ
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <span class="font-bold text-base text-white tracking-tight">WorldQuant BRAIN</span>
-            <span class="text-[10px] uppercase font-bold tracking-widest bg-blue-500/20 text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded">Mission Control</span>
+            <span class="font-bold text-base tracking-tight text-[var(--text-main)]">WorldQuant BRAIN</span>
+            <span class="text-[10px] uppercase font-bold tracking-widest bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded">Mission Control</span>
           </div>
-          <p class="text-[11px] text-gray-400">Autonomous Alpha Pipeline & Management Visualizer</p>
+          <p class="text-[11px] text-[var(--text-muted)]">Autonomous Alpha Pipeline & Management Visualizer</p>
         </div>
       </div>
 
-      <div class="h-6 w-px bg-zinc-700/60 mx-1"></div>
+      <div class="h-6 w-px bg-[var(--border-main)] mx-1"></div>
 
       <!-- Live Status Badge -->
-      <div id="system-status-badge" class="flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-800/80 border border-zinc-700 text-xs font-semibold text-gray-300">
+      <div id="system-status-badge" class="flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-main)] text-xs font-semibold text-[var(--text-subtle)]" data-tooltip="Trạng thái thực thi hiện tại của LangGraph Research State Machine">
         <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
         <span id="system-status-text">SYSTEM IDLE</span>
       </div>
 
       <!-- SSE Connection Indicator -->
-      <div id="sse-badge" class="flex items-center gap-1.5 text-[11px] text-gray-400 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800">
-        <span id="sse-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+      <div id="sse-badge" class="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] px-2.5 py-1 rounded bg-[var(--bg-subtle)] border border-[var(--border-main)]" data-tooltip="Kết nối Server-Sent Events (SSE) thời gian thực truyền telemetry và sự kiện chuyển bước node">
+        <span id="sse-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
         <span id="sse-status-text">SSE Live</span>
       </div>
     </div>
@@ -160,57 +286,62 @@
     <!-- Telemetry & Quota Gauges -->
     <div class="hidden lg:flex items-center gap-6">
       <!-- Daily Simulation Quota -->
-      <div class="flex flex-col gap-1 w-44">
+      <div class="flex flex-col gap-1 w-44" data-tooltip="Hạn ngạch mô phỏng WorldQuant trong ngày: Đã dùng 42 trên tổng số 100 lần cho phép">
         <div class="flex justify-between text-[11px]">
-          <span class="text-gray-400">Daily Quota</span>
-          <span id="quota-text" class="font-mono text-gray-200 font-semibold">42 / 100</span>
+          <span class="text-[var(--text-muted)] font-medium">Daily Quota</span>
+          <span id="quota-text" class="font-mono text-[var(--text-main)] font-semibold">42 / 100</span>
         </div>
-        <div class="w-full bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+        <div class="w-full bg-[var(--border-main)] rounded-full h-1.5 overflow-hidden">
           <div id="quota-bar" class="bg-gradient-to-r from-blue-500 to-emerald-500 h-full rounded-full transition-all duration-500" style="width: 42%;"></div>
         </div>
       </div>
 
       <!-- Pass Rate Yield -->
-      <div class="flex items-center gap-2 bg-zinc-900/80 px-3 py-1.5 rounded border border-zinc-800">
-        <i data-lucide="award" class="w-4 h-4 text-emerald-400"></i>
+      <div class="flex items-center gap-2 bg-[var(--bg-subtle)] px-3 py-1.5 rounded-lg border border-[var(--border-main)] cursor-help" data-tooltip="Tỷ lệ Alpha vượt qua bộ lọc định lượng (Sharpe ≥ 1.25, Fitness ≥ 1.0, Turnover ≤ 70%)">
+        <i data-lucide="award" class="w-4 h-4 text-emerald-500"></i>
         <div>
-          <div class="text-[10px] text-gray-400 uppercase font-semibold">Alpha Yield</div>
-          <div id="yield-text" class="text-xs font-mono font-bold text-emerald-400">18.5%</div>
+          <div class="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Alpha Yield</div>
+          <div id="yield-text" class="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">18.5%</div>
         </div>
       </div>
 
       <!-- Duration Budget -->
-      <div class="flex items-center gap-2 bg-zinc-900/80 px-3 py-1.5 rounded border border-zinc-800">
-        <i data-lucide="timer" class="w-4 h-4 text-blue-400"></i>
+      <div class="flex items-center gap-2 bg-[var(--bg-subtle)] px-3 py-1.5 rounded-lg border border-[var(--border-main)] cursor-help" data-tooltip="Ngân sách thời gian nghiên cứu an toàn còn lại trước khi tự động lưu checkpoint">
+        <i data-lucide="timer" class="w-4 h-4 text-blue-500"></i>
         <div>
-          <div class="text-[10px] text-gray-400 uppercase font-semibold">Budget Left</div>
-          <div id="budget-text" class="text-xs font-mono font-bold text-blue-400">14,200s</div>
+          <div class="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Budget Left</div>
+          <div id="budget-text" class="text-xs font-mono font-bold text-blue-600 dark:text-blue-400">14,200s</div>
         </div>
       </div>
     </div>
 
-    <!-- Quick Action Controls -->
+    <!-- Quick Action Controls & Theme Toggle -->
     <div class="flex items-center gap-2.5">
+      <!-- Dark / Light Mode Toggle Button -->
+      <button id="theme-toggle-btn" onclick="toggleTheme()" class="flex items-center justify-center w-8 h-8 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-main)] text-[var(--text-subtle)] hover:text-blue-500 hover:border-blue-500/50 transition-colors" data-tooltip="Chuyển đổi giao diện Sáng / Tối (Dark / Light Mode)">
+        <i id="theme-toggle-icon" data-lucide="sun" class="w-4 h-4 text-amber-500"></i>
+      </button>
+
       <!-- Submit Policy Switch Toggle -->
-      <button id="btn-submit-gate" onclick="toggleSubmitGateModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-zinc-800 text-amber-400 border border-amber-500/30 hover:bg-amber-500/10 transition-colors">
+      <button id="btn-submit-gate" onclick="toggleSubmitGateModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/20 transition-colors" data-tooltip="Khóa an toàn Submit Gate: Ngăn chặn gửi Alpha thực lên WorldQuant khi chưa phê duyệt">
         <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
         <span id="submit-gate-label">Submit Gate: GATED</span>
       </button>
 
       <!-- Pause / Resume -->
-      <button id="btn-pause-toggle" onclick="togglePauseState()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-zinc-800 text-gray-200 border border-zinc-700 hover:bg-zinc-700 transition-colors">
+      <button id="btn-pause-toggle" onclick="togglePauseState()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-subtle)] text-[var(--text-main)] border border-[var(--border-main)] hover:bg-[var(--bg-hover)] transition-colors" data-tooltip="Tạm dừng hoặc tiếp tục chu trình nghiên cứu autonomous">
         <i id="pause-icon" data-lucide="pause" class="w-3.5 h-3.5"></i>
         <span id="pause-btn-text">Pause</span>
       </button>
 
       <!-- Start Run / Loop Modal Trigger -->
-      <button onclick="openRunModal()" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30 transition-colors">
+      <button onclick="openRunModal()" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/30 transition-colors" data-tooltip="Khởi chạy một phiên nghiên cứu mới hoặc vòng lặp nghiên cứu tự động">
         <i data-lucide="play" class="w-3.5 h-3.5"></i>
         <span>New Run</span>
       </button>
 
       <!-- Emergency Stop Button -->
-      <button onclick="openEmergencyModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold bg-rose-600/90 hover:bg-rose-500 text-white shadow-md shadow-rose-600/20 transition-colors">
+      <button onclick="openEmergencyModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600/90 hover:bg-rose-500 text-white shadow-md shadow-rose-600/20 transition-colors" data-tooltip="Dừng khẩn cấp: Ngắt toàn bộ worker và tiến trình ngay lập tức">
         <i data-lucide="octagon-alert" class="w-3.5 h-3.5"></i>
         <span>E-Stop</span>
       </button>
@@ -220,24 +351,24 @@
   <!-- ========================================================================= -->
   <!-- 2. SUBSYSTEM NAVIGATION TABS                                              -->
   <!-- ========================================================================= -->
-  <nav class="h-11 bg-[#0d1017] border-b border-[#232736] px-5 flex items-center gap-2 shrink-0">
-    <button onclick="switchTab('tab-pipeline')" class="nav-tab active flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-blue-500 text-blue-400 bg-[#12141c]">
+  <nav class="h-11 bg-[var(--bg-subtle)] border-b border-[var(--border-main)] px-5 flex items-center gap-2 shrink-0 transition-colors duration-200">
+    <button onclick="switchTab('tab-pipeline')" class="nav-tab active flex items-center gap-2 px-3.5 py-1.5 rounded-t-lg text-xs font-semibold border-b-2 border-blue-500 text-blue-600 dark:text-blue-400 bg-[var(--bg-card)] shadow-sm" data-tooltip="Sơ đồ trạng thái máy LangGraph 19 nodes & luồng dữ liệu thời gian thực">
       <i data-lucide="git-merge" class="w-4 h-4"></i>
       <span>Live Pipeline Visualizer</span>
     </button>
-    <button onclick="switchTab('tab-alpha-lab')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+    <button onclick="switchTab('tab-alpha-lab')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Cây tiến hóa phả hệ đột biến Alpha, giải mã cú pháp FASTEXPR và so sánh delta">
       <i data-lucide="dna" class="w-4 h-4"></i>
       <span>Alpha Lab & Lineage Tree</span>
     </button>
-    <button onclick="switchTab('tab-analytics')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+    <button onclick="switchTab('tab-analytics')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Báo cáo Tearsheet danh mục 6 chỉ số, đường cong PnL, Radar 5 trục và Ma trận tương quan">
       <i data-lucide="line-chart" class="w-4 h-4"></i>
       <span>Quant Portfolio Analytics</span>
     </button>
-    <button onclick="switchTab('tab-knowledge')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+    <button onclick="switchTab('tab-knowledge')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Kho tri thức bài học nghiên cứu máy học và danh mục 66 toán tử, 4,500+ trường dữ liệu">
       <i data-lucide="book-open-check" class="w-4 h-4"></i>
       <span>Research Knowledge Base</span>
     </button>
-    <button onclick="switchTab('tab-history')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t text-xs font-semibold border-b-2 border-transparent text-gray-400 hover:text-gray-200">
+    <button onclick="switchTab('tab-history')" class="nav-tab flex items-center gap-2 px-3.5 py-1.5 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Sổ cái kiểm toán bất biến ghi lại lịch sử mọi đợt chạy và trạng thái">
       <i data-lucide="history" class="w-4 h-4"></i>
       <span>Run History & Audit Logs</span>
     </button>
@@ -246,21 +377,21 @@
   <!-- ========================================================================= -->
   <!-- 3. MAIN CONTENT PANELS (5 TABS)                                           -->
   <!-- ========================================================================= -->
-  <main class="flex-1 relative overflow-hidden bg-[#090a0f]">
+  <main class="flex-1 relative overflow-hidden bg-[var(--bg-main)]">
 
     <!-- --------------------------------------------------------------------- -->
     <!-- TAB 1: LIVE PIPELINE VISUALIZER (DAG CANVAS)                          -->
     <!-- --------------------------------------------------------------------- -->
     <div id="tab-pipeline" class="tab-panel h-full flex flex-col relative">
       <!-- Canvas Control Bar -->
-      <div class="h-10 bg-[#12141c]/90 backdrop-blur border-b border-[#232736] px-4 flex items-center justify-between text-xs text-gray-400 shrink-0 z-10">
+      <div class="h-10 bg-[var(--bg-header)]/90 backdrop-blur border-b border-[var(--border-main)] px-4 flex items-center justify-between text-xs text-[var(--text-muted)] shrink-0 z-10">
         <div class="flex items-center gap-4">
-          <div class="flex items-center gap-1.5 font-medium text-gray-300">
-            <i data-lucide="cpu" class="w-4 h-4 text-blue-400"></i>
+          <div class="flex items-center gap-1.5 font-medium text-[var(--text-main)]">
+            <i data-lucide="cpu" class="w-4 h-4 text-blue-500"></i>
             <span>LangGraph State Machine DAG</span>
-            <span class="bg-zinc-800 text-zinc-400 px-1.5 py-0.5 rounded text-[10px] font-mono">19 Nodes / 21 Edges</span>
+            <span class="bg-[var(--bg-subtle)] text-[var(--text-muted)] border border-[var(--border-main)] px-1.5 py-0.5 rounded text-[10px] font-mono">19 Nodes / 21 Edges</span>
           </div>
-          <div class="h-4 w-px bg-zinc-700"></div>
+          <div class="h-4 w-px bg-[var(--border-main)]"></div>
           <div class="flex items-center gap-3 text-[11px]">
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-500"></span> Active Node</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Succeeded</span>
@@ -270,10 +401,10 @@
         </div>
 
         <div class="flex items-center gap-2">
-          <button onclick="zoomCanvas(1.15)" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Zoom In'"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
-          <button onclick="zoomCanvas(0.85)" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Zoom Out'"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
-          <button onclick="resetCanvasView()" class="p-1 rounded hover:bg-zinc-800 text-gray-300 title='Reset View'"><i data-lucide="maximize-2" class="w-4 h-4"></i></button>
-          <button onclick="simulateStepTransition()" class="ml-2 flex items-center gap-1 bg-blue-600/80 hover:bg-blue-600 text-white px-2.5 py-1 rounded text-xs font-semibold">
+          <button onclick="zoomCanvas(1.15)" class="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-subtle)]" data-tooltip="Phóng to sơ đồ (Zoom In)"><i data-lucide="zoom-in" class="w-4 h-4"></i></button>
+          <button onclick="zoomCanvas(0.85)" class="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-subtle)]" data-tooltip="Thu nhỏ sơ đồ (Zoom Out)"><i data-lucide="zoom-out" class="w-4 h-4"></i></button>
+          <button onclick="resetCanvasView()" class="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-subtle)]" data-tooltip="Đưa về kích thước gốc 100%"><i data-lucide="maximize-2" class="w-4 h-4"></i></button>
+          <button onclick="simulateStepTransition()" class="ml-2 flex items-center gap-1 bg-blue-600/90 hover:bg-blue-600 text-white px-3 py-1 rounded-lg text-xs font-semibold shadow-sm" data-tooltip="Kích hoạt chuyển bước node kế tiếp trong pipeline để kiểm tra trực quan">
             <i data-lucide="step-forward" class="w-3.5 h-3.5"></i>
             <span>Simulate Step</span>
           </button>
@@ -281,11 +412,11 @@
       </div>
 
       <!-- Interactive SVG Graph Container -->
-      <div id="dag-viewport" class="flex-1 w-full h-full relative overflow-auto cursor-grab active:cursor-grabbing bg-[radial-gradient(#1e2433_1px,transparent_1px)] [background-size:24px_24px]">
+      <div id="dag-viewport" class="flex-1 w-full h-full relative overflow-auto cursor-grab active:cursor-grabbing bg-[radial-gradient(var(--canvas-dot)_1px,transparent_1px)] [background-size:24px_24px]">
         <svg id="dag-svg" class="w-[2800px] h-[950px]" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <marker id="arrow-default" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
             </marker>
             <marker id="arrow-active" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
@@ -304,35 +435,35 @@
       </div>
 
       <!-- Slide-Over Node Details Drawer -->
-      <div id="node-drawer" class="absolute top-10 right-0 bottom-0 w-96 bg-[#12141c] border-l border-[#232736] shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300 ease-in-out z-20">
-        <div class="h-12 border-b border-[#232736] px-4 flex items-center justify-between shrink-0">
+      <div id="node-drawer" class="absolute top-10 right-0 bottom-0 w-96 bg-[var(--bg-card)] border-l border-[var(--border-main)] shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300 ease-in-out z-20">
+        <div class="h-12 border-b border-[var(--border-main)] px-4 flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2">
-            <i data-lucide="layers" class="w-4 h-4 text-blue-400"></i>
-            <span id="drawer-node-title" class="font-bold text-sm text-white">Node Inspector</span>
+            <i data-lucide="layers" class="w-4 h-4 text-blue-500"></i>
+            <span id="drawer-node-title" class="font-bold text-sm text-[var(--text-main)]">Node Inspector</span>
           </div>
-          <button onclick="closeNodeDrawer()" class="p-1 rounded hover:bg-zinc-800 text-gray-400 hover:text-white">
+          <button onclick="closeNodeDrawer()" class="p-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Đóng Node Inspector">
             <i data-lucide="x" class="w-4 h-4"></i>
           </button>
         </div>
 
         <div class="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
           <!-- Node Meta Card -->
-          <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736] space-y-2">
+          <div class="bg-[var(--bg-subtle)] p-3 rounded-lg border border-[var(--border-main)] space-y-2">
             <div class="flex justify-between items-center">
-              <span class="text-gray-400">Category:</span>
-              <span id="drawer-node-category" class="font-mono px-2 py-0.5 rounded bg-zinc-800 text-blue-400 font-semibold uppercase text-[10px]">Simulation</span>
+              <span class="text-[var(--text-muted)]">Category:</span>
+              <span id="drawer-node-category" class="font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-semibold uppercase text-[10px]">Simulation</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-gray-400">Execution Status:</span>
-              <span id="drawer-node-status" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold text-[10px]">SUCCEEDED</span>
+              <span class="text-[var(--text-muted)]">Execution Status:</span>
+              <span id="drawer-node-status" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-semibold text-[10px]">SUCCEEDED</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-gray-400">Duration:</span>
-              <span id="drawer-node-duration" class="font-mono text-gray-200">1,420 ms</span>
+              <span class="text-[var(--text-muted)]">Duration:</span>
+              <span id="drawer-node-duration" class="font-mono text-[var(--text-main)] font-semibold">1,420 ms</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-gray-400">Audit Hash (SHA-256):</span>
-              <button onclick="copyAuditHash()" class="text-blue-400 hover:underline flex items-center gap-1 font-mono text-[10px]">
+              <span class="text-[var(--text-muted)]">Audit Hash (SHA-256):</span>
+              <button onclick="copyAuditHash()" class="text-blue-500 hover:underline flex items-center gap-1 font-mono text-[10px]" data-tooltip="Bấm để copy SHA-256 Hash">
                 <span id="drawer-node-hash">e3b0c442...b855</span>
                 <i data-lucide="copy" class="w-3 h-3"></i>
               </button>
@@ -341,20 +472,20 @@
 
           <!-- Input Payload -->
           <div>
-            <div class="text-gray-400 font-semibold mb-1 flex items-center justify-between">
+            <div class="text-[var(--text-muted)] font-semibold mb-1 flex items-center justify-between">
               <span>Input Payload:</span>
-              <button onclick="copyJson('drawer-input-json')" class="text-blue-400 hover:underline text-[10px]">Copy JSON</button>
+              <button onclick="copyJson('drawer-input-json')" class="text-blue-500 hover:underline text-[10px] font-medium" data-tooltip="Sao chép toàn bộ JSON Input">Copy JSON</button>
             </div>
-            <pre id="drawer-input-json" class="p-3 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-[11px] text-emerald-400 overflow-x-auto max-h-48"></pre>
+            <pre id="drawer-input-json" class="p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-main)] code-font text-[11px] text-emerald-600 dark:text-emerald-400 overflow-x-auto max-h-48"></pre>
           </div>
 
           <!-- Output Result -->
           <div>
-            <div class="text-gray-400 font-semibold mb-1 flex items-center justify-between">
+            <div class="text-[var(--text-muted)] font-semibold mb-1 flex items-center justify-between">
               <span>Output Result:</span>
-              <button onclick="copyJson('drawer-output-json')" class="text-blue-400 hover:underline text-[10px]">Copy JSON</button>
+              <button onclick="copyJson('drawer-output-json')" class="text-blue-500 hover:underline text-[10px] font-medium" data-tooltip="Sao chép toàn bộ JSON Output">Copy JSON</button>
             </div>
-            <pre id="drawer-output-json" class="p-3 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-[11px] text-blue-300 overflow-x-auto max-h-56"></pre>
+            <pre id="drawer-output-json" class="p-3 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-main)] code-font text-[11px] text-blue-600 dark:text-blue-300 overflow-x-auto max-h-56"></pre>
           </div>
         </div>
       </div>
@@ -366,16 +497,16 @@
     <div id="tab-alpha-lab" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="dna" class="w-5 h-5 text-emerald-400"></i>
+          <h2 class="text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
+            <i data-lucide="dna" class="w-5 h-5 text-emerald-500"></i>
             <span>Alpha Evolution & Lineage Tree</span>
           </h2>
-          <p class="text-xs text-gray-400">Inspect mutation ancestry, syntax breakdown, and parameter optimization delta.</p>
+          <p class="text-xs text-[var(--text-muted)]">Kiểm tra chuỗi tiến hóa đột biến qua từng thế hệ, phân tích cú pháp AST và mức độ cải thiện delta.</p>
         </div>
 
         <div class="flex items-center gap-3">
-          <label class="text-xs text-gray-400 font-medium">Select Alpha Candidate:</label>
-          <select id="lineage-candidate-select" onchange="loadCandidateLineage(this.value)" class="bg-[#12141c] border border-[#232736] rounded px-3 py-1.5 text-xs text-gray-200 font-mono focus:border-blue-500 outline-none">
+          <label class="text-xs text-[var(--text-muted)] font-medium">Select Alpha Candidate:</label>
+          <select id="lineage-candidate-select" onchange="loadCandidateLineage(this.value)" class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-lg px-3 py-1.5 text-xs text-[var(--text-main)] font-mono focus:border-blue-500 outline-none shadow-sm" data-tooltip="Chọn ứng viên Alpha để xem chuỗi phả hệ tiến hóa">
             <option value="cand-9f8a2b-v3">cand-9f8a2b-v3 (Current Best — Sharpe 1.88)</option>
             <option value="cand-9f8a2b-v2">cand-9f8a2b-v2 (Mutation 2 — Sharpe 1.42)</option>
             <option value="cand-9f8a2b">cand-9f8a2b (Root Hypothesis v1)</option>
@@ -384,9 +515,9 @@
       </div>
 
       <!-- Lineage Evolution Flow Diagram -->
-      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 shadow-lg">
-        <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider mb-4 flex items-center gap-2">
-          <i data-lucide="git-branch" class="w-4 h-4 text-blue-400"></i>
+      <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 shadow-sm">
+        <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider mb-4 flex items-center gap-2">
+          <i data-lucide="git-branch" class="w-4 h-4 text-blue-500"></i>
           <span>Ancestry Path & Mutation Chain</span>
         </h3>
         
@@ -398,52 +529,52 @@
       <!-- Expression Inspector & Side-by-Side Diff Viewer -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <!-- Current Expression Highlighter -->
-        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-3">
+        <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 space-y-3 shadow-sm">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-              <i data-lucide="code" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="code" class="w-4 h-4 text-emerald-500"></i>
               <span>Expression AST Syntax Colorizer</span>
             </h3>
-            <button onclick="copyHighlightedExpr()" class="text-blue-400 text-xs hover:underline flex items-center gap-1">
+            <button onclick="copyHighlightedExpr()" class="text-blue-500 text-xs hover:underline flex items-center gap-1 font-medium" data-tooltip="Sao chép công thức toán học vào clipboard">
               <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Formula
             </button>
           </div>
-          <div id="highlighted-expr-box" class="p-4 bg-[#090a0f] rounded-lg border border-[#232736] code-font text-sm leading-relaxed overflow-x-auto">
+          <div id="highlighted-expr-box" class="p-4 bg-[var(--bg-subtle)] rounded-lg border border-[var(--border-main)] code-font text-sm leading-relaxed overflow-x-auto">
             <!-- Highlighted Expression -->
           </div>
-          <div class="flex items-center gap-4 text-[11px] text-gray-400 pt-2 border-t border-zinc-800">
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8]"></span> Operators (<span class="code-font text-sky-400">ts_rank, ts_mean</span>)</span>
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#34d399]"></span> Fields (<span class="code-font text-emerald-400">close</span>)</span>
-            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#fbbf24]"></span> Lookback (<span class="code-font text-amber-400">20, 10</span>)</span>
+          <div class="flex items-center gap-4 text-[11px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-main)]">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-500"></span> Operators (<span class="code-font text-sky-600 dark:text-sky-400">ts_rank, ts_mean</span>)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Fields (<span class="code-font text-emerald-600 dark:text-emerald-400">close</span>)</span>
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Lookback (<span class="code-font text-amber-600 dark:text-amber-400">20, 10</span>)</span>
           </div>
         </div>
 
         <!-- Mutation Diff Comparison -->
-        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-3">
-          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-            <i data-lucide="split" class="w-4 h-4 text-amber-400"></i>
+        <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 space-y-3 shadow-sm">
+          <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+            <i data-lucide="split" class="w-4 h-4 text-amber-500"></i>
             <span>Mutation Optimization Impact</span>
           </h3>
 
           <div class="grid grid-cols-3 gap-3 text-center">
-            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
-              <div class="text-[10px] text-gray-400 uppercase">Sharpe Delta</div>
-              <div id="diff-sharpe-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">+0.73 <span class="text-[10px] font-normal text-gray-400">(+63%)</span></div>
+            <div class="bg-[var(--bg-subtle)] p-3 rounded-lg border border-[var(--border-main)]" data-tooltip="Mức tăng trưởng chỉ số Sharpe so với thế hệ cha v1">
+              <div class="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Sharpe Delta</div>
+              <div id="diff-sharpe-delta" class="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">+0.73 <span class="text-[10px] font-normal text-[var(--text-muted)]">(+63%)</span></div>
             </div>
-            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
-              <div class="text-[10px] text-gray-400 uppercase">Fitness Delta</div>
-              <div id="diff-fitness-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">+0.80 <span class="text-[10px] font-normal text-gray-400">(+94%)</span></div>
+            <div class="bg-[var(--bg-subtle)] p-3 rounded-lg border border-[var(--border-main)]" data-tooltip="Mức tăng trưởng điểm số Fitness tổng hợp">
+              <div class="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Fitness Delta</div>
+              <div id="diff-fitness-delta" class="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">+0.80 <span class="text-[10px] font-normal text-[var(--text-muted)]">(+94%)</span></div>
             </div>
-            <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736]">
-              <div class="text-[10px] text-gray-400 uppercase">Turnover Delta</div>
-              <div id="diff-turnover-delta" class="text-base font-bold font-mono text-emerald-400 mt-1">-58% <span class="text-[10px] font-normal text-gray-400">(0.86 &rarr; 0.28)</span></div>
+            <div class="bg-[var(--bg-subtle)] p-3 rounded-lg border border-[var(--border-main)]" data-tooltip="Mức giảm hệ số Turnover giao dịch hàng ngày">
+              <div class="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Turnover Delta</div>
+              <div id="diff-turnover-delta" class="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">-58% <span class="text-[10px] font-normal text-[var(--text-muted)]">(0.86 &rarr; 0.28)</span></div>
             </div>
           </div>
 
-          <div class="bg-[#090a0f] p-3 rounded-lg border border-[#232736] text-xs space-y-1">
-            <div class="text-gray-400 font-semibold">Strategic Decision:</div>
-            <p id="diff-strategy-note" class="text-gray-300">
-              Toán tử <code class="text-sky-400">ts_rank</code> 10-day lookback kết hợp làm mượt chuỗi giá đã khắc phục hoàn toàn lỗi <code class="text-rose-400">HIGH_TURNOVER</code> của Version 1, nâng Sharpe lên 1.88 và đạt chuẩn đánh giá định lượng.
+          <div class="bg-[var(--bg-subtle)] p-3 rounded-lg border border-[var(--border-main)] text-xs space-y-1">
+            <div class="text-[var(--text-muted)] font-semibold">Strategic Decision:</div>
+            <p id="diff-strategy-note" class="text-[var(--text-subtle)] leading-relaxed">
+              Toán tử <code class="text-sky-600 dark:text-sky-400 font-mono">ts_rank</code> 10-day lookback kết hợp làm mượt chuỗi giá đã khắc phục hoàn toàn lỗi <code class="text-rose-500 font-mono">HIGH_TURNOVER</code> của Version 1, nâng Sharpe lên 1.88 và đạt chuẩn đánh giá định lượng.
             </p>
           </div>
         </div>
@@ -456,60 +587,60 @@
     <div id="tab-analytics" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="bar-chart-3" class="w-5 h-5 text-blue-400"></i>
+          <h2 class="text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
+            <i data-lucide="bar-chart-3" class="w-5 h-5 text-blue-500"></i>
             <span>Quant Performance Tearsheet & Portfolio Analytics</span>
           </h2>
-          <p class="text-xs text-gray-400">Real-time risk factor decomposition, multi-axis scorecard, and alpha correlation matrix.</p>
+          <p class="text-xs text-[var(--text-muted)]">Phân rã nhân tố rủi ro theo thời gian thực, bảng điểm đa trục Radar và ma trận tương quan danh mục.</p>
         </div>
 
-        <button onclick="refreshPortfolioData()" class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-gray-200 border border-zinc-700">
+        <button onclick="refreshPortfolioData()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-main)] border border-[var(--border-main)] shadow-sm" data-tooltip="Tải lại toàn bộ dữ liệu thống kê định lượng và ma trận tương quan">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Analytics
         </button>
       </div>
 
       <!-- Performance Metrics Cards Grid -->
       <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Sharpe Ratio</div>
-          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">2.45</div>
-          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Sharpe Ratio: Đo lường tỷ suất sinh lời trên mỗi đơn vị biến động rủi ro. Yêu cầu chuẩn ≥ 1.25">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Sharpe Ratio</div>
+          <div class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">2.45</div>
+          <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 flex items-center gap-1">
             <i data-lucide="check" class="w-3 h-3"></i> Passed (&ge; 1.25)
           </div>
         </div>
 
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Fitness Score</div>
-          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">2.18</div>
-          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Fitness Score: Điểm số kết hợp giữa Sharpe Ratio và tỷ lệ hoàn vốn trên turnover. Yêu cầu ≥ 1.00">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Fitness Score</div>
+          <div class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">2.18</div>
+          <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 flex items-center gap-1">
             <i data-lucide="check" class="w-3 h-3"></i> Passed (&ge; 1.00)
           </div>
         </div>
 
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Annualized Return</div>
-          <div class="text-2xl font-bold font-mono text-blue-400 mt-1">+24.5%</div>
-          <div class="text-[10px] text-gray-400 mt-1">In-Sample 5Y Window</div>
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Lợi nhuận gộp danh mục được quy năm dựa trên chu kỳ kiểm định in-sample 5 năm">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Annualized Return</div>
+          <div class="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">+24.5%</div>
+          <div class="text-[10px] text-[var(--text-muted)] mt-1">In-Sample 5Y Window</div>
         </div>
 
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Daily Turnover</div>
-          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">21.0%</div>
-          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Hệ số đảo danh mục trung bình mỗi ngày. Yêu cầu tối ưu ≤ 70% để tiết kiệm chi phí giao dịch">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Daily Turnover</div>
+          <div class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">21.0%</div>
+          <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 flex items-center gap-1">
             <i data-lucide="check" class="w-3 h-3"></i> Optimal (&le; 70%)
           </div>
         </div>
 
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Max Drawdown</div>
-          <div class="text-2xl font-bold font-mono text-amber-400 mt-1">-6.8%</div>
-          <div class="text-[10px] text-gray-400 mt-1">Recovery: 14 Days</div>
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Mức sụt giảm tài sản tối đa từ đỉnh xuống đáy trong lịch sử kiểm thử">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Max Drawdown</div>
+          <div class="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">-6.8%</div>
+          <div class="text-[10px] text-[var(--text-muted)] mt-1">Recovery: 14 Days</div>
         </div>
 
-        <div class="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
-          <div class="text-[11px] text-gray-400 uppercase font-semibold">Average Margin</div>
-          <div class="text-2xl font-bold font-mono text-emerald-400 mt-1">15 bps</div>
-          <div class="text-[10px] text-emerald-500 font-medium mt-1 flex items-center gap-1">
+        <div class="bg-[var(--bg-card)] p-4 rounded-xl border border-[var(--border-main)] shadow-sm cursor-help" data-tooltip="Biên lợi nhuận trung bình trên mỗi USD khối lượng giao dịch. Yêu cầu an toàn ≥ 10 bps">
+          <div class="text-[11px] text-[var(--text-muted)] uppercase font-semibold">Average Margin</div>
+          <div class="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">15 bps</div>
+          <div class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 flex items-center gap-1">
             <i data-lucide="check" class="w-3 h-3"></i> Safe (&ge; 10 bps)
           </div>
         </div>
@@ -518,21 +649,21 @@
       <!-- Charts Section: Equity Curve & Radar & Correlation Heatmap -->
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <!-- PnL Cumulative Equity Curve -->
-        <div class="lg:col-span-2 bg-[#12141c] border border-[#232736] rounded-xl p-5 flex flex-col">
+        <div class="lg:col-span-2 bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 flex flex-col shadow-sm">
           <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="trending-up" class="w-4 h-4 text-emerald-500"></i>
               <span>Cumulative PnL & Drawdown Curve</span>
             </h3>
-            <span class="text-xs text-gray-400 font-mono">252 Trading Days</span>
+            <span class="text-xs text-[var(--text-muted)] font-mono">252 Trading Days</span>
           </div>
           <div id="chart-pnl" class="w-full h-72"></div>
         </div>
 
         <!-- Radar 5-Axis Assessment -->
-        <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 flex flex-col">
-          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider mb-2 flex items-center gap-2">
-            <i data-lucide="radar" class="w-4 h-4 text-purple-400"></i>
+        <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 flex flex-col shadow-sm">
+          <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider mb-2 flex items-center gap-2">
+            <i data-lucide="radar" class="w-4 h-4 text-purple-500"></i>
             <span>5-Axis Alpha Quality Radar</span>
           </h3>
           <div id="chart-radar" class="w-full h-72"></div>
@@ -540,16 +671,16 @@
       </div>
 
       <!-- Correlation Heatmap Matrix -->
-      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5">
+      <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 shadow-sm">
         <div class="flex items-center justify-between mb-4">
           <div>
-            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-              <i data-lucide="grid" class="w-4 h-4 text-blue-400"></i>
+            <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="grid" class="w-4 h-4 text-blue-500"></i>
               <span>Cross-Alpha Correlation Heatmap</span>
             </h3>
-            <p class="text-[11px] text-gray-400 mt-0.5">Ensure low pairwise correlation to maximize portfolio diversification.</p>
+            <p class="text-[11px] text-[var(--text-muted)] mt-0.5">Đảm bảo độ tương quan chéo thấp giữa các Alpha để tối đa hóa hiệu quả phân tán rủi ro danh mục.</p>
           </div>
-          <div class="flex items-center gap-2 text-[10px] text-gray-400 font-mono">
+          <div class="flex items-center gap-2 text-[10px] text-[var(--text-muted)] font-mono">
             <span>Low (-0.2)</span>
             <div class="w-24 h-2.5 rounded bg-gradient-to-r from-emerald-600 via-blue-600 to-rose-600"></div>
             <span>High (1.0)</span>
@@ -566,30 +697,30 @@
     <div id="tab-knowledge" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="book-open-check" class="w-5 h-5 text-emerald-400"></i>
+          <h2 class="text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
+            <i data-lucide="book-open-check" class="w-5 h-5 text-emerald-500"></i>
             <span>Research Knowledge Base & Operator Catalog</span>
           </h2>
-          <p class="text-xs text-gray-400">Synthesized lessons, rejection insights, 66 mathematical operators, and 4,500+ data fields.</p>
+          <p class="text-xs text-[var(--text-muted)]">Kho tri thức đúc kết từ máy học, 66 toán tử FASTEXPR và hơn 4,500+ trường dữ liệu WorldQuant BRAIN.</p>
         </div>
       </div>
 
       <!-- Knowledge Base Lessons Table -->
-      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-4">
+      <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 space-y-4 shadow-sm">
         <div class="flex items-center justify-between">
-          <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-            <i data-lucide="lightbulb" class="w-4 h-4 text-amber-400"></i>
+          <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+            <i data-lucide="lightbulb" class="w-4 h-4 text-amber-500"></i>
             <span>Synthesized Research Lessons & Failure Mode Corrections</span>
           </h3>
           <div class="flex items-center gap-2">
-            <input id="findings-search-input" onkeyup="filterFindings(this.value)" placeholder="Search lessons & anti-patterns..." class="bg-[#090a0f] border border-[#232736] rounded px-3 py-1 text-xs text-gray-200 w-64 focus:border-blue-500 outline-none">
+            <input id="findings-search-input" onkeyup="filterFindings(this.value)" placeholder="Search lessons & anti-patterns..." class="bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg px-3 py-1.5 text-xs text-[var(--text-main)] w-64 focus:border-blue-500 outline-none" data-tooltip="Tìm kiếm bài học và cách khắc phục lỗi theo từ khóa">
           </div>
         </div>
 
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs border-collapse">
             <thead>
-              <tr class="border-b border-[#232736] text-gray-400 font-semibold bg-[#090a0f]/50">
+              <tr class="border-b border-[var(--border-main)] text-[var(--text-muted)] font-semibold bg-[var(--bg-subtle)]">
                 <th class="p-3">ID / Hypothesis</th>
                 <th class="p-3">Empirical Observation</th>
                 <th class="p-3">Actionable Recommendation</th>
@@ -597,7 +728,7 @@
                 <th class="p-3">Evidence</th>
               </tr>
             </thead>
-            <tbody id="findings-table-body" class="divide-y divide-[#232736] text-gray-300">
+            <tbody id="findings-table-body" class="divide-y divide-[var(--border-main)] text-[var(--text-subtle)]">
               <!-- Dynamically populated findings -->
             </tbody>
           </table>
@@ -605,22 +736,22 @@
       </div>
 
       <!-- Operator & Data Fields Catalog Explorer -->
-      <div class="bg-[#12141c] border border-[#232736] rounded-xl p-5 space-y-4">
+      <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl p-5 space-y-4 shadow-sm">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h3 class="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
-              <i data-lucide="database" class="w-4 h-4 text-blue-400"></i>
+            <h3 class="text-xs font-bold text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+              <i data-lucide="database" class="w-4 h-4 text-blue-500"></i>
               <span>WorldQuant BRAIN Operator & Field Catalog</span>
             </h3>
-            <p class="text-[11px] text-gray-400">Explore supported mathematical primitives and validated market variables.</p>
+            <p class="text-[11px] text-[var(--text-muted)]">Khám phá các toán tử toán học và các biến dữ liệu thị trường được hỗ trợ.</p>
           </div>
 
           <div class="flex items-center gap-2">
-            <div class="flex bg-[#090a0f] p-0.5 rounded border border-[#232736]">
-              <button onclick="switchCatalogView('operators')" id="cat-btn-operators" class="px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white">Operators (66)</button>
-              <button onclick="switchCatalogView('fields')" id="cat-btn-fields" class="px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200">Data Fields (4,500+)</button>
+            <div class="flex bg-[var(--bg-subtle)] p-0.5 rounded-lg border border-[var(--border-main)]">
+              <button onclick="switchCatalogView('operators')" id="cat-btn-operators" class="px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white shadow-sm" data-tooltip="Xem danh mục 66 toán tử FASTEXPR">Operators (66)</button>
+              <button onclick="switchCatalogView('fields')" id="cat-btn-fields" class="px-3 py-1 rounded-md text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]" data-tooltip="Xem danh mục hơn 4,500+ trường dữ liệu thị trường">Data Fields (4,500+)</button>
             </div>
-            <input id="catalog-search-input" onkeyup="filterCatalogItems(this.value)" placeholder="Search operators or fields..." class="bg-[#090a0f] border border-[#232736] rounded px-3 py-1 text-xs text-gray-200 w-52 focus:border-blue-500 outline-none">
+            <input id="catalog-search-input" onkeyup="filterCatalogItems(this.value)" placeholder="Search operators or fields..." class="bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg px-3 py-1.5 text-xs text-[var(--text-main)] w-52 focus:border-blue-500 outline-none" data-tooltip="Tra cứu toán tử hoặc trường dữ liệu">
           </div>
         </div>
 
@@ -637,22 +768,22 @@
     <div id="tab-history" class="tab-panel h-full hidden flex-col p-5 overflow-y-auto space-y-5">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center gap-2">
-            <i data-lucide="history" class="w-5 h-5 text-purple-400"></i>
+          <h2 class="text-lg font-bold text-[var(--text-main)] flex items-center gap-2">
+            <i data-lucide="history" class="w-5 h-5 text-purple-500"></i>
             <span>Research Run History & Immutable Audit Ledger</span>
           </h2>
-          <p class="text-xs text-gray-400">Complete audit trail of autonomous iterations, candidate yields, and simulation verifications.</p>
+          <p class="text-xs text-[var(--text-muted)]">Sổ cái kiểm toán bất biến ghi lại mọi đợt nghiên cứu, tỷ lệ yield và bằng chứng mô phỏng.</p>
         </div>
 
-        <button onclick="loadRunsHistory()" class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-gray-200 border border-zinc-700">
+        <button onclick="loadRunsHistory()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-hover)] text-xs font-semibold text-[var(--text-main)] border border-[var(--border-main)] shadow-sm" data-tooltip="Tải lại danh sách lịch sử các đợt chạy">
           <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Ledger
         </button>
       </div>
 
-      <div class="bg-[#12141c] border border-[#232736] rounded-xl overflow-hidden shadow-lg">
+      <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl overflow-hidden shadow-sm">
         <table class="w-full text-left text-xs border-collapse">
           <thead>
-            <tr class="border-b border-[#232736] text-gray-400 font-semibold bg-[#090a0f]">
+            <tr class="border-b border-[var(--border-main)] text-[var(--text-muted)] font-semibold bg-[var(--bg-subtle)]">
               <th class="p-3.5">Run Identifier</th>
               <th class="p-3.5">Status</th>
               <th class="p-3.5">Policy Version</th>
@@ -661,7 +792,7 @@
               <th class="p-3.5 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody id="runs-table-body" class="divide-y divide-[#232736] text-gray-300">
+          <tbody id="runs-table-body" class="divide-y divide-[var(--border-main)] text-[var(--text-subtle)]">
             <!-- Dynamically populated runs -->
           </tbody>
         </table>
@@ -674,104 +805,104 @@
   <!-- ========================================================================= -->
 
   <!-- Modal: Start New Run / Loop -->
-  <div id="modal-new-run" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
-    <div class="bg-[#12141c] border border-[#232736] rounded-xl w-full max-w-lg shadow-2xl p-6 space-y-4">
-      <div class="flex items-center justify-between border-b border-[#232736] pb-3">
-        <h3 class="font-bold text-base text-white flex items-center gap-2">
-          <i data-lucide="play-circle" class="w-5 h-5 text-blue-400"></i>
+  <div id="modal-new-run" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[var(--bg-card)] border border-[var(--border-main)] rounded-xl w-full max-w-lg shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[var(--border-main)] pb-3">
+        <h3 class="font-bold text-base text-[var(--text-main)] flex items-center gap-2">
+          <i data-lucide="play-circle" class="w-5 h-5 text-blue-500"></i>
           <span>Launch Autonomous Research Run</span>
         </h3>
-        <button onclick="closeRunModal()" class="text-gray-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button onclick="closeRunModal()" class="text-[var(--text-muted)] hover:text-[var(--text-main)]"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       <div class="space-y-3.5 text-xs">
         <div>
-          <label class="block text-gray-400 font-semibold mb-1">Execution Mode:</label>
+          <label class="block text-[var(--text-muted)] font-semibold mb-1">Execution Mode:</label>
           <div class="grid grid-cols-2 gap-3">
-            <label class="flex items-center gap-2 p-2.5 rounded bg-[#090a0f] border border-[#232736] cursor-pointer hover:border-blue-500">
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-main)] cursor-pointer hover:border-blue-500">
               <input type="radio" name="run_mode" value="single" checked onchange="toggleLoopSettings(false)" class="text-blue-500">
               <div>
-                <div class="font-bold text-gray-200">Single Run (Once)</div>
-                <div class="text-[10px] text-gray-400">Execute 1 full pass of DAG</div>
+                <div class="font-bold text-[var(--text-main)]">Single Run (Once)</div>
+                <div class="text-[10px] text-[var(--text-muted)]">Chạy 1 lượt toàn bộ DAG</div>
               </div>
             </label>
-            <label class="flex items-center gap-2 p-2.5 rounded bg-[#090a0f] border border-[#232736] cursor-pointer hover:border-blue-500">
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-main)] cursor-pointer hover:border-blue-500">
               <input type="radio" name="run_mode" value="loop" onchange="toggleLoopSettings(true)" class="text-blue-500">
               <div>
-                <div class="font-bold text-gray-200">Autonomous Loop</div>
-                <div class="text-[10px] text-gray-400">Iterate until budget / target</div>
+                <div class="font-bold text-[var(--text-main)]">Autonomous Loop</div>
+                <div class="text-[10px] text-[var(--text-muted)]">Lặp tự động theo ngân sách / mục tiêu</div>
               </div>
             </label>
           </div>
         </div>
 
         <div id="loop-iterations-wrapper" class="hidden">
-          <label class="block text-gray-400 font-semibold mb-1">Max Loop Iterations:</label>
-          <input id="input-max-iterations" type="number" value="10" min="1" max="1000" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none">
+          <label class="block text-[var(--text-muted)] font-semibold mb-1">Max Loop Iterations:</label>
+          <input id="input-max-iterations" type="number" value="10" min="1" max="1000" class="w-full bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg p-2 text-[var(--text-main)] font-mono focus:border-blue-500 outline-none">
         </div>
 
         <div>
-          <label class="block text-gray-400 font-semibold mb-1">Custom Run ID (Optional):</label>
-          <input id="input-run-id" type="text" placeholder="e.g. run-momentum-opt-2026" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none">
+          <label class="block text-[var(--text-muted)] font-semibold mb-1">Custom Run ID (Optional):</label>
+          <input id="input-run-id" type="text" placeholder="e.g. run-momentum-opt-2026" class="w-full bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg p-2 text-[var(--text-main)] font-mono focus:border-blue-500 outline-none">
         </div>
 
         <div>
-          <label class="block text-gray-400 font-semibold mb-1">Allowlisted Research Source URIs (One per line):</label>
-          <textarea id="input-source-uris" rows="3" placeholder="https://arxiv.org/abs/2301.00001&#10;https://ssrn.com/abstract=3500000" class="w-full bg-[#090a0f] border border-[#232736] rounded p-2 text-gray-200 font-mono focus:border-blue-500 outline-none"></textarea>
+          <label class="block text-[var(--text-muted)] font-semibold mb-1">Allowlisted Research Source URIs (One per line):</label>
+          <textarea id="input-source-uris" rows="3" placeholder="https://arxiv.org/abs/2301.00001&#10;https://ssrn.com/abstract=3500000" class="w-full bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg p-2 text-[var(--text-main)] font-mono focus:border-blue-500 outline-none"></textarea>
         </div>
       </div>
 
-      <div class="flex justify-end gap-2.5 pt-3 border-t border-[#232736]">
-        <button onclick="closeRunModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Cancel</button>
-        <button onclick="submitNewRun()" class="px-5 py-2 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/30">Launch Pipeline</button>
+      <div class="flex justify-end gap-2.5 pt-3 border-t border-[var(--border-main)]">
+        <button onclick="closeRunModal()" class="px-4 py-2 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-subtle)] font-semibold hover:bg-[var(--bg-hover)] text-xs">Cancel</button>
+        <button onclick="submitNewRun()" class="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/30">Launch Pipeline</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Emergency Stop Confirmation -->
-  <div id="modal-emergency-stop" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
-    <div class="bg-[#12141c] border-2 border-rose-600 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
+  <div id="modal-emergency-stop" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[var(--bg-card)] border-2 border-rose-600 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
       <div class="flex items-center gap-3 text-rose-500">
         <i data-lucide="alert-triangle" class="w-8 h-8 shrink-0"></i>
         <div>
-          <h3 class="font-bold text-base text-white">Emergency Stop Confirmation</h3>
-          <p class="text-xs text-rose-400">Immediate Halt of All Research Workers</p>
+          <h3 class="font-bold text-base text-[var(--text-main)]">Emergency Stop Confirmation</h3>
+          <p class="text-xs text-rose-500">Immediate Halt of All Research Workers</p>
         </div>
       </div>
 
-      <div class="text-xs text-gray-300 space-y-2 bg-rose-950/30 p-3 rounded border border-rose-900/50">
-        <p>Bấm xác nhận sẽ kích hoạt cờ <code class="text-rose-400 font-mono font-bold">EMERGENCY_STOP</code> ngay lập tức.</p>
-        <ul class="list-disc list-inside space-y-1 text-gray-400">
+      <div class="text-xs text-[var(--text-subtle)] space-y-2 bg-rose-500/10 p-3 rounded-lg border border-rose-500/20">
+        <p>Bấm xác nhận sẽ kích hoạt cờ <code class="text-rose-500 font-mono font-bold">EMERGENCY_STOP</code> ngay lập tức.</p>
+        <ul class="list-disc list-inside space-y-1 text-[var(--text-muted)]">
           <li>Mọi request mô phỏng hoặc submit WorldQuant đang chạy sẽ bị chặn.</li>
           <li>Các tác vụ nền sẽ dừng ở bước hiện tại và ghi nhật ký kiểm toán.</li>
         </ul>
       </div>
 
       <div class="flex justify-end gap-2.5 pt-2">
-        <button onclick="closeEmergencyModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Hủy bỏ</button>
-        <button onclick="executeEmergencyStop()" class="px-5 py-2 rounded bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/40">DỪNG KHẨN CẤP</button>
+        <button onclick="closeEmergencyModal()" class="px-4 py-2 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-subtle)] font-semibold hover:bg-[var(--bg-hover)] text-xs">Hủy bỏ</button>
+        <button onclick="executeEmergencyStop()" class="px-5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-600/40">DỪNG KHẨN CẤP</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Submit Policy Gate Approval -->
-  <div id="modal-submit-gate" class="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
-    <div class="bg-[#12141c] border-2 border-amber-500/80 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
-      <div class="flex items-center gap-3 text-amber-400">
+  <div id="modal-submit-gate" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-[var(--bg-card)] border-2 border-amber-500/80 rounded-xl w-full max-w-md shadow-2xl p-6 space-y-4">
+      <div class="flex items-center gap-3 text-amber-500">
         <i data-lucide="shield-alert" class="w-8 h-8 shrink-0"></i>
         <div>
-          <h3 class="font-bold text-base text-white">Policy Submit Gate Approval</h3>
-          <p class="text-xs text-amber-300">Cấp quyền Duyệt Gửi Alpha lên WorldQuant BRAIN</p>
+          <h3 class="font-bold text-base text-[var(--text-main)]">Policy Submit Gate Approval</h3>
+          <p class="text-xs text-amber-600 dark:text-amber-400">Cấp quyền Duyệt Gửi Alpha lên WorldQuant BRAIN</p>
         </div>
       </div>
 
-      <div class="text-xs text-gray-300 space-y-2 bg-amber-950/20 p-3 rounded border border-amber-900/40">
+      <div class="text-xs text-[var(--text-subtle)] space-y-2 bg-amber-500/10 p-3 rounded-lg border border-amber-500/20">
         <p>Mặc định hệ thống chạy ở chế độ an toàn (Safe Mode / Simulated). Việc phê duyệt Submit Gate sẽ cho phép pipeline gửi Alpha đạt chuẩn lên tài khoản thực.</p>
       </div>
 
       <div class="flex justify-end gap-2.5 pt-2">
-        <button onclick="closeSubmitGateModal()" class="px-4 py-2 rounded bg-zinc-800 text-gray-300 font-semibold hover:bg-zinc-700 text-xs">Đóng</button>
-        <button onclick="executePolicyApproval()" class="px-5 py-2 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-lg shadow-amber-600/30">XÁC NHẬN PHÊ DUYỆT</button>
+        <button onclick="closeSubmitGateModal()" class="px-4 py-2 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-subtle)] font-semibold hover:bg-[var(--bg-hover)] text-xs">Đóng</button>
+        <button onclick="executePolicyApproval()" class="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs shadow-lg shadow-amber-600/30">XÁC NHẬN PHÊ DUYỆT</button>
       </div>
     </div>
   </div>
@@ -791,11 +922,15 @@
     let allOperators = [];
     let allFields = [];
     let allFindings = [];
+    let currentTheme = localStorage.getItem('wq_theme') || 'dark';
 
     // Initialize application on load
     document.addEventListener('DOMContentLoaded', async () => {
-      lucide.createIcons();
+      initTheme();
+      initTooltips();
       setupCanvasPan();
+      lucide.createIcons();
+      
       await fetchWorkflowGraph();
       await fetchTelemetryStats();
       await fetchCatalogData();
@@ -812,6 +947,141 @@
     });
 
     // -------------------------------------------------------------------------
+    // Theme Engine (Dark / Light Mode)
+    // -------------------------------------------------------------------------
+    function initTheme() {
+      if (currentTheme === 'light') {
+        document.documentElement.classList.remove('dark');
+        updateThemeIcon('light');
+      } else {
+        document.documentElement.classList.add('dark');
+        updateThemeIcon('dark');
+      }
+    }
+
+    function toggleTheme() {
+      currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('wq_theme', currentTheme);
+      
+      if (currentTheme === 'light') {
+        document.documentElement.classList.remove('dark');
+        updateThemeIcon('light');
+        showToast('Đã chuyển sang giao diện Sáng (Light Mode)', 'info');
+      } else {
+        document.documentElement.classList.add('dark');
+        updateThemeIcon('dark');
+        showToast('Đã chuyển sang giao diện Tối (Dark Mode)', 'info');
+      }
+      
+      renderDAGCanvas();
+      rebuildChartsForTheme();
+    }
+
+    function updateThemeIcon(theme) {
+      const icon = document.getElementById('theme-toggle-icon');
+      if (!icon) return;
+      if (theme === 'light') {
+        icon.setAttribute('data-lucide', 'moon');
+        icon.className = 'w-4 h-4 text-blue-600';
+      } else {
+        icon.setAttribute('data-lucide', 'sun');
+        icon.className = 'w-4 h-4 text-amber-400';
+      }
+      lucide.createIcons();
+    }
+
+    function rebuildChartsForTheme() {
+      if (pnlChart) { pnlChart.dispose(); pnlChart = null; }
+      if (radarChart) { radarChart.dispose(); radarChart = null; }
+      if (heatmapChart) { heatmapChart.dispose(); heatmapChart = null; }
+      initCharts();
+      fetchPortfolioData();
+    }
+
+    // -------------------------------------------------------------------------
+    // High-Performance Interactive Tooltip Engine
+    // -------------------------------------------------------------------------
+    function initTooltips() {
+      const tooltip = document.getElementById('global-tooltip');
+      if (!tooltip) return;
+
+      document.addEventListener('mouseover', (e) => {
+        const target = e.target.closest('[data-tooltip]');
+        if (!target) {
+          tooltip.classList.remove('visible');
+          return;
+        }
+
+        const text = target.getAttribute('data-tooltip');
+        if (!text) return;
+
+        tooltip.innerText = text;
+        tooltip.classList.add('visible');
+
+        const rect = target.getBoundingClientRect();
+        const tooltipRect = tooltip.getBoundingClientRect();
+        
+        let top = rect.bottom + 8;
+        let left = rect.left + (rect.width / 2) - (tooltipRect.width / 2);
+
+        // Keep inside viewport horizontally
+        if (left < 10) left = 10;
+        if (left + tooltipRect.width > window.innerWidth - 10) {
+          left = window.innerWidth - tooltipRect.width - 10;
+        }
+
+        // Place above if close to bottom
+        if (top + tooltipRect.height > window.innerHeight - 10) {
+          top = rect.top - tooltipRect.height - 8;
+        }
+
+        tooltip.style.top = `${top}px`;
+        tooltip.style.left = `${left}px`;
+      });
+
+      document.addEventListener('mouseout', (e) => {
+        const target = e.target.closest('[data-tooltip]');
+        if (target) {
+          tooltip.classList.remove('visible');
+        }
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Toast Notification Engine
+    // -------------------------------------------------------------------------
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const toast = document.createElement('div');
+      toast.className = 'toast-item';
+      
+      let iconName = 'info';
+      let iconColor = 'text-blue-500';
+      if (type === 'success') { iconName = 'check-circle-2'; iconColor = 'text-emerald-500'; }
+      if (type === 'warning') { iconName = 'alert-triangle'; iconColor = 'text-amber-500'; }
+      if (type === 'error') { iconName = 'alert-octagon'; iconColor = 'text-rose-500'; }
+
+      toast.innerHTML = `
+        <i data-lucide="${iconName}" class="w-5 h-5 ${iconColor} shrink-0"></i>
+        <div class="flex-1 text-xs font-medium">${message}</div>
+      `;
+
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      requestAnimationFrame(() => {
+        toast.classList.add('show');
+      });
+
+      setTimeout(() => {
+        toast.classList.remove('show');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    // -------------------------------------------------------------------------
     // Navigation Controller
     // -------------------------------------------------------------------------
     function switchTab(tabId) {
@@ -824,14 +1094,14 @@
       }
 
       document.querySelectorAll('.nav-tab').forEach(b => {
-        b.classList.remove('active', 'border-blue-500', 'text-blue-400', 'bg-[#12141c]');
-        b.classList.add('border-transparent', 'text-gray-400');
+        b.classList.remove('active', 'border-blue-500', 'text-blue-600', 'dark:text-blue-400', 'bg-[var(--bg-card)]', 'shadow-sm');
+        b.classList.add('border-transparent', 'text-[var(--text-muted)]');
       });
 
       const activeBtn = event && event.currentTarget ? event.currentTarget : document.querySelector(`button[onclick="switchTab('${tabId}')"]`);
       if (activeBtn) {
-        activeBtn.classList.add('active', 'border-blue-500', 'text-blue-400', 'bg-[#12141c]');
-        activeBtn.classList.remove('border-transparent', 'text-gray-400');
+        activeBtn.classList.add('active', 'border-blue-500', 'text-blue-600', 'dark:text-blue-400', 'bg-[var(--bg-card)]', 'shadow-sm');
+        activeBtn.classList.remove('border-transparent', 'text-[var(--text-muted)]');
       }
 
       if (tabId === 'tab-analytics') {
@@ -861,13 +1131,13 @@
 
         if (badge) {
           if (data.emergency_stop) {
-            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-rose-950/80 border border-rose-600 text-xs font-bold text-rose-400';
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-600 text-xs font-bold text-rose-600 dark:text-rose-400';
           } else if (data.paused) {
-            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/80 border border-amber-600 text-xs font-bold text-amber-400';
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-600 text-xs font-bold text-amber-600 dark:text-amber-400';
           } else if (data.status === 'RUNNING') {
-            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-blue-950/80 border border-blue-500 text-xs font-bold text-blue-400';
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-500 text-xs font-bold text-blue-600 dark:text-blue-400';
           } else {
-            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-800/80 border border-zinc-700 text-xs font-semibold text-gray-300';
+            badge.className = 'flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-main)] text-xs font-semibold text-[var(--text-subtle)]';
           }
         }
 
@@ -909,7 +1179,7 @@
       }
 
       if (!graphData || !graphData.nodes) {
-        // Mock fallback DAG topology
+        // Fallback DAG topology
         graphData = {
           nodes: [
             { id: "load_policy", label: "Load Policy", category: "policy" },
@@ -976,7 +1246,7 @@
 
         sseEventSource.onopen = () => {
           sseReconnectAttempts = 0;
-          if (sseDot) sseDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+          if (sseDot) sseDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
           if (sseText) sseText.innerText = 'SSE Live';
         };
 
@@ -1094,6 +1364,12 @@
       nodesGroup.innerHTML = '';
       edgesGroup.innerHTML = '';
 
+      const isDark = document.documentElement.classList.contains('dark');
+      const nodeBg = isDark ? '#12141c' : '#ffffff';
+      const nodeStroke = isDark ? '#232736' : '#cbd5e1';
+      const nodeTextColor = isDark ? '#f1f5f9' : '#0f172a';
+      const defaultEdgeColor = isDark ? '#334155' : '#94a3b8';
+
       // Draw Edges
       graphData.edges.forEach(edge => {
         const src = nodeCoords[edge.source];
@@ -1111,7 +1387,7 @@
           path.setAttribute('marker-end', 'url(#arrow-mutate)');
         } else {
           d = `M ${src.x + 90} ${src.y + 35} L ${tgt.x} ${tgt.y + 35}`;
-          path.setAttribute('stroke', '#334155');
+          path.setAttribute('stroke', defaultEdgeColor);
           path.setAttribute('marker-end', 'url(#arrow-default)');
         }
 
@@ -1130,14 +1406,15 @@
         g.setAttribute('class', 'dag-node');
         g.setAttribute('onclick', `selectNode('${node.id}')`);
         g.setAttribute('id', `node-group-${node.id}`);
+        g.setAttribute('data-tooltip', `Node: ${node.label} (${(node.category || 'PIPELINE').toUpperCase()}) — Bấm để mở Inspector`);
 
         const isSimNode = node.id === activeNodeId;
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         rect.setAttribute('width', '95');
         rect.setAttribute('height', '70');
         rect.setAttribute('rx', '10');
-        rect.setAttribute('fill', '#12141c');
-        rect.setAttribute('stroke', isSimNode ? '#3b82f6' : '#232736');
+        rect.setAttribute('fill', nodeBg);
+        rect.setAttribute('stroke', isSimNode ? '#3b82f6' : nodeStroke);
         rect.setAttribute('stroke-width', isSimNode ? '2.5' : '1.5');
         rect.setAttribute('id', `node-rect-${node.id}`);
         if (isSimNode) rect.setAttribute('class', 'node-running');
@@ -1154,9 +1431,10 @@
         const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
         text.setAttribute('x', '26');
         text.setAttribute('y', '23');
-        text.setAttribute('fill', '#f1f5f9');
+        text.setAttribute('fill', nodeTextColor);
         text.setAttribute('font-size', '10');
         text.setAttribute('font-weight', '600');
+        text.setAttribute('class', 'node-title-text');
         text.textContent = node.label.length > 12 ? node.label.substring(0, 11) + '..' : node.label;
 
         // Node Category / Subtitle
@@ -1265,6 +1543,7 @@
       setActiveNode(nextNode, 'RUNNING');
       selectNode(nextNode);
       stepIndex++;
+      showToast(`Chuyển bước Pipeline &rarr; [${nextNode}]`, 'info');
     }
 
     // -------------------------------------------------------------------------
@@ -1307,20 +1586,20 @@
       history.forEach((step, idx) => {
         const isLast = idx === history.length - 1;
         const card = document.createElement('div');
-        card.className = `flex-1 min-w-[240px] bg-[#090a0f] border ${isLast ? 'border-emerald-500 shadow-emerald-500/10' : 'border-[#232736]'} rounded-xl p-4 space-y-2 relative shadow-md`;
+        card.className = `flex-1 min-w-[240px] bg-[var(--bg-subtle)] border ${isLast ? 'border-emerald-500 shadow-emerald-500/10' : 'border-[var(--border-main)]'} rounded-xl p-4 space-y-2 relative shadow-sm`;
 
         card.innerHTML = `
           <div class="flex justify-between items-center">
-            <span class="text-[10px] uppercase font-bold tracking-widest ${isLast ? 'text-emerald-400 bg-emerald-500/20' : 'text-blue-400 bg-blue-500/20'} px-2 py-0.5 rounded">Version ${step.version}</span>
-            <span class="text-[10px] font-mono text-gray-400">${step.candidate_id}</span>
+            <span class="text-[10px] uppercase font-bold tracking-widest ${isLast ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/20' : 'text-blue-600 dark:text-blue-400 bg-blue-500/20'} px-2 py-0.5 rounded">Version ${step.version}</span>
+            <span class="text-[10px] font-mono text-[var(--text-muted)]">${step.candidate_id}</span>
           </div>
-          <div class="code-font text-xs text-gray-200 truncate font-semibold" title="${step.expression}">${step.expression}</div>
-          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-800 text-[11px] text-center font-mono">
-            <div><span class="text-gray-500 block text-[9px]">SHARPE</span><span class="${step.sharpe >= 1.25 ? 'text-emerald-400 font-bold' : 'text-amber-400'}">${step.sharpe.toFixed(2)}</span></div>
-            <div><span class="text-gray-500 block text-[9px]">FITNESS</span><span class="${step.fitness >= 1.0 ? 'text-emerald-400 font-bold' : 'text-amber-400'}">${step.fitness.toFixed(2)}</span></div>
-            <div><span class="text-gray-500 block text-[9px]">TURNOVER</span><span class="${step.turnover <= 0.70 ? 'text-emerald-400 font-bold' : 'text-rose-400'}">${(step.turnover * 100).toFixed(0)}%</span></div>
+          <div class="code-font text-xs text-[var(--text-main)] truncate font-semibold" title="${step.expression}">${step.expression}</div>
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-main)] text-[11px] text-center font-mono">
+            <div><span class="text-[var(--text-muted)] block text-[9px]">SHARPE</span><span class="${step.sharpe >= 1.25 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400'}">${step.sharpe.toFixed(2)}</span></div>
+            <div><span class="text-[var(--text-muted)] block text-[9px]">FITNESS</span><span class="${step.fitness >= 1.0 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-400'}">${step.fitness.toFixed(2)}</span></div>
+            <div><span class="text-[var(--text-muted)] block text-[9px]">TURNOVER</span><span class="${step.turnover <= 0.70 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-rose-500'}">${(step.turnover * 100).toFixed(0)}%</span></div>
           </div>
-          ${step.rejection_reasons && step.rejection_reasons.length > 0 ? `<div class="text-[10px] text-rose-400 bg-rose-950/30 px-2 py-0.5 rounded border border-rose-900/50 truncate">Fail: ${step.rejection_reasons.join(', ')}</div>` : `<div class="text-[10px] text-emerald-400 bg-emerald-950/30 px-2 py-0.5 rounded border border-emerald-900/50 font-semibold">Status: VALIDATED PASS</div>`}
+          ${step.rejection_reasons && step.rejection_reasons.length > 0 ? `<div class="text-[10px] text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 truncate">Fail: ${step.rejection_reasons.join(', ')}</div>` : `<div class="text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30 font-semibold">Status: VALIDATED PASS</div>`}
         `;
         container.appendChild(card);
       });
@@ -1348,7 +1627,7 @@
         } else if (space) {
           parts.push(space);
         } else if (ident) {
-          parts.push(`<span class="text-gray-300 font-mono">${ident}</span>`);
+          parts.push(`<span class="text-[var(--text-main)] font-mono">${ident}</span>`);
         } else {
           parts.push(full);
         }
@@ -1365,10 +1644,19 @@
     let heatmapChart = null;
 
     function initCharts() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const themeName = isDark ? 'dark' : undefined;
+      const tooltipBg = isDark ? '#12141c' : '#ffffff';
+      const tooltipBorder = isDark ? '#232736' : '#e2e8f0';
+      const tooltipText = isDark ? '#f1f5f9' : '#0f172a';
+      const axisLineColor = isDark ? '#334155' : '#cbd5e1';
+      const splitLineColor = isDark ? '#1e293b' : '#f1f5f9';
+      const textColor = isDark ? '#94a3b8' : '#64748b';
+
       // 1. PnL Equity Curve Chart
       const pnlEl = document.getElementById('chart-pnl');
       if (pnlEl && !pnlChart) {
-        pnlChart = echarts.init(pnlEl, 'dark');
+        pnlChart = echarts.init(pnlEl, themeName);
         const days = 252;
         const xData = [];
         const yData = [];
@@ -1381,10 +1669,10 @@
 
         pnlChart.setOption({
           backgroundColor: 'transparent',
-          tooltip: { trigger: 'axis', backgroundColor: '#12141c', borderColor: '#232736', textStyle: { color: '#e2e8f0', fontSize: 11 } },
+          tooltip: { trigger: 'axis', backgroundColor: tooltipBg, borderColor: tooltipBorder, textStyle: { color: tooltipText, fontSize: 11 } },
           grid: { left: '4%', right: '3%', top: '10%', bottom: '10%', containLabel: true },
-          xAxis: { type: 'category', data: xData, axisLine: { lineStyle: { color: '#334155' } }, axisLabel: { fontSize: 10, interval: 40 } },
-          yAxis: { type: 'value', axisLine: { lineStyle: { color: '#334155' } }, splitLine: { lineStyle: { color: '#1e293b' } }, axisLabel: { fontSize: 10 } },
+          xAxis: { type: 'category', data: xData, axisLine: { lineStyle: { color: axisLineColor } }, axisLabel: { fontSize: 10, color: textColor, interval: 40 } },
+          yAxis: { type: 'value', axisLine: { lineStyle: { color: axisLineColor } }, splitLine: { lineStyle: { color: splitLineColor } }, axisLabel: { fontSize: 10, color: textColor } },
           series: [{
             name: 'Portfolio Cumulative Equity ($)',
             type: 'line',
@@ -1405,10 +1693,10 @@
       // 2. Radar 5-Axis Chart
       const radarEl = document.getElementById('chart-radar');
       if (radarEl && !radarChart) {
-        radarChart = echarts.init(radarEl, 'dark');
+        radarChart = echarts.init(radarEl, themeName);
         radarChart.setOption({
           backgroundColor: 'transparent',
-          tooltip: { backgroundColor: '#12141c', borderColor: '#232736' },
+          tooltip: { backgroundColor: tooltipBg, borderColor: tooltipBorder, textStyle: { color: tooltipText } },
           radar: {
             indicator: [
               { name: 'Profitability (Sharpe/Fitness)', max: 100 },
@@ -1419,9 +1707,9 @@
             ],
             shape: 'polygon',
             splitArea: { show: false },
-            splitLine: { lineStyle: { color: '#334155' } },
-            axisLine: { lineStyle: { color: '#475569' } },
-            name: { textStyle: { color: '#94a3b8', fontSize: 10 } }
+            splitLine: { lineStyle: { color: splitLineColor } },
+            axisLine: { lineStyle: { color: axisLineColor } },
+            name: { textStyle: { color: textColor, fontSize: 10 } }
           },
           series: [{
             name: 'Alpha Candidate vs Baseline',
@@ -1431,7 +1719,7 @@
                 value: [92, 85, 88, 90, 82],
                 name: 'cand-9f8a2b-v3',
                 lineStyle: { color: '#3b82f6', width: 2 },
-                areaStyle: { color: 'rgba(59, 130, 246, 0.3)' }
+                areaStyle: { color: 'rgba(59, 130, 246, 0.25)' }
               },
               {
                 value: [65, 45, 60, 55, 70],
@@ -1447,7 +1735,7 @@
       // 3. Correlation Heatmap Chart
       const heatmapEl = document.getElementById('chart-heatmap');
       if (heatmapEl && !heatmapChart) {
-        heatmapChart = echarts.init(heatmapEl, 'dark');
+        heatmapChart = echarts.init(heatmapEl, themeName);
         const alphas = ['Alpha 01', 'Alpha 02', 'Alpha 03', 'Alpha 04', 'Alpha 05'];
         const matrixData = [];
         for (let i = 0; i < 5; i++) {
@@ -1459,16 +1747,16 @@
 
         heatmapChart.setOption({
           backgroundColor: 'transparent',
-          tooltip: { position: 'top', backgroundColor: '#12141c', borderColor: '#232736' },
+          tooltip: { position: 'top', backgroundColor: tooltipBg, borderColor: tooltipBorder, textStyle: { color: tooltipText } },
           grid: { top: '5%', bottom: '15%', left: '10%', right: '5%' },
-          xAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: '#94a3b8' } },
-          yAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: '#94a3b8' } },
+          xAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: textColor } },
+          yAxis: { type: 'category', data: alphas, splitArea: { show: true }, axisLabel: { fontSize: 10, color: textColor } },
           visualMap: { min: -0.3, max: 1.0, calculable: false, orient: 'horizontal', left: 'center', bottom: '0%', show: false, inRange: { color: ['#059669', '#2563eb', '#dc2626'] } },
           series: [{
             name: 'Correlation',
             type: 'heatmap',
             data: matrixData,
-            label: { show: true, fontSize: 11, fontWeight: 'bold' },
+            label: { show: true, fontSize: 11, fontWeight: 'bold', color: '#ffffff' },
             emphasis: { itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0, 0, 0, 0.5)' } }
           }]
         });
@@ -1486,7 +1774,6 @@
         const res = await fetch('/api/portfolio/summary');
         if (res.ok) {
           const data = await res.json();
-          // Update heatmap labels if present
           if (data.correlation_matrix && heatmapChart) {
             const labels = data.correlation_matrix.labels;
             const matrix = data.correlation_matrix.matrix;
@@ -1511,6 +1798,7 @@
     const refreshPortfolioData = async () => {
       await fetchPortfolioData();
       resizeCharts();
+      showToast('Đã làm mới dữ liệu Portfolio Analytics', 'success');
     };
 
     // -------------------------------------------------------------------------
@@ -1536,13 +1824,13 @@
 
       findings.forEach(f => {
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-zinc-900/60 transition-colors';
+        tr.className = 'hover:bg-[var(--bg-hover)] transition-colors';
         tr.innerHTML = `
-          <td class="p-3 font-mono font-semibold text-blue-400">${f.finding_id}<div class="text-[10px] text-gray-500 font-normal">${f.hypothesis_id}</div></td>
-          <td class="p-3 text-gray-200 font-medium max-w-sm">${f.observation || f.conclusion}</td>
-          <td class="p-3 text-emerald-400 font-medium max-w-xs">${f.recommendation || 'Apply smoothing filter or group ranking'}</td>
-          <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono font-semibold">${Math.round(f.confidence * 100)}%</span></td>
-          <td class="p-3 font-mono text-gray-400">${f.evidence_count || 8} trials</td>
+          <td class="p-3 font-mono font-semibold text-blue-600 dark:text-blue-400">${f.finding_id}<div class="text-[10px] text-[var(--text-muted)] font-normal">${f.hypothesis_id}</div></td>
+          <td class="p-3 text-[var(--text-main)] font-medium max-w-sm">${f.observation || f.conclusion}</td>
+          <td class="p-3 text-emerald-600 dark:text-emerald-400 font-medium max-w-xs">${f.recommendation || 'Apply smoothing filter or group ranking'}</td>
+          <td class="p-3"><span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-mono font-semibold">${Math.round(f.confidence * 100)}%</span></td>
+          <td class="p-3 font-mono text-[var(--text-muted)]">${f.evidence_count || 8} trials</td>
         `;
         tbody.appendChild(tr);
       });
@@ -1578,11 +1866,11 @@
       const fieldBtn = document.getElementById('cat-btn-fields');
       if (opBtn && fieldBtn) {
         if (view === 'operators') {
-          opBtn.className = 'px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white';
-          fieldBtn.className = 'px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200';
+          opBtn.className = 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white shadow-sm';
+          fieldBtn.className = 'px-3 py-1 rounded-md text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]';
         } else {
-          fieldBtn.className = 'px-3 py-1 rounded text-xs font-semibold bg-blue-600 text-white';
-          opBtn.className = 'px-3 py-1 rounded text-xs font-semibold text-gray-400 hover:text-gray-200';
+          fieldBtn.className = 'px-3 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white shadow-sm';
+          opBtn.className = 'px-3 py-1 rounded-md text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)]';
         }
       }
       renderCatalogItems();
@@ -1596,24 +1884,24 @@
 
       items.forEach(item => {
         const card = document.createElement('div');
-        card.className = 'p-3 bg-[#090a0f] border border-[#232736] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors';
+        card.className = 'p-3 bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors shadow-sm';
         
         if (catalogView === 'operators') {
           card.innerHTML = `
             <div class="flex justify-between items-center">
-              <span class="font-mono font-bold text-sky-400 text-xs">${item.signature || item.name}</span>
-              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+              <span class="font-mono font-bold text-sky-600 dark:text-sky-400 text-xs">${item.signature || item.name}</span>
+              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-main)]">${item.category}</span>
             </div>
-            <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
-            ${item.example ? `<div class="code-font text-[10px] text-emerald-400 bg-zinc-900 p-1.5 rounded border border-zinc-800 truncate">Example: ${item.example}</div>` : ''}
+            <p class="text-[11px] text-[var(--text-subtle)] line-clamp-2">${item.description}</p>
+            ${item.example ? `<div class="code-font text-[10px] text-emerald-600 dark:text-emerald-400 bg-[var(--bg-card)] p-1.5 rounded border border-[var(--border-main)] truncate">Example: ${item.example}</div>` : ''}
           `;
         } else {
           card.innerHTML = `
             <div class="flex justify-between items-center">
-              <span class="font-mono font-bold text-emerald-400 text-xs">${item.name}</span>
-              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+              <span class="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">${item.name}</span>
+              <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-main)]">${item.category}</span>
             </div>
-            <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
+            <p class="text-[11px] text-[var(--text-subtle)] line-clamp-2">${item.description}</p>
           `;
         }
         container.appendChild(card);
@@ -1630,13 +1918,13 @@
       container.innerHTML = '';
       filtered.forEach(item => {
         const card = document.createElement('div');
-        card.className = 'p-3 bg-[#090a0f] border border-[#232736] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors';
+        card.className = 'p-3 bg-[var(--bg-subtle)] border border-[var(--border-main)] rounded-lg space-y-1.5 hover:border-blue-500/50 transition-colors shadow-sm';
         card.innerHTML = `
           <div class="flex justify-between items-center">
-            <span class="font-mono font-bold text-${catalogView === 'operators' ? 'sky-400' : 'emerald-400'} text-xs">${item.signature || item.name}</span>
-            <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-zinc-800 text-gray-400">${item.category}</span>
+            <span class="font-mono font-bold text-${catalogView === 'operators' ? 'sky-600 dark:text-sky-400' : 'emerald-600 dark:text-emerald-400'} text-xs">${item.signature || item.name}</span>
+            <span class="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border-main)]">${item.category}</span>
           </div>
-          <p class="text-[11px] text-gray-300 line-clamp-2">${item.description}</p>
+          <p class="text-[11px] text-[var(--text-subtle)] line-clamp-2">${item.description}</p>
         `;
         container.appendChild(card);
       });
@@ -1656,22 +1944,22 @@
 
         const runs = data.runs || [];
         if (runs.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-gray-500 italic">Chưa có research run nào được ghi nhận. Bấm "New Run" để khởi chạy.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center text-[var(--text-muted)] italic">Chưa có research run nào được ghi nhận. Bấm "New Run" để khởi chạy.</td></tr>';
           return;
         }
 
         runs.forEach(r => {
           const tr = document.createElement('tr');
-          tr.className = 'hover:bg-zinc-900/60 transition-colors';
+          tr.className = 'hover:bg-[var(--bg-hover)] transition-colors';
           const isCurrent = r.run_id === activeRunId;
           tr.innerHTML = `
-            <td class="p-3.5 font-mono font-bold ${isCurrent ? 'text-blue-400' : 'text-gray-200'}">${r.run_id}</td>
-            <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${r.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-blue-500/20 text-blue-400'}">${r.status}</span></td>
-            <td class="p-3.5 font-mono text-gray-400">${r.policy_version}</td>
-            <td class="p-3.5 text-gray-400">${new Date(r.created_at).toLocaleString()}</td>
-            <td class="p-3.5 text-gray-400">${new Date(r.updated_at).toLocaleString()}</td>
+            <td class="p-3.5 font-mono font-bold ${isCurrent ? 'text-blue-600 dark:text-blue-400' : 'text-[var(--text-main)]'}">${r.run_id}</td>
+            <td class="p-3.5"><span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${r.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-blue-500/20 text-blue-600 dark:text-blue-400'}">${r.status}</span></td>
+            <td class="p-3.5 font-mono text-[var(--text-muted)]">${r.policy_version}</td>
+            <td class="p-3.5 text-[var(--text-muted)]">${new Date(r.created_at).toLocaleString()}</td>
+            <td class="p-3.5 text-[var(--text-muted)]">${new Date(r.updated_at).toLocaleString()}</td>
             <td class="p-3.5 text-right">
-              <button onclick="inspectRun('${r.run_id}')" class="px-3 py-1 bg-zinc-800 hover:bg-zinc-700 text-blue-400 rounded text-xs font-semibold">Inspect</button>
+              <button onclick="inspectRun('${r.run_id}')" class="px-3 py-1 bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-blue-600 dark:text-blue-400 border border-[var(--border-main)] rounded-md text-xs font-semibold" data-tooltip="Tải và trực quan hóa run này">Inspect</button>
             </td>
           `;
           tbody.appendChild(tr);
@@ -1686,6 +1974,7 @@
       setupSSEStream();
       loadCandidateLineage('cand-9f8a2b-v3');
       switchTab('tab-pipeline');
+      showToast(`Đang hiển thị đợt chạy: ${runId}`, 'info');
     }
 
     // -------------------------------------------------------------------------
@@ -1734,11 +2023,12 @@
           setupSSEStream();
           loadRunsHistory();
           switchTab('tab-pipeline');
+          showToast(`Đã khởi chạy Pipeline thành công: ${activeRunId}`, 'success');
         } else {
-          alert('Lỗi khởi chạy run: ' + (await res.text()));
+          showToast('Lỗi khởi chạy run: ' + (await res.text()), 'error');
         }
       } catch (err) {
-        alert('Network error: ' + err.message);
+        showToast('Network error: ' + err.message, 'error');
       }
     }
 
@@ -1749,6 +2039,7 @@
       try {
         await fetch('/api/control/pause', { method });
         await fetchTelemetryStats();
+        showToast(isPaused ? 'Đã tiếp tục tiến trình nghiên cứu' : 'Đã tạm dừng tiến trình nghiên cứu', 'info');
       } catch (err) {
         console.warn('Toggle pause error:', err);
       }
@@ -1768,8 +2059,9 @@
         await fetch('/api/control/emergency-stop', { method: 'POST' });
         closeEmergencyModal();
         await fetchTelemetryStats();
+        showToast('ĐÃ KÍCH HOẠT DỪNG KHẨN CẤP (EMERGENCY STOP)!', 'error');
       } catch (err) {
-        alert('Lỗi dừng khẩn cấp: ' + err.message);
+        showToast('Lỗi dừng khẩn cấp: ' + err.message, 'error');
       }
     }
 
@@ -1791,8 +2083,9 @@
         });
         closeSubmitGateModal();
         await fetchTelemetryStats();
+        showToast('Đã phê duyệt Submit Policy Gate thành công!', 'success');
       } catch (err) {
-        alert('Lỗi duyệt chính sách submit: ' + err.message);
+        showToast('Lỗi duyệt chính sách submit: ' + err.message, 'error');
       }
     }
 
@@ -1803,7 +2096,7 @@
       if (navigator.clipboard) {
         navigator.clipboard.writeText(hash);
       }
-      alert('Đã copy SHA-256 Audit Hash: ' + hash);
+      showToast('Đã copy SHA-256 Audit Hash: ' + hash, 'success');
     }
 
     function copyJson(elementId) {
@@ -1812,7 +2105,7 @@
       if (navigator.clipboard) {
         navigator.clipboard.writeText(text);
       }
-      alert('Đã copy JSON payload!');
+      showToast('Đã sao chép JSON payload vào clipboard!', 'success');
     }
 
     function copyHighlightedExpr() {
@@ -1821,7 +2114,7 @@
       if (navigator.clipboard) {
         navigator.clipboard.writeText(text);
       }
-      alert('Đã copy biểu thức Alpha: ' + text);
+      showToast('Đã sao chép công thức Alpha vào clipboard!', 'success');
     }
 
     let zoomScale = 1.0;
@@ -1844,6 +2137,7 @@
 
     // Expose functions globally on window for inline HTML onclick compatibility
     window.switchTab = switchTab;
+    window.toggleTheme = toggleTheme;
     window.toggleSubmitGateModal = toggleSubmitGateModal;
     window.closeSubmitGateModal = closeSubmitGateModal;
     window.executePolicyApproval = executePolicyApproval;
