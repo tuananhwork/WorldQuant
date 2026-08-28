@@ -1,0 +1,44 @@
+"""Alpha Promotion application service.
+
+Coordinates the multi-stage evaluation pipeline to ensure that candidate alphas
+meet all quality, robustness, and portfolio criteria before promotion.
+"""
+
+from __future__ import annotations
+
+from brain_research.domain.models import (
+    AlphaCandidate,
+    EvaluationDecision,
+    Experiment,
+)
+from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.promotion import (
+    AlphaPromotionPolicy,
+    PromotionDecision,
+)
+from brain_research.domain.robustness import RobustnessReport
+
+
+class PromotionService:
+    """Service evaluating alpha candidates through sequential promotion gates."""
+
+    def __init__(self, policy: AlphaPromotionPolicy | None = None) -> None:
+        self.policy = policy or AlphaPromotionPolicy()
+
+    def certify_candidate(
+        self,
+        *,
+        candidate: AlphaCandidate,
+        evaluation: EvaluationDecision | None,
+        robustness: RobustnessReport | None = None,
+        portfolio: PortfolioAssessment | None = None,
+        experiments: list[Experiment] | None = None,
+    ) -> PromotionDecision:
+        """Execute deterministic multi-stage promotion certification."""
+        return self.policy.evaluate_promotion(
+            candidate=candidate,
+            evaluation=evaluation,
+            robustness=robustness,
+            portfolio=portfolio,
+            experiments=experiments,
+        )
