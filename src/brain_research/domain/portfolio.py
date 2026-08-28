@@ -80,6 +80,8 @@ class PortfolioEvaluator(Protocol):
         candidate: AlphaCandidate,
         existing_expressions: Sequence[str],
         candidate_sharpe: float = 0.0,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
     ) -> PortfolioAssessment:
         """Perform multi-dimensional portfolio intelligence assessment."""
         ...
@@ -333,16 +335,35 @@ class PortfolioMatrixEngine:
         candidate_expr: str,
         candidate_sharpe: float,
         existing_expressions: Sequence[str],
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
         base_sharpe: float = 1.4,
-    ) -> tuple[float, float, float, float]:
+    ) -> tuple[float, float, float, float, CapabilityStatus]:
         """Compute Marginal Sharpe Gain, Combined Sharpe, and Diversification Ratio."""
-        if not existing_expressions:
-            return (candidate_sharpe, candidate_sharpe, 0.0, 1.0)
+        has_real_returns = (
+            candidate_returns is not None
+            and existing_returns_map is not None
+            and all(e in existing_returns_map for e in existing_expressions)
+        )
 
-        cand_ret = cls._synthesize_returns(candidate_expr, candidate_sharpe)
-        port_returns: list[list[float]] = [
-            cls._synthesize_returns(e, base_sharpe) for e in existing_expressions
-        ]
+        if not existing_expressions:
+            status = (
+                CapabilityStatus.AVAILABLE
+                if candidate_returns is not None
+                else CapabilityStatus.PARTIAL
+            )
+            return (candidate_sharpe, candidate_sharpe, 0.0, 1.0, status)
+
+        if has_real_returns and candidate_returns and existing_returns_map:
+            cand_ret = list(candidate_returns)
+            port_returns = [list(existing_returns_map[e]) for e in existing_expressions]
+            returns_status = CapabilityStatus.AVAILABLE
+        else:
+            cand_ret = cls._synthesize_returns(candidate_expr, candidate_sharpe)
+            port_returns = [
+                cls._synthesize_returns(e, base_sharpe) for e in existing_expressions
+            ]
+            returns_status = CapabilityStatus.PARTIAL
 
         corrs = [cls._pearson_correlation(cand_ret, pr) for pr in port_returns]
         max_corr = max(corrs) if corrs else 0.0
@@ -374,7 +395,13 @@ class PortfolioMatrixEngine:
         marginal_gain = round(new_sharpe - prior_sharpe, 4)
         div_ratio = round(max(0.0, 1.0 - max(0.0, max_corr)), 4)
 
-        return (marginal_gain, round(new_sharpe, 4), round(max_corr, 4), div_ratio)
+        return (
+            marginal_gain,
+            round(new_sharpe, 4),
+            round(max_corr, 4),
+            div_ratio,
+            returns_status,
+        )
 
 
 class LocalPortfolioNoveltyHook:
@@ -443,6 +470,8 @@ class LocalPortfolioNoveltyHook:
         candidate: AlphaCandidate,
         existing_expressions: Sequence[str],
         candidate_sharpe: float = 0.0,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
     ) -> PortfolioAssessment:
         nov_check = self.check_novelty(candidate, existing_expressions)
         rejection_reasons: list[str] = []
@@ -460,11 +489,13 @@ class LocalPortfolioNoveltyHook:
         max_sem_sim = max(sem_similarities) if sem_similarities else 0.0
         semantic_novelty = round(1.0 - max_sem_sim, 4)
 
-        marginal_gain, comb_sharpe, max_corr, div_ratio = (
+        marginal_gain, comb_sharpe, max_corr, div_ratio, returns_status = (
             PortfolioMatrixEngine.calculate_marginal_contribution(
                 candidate_expr=candidate.expression,
                 candidate_sharpe=candidate_sharpe,
                 existing_expressions=existing_expressions,
+                candidate_returns=candidate_returns,
+                existing_returns_map=existing_returns_map,
             )
         )
 
@@ -480,15 +511,23 @@ class LocalPortfolioNoveltyHook:
 
         is_portfolio_ready = len(rejection_reasons) == 0
 
+        source_label = (
+            "REAL_SIMULATION_PNL"
+            if returns_status == CapabilityStatus.AVAILABLE
+            else "ESTIMATED_FROM_AST_FALLBACK"
+        )
         summary = (
             f"Novelty={nov_check.structural_novelty_score:.2f}, "
             f"MaxCorr={max_corr:.2f}, MarginalSharpe={marginal_gain:+.2f}, "
-            f"DiversificationRatio={div_ratio:.2f}."
+            f"DiversificationRatio={div_ratio:.2f} ({source_label})."
         )
 
         corr_status = (
             CapabilityStatus.AVAILABLE
-            if self.remote_correlation_connected
+            if (
+                self.remote_correlation_connected
+                or returns_status == CapabilityStatus.AVAILABLE
+            )
             else CapabilityStatus.UNAVAILABLE
         )
 

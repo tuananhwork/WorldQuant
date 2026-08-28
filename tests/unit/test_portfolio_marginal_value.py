@@ -27,7 +27,7 @@ def test_portfolio_marginal_sharpe_calculation() -> None:
     existing = ["rank(close - open)"]
     candidate = "group_neutralize(group_rank(pe, subindustry), sector)"
 
-    marginal_s, combined_s, max_corr, div_ratio = (
+    marginal_s, combined_s, max_corr, div_ratio, status = (
         PortfolioMatrixEngine.calculate_marginal_contribution(
             candidate_expr=candidate,
             candidate_sharpe=1.60,
@@ -38,6 +38,32 @@ def test_portfolio_marginal_sharpe_calculation() -> None:
     assert combined_s > 0.0
     assert max_corr < 0.50
     assert div_ratio > 0.0
+
+
+def test_portfolio_matrix_engine_ingests_real_simulation_returns() -> None:
+    """Real return vectors override AST fallback and report AVAILABLE status."""
+    from brain_research.domain.portfolio import CapabilityStatus
+
+    existing_expr = "rank(close - open)"
+    cand_expr = "ts_rank(volume, 10)"
+
+    # Synthetic real PnL vectors (e.g. from WQB simulation response)
+    real_cand_returns = [0.001 * (i % 5 - 2) for i in range(252)]
+    real_existing_returns = [0.0008 * (-(i % 5 - 2)) for i in range(252)]
+    existing_map = {existing_expr: real_existing_returns}
+
+    marginal_s, comb_s, max_c, div_r, status = (
+        PortfolioMatrixEngine.calculate_marginal_contribution(
+            candidate_expr=cand_expr,
+            candidate_sharpe=1.80,
+            existing_expressions=[existing_expr],
+            candidate_returns=real_cand_returns,
+            existing_returns_map=existing_map,
+        )
+    )
+
+    assert status == CapabilityStatus.AVAILABLE
+    assert max_c == -1.0  # Perfect inverse correlation in synthetic test vectors
 
 
 def test_portfolio_assessment_detects_high_correlation() -> None:

@@ -40,11 +40,17 @@ class PortfolioIntelligence:
         candidate: AlphaCandidate,
         existing_portfolio: Sequence[str],
         candidate_sharpe: float = 0.0,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
     ) -> PortfolioAssessment:
         """Perform portfolio assessment with explicit capability statuses."""
         if hasattr(self.evaluator, "assess_portfolio_fit"):
             return self.evaluator.assess_portfolio_fit(
-                candidate, existing_portfolio, candidate_sharpe=candidate_sharpe
+                candidate,
+                existing_portfolio,
+                candidate_sharpe=candidate_sharpe,
+                candidate_returns=candidate_returns,
+                existing_returns_map=existing_returns_map,
             )
 
         novelty = self.check_novelty(candidate, existing_portfolio)
