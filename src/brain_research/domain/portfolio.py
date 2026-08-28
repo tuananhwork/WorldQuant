@@ -91,46 +91,69 @@ class ASTDistanceCalculator:
     COMMUTATIVE_OPS = {"Add", "Mult", "add", "multiply"}
 
     @classmethod
-    def _parse_and_canonicalize(cls, expr: str) -> str:
+    def _parse_and_canonicalize(
+        cls, expr: str, abstract_constants: bool = True
+    ) -> str:
         """Parse formula into a canonicalized normalized string representation."""
         try:
             tree = ast.parse(expr.strip(), mode="eval")
-            return cls._canonicalize_node(tree.body)
+            return cls._canonicalize_node(
+                tree.body, abstract_constants=abstract_constants
+            )
         except Exception:
             tokens = [
-                t.lower()
+                "CONST"
+                if (abstract_constants and re.match(r"^d+(.d+)?$", t))
+                else t.lower()
                 for t in re.findall(r"[A-Za-z0-9_.]+", expr)
                 if t.strip()
             ]
             return " ".join(tokens)
 
     @classmethod
-    def _canonicalize_node(cls, node: ast.AST) -> str:
+    def _canonicalize_node(
+        cls, node: ast.AST, abstract_constants: bool = True
+    ) -> str:
         if isinstance(node, ast.BinOp):
             op_name = node.op.__class__.__name__
-            left_str = cls._canonicalize_node(node.left)
-            right_str = cls._canonicalize_node(node.right)
+            left_str = cls._canonicalize_node(
+                node.left, abstract_constants=abstract_constants
+            )
+            right_str = cls._canonicalize_node(
+                node.right, abstract_constants=abstract_constants
+            )
             if op_name in cls.COMMUTATIVE_OPS:
                 children = sorted([left_str, right_str])
                 return f"({children[0]} {op_name} {children[1]})"
             return f"({left_str} {op_name} {right_str})"
         elif isinstance(node, ast.Call):
-            func_name = cls._canonicalize_node(node.func)
-            args_str = [cls._canonicalize_node(a) for a in node.args]
+            func_name = cls._canonicalize_node(
+                node.func, abstract_constants=abstract_constants
+            )
+            args_str = [
+                cls._canonicalize_node(a, abstract_constants=abstract_constants)
+                for a in node.args
+            ]
             if func_name.lower() in cls.COMMUTATIVE_OPS and len(args_str) == 2:
                 args_str = sorted(args_str)
             return f"{func_name}({','.join(args_str)})"
         elif isinstance(node, ast.Name):
             return node.id.lower()
         elif isinstance(node, ast.Constant):
+            if abstract_constants and isinstance(node.value, (int, float)):
+                return "CONST"
             return str(node.value)
         elif isinstance(node, ast.UnaryOp):
-            operand_str = cls._canonicalize_node(node.operand)
+            operand_str = cls._canonicalize_node(
+                node.operand, abstract_constants=abstract_constants
+            )
             return f"{node.op.__class__.__name__}({operand_str})"
         return ast.dump(node)
 
     @classmethod
-    def _extract_subtrees(cls, expr: str) -> list[str]:
+    def _extract_subtrees(
+        cls, expr: str, abstract_constants: bool = True
+    ) -> list[str]:
         """Extract multiset of canonical subtree representations."""
         subtrees: list[str] = []
         try:
@@ -138,20 +161,28 @@ class ASTDistanceCalculator:
             ast_types = (ast.BinOp, ast.Call, ast.Name, ast.Constant, ast.UnaryOp)
             for subnode in ast.walk(tree):
                 if isinstance(subnode, ast_types):
-                    subtrees.append(cls._canonicalize_node(subnode))
+                    subtrees.append(
+                        cls._canonicalize_node(
+                            subnode, abstract_constants=abstract_constants
+                        )
+                    )
         except Exception:
             subtrees = [
-                t.lower()
+                "CONST"
+                if (abstract_constants and re.match(r"^d+(.d+)?$", t))
+                else t.lower()
                 for t in re.findall(r"[A-Za-z0-9_.]+", expr)
                 if t.strip()
             ]
         return subtrees
 
     @classmethod
-    def compute_similarity(cls, expr1: str, expr2: str) -> float:
+    def compute_similarity(
+        cls, expr1: str, expr2: str, abstract_constants: bool = True
+    ) -> float:
         """Compute Weisfeiler-Lehman multiset Jaccard similarity in [0.0, 1.0]."""
-        subtrees1 = cls._extract_subtrees(expr1)
-        subtrees2 = cls._extract_subtrees(expr2)
+        subtrees1 = cls._extract_subtrees(expr1, abstract_constants=abstract_constants)
+        subtrees2 = cls._extract_subtrees(expr2, abstract_constants=abstract_constants)
 
         c1 = Counter(subtrees1)
         c2 = Counter(subtrees2)
@@ -164,9 +195,23 @@ class ASTDistanceCalculator:
         return round(intersection / union, 4)
 
     @classmethod
-    def compute_distance(cls, expr1: str, expr2: str) -> float:
+    def compute_distance(
+        cls, expr1: str, expr2: str, abstract_constants: bool = True
+    ) -> float:
         """Compute structural distance: 1.0 - similarity."""
-        return round(max(0.0, min(1.0, 1.0 - cls.compute_similarity(expr1, expr2))), 4)
+        return round(
+            max(
+                0.0,
+                min(
+                    1.0,
+                    1.0
+                    - cls.compute_similarity(
+                        expr1, expr2, abstract_constants=abstract_constants
+                    ),
+                ),
+            ),
+            4,
+        )
 
 
 class FactorVectorExtractor:

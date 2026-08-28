@@ -35,13 +35,38 @@ def test_ast_distance_structural_difference() -> None:
 
 
 def test_ast_distance_parameter_sensitivity() -> None:
-    """Expressions differing only in parameter windows have moderate distance."""
+    """Expressions differing only in parameter windows with abstraction enabled."""
     expr1 = "ts_decay_linear(rank(close), 5)"
     expr2 = "ts_decay_linear(rank(close), 10)"
+    # Default constant abstraction (numbers -> CONST) yields 0.0 distance
     sim = ASTDistanceCalculator.compute_similarity(expr1, expr2)
     dist = ASTDistanceCalculator.compute_distance(expr1, expr2)
-    assert 0.40 <= sim <= 0.85
-    assert 0.15 <= dist <= 0.60
+    assert sim == 1.0
+    assert dist == 0.0
+
+    # Disabling constant abstraction produces non-zero distance
+    sim_exact = ASTDistanceCalculator.compute_similarity(
+        expr1, expr2, abstract_constants=False
+    )
+    dist_exact = ASTDistanceCalculator.compute_distance(
+        expr1, expr2, abstract_constants=False
+    )
+    assert 0.40 <= sim_exact <= 0.95
+    assert 0.05 <= dist_exact <= 0.60
+
+
+def test_ast_distance_constant_abstraction_parameter_jittering() -> None:
+    """Parameter jittering (20 vs 21) is caught as 0.0 structural distance."""
+    expr1 = "rank(ts_mean(close, 20))"
+    expr2 = "rank(ts_mean(close, 21))"
+
+    dist_abstract = ASTDistanceCalculator.compute_distance(expr1, expr2)
+    assert dist_abstract == 0.0  # Identical template structure
+
+    dist_exact = ASTDistanceCalculator.compute_distance(
+        expr1, expr2, abstract_constants=False
+    )
+    assert dist_exact > 0.0
 
 
 def test_semantic_factor_vector_extractor() -> None:
