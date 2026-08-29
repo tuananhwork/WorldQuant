@@ -22,5 +22,14 @@ export default defineConfig({
   build: {
     outDir: '../src/brain_research/ui_dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-flow': ['@xyflow/react'],
+          'echarts': ['echarts', 'echarts-for-react'],
+          'lucide': ['lucide-react'],
+        },
+      },
+    },
   },
 });

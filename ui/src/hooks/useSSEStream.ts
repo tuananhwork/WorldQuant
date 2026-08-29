@@ -259,15 +259,25 @@ export function useSSEStream(
       onEventRef.current?.(parsedData);
     };
 
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelay = 1500;
+
     es.onopen = () => {
       setStatus('connected');
       setError(null);
+      retryDelay = 1500;
     };
 
-    es.onerror = (e) => {
-      console.warn('SSE stream error:', e);
+    es.onerror = () => {
       setStatus('error');
       setError(new Error(`SSE stream disconnected for run ${runId}`));
+      try { es.close(); } catch (_) {}
+      if (!retryTimer) {
+        retryTimer = setTimeout(() => {
+          setReconnectNonce((prev) => prev + 1);
+          retryDelay = Math.min(16000, retryDelay * 2);
+        }, retryDelay);
+      }
     };
 
     const eventNames = ['node_start', 'node_complete', 'node_blocked', 'quota_update', 'ping', 'connected'];

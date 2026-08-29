@@ -18,20 +18,20 @@ export default function App() {
   const [runMode, setRunMode] = useState<'single' | 'loop'>('single');
   const [maxIterations, setMaxIterations] = useState(10);
   const [sourcesText, setSourcesText] = useState('');
+  const [hypothesisText, setHypothesisText] = useState('');
+  const [selectedNodeFilter, setSelectedNodeFilter] = useState<string | null>(null);
 
   const { stats, refetch, toggleEmergencyStop, togglePause } = useTelemetry();
   const { nodeStates, logs, isConnected } = useSSEStream(activeRunId);
   const { portfolio } = usePortfolio();
 
-  const handleLaunchRun = async () => {
+  const handleLaunchRunWithConfig = async (payload: {
+    hypothesis?: string;
+    loop: boolean;
+    max_iterations?: number;
+    source_uris: string[];
+  }) => {
     try {
-      const sources = sourcesText ? sourcesText.split('\n').map(s => s.trim()).filter(Boolean) : [];
-      const payload = {
-        loop: runMode === 'loop',
-        max_iterations: runMode === 'loop' ? maxIterations : undefined,
-        source_uris: sources
-      };
-
       const res = await fetch('/api/runs/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -47,6 +47,54 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to launch run:', err);
+    }
+  };
+
+  const handleLaunchRun = async () => {
+    const sources = sourcesText ? sourcesText.split('\n').map(s => s.trim()).filter(Boolean) : [];
+    await handleLaunchRunWithConfig({
+      hypothesis: hypothesisText || undefined,
+      loop: runMode === 'loop',
+      max_iterations: runMode === 'loop' ? maxIterations : 1,
+      source_uris: sources
+    });
+  };
+
+  const handleApplyPreset = (preset: 'quick' | 'sec' | 'robustness', autoLaunch: boolean = false) => {
+    let newMode: 'single' | 'loop' = 'single';
+    let newIterations = 1;
+    let newSources = '';
+    let newHypothesis = '';
+
+    if (preset === 'quick') {
+      newMode = 'single';
+      newIterations = 1;
+      newSources = '';
+      newHypothesis = 'Quick discovery single pass alpha hypothesis generation';
+    } else if (preset === 'sec') {
+      newMode = 'loop';
+      newIterations = 10;
+      newSources = 'https://www.sec.gov/edgar/searchedgar/companysearch\nhttps://www.sec.gov/files/company_tickers.json';
+      newHypothesis = 'Deep SEC EDGAR financial filings extraction & multi-factor alpha loop';
+    } else if (preset === 'robustness') {
+      newMode = 'loop';
+      newIterations = 5;
+      newSources = '';
+      newHypothesis = 'Multi-universe robustness and decay stability verification';
+    }
+
+    setRunMode(newMode);
+    setMaxIterations(newIterations);
+    setSourcesText(newSources);
+    setHypothesisText(newHypothesis);
+
+    if (autoLaunch) {
+      handleLaunchRunWithConfig({
+        hypothesis: newHypothesis,
+        loop: newMode === 'loop',
+        max_iterations: newMode === 'loop' ? newIterations : 1,
+        source_uris: newSources ? newSources.split('\n').map(s => s.trim()).filter(Boolean) : []
+      });
     }
   };
 
@@ -114,9 +162,16 @@ export default function App() {
         {activeTab === 'pipeline' && (
           <div className="flex-1 flex flex-col relative overflow-hidden">
             <div className="flex-1 relative">
-              <LangGraphCanvas nodeStates={nodeStates} />
+              <LangGraphCanvas
+                nodeStates={nodeStates}
+                onNodeSelect={(nodeData) => setSelectedNodeFilter(nodeData ? nodeData.id : null)}
+              />
             </div>
-            <ExecutionLogTerminal logs={logs} isConnected={isConnected} />
+            <ExecutionLogTerminal
+              logs={logs}
+              isConnected={isConnected}
+              filterText={selectedNodeFilter}
+            />
           </div>
         )}
 
@@ -218,10 +273,115 @@ export default function App() {
             </div>
 
             <div className="space-y-4 text-xs">
+              {/* Quick Launch Presets */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-semibold text-slate-300">⚡ Quick Launch Presets</label>
+                  <span className="text-[10px] text-slate-500">Click to populate or 1-click launch</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {/* Preset A: Quick Discovery */}
+                  <div className="p-3 bg-slate-900/80 hover:bg-blue-950/40 border border-slate-800 hover:border-blue-500/50 rounded-xl transition-all flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-200 text-xs">
+                        <span>⚡</span>
+                        <span>Quick Discovery</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">Single pass • 1 iteration</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('quick')}
+                        className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold transition-colors text-center"
+                      >
+                        Populate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('quick', true)}
+                        className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold transition-colors shadow-sm"
+                        title="1-Click Launch"
+                      >
+                        ⚡ Launch
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Preset B: Deep SEC RAG Loop */}
+                  <div className="p-3 bg-slate-900/80 hover:bg-purple-950/40 border border-slate-800 hover:border-purple-500/50 rounded-xl transition-all flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-200 text-xs">
+                        <span>🔬</span>
+                        <span>Deep SEC RAG Loop</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">Loop • 10 iterations • SEC URIs</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('sec')}
+                        className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold transition-colors text-center"
+                      >
+                        Populate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('sec', true)}
+                        className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold transition-colors shadow-sm"
+                        title="1-Click Launch"
+                      >
+                        🔬 Launch
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Preset C: Robustness Check */}
+                  <div className="p-3 bg-slate-900/80 hover:bg-emerald-950/40 border border-slate-800 hover:border-emerald-500/50 rounded-xl transition-all flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-200 text-xs">
+                        <span>🛡️</span>
+                        <span>Robustness Check</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">Loop mode • 5 iterations</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('robustness')}
+                        className="flex-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-semibold transition-colors text-center"
+                      >
+                        Populate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPreset('robustness', true)}
+                        className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold transition-colors shadow-sm"
+                        title="1-Click Launch"
+                      >
+                        🛡️ Launch
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-300 mb-1">Research Hypothesis (Optional)</label>
+                <textarea
+                  rows={2}
+                  placeholder="e.g. Volume weighted momentum reversion on TOP3000 universe..."
+                  value={hypothesisText}
+                  onChange={e => setHypothesisText(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 font-mono text-slate-200 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
               <div>
                 <label className="block font-semibold text-slate-300 mb-1.5">Execution Mode</label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
+                    type="button"
                     onClick={() => setRunMode('single')}
                     className={`p-3 rounded-lg border text-left flex flex-col gap-1 ${
                       runMode === 'single' ? 'bg-blue-600/20 border-blue-500 text-blue-400' : 'bg-slate-900 border-slate-800 text-slate-400'
@@ -232,6 +392,7 @@ export default function App() {
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setRunMode('loop')}
                     className={`p-3 rounded-lg border text-left flex flex-col gap-1 ${
                       runMode === 'loop' ? 'bg-purple-600/20 border-purple-500 text-purple-400' : 'bg-slate-900 border-slate-800 text-slate-400'
@@ -250,7 +411,7 @@ export default function App() {
                     type="number"
                     value={maxIterations}
                     onChange={e => setMaxIterations(parseInt(e.target.value) || 10)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 font-mono text-slate-200"
+                    className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 font-mono text-slate-200 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               )}
@@ -262,19 +423,21 @@ export default function App() {
                   placeholder="https://sec.gov/edgar/...\nhttps://financial-data/..."
                   value={sourcesText}
                   onChange={e => setSourcesText(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 font-mono text-slate-200"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 font-mono text-slate-200 focus:outline-none focus:border-blue-500"
                 />
               </div>
             </div>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-[#232736]">
               <button
+                type="button"
                 onClick={() => setIsNewRunModalOpen(false)}
                 className="px-4 py-2 rounded-lg bg-slate-900 text-slate-300 font-semibold hover:bg-slate-800 text-xs"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleLaunchRun}
                 className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg shadow-blue-600/30"
               >

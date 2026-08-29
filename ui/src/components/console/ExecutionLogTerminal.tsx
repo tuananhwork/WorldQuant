@@ -21,6 +21,7 @@ import {
   WifiOff,
   RefreshCw,
   Activity,
+  Filter,
 } from 'lucide-react';
 import { SSELogEvent } from '../../hooks/useSSEStream';
 
@@ -32,6 +33,7 @@ export interface ExecutionLogTerminalProps {
   onReconnect?: () => void;
   className?: string;
   defaultExpanded?: boolean;
+  filterText?: string | null;
 }
 
 type FilterTab = 'all' | 'nodes' | 'metrics' | 'blocked' | 'json';
@@ -44,6 +46,7 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
   onReconnect,
   className = '',
   defaultExpanded = true,
+  filterText,
 }) => {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -69,7 +72,7 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
     }));
   };
 
-  // Filter logs based on search query and active tab
+  // Filter logs based on search query, active node filter, and active tab
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
       // Tab filter
@@ -83,19 +86,32 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
         if (!log.payload || Object.keys(log.payload).length === 0) return false;
       }
 
+      // Filter by canvas selected node filterText
+      if (filterText && filterText.trim()) {
+        const ft = filterText.trim().toLowerCase();
+        const nodeMatch = log.node ? log.node.toLowerCase().includes(ft) : false;
+        const eventMatch = log.event ? log.event.toLowerCase().includes(ft) : false;
+        const statusMatch = log.status ? log.status.toLowerCase().includes(ft) : false;
+        const payloadMatch = log.payload
+          ? JSON.stringify(log.payload).toLowerCase().includes(ft)
+          : false;
+
+        if (!nodeMatch && !eventMatch && !statusMatch && !payloadMatch) return false;
+      }
+
       // Search query filter
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase();
-      const nodeMatch = log.node.toLowerCase().includes(q);
-      const eventMatch = log.event.toLowerCase().includes(q);
-      const statusMatch = log.status.toLowerCase().includes(q);
+      const nodeMatch = log.node ? log.node.toLowerCase().includes(q) : false;
+      const eventMatch = log.event ? log.event.toLowerCase().includes(q) : false;
+      const statusMatch = log.status ? log.status.toLowerCase().includes(q) : false;
       const payloadMatch = log.payload
         ? JSON.stringify(log.payload).toLowerCase().includes(q)
         : false;
 
       return nodeMatch || eventMatch || statusMatch || payloadMatch;
     });
-  }, [logs, activeTab, searchQuery]);
+  }, [logs, activeTab, searchQuery, filterText]);
 
   const handleCopyLogs = () => {
     const logText = filteredLogs
@@ -186,6 +202,14 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
             <div className="flex items-center gap-1.5 text-[11px] text-blue-300 bg-blue-500/15 px-2 py-0.5 rounded-full border border-blue-500/30 animate-pulse">
               <Activity className="w-3 h-3 text-blue-400 animate-spin" />
               <span>Running: <strong>{activeNode}</strong></span>
+            </div>
+          )}
+
+          {/* Canvas Selected Node Filter Indicator */}
+          {filterText && (
+            <div className="flex items-center gap-1.5 text-[11px] text-indigo-300 bg-indigo-500/15 px-2.5 py-0.5 rounded-full border border-indigo-500/30">
+              <Filter className="w-3 h-3 text-indigo-400" />
+              <span>Node Filter: <strong className="text-white font-bold">{filterText}</strong></span>
             </div>
           )}
         </div>
@@ -316,6 +340,7 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
 
           <div className="text-slate-500 text-[10px]">
             Showing {filteredLogs.length} of {logs.length} entries
+            {filterText && <span className="text-indigo-400 font-semibold ml-1">(Node: {filterText})</span>}
           </div>
         </div>
       )}
@@ -364,7 +389,7 @@ export const ExecutionLogTerminal: React.FC<ExecutionLogTerminalProps> = ({
                     <div className="flex items-center gap-2 flex-wrap min-w-0">
                       {/* Timestamp */}
                       <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                        [{formatTimestamp(log.timestamp)}]
+                        [${formatTimestamp(log.timestamp)}]
                       </span>
 
                       {/* Status Icon */}

@@ -6,9 +6,14 @@ import {
   TrendingUp,
   Clock,
   UserCheck,
+  BookOpen,
+  GitCompare,
+  ArrowRight,
+  PlusCircle,
 } from 'lucide-react';
 import { ChartWrapper } from '../common/ChartWrapper';
-import { ExpressionHighlighter } from './ExpressionHighlighter';
+import { ExpressionHighlighter, MutationDiffViewer } from './ExpressionHighlighter';
+import { RagFindingsDrawer } from './RagFindingsDrawer';
 import { useTheme, ThemeMode } from '../../hooks/useTheme';
 import { cn } from '../../lib/utils';
 
@@ -152,6 +157,10 @@ export function LineageExplorer({
   const { theme } = useTheme(explicitTheme);
   const isDark = theme === 'dark';
 
+  // RAG Findings Drawer State
+  const [isRagDrawerOpen, setIsRagDrawerOpen] = useState<boolean>(false);
+  const [showMutationDiff, setShowMutationDiff] = useState<boolean>(true);
+
   const nodes = useMemo(() => {
     if (lineageData && lineageData.length > 0) return lineageData;
     if (empty) return [];
@@ -170,7 +179,7 @@ export function LineageExplorer({
     return nodes.find((n) => n.id === activeNodeId) || nodes[nodes.length - 1] || null;
   }, [nodes, activeNodeId]);
 
-  // Find parent node for metrics delta calculation
+  // Find parent node for metrics delta & operator mutation comparison
   const parentNode = useMemo(() => {
     if (!selectedNode || !selectedNode.parentId) return null;
     return nodes.find((n) => n.id === selectedNode.parentId) || null;
@@ -184,242 +193,286 @@ export function LineageExplorer({
   const isDataEmpty = empty || nodes.length === 0;
 
   return (
-    <ChartWrapper
-      title={title}
-      subtitle={subtitle}
-      loading={loading}
-      empty={isDataEmpty}
-      onRefresh={onRefresh}
-      height={height}
-      theme={theme}
-      className={className}
-      action={
-        selectedNode ? (
+    <>
+      <ChartWrapper
+        title={title}
+        subtitle={subtitle}
+        loading={loading}
+        empty={isDataEmpty}
+        onRefresh={onRefresh}
+        height={height}
+        theme={theme}
+        className={className}
+        action={
           <div className="flex items-center gap-2 text-xs">
-            <span className={cn('px-2.5 py-1 rounded-md font-mono font-bold border', getStatusBadgeStyle(selectedNode.status, isDark))}>
-              {selectedNode.status}
-            </span>
-          </div>
-        ) : undefined
-      }
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full flex-1">
-        {/* Left Side: Version Tree & Timeline */}
-        <div className="lg:col-span-5 flex flex-col gap-3 border-r pr-0 lg:pr-4 border-slate-800/60 overflow-y-auto max-h-[520px]">
-          <div className="flex items-center justify-between px-1 pb-1">
-            <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
-              Derivation Tree ({nodes.length} Versions)
-            </span>
-            <span className="text-[11px] text-slate-500 font-mono">Root &rarr; Candidate</span>
-          </div>
+            {/* Research Findings RAG Drawer Launcher Button */}
+            <button
+              onClick={() => setIsRagDrawerOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/40 text-xs font-semibold shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
+              title="Open Research Findings RAG Drawer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-purple-400" />
+              <span>Research Findings RAG</span>
+            </button>
 
-          <div className="space-y-3 relative before:absolute before:left-5 before:top-4 before:bottom-4 before:w-0.5 before:bg-slate-800">
-            {nodes.map((node) => {
-              const isSelected = node.id === activeNodeId;
-              const hasRejection = node.status === 'REJECTED';
+            {selectedNode && (
+              <span className={cn('px-2.5 py-1 rounded-md font-mono font-bold border', getStatusBadgeStyle(selectedNode.status, isDark))}>
+                {selectedNode.status}
+              </span>
+            )}
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full flex-1">
+          {/* Left Side: Version Tree & Timeline */}
+          <div className="lg:col-span-5 flex flex-col gap-3 border-r pr-0 lg:pr-4 border-slate-800/60 overflow-y-auto max-h-[520px]">
+            <div className="flex items-center justify-between px-1 pb-1">
+              <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                Derivation Tree ({nodes.length} Versions)
+              </span>
+              <span className="text-[11px] text-slate-500 font-mono">Root &rarr; Candidate</span>
+            </div>
 
-              return (
-                <div
-                  key={node.id}
-                  onClick={() => handleSelect(node)}
-                  className={cn(
-                    'relative pl-10 pr-4 py-3 rounded-xl border transition-all cursor-pointer group',
-                    isSelected
-                      ? isDark
-                        ? 'bg-indigo-950/40 border-indigo-500/60 shadow-lg shadow-indigo-950/30'
-                        : 'bg-indigo-50 border-indigo-300 shadow-sm'
-                      : isDark
-                        ? 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-900/80'
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                  )}
-                >
-                  {/* Timeline Dot Indicator */}
+            <div className="space-y-3 relative before:absolute before:left-5 before:top-4 before:bottom-4 before:w-0.5 before:bg-slate-800">
+              {nodes.map((node) => {
+                const isSelected = node.id === activeNodeId;
+                const hasRejection = node.status === 'REJECTED';
+
+                return (
                   <div
+                    key={node.id}
+                    onClick={() => handleSelect(node)}
                     className={cn(
-                      'absolute left-3 top-4 h-4 w-4 rounded-full border-2 flex items-center justify-center transition-all',
+                      'relative pl-10 pr-4 py-3 rounded-xl border transition-all cursor-pointer group',
                       isSelected
-                        ? 'bg-indigo-500 border-white scale-110'
-                        : hasRejection
-                          ? 'bg-rose-500 border-slate-900'
-                          : node.status === 'APPROVED'
-                            ? 'bg-emerald-500 border-slate-900'
-                            : 'bg-slate-700 border-slate-900'
+                        ? isDark
+                          ? 'bg-indigo-950/40 border-indigo-500/60 shadow-lg shadow-indigo-950/30'
+                          : 'bg-indigo-50 border-indigo-300 shadow-sm'
+                        : isDark
+                          ? 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-900/80'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     )}
                   >
-                    {isSelected && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
-                  </div>
-
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-indigo-400">{node.version}</span>
-                      <h4 className={cn('text-xs font-semibold truncate max-w-[180px]', isDark ? 'text-slate-200' : 'text-slate-800')}>
-                        {node.name}
-                      </h4>
+                    {/* Timeline Dot Indicator */}
+                    <div
+                      className={cn(
+                        'absolute left-3 top-4 h-4 w-4 rounded-full border-2 flex items-center justify-center transition-all',
+                        isSelected
+                          ? 'bg-indigo-500 border-white scale-110'
+                          : hasRejection
+                            ? 'bg-rose-500 border-slate-900'
+                            : node.status === 'APPROVED'
+                              ? 'bg-emerald-500 border-slate-900'
+                              : 'bg-slate-700 border-slate-900'
+                      )}
+                    >
+                      {isSelected && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
                     </div>
-                    <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-mono', getStatusBadgeStyle(node.status, isDark))}>
-                      {node.status}
-                    </span>
-                  </div>
 
-                  <div className="flex items-center justify-between text-[11px] mt-2">
-                    <span className={cn('flex items-center gap-1 font-mono', isDark ? 'text-slate-400' : 'text-slate-600')}>
-                      <TrendingUp className="h-3 w-3 text-indigo-400" /> Sharpe: <strong className="text-emerald-400">{node.metrics.sharpe}</strong>
-                    </span>
-                    <span className={cn('text-[10px]', isDark ? 'text-slate-500' : 'text-slate-400')}>
-                      Turnover: {(node.metrics.turnover * 100).toFixed(0)}%
-                    </span>
-                  </div>
-
-                  {node.mutationType && (
-                    <div className="mt-2 text-[10px] text-slate-500 flex items-center gap-1">
-                      <Sparkles className="h-3 w-3 text-amber-400" />
-                      <span className="truncate">{node.mutationType}</span>
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-indigo-400">{node.version}</span>
+                        <h4 className={cn('text-xs font-semibold truncate max-w-[180px]', isDark ? 'text-slate-200' : 'text-slate-800')}>
+                          {node.name}
+                        </h4>
+                      </div>
+                      <span className={cn('text-[10px] px-1.5 py-0.5 rounded font-mono', getStatusBadgeStyle(node.status, isDark))}>
+                        {node.status}
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+
+                    <div className="flex items-center justify-between text-[11px] mt-2">
+                      <span className={cn('flex items-center gap-1 font-mono', isDark ? 'text-slate-400' : 'text-slate-600')}>
+                        <TrendingUp className="h-3 w-3 text-indigo-400" /> Sharpe: <strong className="text-emerald-400">{node.metrics.sharpe}</strong>
+                      </span>
+                      <span className={cn('text-[10px]', isDark ? 'text-slate-500' : 'text-slate-400')}>
+                        Turnover: {(node.metrics.turnover * 100).toFixed(0)}%
+                      </span>
+                    </div>
+
+                    {node.mutationType && (
+                      <div className="mt-2 text-[10px] text-slate-500 flex items-center gap-1">
+                        <Sparkles className="h-3 w-3 text-amber-400" />
+                        <span className="truncate">{node.mutationType}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {/* Right Side: Selected Node Detail Inspection */}
-        {selectedNode ? (
-          <div className="lg:col-span-7 flex flex-col gap-4 overflow-y-auto max-h-[540px] pr-1">
-            {/* Header info */}
-            <div
-              className={cn(
-                'p-4 rounded-xl border flex flex-col gap-2',
-                isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'
-              )}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-indigo-400">{selectedNode.version}</span>
-                  <h3 className={cn('text-sm font-bold', isDark ? 'text-slate-100' : 'text-slate-900')}>
-                    {selectedNode.name}
-                  </h3>
-                </div>
-                <span className={cn('px-2.5 py-1 rounded text-xs font-mono font-semibold border', getStatusBadgeStyle(selectedNode.status, isDark))}>
-                  {selectedNode.status}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 mt-1">
-                {selectedNode.author && (
-                  <span className="flex items-center gap-1">
-                    <UserCheck className="h-3.5 w-3.5 text-indigo-400" /> {selectedNode.author}
-                  </span>
-                )}
-                <span className="flex items-center gap-1 font-mono">
-                  <Clock className="h-3.5 w-3.5 text-slate-500" /> {selectedNode.timestamp}
-                </span>
-                {selectedNode.parentId && (
-                  <span className="flex items-center gap-1 font-mono text-indigo-400">
-                    <GitBranch className="h-3.5 w-3.5" /> Parent: {selectedNode.parentId}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Expression Syntax Highlighting Card */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5 px-1">
-                <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  WorldQuant BRAIN Expression
-                </span>
-                <span className="text-[11px] text-slate-500 font-mono">AST Syntax Validated</span>
-              </div>
-              <ExpressionHighlighter expression={selectedNode.expression} theme={theme} />
-            </div>
-
-            {/* Key Metrics Comparison Grid */}
-            <div>
-              <div className="flex items-center justify-between mb-2 px-1">
-                <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
-                  Performance Metrics {parentNode && <span className="normal-case text-slate-500">(vs {parentNode.version})</span>}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <MetricCard
-                  label="Sharpe Ratio"
-                  value={selectedNode.metrics.sharpe}
-                  prevValue={parentNode?.metrics.sharpe}
-                  isDark={isDark}
-                />
-                <MetricCard
-                  label="Fitness Score"
-                  value={selectedNode.metrics.fitness}
-                  prevValue={parentNode?.metrics.fitness}
-                  isDark={isDark}
-                />
-                <MetricCard
-                  label="Turnover Rate"
-                  value={ (selectedNode.metrics.turnover * 100).toFixed(1) + '%' }
-                  prevValue={parentNode ? (parentNode.metrics.turnover * 100).toFixed(1) + '%' : undefined}
-                  invertDelta={true}
-                  isDark={isDark}
-                />
-              </div>
-
-              {(selectedNode.metrics.drawdown !== undefined || selectedNode.metrics.margin !== undefined) && (
-                <div className="grid grid-cols-2 gap-3 mt-3">
-                  {selectedNode.metrics.drawdown !== undefined && (
-                    <div className={cn('p-2.5 rounded-lg border text-xs', isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200')}>
-                      <span className="text-slate-400 block text-[11px]">Max Drawdown</span>
-                      <span className="text-sm font-bold text-rose-400 mt-0.5 block">
-                        -{selectedNode.metrics.drawdown}%
-                      </span>
-                    </div>
-                  )}
-                  {selectedNode.metrics.margin !== undefined && (
-                    <div className={cn('p-2.5 rounded-lg border text-xs', isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200')}>
-                      <span className="text-slate-400 block text-[11px]">Margin / bps</span>
-                      <span className="text-sm font-bold text-emerald-400 mt-0.5 block">
-                        {(selectedNode.metrics.margin * 10000).toFixed(1)} bps
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Rejection Reasons & Audit Feedback (If Status === REJECTED or reasons present) */}
-            {selectedNode.rejectionReasons && selectedNode.rejectionReasons.length > 0 && (
+          {/* Right Side: Selected Node Detail Inspection */}
+          {selectedNode ? (
+            <div className="lg:col-span-7 flex flex-col gap-4 overflow-y-auto max-h-[540px] pr-1">
+              {/* Header info */}
               <div
                 className={cn(
-                  'p-4 rounded-xl border flex flex-col gap-2.5',
-                  isDark
-                    ? 'bg-rose-950/40 border-rose-800/60 text-rose-200'
-                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                  'p-4 rounded-xl border flex flex-col gap-2',
+                  isDark ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'
                 )}
               >
-                <div className="flex items-center gap-2 font-semibold text-xs text-rose-400">
-                  <AlertOctagon className="h-4 w-4" /> Policy Evaluation Rejection Audit
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-bold text-indigo-400">{selectedNode.version}</span>
+                    <h3 className={cn('text-sm font-bold', isDark ? 'text-slate-100' : 'text-slate-900')}>
+                      {selectedNode.name}
+                    </h3>
+                  </div>
+                  <span className={cn('px-2.5 py-1 rounded text-xs font-mono font-semibold border', getStatusBadgeStyle(selectedNode.status, isDark))}>
+                    {selectedNode.status}
+                  </span>
                 </div>
-                <ul className="space-y-1.5 text-xs list-disc list-inside">
-                  {selectedNode.rejectionReasons.map((reason, idx) => (
-                    <li key={idx} className="leading-relaxed">
-                      {reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
 
-            {/* Mutation & Notes Footer */}
-            {selectedNode.notes && (
-              <div className={cn('p-3 rounded-lg border text-xs', isDark ? 'bg-slate-950/50 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600')}>
-                <strong className={cn('block mb-1 text-[11px] uppercase tracking-wider', isDark ? 'text-slate-300' : 'text-slate-700')}>
-                  Mutation Context:
-                </strong>
-                {selectedNode.notes}
+                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400 mt-1">
+                  {selectedNode.author && (
+                    <span className="flex items-center gap-1">
+                      <UserCheck className="h-3.5 w-3.5 text-indigo-400" /> {selectedNode.author}
+                    </span>
+                  )}
+                  <span className="flex items-center gap-1 font-mono">
+                    <Clock className="h-3.5 w-3.5 text-slate-500" /> {selectedNode.timestamp}
+                  </span>
+                  {selectedNode.parentId && (
+                    <span className="flex items-center gap-1 font-mono text-indigo-400">
+                      <GitBranch className="h-3.5 w-3.5" /> Parent: {selectedNode.parentId}
+                    </span>
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        ) : null}
-      </div>
-    </ChartWrapper>
+
+              {/* Candidate Expression & Mutation AST View */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    WorldQuant BRAIN Candidate Expression
+                  </span>
+                  {parentNode && (
+                    <button
+                      onClick={() => setShowMutationDiff(!showMutationDiff)}
+                      className="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-semibold"
+                    >
+                      <GitCompare className="w-3.5 h-3.5" />
+                      {showMutationDiff ? 'Hide AST Diff View' : 'Show AST Diff vs Parent'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Main Candidate Expression Highlighter (Highlighting added/modified operator tokens vs parent) */}
+                <ExpressionHighlighter
+                  expression={selectedNode.expression}
+                  parentExpression={parentNode ? parentNode.expression : undefined}
+                  theme={theme}
+                />
+              </div>
+
+              {/* Candidate Mutation Comparison View (highlighting added/modified operators side-by-side vs parent) */}
+              {parentNode && showMutationDiff && (
+                <MutationDiffViewer
+                  parentExpression={parentNode.expression}
+                  parentVersion={`Parent (${parentNode.version})`}
+                  candidateExpression={selectedNode.expression}
+                  candidateVersion={`Candidate (${selectedNode.version})`}
+                  theme={theme}
+                />
+              )}
+
+              {/* Key Metrics Comparison Grid */}
+              <div>
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className={cn('text-xs font-semibold uppercase tracking-wider', isDark ? 'text-slate-400' : 'text-slate-500')}>
+                    Performance Metrics {parentNode && <span className="normal-case text-slate-500">(vs {parentNode.version})</span>}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <MetricCard
+                    label="Sharpe Ratio"
+                    value={selectedNode.metrics.sharpe}
+                    prevValue={parentNode?.metrics.sharpe}
+                    isDark={isDark}
+                  />
+                  <MetricCard
+                    label="Fitness Score"
+                    value={selectedNode.metrics.fitness}
+                    prevValue={parentNode?.metrics.fitness}
+                    isDark={isDark}
+                  />
+                  <MetricCard
+                    label="Turnover Rate"
+                    value={ (selectedNode.metrics.turnover * 100).toFixed(1) + '%' }
+                    prevValue={parentNode ? (parentNode.metrics.turnover * 100).toFixed(1) + '%' : undefined}
+                    invertDelta={true}
+                    isDark={isDark}
+                  />
+                </div>
+
+                {(selectedNode.metrics.drawdown !== undefined || selectedNode.metrics.margin !== undefined) && (
+                  <div className="grid grid-cols-2 gap-3 mt-3">
+                    {selectedNode.metrics.drawdown !== undefined && (
+                      <div className={cn('p-2.5 rounded-lg border text-xs', isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200')}>
+                        <span className="text-slate-400 block text-[11px]">Max Drawdown</span>
+                        <span className="text-sm font-bold text-rose-400 mt-0.5 block">
+                          -{selectedNode.metrics.drawdown}%
+                        </span>
+                      </div>
+                    )}
+                    {selectedNode.metrics.margin !== undefined && (
+                      <div className={cn('p-2.5 rounded-lg border text-xs', isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200')}>
+                        <span className="text-slate-400 block text-[11px]">Margin / bps</span>
+                        <span className="text-sm font-bold text-emerald-400 mt-0.5 block">
+                          {(selectedNode.metrics.margin * 10000).toFixed(1)} bps
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Rejection Reasons & Audit Feedback (If Status === REJECTED or reasons present) */}
+              {selectedNode.rejectionReasons && selectedNode.rejectionReasons.length > 0 && (
+                <div
+                  className={cn(
+                    'p-4 rounded-xl border flex flex-col gap-2.5',
+                    isDark
+                      ? 'bg-rose-950/40 border-rose-800/60 text-rose-200'
+                      : 'bg-rose-50 border-rose-200 text-rose-900'
+                  )}
+                >
+                  <div className="flex items-center gap-2 font-semibold text-xs text-rose-400">
+                    <AlertOctagon className="h-4 w-4" /> Policy Evaluation Rejection Audit
+                  </div>
+                  <ul className="space-y-1.5 text-xs list-disc list-inside">
+                    {selectedNode.rejectionReasons.map((reason, idx) => (
+                      <li key={idx} className="leading-relaxed">
+                        {reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Mutation & Notes Footer */}
+              {selectedNode.notes && (
+                <div className={cn('p-3 rounded-lg border text-xs', isDark ? 'bg-slate-950/50 border-slate-800 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-600')}>
+                  <strong className={cn('block mb-1 text-[11px] uppercase tracking-wider', isDark ? 'text-slate-300' : 'text-slate-700')}>
+                    Mutation Context:
+                  </strong>
+                  {selectedNode.notes}
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </ChartWrapper>
+
+      {/* Slide-over RAG Research Findings Drawer */}
+      <RagFindingsDrawer
+        isOpen={isRagDrawerOpen}
+        onClose={() => setIsRagDrawerOpen(false)}
+        theme={theme}
+      />
+    </>
   );
 }
 

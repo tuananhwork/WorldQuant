@@ -73,6 +73,16 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
     }
   };
 
+  const applyPresetInHeader = (preset: 'quick' | 'sec' | 'robustness') => {
+    if (preset === 'quick') {
+      setNewRunHypothesis('Quick discovery single pass alpha hypothesis generation');
+    } else if (preset === 'sec') {
+      setNewRunHypothesis('Deep SEC EDGAR financial filings extraction & multi-factor alpha loop');
+    } else if (preset === 'robustness') {
+      setNewRunHypothesis('Multi-universe robustness and decay stability verification');
+    }
+  };
+
   return (
     <>
       <header className="h-16 bg-[#12141c] border-b border-[#232736] px-5 flex items-center justify-between z-30 shrink-0 shadow-md select-none">
@@ -220,8 +230,11 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
             {/* New Run Modal Launch Button */}
             <button
               onClick={() => {
-                setShowNewRunModal(true);
-                onOpenNewRun();
+                if (onOpenNewRun) {
+                  onOpenNewRun();
+                } else {
+                  setShowNewRunModal(true);
+                }
               }}
               className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 transition-all"
             >
@@ -299,6 +312,37 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
             </div>
 
             <form onSubmit={handleCreateRun} className="space-y-4">
+              {/* Quick Launch Presets */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-300">⚡ Quick Launch Presets</label>
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => applyPresetInHeader('quick')}
+                    className="p-2 bg-slate-900 hover:bg-blue-950/40 border border-slate-800 hover:border-blue-500/50 rounded-lg text-left transition-all"
+                  >
+                    <div className="font-bold text-slate-200 text-[11px]">⚡ Quick Discovery</div>
+                    <div className="text-[9.5px] text-slate-400 mt-0.5">Single pass • 1 it</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPresetInHeader('sec')}
+                    className="p-2 bg-slate-900 hover:bg-purple-950/40 border border-slate-800 hover:border-purple-500/50 rounded-lg text-left transition-all"
+                  >
+                    <div className="font-bold text-slate-200 text-[11px]">🔬 Deep SEC RAG</div>
+                    <div className="text-[9.5px] text-slate-400 mt-0.5">Loop • 10 it • SEC</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPresetInHeader('robustness')}
+                    className="p-2 bg-slate-900 hover:bg-emerald-950/40 border border-slate-800 hover:border-emerald-500/50 rounded-lg text-left transition-all"
+                  >
+                    <div className="font-bold text-slate-200 text-[11px]">🛡️ Robustness</div>
+                    <div className="text-[9.5px] text-slate-400 mt-0.5">Loop • 5 it</div>
+                  </button>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-300">
                   Nhiệm vụ / Giả thuyết Nghiên cứu (Research Hypothesis)
