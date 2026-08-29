@@ -41,6 +41,7 @@ class GraphState(TypedDict, total=False):
 
     run_id: str
     iteration_id: str
+    trace_context: dict[str, str]
     started_at: str
     candidate_id: str
     policy: dict[str, Any]
@@ -81,6 +82,42 @@ class GraphState(TypedDict, total=False):
     robustness_report: dict[str, Any]
     portfolio_assessment: dict[str, Any]
     promotion_decision: dict[str, Any]
+
+
+MAX_STATE_AUDIT_EVENTS: int = 50
+MAX_STATE_EXPERIMENTS: int = 20
+MAX_STATE_HYPOTHESES: int = 20
+MAX_STATE_FINDINGS: int = 20
+MAX_STATE_ERRORS: int = 20
+
+
+def bound_list(items: list[Any], max_items: int) -> list[Any]:
+    """Return at most ``max_items`` elements from the tail of ``items``."""
+    if len(items) > max_items:
+        return items[-max_items:]
+    return items
+
+
+def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
+    """Clamp list fields in a GraphState dictionary to prevent checkpoint bloat."""
+    bounded = dict(state)
+    if "audit_events" in bounded and isinstance(bounded["audit_events"], list):
+        bounded["audit_events"] = bound_list(
+            bounded["audit_events"], MAX_STATE_AUDIT_EVENTS
+        )
+    if "experiments" in bounded and isinstance(bounded["experiments"], list):
+        bounded["experiments"] = bound_list(
+            bounded["experiments"], MAX_STATE_EXPERIMENTS
+        )
+    if "hypotheses" in bounded and isinstance(bounded["hypotheses"], list):
+        bounded["hypotheses"] = bound_list(
+            bounded["hypotheses"], MAX_STATE_HYPOTHESES
+        )
+    if "findings" in bounded and isinstance(bounded["findings"], list):
+        bounded["findings"] = bound_list(bounded["findings"], MAX_STATE_FINDINGS)
+    if "errors" in bounded and isinstance(bounded["errors"], list):
+        bounded["errors"] = bound_list(bounded["errors"], MAX_STATE_ERRORS)
+    return bounded
 
 
 class GraphStateModel(StrictModel):
@@ -150,7 +187,7 @@ class GraphStateModel(StrictModel):
     def to_state(self) -> GraphState:
         """Serialize the validated state into checkpoint-safe primitives."""
 
-        return self.model_dump(mode="json")  # type: ignore[return-value]
+        return bound_state_dict(self.model_dump(mode="json"))  # type: ignore[return-value]
 
 
 def initial_state(

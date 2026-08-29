@@ -17,6 +17,7 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
+from brain_research.domain.evaluation import evaluate_submission_qualification
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AuditEvent,
@@ -29,7 +30,13 @@ from brain_research.domain.models import (
     SubmissionStatus,
     utc_now,
 )
-from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.graph.state import (
+    MAX_STATE_AUDIT_EVENTS,
+    MAX_STATE_ERRORS,
+    GraphState,
+    GraphStateModel,
+    bound_list,
+)
 
 
 def _simulation_operation_key(run_id: str, iteration_id: str, candidate_id: str) -> str:
@@ -114,7 +121,7 @@ def _with_event(
         "previous_hash": previous_hash,
         "event_hash": event_hash,
     }
-    events = [*existing_events, event]
+    events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
     return {"current_node": node, "audit_events": events}
 
 
@@ -145,7 +152,10 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 budget="duration",
             )
             output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = [*current.errors, "run duration budget exceeded"]
+            output["errors"] = bound_list(
+                [*current.errors, "run duration budget exceeded"],
+                MAX_STATE_ERRORS,
+            )
             return output
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
@@ -288,6 +298,26 @@ def _submit_preflight(state: GraphState) -> GraphState:
             "submit_preflight",
             "SUBMISSION_BLOCKED",
             reason="MISSING_ALPHA_ID",
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
+    eff_policy = (
+        current.evaluation_policy
+        if hasattr(current, "evaluation_policy")
+        else None
+    )
+    qual_reasons = evaluate_submission_qualification(
+        simulation=current.simulation,
+        evaluation=current.evaluation,
+        policy=eff_policy,
+    )
+    if qual_reasons:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason=qual_reasons[0],
+            reasons=qual_reasons,
         )
         result["status"] = RunStatus.BLOCKED.value
         return result

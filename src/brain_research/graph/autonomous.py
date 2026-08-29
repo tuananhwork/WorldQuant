@@ -171,13 +171,28 @@ def _research_manager(
                 f"Autonomous quantitative research for '{current.research_topic}'"
             ),
         )
+        memory_exps_count = 0
+        if current.research_memory and isinstance(current.research_memory, dict):
+            raw_exps = current.research_memory.get("experiments", [])
+            if isinstance(raw_exps, list):
+                memory_exps_count = len(raw_exps)
+        prior_consumed = (
+            current.research_budget.experiments_consumed
+            if current.research_budget
+            else 0
+        )
+        consumed_exps = max(
+            len(current.experiments),
+            memory_exps_count,
+            prior_consumed,
+        )
         budget = current.research_budget or ResearchBudget(
             max_total_experiments=current.policy.limits.max_iterations * 4 or 20,
-            experiments_consumed=len(current.experiments),
+            experiments_consumed=consumed_exps,
             max_hypotheses=goal.max_hypotheses,
             per_hypothesis_budget=goal.max_experiments_per_hypothesis,
         )
-        object.__setattr__(budget, "experiments_consumed", len(current.experiments))
+        object.__setattr__(budget, "experiments_consumed", consumed_exps)
 
         active_manager = manager or ResearchManager(
             memory=ResearchMemory.model_validate(current.research_memory)
@@ -411,7 +426,7 @@ def _expression_agent(
                         if alpha_agent is not None
                         else generator.generate(current.research_packet)  # type: ignore[union-attr]
                     )
-            except LLMContractError, ValueError, RuntimeError:
+            except (LLMContractError, ValueError, RuntimeError):
                 output = _with_event(
                     current,
                     "expression_agent",
