@@ -70,3 +70,24 @@ def test_research_memory_stores_and_prioritizes_findings():
     assert "Cross-Run Research Memory Context:" in context
     assert "[Key Findings]:" in context
     assert "20-day momentum" in context
+
+
+def test_compute_match_score_returns_zero_on_no_intersection():
+    from brain_research.domain.memory import _compute_match_score
+
+    score = _compute_match_score({"foo", "bar"}, {"baz", "qux"})
+    assert score == 0.0
+
+
+def test_promising_alpha_item_id_uses_sha256_suffix():
+    import hashlib
+
+    memory = ResearchMemory()
+    alpha_expr = "ts_decay_linear(rank(close), 5)"
+    memory.record_promising_alpha(alpha_expr)
+
+    retrieved = memory.retrieve("close")
+    alpha_items = [item for item in retrieved if item.item_type == "promising_alpha"]
+    assert len(alpha_items) == 1
+    expected_hash = hashlib.sha256(alpha_expr.encode()).hexdigest()[:8]
+    assert alpha_items[0].item_id == f"mem-alpha-{expected_hash}"

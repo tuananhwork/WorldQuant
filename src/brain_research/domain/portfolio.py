@@ -93,9 +93,7 @@ class ASTDistanceCalculator:
     COMMUTATIVE_OPS = {"Add", "Mult", "add", "multiply"}
 
     @classmethod
-    def _parse_and_canonicalize(
-        cls, expr: str, abstract_constants: bool = True
-    ) -> str:
+    def _parse_and_canonicalize(cls, expr: str, abstract_constants: bool = True) -> str:
         """Parse formula into a canonicalized normalized string representation."""
         try:
             tree = ast.parse(expr.strip(), mode="eval")
@@ -105,7 +103,7 @@ class ASTDistanceCalculator:
         except Exception:
             tokens = [
                 "CONST"
-                if (abstract_constants and re.match(r"^d+(.d+)?$", t))
+                if (abstract_constants and re.match(r"^\d+(\.\d+)?$", t))
                 else t.lower()
                 for t in re.findall(r"[A-Za-z0-9_.]+", expr)
                 if t.strip()
@@ -113,9 +111,7 @@ class ASTDistanceCalculator:
             return " ".join(tokens)
 
     @classmethod
-    def _canonicalize_node(
-        cls, node: ast.AST, abstract_constants: bool = True
-    ) -> str:
+    def _canonicalize_node(cls, node: ast.AST, abstract_constants: bool = True) -> str:
         if isinstance(node, ast.BinOp):
             op_name = node.op.__class__.__name__
             left_str = cls._canonicalize_node(
@@ -153,9 +149,7 @@ class ASTDistanceCalculator:
         return ast.dump(node)
 
     @classmethod
-    def _extract_subtrees(
-        cls, expr: str, abstract_constants: bool = True
-    ) -> list[str]:
+    def _extract_subtrees(cls, expr: str, abstract_constants: bool = True) -> list[str]:
         """Extract multiset of canonical subtree representations."""
         subtrees: list[str] = []
         try:
@@ -171,7 +165,7 @@ class ASTDistanceCalculator:
         except Exception:
             subtrees = [
                 "CONST"
-                if (abstract_constants and re.match(r"^d+(.d+)?$", t))
+                if (abstract_constants and re.match(r"^\d+(\.\d+)?$", t))
                 else t.lower()
                 for t in re.findall(r"[A-Za-z0-9_.]+", expr)
                 if t.strip()
@@ -223,37 +217,63 @@ class FactorVectorExtractor:
         "price": ["close", "open", "high", "low", "vwap", "returns", "price"],
         "volume": ["volume", "turnover", "adv20", "sharesout", "adv"],
         "valuation": [
-            "pe", "pb", "ps", "pcf", "ev_ebitda", "book_value", "dividend_yield"
+            "pe",
+            "pb",
+            "ps",
+            "pcf",
+            "ev_ebitda",
+            "book_value",
+            "dividend_yield",
         ],
         "quality": [
-            "roe", "roa", "roic", "gross_margin", "net_margin", "asset_turnover",
+            "roe",
+            "roa",
+            "roic",
+            "gross_margin",
+            "net_margin",
+            "asset_turnover",
             "debt_equity",
         ],
         "sentiment": [
-            "target_price", "eps_est_revisions", "recommendation", "earnings_surprise"
+            "target_price",
+            "eps_est_revisions",
+            "recommendation",
+            "earnings_surprise",
         ],
         "risk": ["historical_volatility", "iv_skew", "atr", "beta", "downside_risk"],
         "macro": [
-            "yield_spread", "crude_oil", "sector_etf_flows", "inflation_rate", "gdp"
+            "yield_spread",
+            "crude_oil",
+            "sector_etf_flows",
+            "inflation_rate",
+            "gdp",
         ],
         "ts_op": [
-            "ts_decay_linear", "ts_mean", "ts_delta", "ts_std_dev", "ts_rank",
-            "ts_max", "ts_min",
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_delta",
+            "ts_std_dev",
+            "ts_rank",
+            "ts_max",
+            "ts_min",
         ],
         "cross_op": ["rank", "group_rank", "group_neutralize", "group_zscore"],
         "math_op": [
-            "multiply", "divide", "add", "subtract", "log", "sqrt", "abs", "power"
+            "multiply",
+            "divide",
+            "add",
+            "subtract",
+            "log",
+            "sqrt",
+            "abs",
+            "power",
         ],
     }
 
     @classmethod
     def extract_vector(cls, expr: str) -> dict[str, float]:
         """Extract normalized frequency vector across factor categories."""
-        tokens = [
-            t.lower()
-            for t in re.findall(r"[A-Za-z0-9_.]+", expr)
-            if t.strip()
-        ]
+        tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_.]+", expr) if t.strip()]
 
         vector: dict[str, float] = {}
         for cat, keywords in cls.CATEGORIES.items():
@@ -364,6 +384,11 @@ class PortfolioMatrixEngine:
                 cls._synthesize_returns(e, base_sharpe) for e in existing_expressions
             ]
             returns_status = CapabilityStatus.PARTIAL
+
+        if port_returns:
+            min_len = min(len(cand_ret), *(len(r) for r in port_returns))
+            cand_ret = cand_ret[:min_len]
+            port_returns = [r[:min_len] for r in port_returns]
 
         corrs = [cls._pearson_correlation(cand_ret, pr) for pr in port_returns]
         max_corr = max(corrs) if corrs else 0.0

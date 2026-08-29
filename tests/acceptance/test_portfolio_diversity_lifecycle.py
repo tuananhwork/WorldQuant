@@ -51,7 +51,7 @@ class MockAlphaAgent:
                     ),
                     fingerprint="fp-ortho-1",
                 )
-            ]
+            ],
         )
 
 

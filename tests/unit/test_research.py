@@ -161,3 +161,57 @@ def test_source_collector_rejects_source_without_allowlist_attestation(tmp_path)
                 allowlisted=False,
             )
         )
+
+
+def test_leakage_reasons_handles_naive_publication_date():
+    from brain_research.application.research import _leakage_reasons
+
+    retrieved = datetime.now(timezone.utc)
+    naive_future = datetime(2099, 1, 1)  # naive datetime without tzinfo
+    artifact = SourceArtifact(
+        source_id="s1",
+        uri="https://worldquantbrain.com/alpha",
+        retrieved_at=retrieved,
+        publication_date=naive_future,
+        content_type="text/html",
+        sha256="a" * 64,
+        byte_size=10,
+        text="test",
+    )
+    reasons = _leakage_reasons(artifact)
+    assert "publication_date_after_retrieval" in reasons
+
+
+def test_research_excerpt_extracts_nested_formula_expression():
+    excerpt, patterns = _research_excerpt("ts_decay_linear(rank(close), 10)")
+    assert "ts_decay_linear(rank(close), 10)" in patterns
+
+
+def test_source_collector_wraps_http_error_in_source_policy_error(monkeypatch):
+    monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
+
+    class ErrorClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def get(self, uri):
+            raise research_module.httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(research_module.httpx, "Client", ErrorClient)
+    collector = SourceCollector(Settings(), {"example.org"})
+
+    with pytest.raises(SourcePolicyError, match="failed to fetch source"):
+        collector.fetch(
+            SourceSpec(
+                source_id="fail",
+                uri="https://example.org/paper",
+                tier="paper",
+                allowlisted=True,
+            )
+        )

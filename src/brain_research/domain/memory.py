@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -38,7 +39,7 @@ def _compute_match_score(query_tokens: set[str], target_tokens: set[str]) -> flo
         return 0.2
     intersection = len(query_tokens & target_tokens)
     if intersection == 0:
-        return 0.1
+        return 0.0
     return intersection / len(query_tokens | target_tokens)
 
 
@@ -261,8 +262,9 @@ class ResearchMemory(StrictModel):
             match_score = _compute_match_score(query_tokens, a_tokens)
             score = 2.0 * match_score
             if score >= min_relevance:
+                hash_suffix = hashlib.sha256(alpha_expr.encode()).hexdigest()[:8]
                 item = ResearchMemoryItem(
-                    item_id=f"mem-alpha-{hash(alpha_expr) & 0xFFFFFFFF}",
+                    item_id=f"mem-alpha-{hash_suffix}",
                     item_type="promising_alpha",
                     key=alpha_expr,
                     summary=f"Promising alpha structure: {alpha_expr}",

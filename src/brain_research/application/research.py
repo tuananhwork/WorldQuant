@@ -54,14 +54,19 @@ class SourceCollector:
             raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
         if _host_resolves_private(host):
             raise SourcePolicyError(f"source resolves to a private address: {host}")
-        with httpx.Client(
-            timeout=self.settings.source_timeout_seconds,
-            follow_redirects=False,
-            headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
-        ) as client:
-            response = client.get(source.uri)
-            response.raise_for_status()
-            content = response.content
+        try:
+            with httpx.Client(
+                timeout=self.settings.source_timeout_seconds,
+                follow_redirects=False,
+                headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
+            ) as client:
+                response = client.get(source.uri)
+                response.raise_for_status()
+                content = response.content
+        except httpx.HTTPError as exc:
+            raise SourcePolicyError(
+                f"failed to fetch source {source.uri}: {exc}"
+            ) from exc
         if len(content) > self.settings.source_max_bytes:
             raise SourcePolicyError("source exceeds configured maximum size")
         snapshot_ref = (
@@ -134,6 +139,35 @@ class ResearchPacketBuilder:
         )
 
 
+def _extract_formula_patterns(text: str) -> set[str]:
+    patterns = set()
+    func_re = re.compile(
+        r"[-+]?(?:ts_decay_linear|group_rank|group_neutralize|rank|ts_rank)\(",
+        re.I,
+    )
+    for match in func_re.finditer(text):
+        start = match.start()
+        open_paren_idx = match.end() - 1
+        depth = 0
+        end = open_paren_idx
+        for i in range(open_paren_idx, min(len(text), open_paren_idx + 240)):
+            char = text[i]
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+            elif char in "\n<>":
+                break
+        if depth == 0 and end > open_paren_idx:
+            expr = text[start:end].strip()
+            if expr:
+                patterns.add(expr)
+    return patterns
+
+
 def _research_excerpt(text: str) -> tuple[str, set[str]]:
     """Extract readable bounded text and formula-shaped evidence from HTML."""
 
@@ -142,14 +176,7 @@ def _research_excerpt(text: str) -> tuple[str, set[str]]:
     )
     plain = html.unescape(re.sub(r"<[^>]+>", " ", without_scripts))
     plain = re.sub(r"\s+", " ", plain).strip()
-    patterns = {
-        match.strip()
-        for match in re.findall(
-            r"[-+]?(?:group_rank|group_neutralize|rank|ts_rank)\([^<>\n]{1,240}\)",
-            plain,
-            flags=re.I,
-        )
-    }
+    patterns = _extract_formula_patterns(plain)
     formula_context = (
         " Formula patterns: " + "; ".join(sorted(patterns)) if patterns else ""
     )
@@ -160,11 +187,12 @@ def _leakage_reasons(artifact: SourceArtifact) -> list[str]:
     """Apply bounded provenance checks before a claim enters the packet."""
 
     reasons: list[str] = []
-    if (
-        artifact.publication_date is not None
-        and artifact.publication_date > artifact.retrieved_at
-    ):
-        reasons.append("publication_date_after_retrieval")
+    pub_date = artifact.publication_date
+    if pub_date is not None:
+        if pub_date.tzinfo is None:
+            pub_date = pub_date.replace(tzinfo=timezone.utc)
+        if pub_date > artifact.retrieved_at:
+            reasons.append("publication_date_after_retrieval")
     if not artifact.uri.startswith(("https://", "http://")):
         reasons.append("unsupported_source_scheme")
     if not artifact.sha256 or len(artifact.sha256) != 64:

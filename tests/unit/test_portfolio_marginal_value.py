@@ -7,6 +7,7 @@ from brain_research.domain.models import (
     EvaluationDecision,
 )
 from brain_research.domain.portfolio import (
+    CapabilityStatus,
     LocalPortfolioNoveltyHook,
     PortfolioAssessment,
     PortfolioMatrixEngine,
@@ -185,3 +186,27 @@ def test_promotion_policy_accepts_novel_uncorrelated_candidate() -> None:
     assert decision.promoted is True
     assert decision.stage == PromotionStage.PROMOTED
     assert "PORTFOLIO_NOVELTY_PASSED" in decision.passed_gates
+
+
+def test_calculate_marginal_contribution_mismatched_return_lengths() -> None:
+    """Handles returns arrays of differing lengths without raising IndexError."""
+    existing_expr = "rank(close - open)"
+    cand_expr = "ts_rank(volume, 10)"
+
+    cand_returns = [0.01 * (i % 3 - 1) for i in range(250)]
+    existing_returns = [0.02 * (i % 4 - 2) for i in range(200)]  # shorter array
+    existing_map = {existing_expr: existing_returns}
+
+    marginal_s, comb_s, max_c, div_r, status = (
+        PortfolioMatrixEngine.calculate_marginal_contribution(
+            candidate_expr=cand_expr,
+            candidate_sharpe=1.5,
+            existing_expressions=[existing_expr],
+            candidate_returns=cand_returns,
+            existing_returns_map=existing_map,
+        )
+    )
+
+    assert status == CapabilityStatus.AVAILABLE
+    assert isinstance(marginal_s, float)
+    assert isinstance(comb_s, float)
