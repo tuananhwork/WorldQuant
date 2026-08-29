@@ -33,6 +33,8 @@ class RawSearchPerformanceMetrics:
     budget_efficiency: float
     false_positive_rate: float
     raw_robust_discoveries: int  # DEPRECATED
+    compressed_candidates_count: int = 0
+    compression_ratio: float = 1.0
 
 
 @dataclass
@@ -314,6 +316,15 @@ class BenchmarkMetricsCalculator:
         accepted = result.accepted_discoveries
         accepted_count = len(accepted)
 
+        raw_phase1 = getattr(result, "raw_phase1_discoveries", None)
+        if raw_phase1 is not None and len(raw_phase1) > 0:
+            raw_accepted_count = len(raw_phase1)
+        else:
+            raw_accepted_count = accepted_count
+
+        compressed_count = accepted_count
+        comp_ratio = round(compressed_count / max(1, raw_accepted_count), 4)
+
         robust_count = 0
         false_positives_count = 0
         max_true_sharpe_accepted = 0.0
@@ -358,11 +369,13 @@ class BenchmarkMetricsCalculator:
         # LAYER 1: Raw Search Performance
         raw_search = RawSearchPerformanceMetrics(
             simulations_executed=conducted,
-            raw_accepted_candidates=accepted_count,
-            acceptance_rate=round(accepted_count / conducted, 4),
-            budget_efficiency=round(accepted_count / budget, 4),
-            false_positive_rate=round(false_positives_count / max(1, accepted_count), 4),
+            raw_accepted_candidates=raw_accepted_count,
+            acceptance_rate=round(raw_accepted_count / conducted, 4),
+            budget_efficiency=round(raw_accepted_count / budget, 4),
+            false_positive_rate=round(false_positives_count / max(1, raw_accepted_count), 4),
             raw_robust_discoveries=robust_count,
+            compressed_candidates_count=compressed_count,
+            compression_ratio=comp_ratio,
         )
 
         # LAYER 2: Unique Opportunity Discovery (Benchmark-Owned Latent Matching)
@@ -417,7 +430,7 @@ class BenchmarkMetricsCalculator:
 
         ortho_alphas_cnt = len(family_peaks)
         marg_contrib = round(sum(family_peaks.values()), 4)
-        red_yield = round(ortho_alphas_cnt / max(1, accepted_count), 4)
+        red_yield = round(ortho_alphas_cnt / max(1, raw_accepted_count), 4)
 
         family_counts: dict[str, int] = {}
         for item in accepted:

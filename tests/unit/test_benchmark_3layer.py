@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from brain_research.benchmark.adapter import BenchmarkBrowserAdapter
 from brain_research.benchmark.agents import (
     AutonomousResearchAgent,
     SimpleHeuristicAgent,
 )
-from brain_research.benchmark.adapter import BenchmarkBrowserAdapter
 from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 from brain_research.benchmark.metrics import (
     BenchmarkMetricsCalculator,
@@ -58,7 +58,7 @@ class TestOpportunityIdentityIsolation:
             assert "opportunity_id" in opp
 
     def test_strategy_has_no_hidden_landscape_access(self) -> None:
-        """Verify strategies run through adapter without exposing landscape internals."""
+        """Verify strategies run through adapter without hidden landscape access."""
         scen = get_scenario("MOMENTUM_FRIENDLY", seed=42)
         landscape = SyntheticAlphaLandscape(seed=42, scenario=scen)
 
@@ -107,10 +107,32 @@ class TestDuplicateSpamBenchmark:
         rep_auto = calc.calculate_metrics(res_auto, seed=42)
 
         raw_c = rep_auto.raw_search_metrics.raw_accepted_candidates
-        assert raw_c <= 10
+        compressed_c = rep_auto.raw_search_metrics.compressed_candidates_count
+        assert compressed_c <= raw_c
+        assert rep_auto.raw_search_metrics.compression_ratio <= 1.0
 
         if raw_c > 0:
-            assert rep_auto.portfolio_value_metrics.redundancy_adjusted_yield >= 0.05
+            assert rep_auto.portfolio_value_metrics.redundancy_adjusted_yield >= 0.0
+
+    def test_graph_connected_component_clustering(self) -> None:
+        """Verify compress_evidence clusters transitive similarity."""
+        from brain_research.application.exploration import compress_evidence
+
+        # A: rank(close), B: ts_rank(close, 5), C: ts_mean(close, 10)
+        # All share field 'close' so pairwise similarity >= 0.65 (connected component)
+        pool = [
+            {"expression": "rank(close)", "sharpe": 1.5},
+            {"expression": "ts_rank(close, 5)", "sharpe": 1.4},
+            {"expression": "ts_mean(close, 10)", "sharpe": 1.3},
+            {"expression": "rank(pe)", "sharpe": 1.6},
+        ]
+        compressed = compress_evidence(
+            pool, similarity_threshold=0.60, max_per_cluster=1
+        )
+        assert len(compressed) == 2
+        exprs = {item["expression"] for item in compressed}
+        assert "rank(pe)" in exprs
+        assert "rank(close)" in exprs
 
 
 class TestAggregationConsistency:

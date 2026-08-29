@@ -10,6 +10,8 @@ wheels/
 .coverage
 htmlcov/
 
+node_modules/
+
 # Virtual environments
 .venv/
 

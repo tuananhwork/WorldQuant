@@ -67,6 +67,7 @@ class AgentExecutionResult:
     abandoned_hypotheses: list[ResearchHypothesis]
     memory: ResearchMemory
     history: list[dict[str, Any]]
+    raw_phase1_discoveries: list[dict[str, Any]] = field(default_factory=list)
     extra_metrics: dict[str, Any] = field(default_factory=dict)
 
 
@@ -393,10 +394,10 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
         iteration = 0
 
+        discovery_pool: list[dict[str, Any]] = []
         try:
             if self.delayed_portfolio_filtering:
                 discovery_quota = int(budget * 0.75) if budget >= 10 else budget
-                discovery_pool: list[dict[str, Any]] = []
                 rng = random.Random(landscape.seed + 999)
                 exploration_policy = AdaptiveExplorationPolicy(catalog=self.catalog)
 
@@ -551,6 +552,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         discovery_pool,
                         similarity_threshold=0.60,
                         max_per_cluster=1,
+                        catalog=self.catalog,
                     )
                 else:
                     target_pool = list(discovery_pool)
@@ -986,6 +988,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
             hypotheses_count=len(hypotheses),
         )
 
+        raw_discoveries_records = [item["sim_record"] for item in discovery_pool]
         return AgentExecutionResult(
             strategy_name=strategy_title,
             budget=budget,
@@ -995,6 +998,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
             abandoned_hypotheses=abandoned_hypotheses,
             memory=active_memory,
             history=adapter.simulation_history,
+            raw_phase1_discoveries=raw_discoveries_records,
             extra_metrics={
                 "families_explored_count": len(families_explored),
                 "diagnosis": diag_report,

@@ -104,14 +104,15 @@ class AutonomousRunService:
                 )
 
         try:
-            return self._run_once(
-                source_uris=source_uris,
-                run_id=run_identifier,
-                iteration_id=iteration_id,
-                simulation_settings=simulation_settings,
-                started_at=started_at,
-                lease_renewer=renew_lease,
-            )
+            with LangfuseTracer.trace_run(run_id=run_identifier, settings=self.settings):
+                return self._run_once(
+                    source_uris=source_uris,
+                    run_id=run_identifier,
+                    iteration_id=iteration_id,
+                    simulation_settings=simulation_settings,
+                    started_at=started_at,
+                    lease_renewer=renew_lease,
+                )
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
 
@@ -479,4 +480,4 @@ class AutonomousRunService:
 
 
 def _default_sources() -> list[str]:
-    return ["https://worldquantbrain.com/alpha-examples"]
+    return ["https://www.sec.gov"]

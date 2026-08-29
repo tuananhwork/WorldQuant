@@ -1,8 +1,8 @@
 """Adaptive Exploration Policy for autonomous closed-loop research.
 
 Provides scenario-agnostic candidate selection, hierarchical structural
-similarity calculation, evidence compression, dynamic Expected Information
-Gain (EIG) tracking, and Empirical Bayes Evidence Quality Index (EQI)
+similarity calculation, graph connected-components evidence compression,
+dynamic Expected Information Gain (EIG) tracking, and Empirical Bayes EQI
 shrinkage to mitigate Winner's Curse in noisy benchmark environments.
 """
 
@@ -30,33 +30,30 @@ class DynamicInformationGainTrace:
     evidence_quality_index: float
 
 
-def extract_fields(expr: str) -> list[str]:
-    """Extract dataset fields present in expression."""
-    known_fields = [
-        "close", "open", "high", "low", "volume",
-        "returns", "vwap", "pe", "pb", "roe", "cap",
-    ]
+def extract_fields(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
+    """Extract dataset fields present in expression dynamically."""
+    cat = catalog or default_catalog()
+    known_fields = [f.name for f in cat.fields]
     low = expr.lower()
     found = [
         f for f in known_fields
-        if re.search(r"\b" + re.escape(f) + r"\b", low)
+        if re.search(r"\b" + re.escape(f.lower()) + r"\b", low)
     ]
     return found if found else ["close"]
 
 
-def extract_operators(expr: str) -> list[str]:
-    """Extract functional operators present in expression."""
-    known_ops = [
-        "ts_rank", "ts_decay_linear", "group_neutralize", "group_rank",
-        "rank", "ts_mean", "ts_std", "ts_delta", "ts_max", "ts_min",
-        "multiply", "add", "subtract", "divide", "log", "abs",
-    ]
+def extract_operators(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
+    """Extract functional operators present in expression dynamically."""
+    cat = catalog or default_catalog()
+    known_ops = [op.name for op in cat.operators]
     low = expr.lower()
-    found = [op for op in known_ops if op in low]
+    found = [op for op in known_ops if op.lower() in low]
     return found if found else ["rank"]
 
 
-def calculate_hierarchical_similarity(expr1: str, expr2: str) -> float:
+def calculate_hierarchical_similarity(
+    expr1: str, expr2: str, catalog: BrainCatalog | None = None
+) -> float:
     """Calculate hierarchical structural similarity between two expressions.
 
     Hierarchy:
@@ -71,8 +68,10 @@ def calculate_hierarchical_similarity(expr1: str, expr2: str) -> float:
     t2 = set(re.findall(r"\w+", low2))
     jaccard = len(t1 & t2) / max(1, len(t1 | t2)) if (t1 and t2) else 0.0
 
-    f1, f2 = set(extract_fields(expr1)), set(extract_fields(expr2))
-    op1, op2 = set(extract_operators(expr1)), set(extract_operators(expr2))
+    f1 = set(extract_fields(expr1, catalog))
+    f2 = set(extract_fields(expr2, catalog))
+    op1 = set(extract_operators(expr1, catalog))
+    op2 = set(extract_operators(expr2, catalog))
 
     same_fields = len(f1 & f2) > 0
     same_ops = len(op1 & op2) > 0
@@ -92,10 +91,10 @@ def compress_evidence(
     discovery_pool: list[dict[str, Any]],
     similarity_threshold: float = 0.80,
     max_per_cluster: int = 2,
+    catalog: BrainCatalog | None = None,
 ) -> list[dict[str, Any]]:
-    """Evidence Compression Stage: Clusters raw discoveries by structural/factor
-    hierarchical similarity and selects top representative candidate(s) per cluster
-    before expensive Phase 2 robustness checks.
+    """Clusters raw discoveries by graph connected-components of similarity
+    and selects top representative candidate(s) per cluster.
     """
     if not discovery_pool:
         return []
@@ -104,31 +103,48 @@ def compress_evidence(
         return float(item.get("sharpe", 0.0))
 
     sorted_pool = sorted(discovery_pool, key=score, reverse=True)
-    clusters: list[list[dict[str, Any]]] = []
+    n = len(sorted_pool)
 
-    for item in sorted_pool:
-        expr = (
-            item["cand"].expression
-            if "cand" in item
-            else item.get("expression", "")
+    # Disjoint Set Union (Union-Find) for order-independent component clustering
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        path = []
+        while parent[i] != i:
+            path.append(i)
+            i = parent[i]
+        for node in path:
+            parent[node] = i
+        return i
+
+    for i in range(n):
+        expr_i = (
+            sorted_pool[i]["cand"].expression
+            if "cand" in sorted_pool[i]
+            else sorted_pool[i].get("expression", "")
         )
-        assigned = False
-        for cluster in clusters:
-            leader_expr = (
-                cluster[0]["cand"].expression
-                if "cand" in cluster[0]
-                else cluster[0].get("expression", "")
+        for j in range(i + 1, n):
+            expr_j = (
+                sorted_pool[j]["cand"].expression
+                if "cand" in sorted_pool[j]
+                else sorted_pool[j].get("expression", "")
             )
-            sim = calculate_hierarchical_similarity(expr, leader_expr)
+            sim = calculate_hierarchical_similarity(expr_i, expr_j, catalog=catalog)
             if sim >= similarity_threshold:
-                cluster.append(item)
-                assigned = True
-                break
-        if not assigned:
-            clusters.append([item])
+                root_i, root_j = find(i), find(j)
+                if root_i != root_j:
+                    parent[root_j] = root_i
+
+    # Group items into clusters by connected component root
+    component_map: dict[int, list[dict[str, Any]]] = {}
+    for i in range(n):
+        root = find(i)
+        if root not in component_map:
+            component_map[root] = []
+        component_map[root].append(sorted_pool[i])
 
     compressed: list[dict[str, Any]] = []
-    for cluster in clusters:
+    for cluster in component_map.values():
         compressed.extend(cluster[:max_per_cluster])
     return compressed
 
@@ -153,15 +169,17 @@ class AdaptiveExplorationPolicy:
             return 1.0
         max_sim = 0.0
         for past_expr in self.tested_expressions:
-            sim = calculate_hierarchical_similarity(expr, past_expr)
+            sim = calculate_hierarchical_similarity(
+                expr, past_expr, catalog=self.catalog
+            )
             if sim > max_sim:
                 max_sim = sim
         return 1.0 - max_sim
 
     def calculate_uncertainty(self, expr: str) -> float:
         """UCB-style uncertainty score with diminishing returns per field/operator."""
-        fields = extract_fields(expr)
-        operators = extract_operators(expr)
+        fields = extract_fields(expr, catalog=self.catalog)
+        operators = extract_operators(expr, catalog=self.catalog)
         u_sum = 0.0
         count = 0
         for f in fields:
@@ -176,8 +194,8 @@ class AdaptiveExplorationPolicy:
 
     def calculate_coverage_and_saturation(self, expr: str) -> tuple[float, float]:
         """Calculate catalog-agnostic soft coverage bonus and saturation penalty."""
-        fields = extract_fields(expr)
-        operators = extract_operators(expr)
+        fields = extract_fields(expr, catalog=self.catalog)
+        operators = extract_operators(expr, catalog=self.catalog)
 
         total_sims = max(1, self.total_simulations)
         cov_bonus = 0.0
@@ -207,7 +225,7 @@ class AdaptiveExplorationPolicy:
         turnover_penalty = max(0.0, turnover - 0.5) * 0.6
         complexity_penalty = complexity * 0.15
 
-        fields = extract_fields(expr)
+        fields = extract_fields(expr, catalog=self.catalog)
         prior_mean = 0.0
         if fields:
             sum_sharpe = sum(
@@ -229,8 +247,8 @@ class AdaptiveExplorationPolicy:
         self, expression: str, metrics: dict[str, Any]
     ) -> DynamicInformationGainTrace:
         """Record simulation result and calculate dynamic Marginal Information Gain."""
-        fields = extract_fields(expression)
-        operators = extract_operators(expression)
+        fields = extract_fields(expression, catalog=self.catalog)
+        operators = extract_operators(expression, catalog=self.catalog)
         sharpe = float(metrics.get("sharpe", 0.0))
         turnover = float(metrics.get("turnover", 1.0))
 

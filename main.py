@@ -104,7 +104,8 @@ def _run(args: argparse.Namespace) -> int:
                         ],
                     },
                     sort_keys=True,
-                )
+                ),
+                flush=True,
             )
         else:
             result = service.run_once(
@@ -118,7 +119,8 @@ def _run(args: argparse.Namespace) -> int:
                         "current_node": result.current_node,
                     },
                     sort_keys=True,
-                )
+                ),
+                flush=True,
             )
     finally:
         service.close()

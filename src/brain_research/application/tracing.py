@@ -38,9 +38,14 @@ def trace_context_for_state(observation: Any) -> dict[str, str] | None:
     context = _observation_trace_context(observation)
     if context is None:
         return None
+    if isinstance(context, dict):
+        return {
+            "trace_id": str(context.get("trace_id", "")),
+            "parent_span_id": str(context.get("parent_span_id", "")),
+        }
     return {
-        "trace_id": context.trace_id,
-        "parent_span_id": context.get("parent_span_id", ""),
+        "trace_id": str(getattr(context, "trace_id", "")),
+        "parent_span_id": str(getattr(context, "parent_span_id", getattr(context, "id", ""))),
     }
 
 

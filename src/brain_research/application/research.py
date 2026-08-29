@@ -57,7 +57,7 @@ class SourceCollector:
         try:
             with httpx.Client(
                 timeout=self.settings.source_timeout_seconds,
-                follow_redirects=False,
+                follow_redirects=True,
                 headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
             ) as client:
                 response = client.get(source.uri)
