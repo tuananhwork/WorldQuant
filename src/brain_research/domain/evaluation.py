@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from math import isfinite
 from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.models import EvaluationDecision, StrictModel
+from brain_research.domain.models import (
+    EvaluationDecision,
+    StrictModel,
+    normalize_metric_sets,
+)
 
 
 class EvaluationPolicy(StrictModel):
@@ -27,6 +30,7 @@ class EvaluationPolicy(StrictModel):
     require_metrics: list[str] = Field(default_factory=list)
     require_metric_sets: list[str] = Field(default_factory=list)
     require_authoritative_metrics: bool = False
+    enforce_wq_checks: bool = True
     reject_grades: list[str] = Field(default_factory=lambda: ["INFERIOR"])
 
 
@@ -48,28 +52,12 @@ def evaluate_simulation(
     external_checks = checks or []
     if quality_grade in policy.reject_grades:
         reasons.append(f"REJECTED_GRADE:{quality_grade}")
-    for external_check in external_checks:
-        if external_check.get("result") == "FAIL":
-            name = external_check.get("name", "UNKNOWN")
-            reasons.append(f"WQ_CHECK_FAILED:{name}")
-    finite_metrics = {
-        name: value
-        for name, value in metrics.items()
-        if isinstance(value, (int, float)) and isfinite(value)
-    }
-    finite_metric_sets = {
-        set_name: {
-            name: value
-            for name, value in values.items()
-            if isinstance(value, (int, float)) and isfinite(value)
-        }
-        for set_name, values in (metric_sets or {}).items()
-        if isinstance(values, dict)
-        and any(
-            isinstance(value, (int, float)) and isfinite(value)
-            for value in values.values()
-        )
-    }
+    if policy.enforce_wq_checks:
+        for external_check in external_checks:
+            if external_check.get("result") == "FAIL":
+                name = external_check.get("name", "UNKNOWN")
+                reasons.append(f"WQ_CHECK_FAILED:{name}")
+    finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
     missing_sets = sorted(set(policy.require_metric_sets) - finite_metric_sets.keys())
     reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())

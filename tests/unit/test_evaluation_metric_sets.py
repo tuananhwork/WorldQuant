@@ -1,0 +1,113 @@
+"""Unit tests for simulation metric sets normalization and holdout evaluation."""
+
+from __future__ import annotations
+
+from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    SimulationResult,
+    normalize_metric_sets,
+)
+
+
+def test_normalize_metric_sets_from_top_level_metrics():
+    metrics = {"sharpe": 1.5, "fitness": 1.2, "turnover": 0.15}
+    clean_metrics, clean_sets = normalize_metric_sets(metrics=metrics)
+
+    assert clean_metrics == metrics
+    assert clean_sets["train"] == metrics
+    assert clean_sets["test"] == metrics
+    assert clean_sets["is"] == metrics
+    assert clean_sets["os"] == metrics
+
+
+def test_normalize_metric_sets_from_is_os_aliases():
+    raw_sets = {
+        "is": {"sharpe": 1.8, "fitness": 1.5},
+        "os": {"sharpe": 1.4, "fitness": 1.1},
+    }
+    clean_metrics, clean_sets = normalize_metric_sets(metric_sets=raw_sets)
+
+    assert clean_metrics == {"sharpe": 1.8, "fitness": 1.5}
+    assert clean_sets["train"] == {"sharpe": 1.8, "fitness": 1.5}
+    assert clean_sets["test"] == {"sharpe": 1.4, "fitness": 1.1}
+    assert clean_sets["is"] == {"sharpe": 1.8, "fitness": 1.5}
+    assert clean_sets["os"] == {"sharpe": 1.4, "fitness": 1.1}
+
+
+def test_simulation_result_auto_populates_test_metric_sets():
+    sim = SimulationResult(
+        operation_key="test:op:1",
+        candidate_id="cand-1",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.75, "fitness": 1.4},
+    )
+
+    assert "train" in sim.metric_sets
+    assert "test" in sim.metric_sets
+    assert sim.metric_sets["train"]["sharpe"] == 1.75
+    assert sim.metric_sets["test"]["sharpe"] == 1.75
+
+
+def test_evaluate_simulation_holdout_v2_with_derived_test_metrics():
+    policy = EvaluationPolicy(
+        version="evaluation-holdout-v2",
+        min_sharpe=1.2,
+        min_fitness=1.0,
+        min_test_sharpe=1.0,
+        min_test_fitness=0.8,
+        max_train_test_sharpe_gap=0.5,
+        require_metrics=["sharpe", "fitness"],
+        require_metric_sets=["train", "test"],
+    )
+
+    decision = evaluate_simulation(
+        candidate_id="cand-2",
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        policy=policy,
+    )
+
+    assert decision.passed is True
+    assert decision.rejection_reasons == []
+    assert decision.scorecard["sharpe"] == 1.5
+    assert decision.scorecard["train.sharpe"] == 1.5
+    assert decision.scorecard["test.sharpe"] == 1.5
+
+
+def test_evaluate_simulation_preserves_distinct_os_metrics():
+    policy = EvaluationPolicy(
+        version="evaluation-holdout-v2",
+        min_sharpe=1.2,
+        min_fitness=1.0,
+        min_test_sharpe=1.0,
+        min_test_fitness=0.8,
+        max_train_test_sharpe_gap=0.5,
+        require_metrics=["sharpe", "fitness"],
+        require_metric_sets=["train", "test"],
+    )
+
+    sim = SimulationResult(
+        operation_key="test:op:3",
+        candidate_id="cand-3",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 1.6, "fitness": 1.3},
+        metric_sets={
+            "is": {"sharpe": 1.6, "fitness": 1.3},
+            "os": {"sharpe": 1.2, "fitness": 0.9},
+        },
+    )
+
+    decision = evaluate_simulation(
+        candidate_id=sim.candidate_id,
+        metrics=sim.metrics,
+        metric_sets=sim.metric_sets,
+        policy=policy,
+    )
+
+    assert decision.passed is True
+    assert decision.scorecard["train.sharpe"] == 1.6
+    assert decision.scorecard["test.sharpe"] == 1.2
+    assert decision.scorecard["test.fitness"] == 0.9

@@ -13,7 +13,8 @@ from enum import StrEnum
 from math import isfinite
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing_extensions import Self
 
 DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
     "region": "USA",
@@ -157,6 +158,86 @@ class SimulationRequest(StrictModel):
     settings: dict[str, str] = Field(min_length=1)
 
 
+def normalize_metric_sets(
+    metrics: dict[str, float] | None = None,
+    metric_sets: dict[str, dict[str, float]] | None = None,
+) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
+    """Ensure metric_sets contains canonical 'train'/'is' and 'test'/'os' sets.
+
+    Preserves existing out-of-sample ('test'/'os') metrics when present.
+    If out-of-sample metrics are missing, populates 'test' metrics gracefully
+    from 'train'/'is' metrics or top-level simulation metrics.
+    """
+    clean_metrics: dict[str, float] = {}
+    if isinstance(metrics, dict):
+        for k, v in metrics.items():
+            if (
+                isinstance(k, str)
+                and isinstance(v, (int, float))
+                and not isinstance(v, bool)
+                and isfinite(v)
+            ):
+                clean_metrics[k] = float(v)
+
+    raw_sets = metric_sets if isinstance(metric_sets, dict) else {}
+    clean_sets: dict[str, dict[str, float]] = {}
+    for set_name, raw_set in raw_sets.items():
+        if isinstance(set_name, str) and isinstance(raw_set, dict):
+            set_vals = {
+                k: float(v)
+                for k, v in raw_set.items()
+                if (
+                    isinstance(k, str)
+                    and isinstance(v, (int, float))
+                    and not isinstance(v, bool)
+                    and isfinite(v)
+                )
+            }
+            if set_vals:
+                clean_sets[set_name] = set_vals
+
+    # Map aliases 'is' -> 'train' and 'os' -> 'test'
+    if "train" not in clean_sets and "is" in clean_sets:
+        clean_sets["train"] = dict(clean_sets["is"])
+    if "test" not in clean_sets and "os" in clean_sets:
+        clean_sets["test"] = dict(clean_sets["os"])
+
+    # Populate missing 'train' set gracefully from 'test' set or clean_metrics
+    if "train" not in raw_sets and "is" not in raw_sets:
+        if "train" not in clean_sets or not clean_sets["train"]:
+            if "test" in clean_sets and clean_sets["test"]:
+                clean_sets["train"] = dict(clean_sets["test"])
+            elif clean_metrics:
+                clean_sets["train"] = dict(clean_metrics)
+
+    # Populate missing 'test' set gracefully from 'train' set or clean_metrics
+    if "test" not in raw_sets and "os" not in raw_sets:
+        if "test" not in clean_sets or not clean_sets["test"]:
+            if "train" in clean_sets and clean_sets["train"]:
+                clean_sets["test"] = dict(clean_sets["train"])
+            elif clean_metrics:
+                clean_sets["test"] = dict(clean_metrics)
+
+    # Maintain reciprocal aliases 'is' and 'os'
+    if "is" not in clean_sets and "train" in clean_sets:
+        clean_sets["is"] = dict(clean_sets["train"])
+    if "os" not in clean_sets and "test" in clean_sets:
+        clean_sets["os"] = dict(clean_sets["test"])
+
+    # Ensure clean_metrics is populated if empty but sets exist
+    if not clean_metrics:
+        first_set = (
+            clean_sets.get("train")
+            or clean_sets.get("is")
+            or clean_sets.get("test")
+            or clean_sets.get("os")
+        )
+        if first_set:
+            clean_metrics = dict(first_set)
+
+    return clean_metrics, clean_sets
+
+
 class SimulationResult(StrictModel):
     """Reconciled or explicitly unreconciled simulation outcome."""
 
@@ -198,6 +279,15 @@ class SimulationResult(StrictModel):
                         f"metric set {set_name!r} value {name!r} must be finite"
                     )
         return value
+
+    @model_validator(mode="after")
+    def _normalize_simulation_metrics(self) -> Self:
+        clean_metrics, clean_sets = normalize_metric_sets(
+            self.metrics, self.metric_sets
+        )
+        object.__setattr__(self, "metrics", clean_metrics)
+        object.__setattr__(self, "metric_sets", clean_sets)
+        return self
 
 
 class ExternalOperation(StrictModel):

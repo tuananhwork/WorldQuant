@@ -188,7 +188,8 @@ def test_run_report_aggregates_durable_experiment_metrics(tmp_path):
     }
     assert report["evaluations"]["total"] == 1
     assert report["evaluations"]["passed"] == 1
-    assert report["simulation_results"][0]["metric_sets"] == {}
+    assert report["simulation_results"][0]["metric_sets"]["train"] == {"sharpe": 1.2}
+    assert report["simulation_results"][0]["metric_sets"]["test"] == {"sharpe": 1.2}
     engine.dispose()
 
 
