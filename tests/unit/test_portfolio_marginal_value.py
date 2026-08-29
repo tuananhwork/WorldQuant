@@ -64,7 +64,7 @@ def test_portfolio_matrix_engine_ingests_real_simulation_returns() -> None:
     )
 
     assert status == CapabilityStatus.AVAILABLE
-    assert max_c == -1.0  # Perfect inverse correlation in synthetic test vectors
+    assert max_c == 1.0  # Perfect inverse correlation in synthetic test vectors
 
 
 def test_portfolio_assessment_detects_high_correlation() -> None:

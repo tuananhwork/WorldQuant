@@ -28,6 +28,11 @@ from brain_research.domain.models import (
     SimulationResult,
     utc_now,
 )
+from brain_research.domain.ledger import (
+    GlobalExperimentLedger,
+    LedgerEntry,
+    LedgerEventType,
+)
 from brain_research.persistence.models import (
     AuditEventRecord,
     Base,
@@ -35,6 +40,7 @@ from brain_research.persistence.models import (
     EvaluationRecord,
     ExperimentRecord,
     IterationRecord,
+    LedgerRecord,
     QuotaCounterRecord,
     ResearchFindingRecord,
     ResearchHypothesisRecord,
@@ -893,6 +899,80 @@ class DomainStateRepository:
                     }
                 )
             return result
+
+    def save_ledger_entry(self, entry: LedgerEntry) -> None:
+        """Persist a single LedgerEntry into experiment_ledger table."""
+        self.save_ledger_entries([entry])
+
+    def save_ledger_entries(self, entries: Iterable[LedgerEntry]) -> None:
+        """Persist multiple LedgerEntry items into experiment_ledger table."""
+        with Session(self.engine) as session, session.begin():
+            for entry in entries:
+                if session.get(LedgerRecord, entry.entry_id) is not None:
+                    continue
+                record = LedgerRecord(
+                    entry_id=entry.entry_id,
+                    run_id=entry.run_id,
+                    event_type=entry.event_type.value,
+                    timestamp=entry.timestamp,
+                    hypothesis_id=entry.hypothesis_id,
+                    parent_hypothesis_id=entry.parent_hypothesis_id,
+                    candidate_id=entry.candidate_id,
+                    parent_candidate_id=entry.parent_candidate_id,
+                    expression=entry.expression,
+                    fingerprint=entry.fingerprint,
+                    factor_family=entry.factor_family,
+                    universe=entry.universe,
+                    region=entry.region,
+                    delay=entry.delay,
+                    status=entry.status,
+                    parameters=entry.parameters,
+                    metrics=entry.metrics,
+                    rejection_reasons=entry.rejection_reasons,
+                    lineage=entry.lineage,
+                    metadata_json=entry.metadata,
+                )
+                session.add(record)
+
+    def load_ledger_entries(self, run_id: str | None = None) -> list[LedgerEntry]:
+        """Load ledger entries, optionally filtered by run_id."""
+        with Session(self.engine) as session:
+            stmt = select(LedgerRecord).order_by(LedgerRecord.timestamp.asc())
+            if run_id:
+                stmt = stmt.where(LedgerRecord.run_id == run_id)
+            records = session.execute(stmt).scalars().all()
+            entries: list[LedgerEntry] = []
+            for r in records:
+                entries.append(
+                    LedgerEntry(
+                        entry_id=r.entry_id,
+                        run_id=r.run_id,
+                        event_type=LedgerEventType(r.event_type),
+                        timestamp=r.timestamp,
+                        hypothesis_id=r.hypothesis_id,
+                        parent_hypothesis_id=r.parent_hypothesis_id,
+                        candidate_id=r.candidate_id,
+                        parent_candidate_id=r.parent_candidate_id,
+                        expression=r.expression,
+                        fingerprint=r.fingerprint,
+                        factor_family=r.factor_family,
+                        universe=r.universe,
+                        region=r.region,
+                        delay=r.delay,
+                        status=r.status,
+                        parameters=r.parameters or {},
+                        metrics=r.metrics or {},
+                        rejection_reasons=r.rejection_reasons or [],
+                        lineage=r.lineage or [],
+                        metadata=r.metadata_json or {},
+                    )
+                )
+            return entries
+
+    def load_global_ledger(self) -> GlobalExperimentLedger:
+        """Load full GlobalExperimentLedger across all runs."""
+        entries = self.load_ledger_entries()
+        return GlobalExperimentLedger(entries=entries)
 
 
 def _hash_payload(payload: dict[str, object]) -> str:

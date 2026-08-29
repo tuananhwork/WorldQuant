@@ -7,26 +7,30 @@ scoring, deterministic budget tracking, factor cartography, and opportunity rank
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
 from pydantic import Field
 
+from brain_research.domain.cartography import (
+    FactorCartography,
+    FactorTheme,
+    compute_effective_independent_count,
+)
 from brain_research.domain.models import StrictModel, utc_now
 
-
-class FactorTheme(StrEnum):
-    """High-level economic quantitative factor categories."""
-
-    PRICE_MOMENTUM_REVERSAL = "PRICE_MOMENTUM_REVERSAL"
-    VOLUME_LIQUIDITY = "VOLUME_LIQUIDITY"
-    FUNDAMENTAL_VALUATION = "FUNDAMENTAL_VALUATION"
-    QUALITY_PROFITABILITY = "QUALITY_PROFITABILITY"
-    ANALYST_SENTIMENT = "ANALYST_SENTIMENT"
-    VOLATILITY_RISK = "VOLATILITY_RISK"
-    MACRO_CROSS_ASSET = "MACRO_CROSS_ASSET"
+__all__ = [
+    "FactorCartography",
+    "FactorTheme",
+    "HypothesisScoreCard",
+    "ResearchAction",
+    "ResearchAllocation",
+    "ResearchBudget",
+    "ResearchOpportunity",
+    "ResourceAllocation",
+    "compute_effective_independent_count",
+]
 
 
 class ResearchAction(StrEnum):
@@ -103,143 +107,30 @@ class ResearchOpportunity(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
-def compute_effective_independent_count(
-    expressions: list[str],
-    returns_map: dict[str, Sequence[float]] | None = None,
-) -> float:
-    """Compute Effective Number of Independent Alphas (N_eff) via PCA Trace Matrix.
+class ResourceAllocation(StrictModel):
+    """Resource allocation decision for research hypotheses and branches."""
 
-    Formula: N_eff = k^2 / sum_{i,j} rho_{i,j}^2
-    - If k Alphas are 100% correlated (rho = 1.0), N_eff = 1.0 (no true satiation).
-    - If k Alphas are orthogonal (rho = 0.0), N_eff = k (full independent coverage).
-    """
-    k = len(expressions)
-    if k == 0:
-        return 0.0
-    if k == 1:
-        return 1.0
-
-    sum_sq_corr = 0.0
-    for i in range(k):
-        for j in range(k):
-            if i == j:
-                rho = 1.0
-            else:
-                e1, e2 = expressions[i], expressions[j]
-                if (
-                    returns_map
-                    and e1 in returns_map
-                    and e2 in returns_map
-                    and len(returns_map[e1]) >= 2
-                    and len(returns_map[e2]) >= 2
-                ):
-                    from brain_research.domain.portfolio import PortfolioMatrixEngine
-
-                    rho = PortfolioMatrixEngine._pearson_correlation(
-                        list(returns_map[e1]), list(returns_map[e2])
-                    )
-                else:
-                    from brain_research.domain.portfolio import ASTDistanceCalculator
-
-                    rho = ASTDistanceCalculator.compute_similarity(e1, e2)
-            sum_sq_corr += rho * rho
-
-    if sum_sq_corr <= 0.0:
-        return float(k)
-    n_eff = (k * k) / sum_sq_corr
-    return round(max(1.0, min(float(k), n_eff)), 4)
-
-
-class FactorCartography(StrictModel):
-    """Cartography tracking research coverage and portfolio representation."""
-
-    theme_experiment_counts: dict[str, int] = Field(default_factory=dict)
-    theme_success_counts: dict[str, int] = Field(default_factory=dict)
-    theme_failure_patterns: dict[str, list[str]] = Field(default_factory=dict)
-    sub_theme_coverage: dict[str, int] = Field(default_factory=dict)
-    archetype_coverage: dict[str, int] = Field(default_factory=dict)
-    theme_portfolio_counts: dict[str, int] = Field(default_factory=dict)
-    theme_promoted_expressions: dict[str, list[str]] = Field(default_factory=dict)
-    explored_field_tokens: list[str] = Field(default_factory=list)
-    anti_patterns: list[str] = Field(default_factory=list)
-    updated_at: datetime = Field(default_factory=utc_now)
-
-    def record_experiment(
-        self,
-        theme: FactorTheme | str,
-        passed: bool,
-        rejection_reasons: list[str] | None = None,
-        fields_used: list[str] | None = None,
-    ) -> None:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
-        if passed:
-            self.theme_success_counts[key] = self.theme_success_counts.get(key, 0) + 1
-        if rejection_reasons:
-            existing = self.theme_failure_patterns.get(key, [])
-            for reason in rejection_reasons:
-                if reason not in existing:
-                    existing.append(reason)
-            self.theme_failure_patterns[key] = existing
-        if fields_used:
-            for f in fields_used:
-                if f not in self.explored_field_tokens:
-                    self.explored_field_tokens.append(f)
-        self.updated_at = utc_now()
-
-    def get_failure_rate(self, theme: FactorTheme | str) -> float:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        total = self.theme_experiment_counts.get(key, 0)
-        if total == 0:
-            return 0.0
-        success = self.theme_success_counts.get(key, 0)
-        return max(0.0, (total - success) / total)
-
-    def get_experiment_count(self, theme: FactorTheme | str) -> int:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        return self.theme_experiment_counts.get(key, 0)
-
-    def record_promoted_alpha(
-        self, theme: FactorTheme | str, expression: str | None = None
-    ) -> None:
-        """Record an alpha successfully promoted into the portfolio."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        self.theme_portfolio_counts[key] = self.theme_portfolio_counts.get(key, 0) + 1
-        if expression:
-            exprs = self.theme_promoted_expressions.get(key, [])
-            if expression not in exprs:
-                exprs.append(expression)
-            self.theme_promoted_expressions[key] = exprs
-        self.updated_at = utc_now()
-
-    def get_portfolio_count(self, theme: FactorTheme | str) -> int:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        return self.theme_portfolio_counts.get(key, 0)
-
-    def get_effective_portfolio_count(
-        self,
-        theme: FactorTheme | str,
-        returns_map: dict[str, Sequence[float]] | None = None,
-    ) -> float:
-        """Return Effective Independent Alphas count N_eff for a theme."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        exprs = self.theme_promoted_expressions.get(key, [])
-        if not exprs:
-            return float(self.theme_portfolio_counts.get(key, 0))
-        return compute_effective_independent_count(exprs, returns_map=returns_map)
+    allocation_id: str = Field(default_factory=_default_allocation_id)
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    recommended_action: ResearchAction
+    experiment_budget_allocated: int = Field(default=1, ge=0, le=100)
+    priority: int = Field(default=1, ge=1, le=10)
+    rationale: str = ""
+    target_expression: str | None = None
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class ResearchAllocation(StrictModel):
     """Decision output from Research Manager specifying WHERE to spend budget."""
 
     allocation_id: str = Field(default_factory=_default_allocation_id)
-    action: ResearchAction
+    action: ResearchAction = Field(default=ResearchAction.CONTINUE)
     selected_hypothesis_id: str | None = None
     selected_branch_id: str | None = None
     selected_opportunity_id: str | None = None
     selected_theme: str | None = None
     candidate_id: str | None = None
-    objective: str = Field(min_length=1, max_length=8_192)
+    objective: str = Field(default="Research objective", min_length=1, max_length=8_192)
     rationale: str = ""
     priority: int = Field(default=1, ge=1, le=10)
     expected_value: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -253,7 +144,7 @@ class HypothesisScoreCard(StrictModel):
     """Quantitative scoring card for evaluating competing research hypotheses."""
 
     hypothesis_id: str
-    statement: str
+    statement: str = ""
     experiments_count: int = 0
     passed_count: int = 0
     best_sharpe: float = 0.0

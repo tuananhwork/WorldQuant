@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -257,4 +258,46 @@ class ExperimentRecord(Base):
     analysis: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
+    )
+
+
+class LedgerRecord(Base):
+    __tablename__ = "experiment_ledger"
+
+    entry_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    hypothesis_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    parent_hypothesis_id: Mapped[str | None] = mapped_column(String(128))
+    candidate_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    parent_candidate_id: Mapped[str | None] = mapped_column(String(128))
+    expression: Mapped[str | None] = mapped_column(Text)
+    fingerprint: Mapped[str | None] = mapped_column(String(128), index=True)
+    factor_family: Mapped[str | None] = mapped_column(String(64), index=True)
+    universe: Mapped[str] = mapped_column(String(32), default="TOP3000")
+    region: Mapped[str] = mapped_column(String(32), default="USA")
+    delay: Mapped[str] = mapped_column(String(8), default="1")
+    status: Mapped[str] = mapped_column(String(64), default="RECORDED")
+    parameters: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    metrics: Mapped[dict[str, float]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    rejection_reasons: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    lineage: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+
+    __table_args__ = (
+        Index("idx_ledger_run_event", "run_id", "event_type"),
+        Index("idx_ledger_cand_event", "candidate_id", "event_type"),
     )

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import ResearchOpportunity
@@ -218,6 +219,7 @@ class ExperimentPlanner:
         findings: list[ResearchFinding] | None = None,
         decision: ExperimentDecision = ExperimentDecision.CONTINUE_HYPOTHESIS,
         base_expression: str | None = None,
+        cartography: Any | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
         hyp_exps = [
@@ -305,6 +307,53 @@ class ExperimentPlanner:
         if decision == ExperimentDecision.PORTFOLIO_TEST:
             return self._plan_portfolio_test(
                 plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+            )
+
+        # Portfolio redundancy & factor theme saturation feedback loop
+        is_saturated = False
+        if cartography is not None and target_expr:
+            theme_name = (
+                cartography.infer_theme(target_expr)
+                if hasattr(cartography, "infer_theme")
+                else None
+            )
+            if theme_name and hasattr(cartography, "is_theme_saturated"):
+                is_saturated = cartography.is_theme_saturated(theme_name)
+
+        if (
+            "PORTFOLIO_CORRELATION_TOO_HIGH" in failure_str
+            or "FACTOR_THEME_SATURATED" in failure_str
+            or is_saturated
+        ):
+            base_exp = target_expr or "rank(close)"
+            if "group_neutralize" not in base_exp:
+                prop_expr = f"group_neutralize({base_exp}, subindustry)"
+            else:
+                prop_expr = f"multiply({base_exp}, rank(volume))"
+            val = self.compiler.validate(prop_expr)
+            prop_expr = val.normalized_expression if val.valid else prop_expr
+            return ExperimentPlan(
+                plan_id=plan_id,
+                hypothesis_id=hypothesis.hypothesis_id,
+                objective=(
+                    "Apply portfolio feedback: transform alpha to eliminate redundancy "
+                    "and create a diversifying formulation"
+                ),
+                experiment_type=ExperimentType.NEUTRALIZATION,
+                proposed_expression=prop_expr,
+                parameters={
+                    "portfolio_feedback_applied": True,
+                    "source": "portfolio_cartography",
+                },
+                rationale=(
+                    "Prior experiment indicated high correlation redundancy "
+                    "or factor saturation. "
+                    "Refactoring for orthogonal alpha discovery."
+                ),
+                expected_information_gain=0.85,
+                expected_cost=1.0,
+                priority=1,
+                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
             )
 
         # 3. Targeted adjustments for specific failure modes

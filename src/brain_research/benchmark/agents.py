@@ -1,0 +1,404 @@
+"""Search agent strategies operating under equal experiment budget B."""
+
+from __future__ import annotations
+
+import random
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.application.manager import ResearchOpportunityEngine
+from brain_research.application.planner import (
+    ExperimentPlanner,
+    ResearchPlanner,
+)
+from brain_research.application.portfolio import PortfolioIntelligence
+from brain_research.application.robustness import RobustnessService
+from brain_research.benchmark.adapter import (
+    BenchmarkBrowserAdapter,
+    BudgetExhaustedError,
+)
+from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.models import (
+    CandidateExperiment,
+    EvaluationDecision,
+    ResearchFinding,
+    ResearchHypothesis,
+    SimulationRequest,
+)
+
+
+@dataclass
+class AgentExecutionResult:
+    """Standardized output from a benchmark strategy run."""
+
+    strategy_name: str
+    budget: int
+    simulations_conducted: int
+    simulated_candidates: list[dict[str, Any]]
+    accepted_discoveries: list[dict[str, Any]]
+    abandoned_hypotheses: list[ResearchHypothesis]
+    memory: ResearchMemory
+    history: list[dict[str, Any]]
+    extra_metrics: dict[str, Any] = field(default_factory=dict)
+
+
+class BaseSearchAgent:
+    """Base class for search agent strategies."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog or default_catalog()
+        self.compiler = ExpressionCompiler(self.catalog)
+
+    def run(
+        self,
+        landscape: SyntheticAlphaLandscape,
+        budget: int = 30,
+        memory: ResearchMemory | None = None,
+    ) -> AgentExecutionResult:
+        raise NotImplementedError
+
+
+class RandomSearchAgent(BaseSearchAgent):
+    """Random search baseline sampling expressions uniformly."""
+
+    def run(
+        self,
+        landscape: SyntheticAlphaLandscape,
+        budget: int = 30,
+        memory: ResearchMemory | None = None,
+    ) -> AgentExecutionResult:
+        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+        active_memory = memory or ResearchMemory()
+        rng = random.Random(landscape.seed + 101)
+
+        simulated: list[dict[str, Any]] = []
+        accepted: list[dict[str, Any]] = []
+
+        fields = [
+            f.name
+            for f in self.catalog.fields
+            if f.category in {"price", "fundamental"}
+        ]
+        lookbacks = [3, 5, 10, 15, 20, 30, 60]
+        ops = ["ts_rank", "rank", "ts_decay_linear", "stddev"]
+
+        while adapter.simulation_count < budget:
+            field_name = rng.choice(fields)
+            lookback = rng.choice(lookbacks)
+            op = rng.choice(ops)
+
+            if op == "rank":
+                expr = f"rank({field_name})"
+            elif op == "stddev":
+                expr = f"stddev({field_name}, {lookback})"
+            else:
+                expr = f"{op}({field_name}, {lookback})"
+
+            cand_id = f"cand-rand-{uuid.uuid4().hex[:6]}"
+            req = SimulationRequest(
+                operation_key=f"op-{cand_id}",
+                candidate_id=cand_id,
+                expression=expr,
+            )
+
+            try:
+                sim_res = adapter.simulate(req)
+                sim_record = adapter.simulation_history[-1]
+                simulated.append(sim_record)
+
+                sim_s = (sim_res.metrics or {}).get("sharpe", 0.0)
+                sim_t = (sim_res.metrics or {}).get("turnover", 1.0)
+                if sim_s >= 1.25 and sim_t <= 0.70:
+                    accepted.append(sim_record)
+            except BudgetExhaustedError:
+                break
+
+        return AgentExecutionResult(
+            strategy_name="Random Search Baseline",
+            budget=budget,
+            simulations_conducted=adapter.simulation_count,
+            simulated_candidates=simulated,
+            accepted_discoveries=accepted,
+            abandoned_hypotheses=[],
+            memory=active_memory,
+            history=adapter.simulation_history,
+        )
+
+
+class SimpleHeuristicAgent(BaseSearchAgent):
+    """Simple Heuristic search baseline mutating promising candidates."""
+
+    def run(
+        self,
+        landscape: SyntheticAlphaLandscape,
+        budget: int = 30,
+        memory: ResearchMemory | None = None,
+    ) -> AgentExecutionResult:
+        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+        active_memory = memory or ResearchMemory()
+
+        simulated: list[dict[str, Any]] = []
+        accepted: list[dict[str, Any]] = []
+
+        fields = ["close", "open", "volume", "returns"]
+        lookbacks = [5, 10, 20, 30]
+
+        promising_seeds: list[tuple[str, int, str]] = []
+
+        while adapter.simulation_count < budget:
+            if not promising_seeds or random.random() < 0.35:
+                f_name = random.choice(fields)
+                lb = random.choice(lookbacks)
+                expr = f"ts_rank({f_name}, {lb})"
+            else:
+                f_name, lb, _ = random.choice(promising_seeds)
+                new_lb = max(2, lb + random.choice([-3, -2, 2, 3]))
+                expr = f"ts_decay_linear(ts_rank({f_name}, {new_lb}), 5)"
+
+            cand_id = f"cand-heur-{uuid.uuid4().hex[:6]}"
+            req = SimulationRequest(
+                operation_key=f"op-{cand_id}",
+                candidate_id=cand_id,
+                expression=expr,
+            )
+
+            try:
+                sim_res = adapter.simulate(req)
+                sim_record = adapter.simulation_history[-1]
+                simulated.append(sim_record)
+
+                sim_s = (sim_res.metrics or {}).get("sharpe", 0.0)
+                sim_t = (sim_res.metrics or {}).get("turnover", 1.0)
+                if sim_s >= 1.25 and sim_t <= 0.70:
+                    accepted.append(sim_record)
+                    promising_seeds.append((f_name, lb, expr))
+            except BudgetExhaustedError:
+                break
+
+        return AgentExecutionResult(
+            strategy_name="Simple Heuristic Search",
+            budget=budget,
+            simulations_conducted=adapter.simulation_count,
+            simulated_candidates=simulated,
+            accepted_discoveries=accepted,
+            abandoned_hypotheses=[],
+            memory=active_memory,
+            history=adapter.simulation_history,
+        )
+
+
+class AutonomousResearchAgent(BaseSearchAgent):
+    """Closed-loop autonomous research agent using planner and memory."""
+
+    def run(
+        self,
+        landscape: SyntheticAlphaLandscape,
+        budget: int = 30,
+        memory: ResearchMemory | None = None,
+    ) -> AgentExecutionResult:
+        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+
+        active_memory = memory or ResearchMemory()
+        planner = ResearchPlanner(active_memory)
+        exp_planner = ExperimentPlanner(self.catalog, active_memory)
+
+        robustness_svc = RobustnessService(self.catalog)
+        portfolio_svc = PortfolioIntelligence()
+        from brain_research.domain.evaluation import EvaluationPolicy
+
+        evaluator = EvaluationAgent(policy=EvaluationPolicy(version="benchmark-policy"))
+        opportunity_engine = ResearchOpportunityEngine()
+
+        goal = planner.initialize_goal(
+            topic="market-neutral price and fundamental signals",
+            max_hypotheses=5,
+            max_experiments_per_hypothesis=4,
+        )
+
+        opportunities = opportunity_engine.discover_and_rank(
+            cartography=active_memory.cartography, memory=active_memory
+        )
+        hypotheses: list[ResearchHypothesis] = []
+        for opp in opportunities[:4]:
+            hyp = planner.formulate_hypothesis_from_opportunity(
+                goal=goal, opportunity=opp
+            )
+            hypotheses.append(hyp)
+
+        if not hypotheses:
+            hypotheses.append(
+                planner.formulate_hypothesis(
+                    goal=goal,
+                    statement="Short-term price reversal with decay smoothing",
+                )
+            )
+
+        simulated: list[dict[str, Any]] = []
+        accepted: list[dict[str, Any]] = []
+        families_explored: set[str] = set()
+
+        existing_portfolio_exprs: list[str] = []
+
+        try:
+            for hyp in hypotheses:
+                if adapter.simulation_count >= budget:
+                    break
+
+                hyp_exps: list[CandidateExperiment] = []
+                hyp_consecutive_failures = 0
+
+                for exp_idx in range(4):
+                    if adapter.simulation_count >= budget:
+                        break
+
+                    if hyp_consecutive_failures >= 2 and len(hyp_exps) >= 2:
+                        planner.abandon_hypothesis(
+                            hypothesis=hyp,
+                            reason=("Consecutive fragile/parameter cliff failures"),
+                            findings=list(active_memory.findings.values()),
+                        )
+                        break
+
+                    plan = exp_planner.plan_next_experiment(
+                        hypothesis=hyp,
+                        prior_experiments=hyp_exps,
+                        cartography=active_memory.cartography,
+                    )
+
+                    expr = plan.proposed_expression
+                    cand = self.compiler.compile(
+                        candidate_id=f"auto-cand-{uuid.uuid4().hex[:6]}",
+                        expression=expr,
+                    )
+
+                    val = self.compiler.validate(expr)
+                    if val.normalized_expression in active_memory.rejected_patterns:
+                        hyp_consecutive_failures += 1
+                        continue
+
+                    req = SimulationRequest(
+                        operation_key=f"auto-{cand.candidate_id}",
+                        candidate_id=cand.candidate_id,
+                        expression=cand.expression,
+                    )
+
+                    sim_res = adapter.simulate(req)
+                    sim_record = adapter.simulation_history[-1]
+                    simulated.append(sim_record)
+
+                    eval_res = sim_record["evaluation"]
+                    if eval_res.matched_family_id:
+                        families_explored.add(eval_res.matched_family_id)
+
+                    eval_dec = evaluator.evaluate(cand, sim_res)
+
+                    exp = CandidateExperiment(
+                        experiment_id=f"exp-{cand.candidate_id}",
+                        hypothesis_id=hyp.hypothesis_id,
+                        candidate=cand,
+                        simulation=sim_res,
+                        evaluation=eval_dec,
+                    )
+                    hyp_exps.append(exp)
+
+                    if eval_dec.passed:
+                        rob_vars = robustness_svc.generate_parameter_perturbations(cand)
+                        var_cands = rob_vars[:2]
+                        all_sharpes = [(sim_res.metrics or {}).get("sharpe", 0.0)]
+                        suite_exps = [exp]
+
+                        for var_idx, var_cand in enumerate(var_cands):
+                            if adapter.simulation_count >= budget:
+                                break
+                            var_req = SimulationRequest(
+                                operation_key=(
+                                    f"auto-rob-{req.candidate_id}-{var_idx}"
+                                ),
+                                candidate_id=var_cand.candidate_id,
+                                expression=var_cand.expression,
+                                settings={
+                                    "is_robustness": "true",
+                                    "perturbation": "0.8" if var_idx == 0 else "1.2",
+                                },
+                            )
+                            var_sim = adapter.simulate(var_req)
+                            all_sharpes.append(
+                                (var_sim.metrics or {}).get("sharpe", 0.0)
+                            )
+                            suite_exps.append(
+                                CandidateExperiment(
+                                    experiment_id=f"exp-rob-{var_idx}",
+                                    candidate=var_cand,
+                                    simulation=var_sim,
+                                    evaluation=EvaluationDecision(
+                                        candidate_id=var_cand.candidate_id,
+                                        passed=True,
+                                        policy_version="benchmark-policy",
+                                    ),
+                                )
+                            )
+
+                        rob_report = robustness_svc.evaluate_robustness(
+                            candidate_id=cand.candidate_id,
+                            base_expression=cand.expression,
+                            experiments=suite_exps,
+                        )
+
+                        if rob_report.status == "ROBUST":
+                            port_assess = portfolio_svc.assess_portfolio_candidate(
+                                candidate_expr=cand.expression,
+                                candidate_sharpe=(sim_res.metrics or {}).get(
+                                    "sharpe", 0.0
+                                ),
+                                existing_expressions=(existing_portfolio_exprs),
+                            )
+                            if port_assess.is_portfolio_ready:
+                                accepted.append(sim_record)
+                                existing_portfolio_exprs.append(cand.expression)
+                                active_memory.add_finding(
+                                    ResearchFinding(
+                                        finding_id=(f"find-robust-{cand.candidate_id}"),
+                                        hypothesis_id=hyp.hypothesis_id,
+                                        conclusion=(
+                                            f"ROBUST_ALPHA: {cand.candidate_id}"
+                                        ),
+                                    )
+                                )
+                        else:
+                            hyp_consecutive_failures += 1
+                            active_memory.rejected_patterns.append(
+                                f"FRAGILE_SIGNAL: {val.normalized_expression}"
+                            )
+                            active_memory.add_finding(
+                                ResearchFinding(
+                                    finding_id=(f"find-fragile-{cand.candidate_id}"),
+                                    hypothesis_id=hyp.hypothesis_id,
+                                    conclusion=f"FRAGILE: {cand.candidate_id}",
+                                )
+                            )
+                    else:
+                        hyp_consecutive_failures += 1
+        except BudgetExhaustedError:
+            pass
+
+        return AgentExecutionResult(
+            strategy_name="Autonomous Research Agent",
+            budget=budget,
+            simulations_conducted=adapter.simulation_count,
+            simulated_candidates=simulated,
+            accepted_discoveries=accepted,
+            abandoned_hypotheses=planner.abandoned_hypotheses,
+            memory=active_memory,
+            history=adapter.simulation_history,
+            extra_metrics={
+                "families_explored_count": len(families_explored),
+            },
+        )

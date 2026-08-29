@@ -17,9 +17,19 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler, default_catalog
+from brain_research.domain.ledger import (
+    GlobalExperimentLedger,
+    GlobalLedgerReport,
+    LedgerEntry,
+    LedgerEventType,
+    TrialAccountingPolicy,
+    TrialAccountingResult,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
+    CandidateExperiment,
+    EvaluationDecision,
     Experiment,
     StrictModel,
     utc_now,
@@ -87,6 +97,102 @@ class DeflatedSharpeCalculator:
         return max(0.0, emax)
 
     @classmethod
+    def compute_dsr_with_ledger(
+        cls,
+        observed_sharpe: float,
+        *,
+        ledger: GlobalExperimentLedger | Sequence[LedgerEntry] | None = None,
+        policy: TrialAccountingPolicy | None = None,
+        n_trials: int | None = None,
+        all_trial_sharpes: Sequence[float] | None = None,
+        candidate_id: str | None = None,
+        scope_run_id: str | None = None,
+    ) -> GlobalLedgerReport:
+        """Compute DSR consuming Global Experiment Ledger search evidence."""
+        active_policy = policy or TrialAccountingPolicy()
+        ledger_obj: GlobalExperimentLedger
+        if isinstance(ledger, GlobalExperimentLedger):
+            ledger_obj = ledger
+        elif isinstance(ledger, Sequence):
+            ledger_obj = GlobalExperimentLedger(entries=list(ledger))
+        else:
+            ledger_obj = GlobalExperimentLedger()
+
+        if ledger_obj.entries:
+            trial_acct = ledger_obj.compute_trial_accounting(
+                active_policy, scope_run_id=scope_run_id
+            )
+            hist_sharpes = (
+                list(all_trial_sharpes)
+                if all_trial_sharpes
+                else ledger_obj.extract_historical_sharpes()
+            )
+            diagnostics = ledger_obj.compute_diagnostics(scope_run_id=scope_run_id)
+        else:
+            hist_sharpes = list(all_trial_sharpes) if all_trial_sharpes else []
+            n_eff = n_trials if n_trials is not None else max(1, len(hist_sharpes))
+            trial_acct = TrialAccountingResult(
+                raw_attempts=n_eff,
+                unique_candidates=n_eff,
+                simulation_trials=len(hist_sharpes),
+                effective_trials=n_eff,
+                trial_method=active_policy.method,
+                assumptions=[
+                    "Fallback trial accounting without global ledger entries.",
+                    f"Used n_trials={n_eff}.",
+                ],
+            )
+            diagnostics = ledger_obj.compute_diagnostics()
+
+        eff_trials = trial_acct.effective_trials
+
+        if hist_sharpes and len(hist_sharpes) > 1:
+            variance = statistics.variance(hist_sharpes)
+            mean_s = statistics.mean(hist_sharpes)
+        else:
+            variance = 0.25
+            mean_s = observed_sharpe
+
+        exp_max_s = cls.expected_max_sharpe(eff_trials, variance)
+
+        denom_term = (
+            1.0
+            - active_policy.skewness * observed_sharpe
+            + ((active_policy.kurtosis - 1.0) / 4.0) * (observed_sharpe**2)
+        )
+        denom_term = max(0.01, denom_term)
+        se_sharpe = math.sqrt(
+            denom_term / max(10, active_policy.sample_length - 1)
+        )
+
+        if se_sharpe <= 0:
+            dsr = 0.5
+        else:
+            test_stat = (observed_sharpe - exp_max_s) / se_sharpe
+            dsr = 0.5 * (1.0 + math.erf(test_stat / math.sqrt(2.0)))
+
+        dsr_val = round(max(0.0, min(1.0, dsr)), 4)
+
+        limitations = [
+            "LLM adaptive search actively selects towards high-Sharpe candidate regions (non-IID).",
+            "Classical Extreme Value Theory (Bailey & López de Prado) assumes zero-mean IID Gaussian/non-Gaussian returns.",
+            "Effective trial count N_eff compensates for intra-family factor correlation and search exploitation bias.",
+        ]
+
+        return GlobalLedgerReport(
+            candidate_id=candidate_id,
+            observed_metric=observed_sharpe,
+            trial_accounting=trial_acct,
+            deflated_sharpe_ratio=dsr_val,
+            expected_max_sharpe=round(exp_max_s, 4),
+            historical_sharpe_count=len(hist_sharpes),
+            historical_sharpe_mean=round(mean_s, 4),
+            historical_sharpe_variance=round(variance, 4),
+            diagnostics=diagnostics,
+            statistical_limitations=limitations,
+        )
+
+    @classmethod
     def compute_dsr(
         cls,
         observed_sharpe: float,
@@ -98,31 +204,17 @@ class DeflatedSharpeCalculator:
         kurtosis: float = 3.0,
     ) -> float:
         """Compute Deflated Sharpe Ratio (prob that observed Sharpe > luck)."""
-        if n_trials <= 1:
-            return 0.99
-
-        if all_trial_sharpes and len(all_trial_sharpes) > 1:
-            variance = statistics.variance(all_trial_sharpes)
-        else:
-            variance = 0.25
-
-        exp_max_s = cls.expected_max_sharpe(n_trials, variance)
-
-        # Standard error of the annualized Sharpe ratio accounting for non-normality
-        denom_term = (
-            1.0
-            - skewness * observed_sharpe
-            + ((kurtosis - 1.0) / 4.0) * (observed_sharpe**2)
+        report = cls.compute_dsr_with_ledger(
+            observed_sharpe=observed_sharpe,
+            n_trials=n_trials,
+            all_trial_sharpes=all_trial_sharpes,
+            policy=TrialAccountingPolicy(
+                sample_length=sample_length,
+                skewness=skewness,
+                kurtosis=kurtosis,
+            ),
         )
-        denom_term = max(0.01, denom_term)
-        se_sharpe = math.sqrt(denom_term / max(10, sample_length - 1))
-
-        if se_sharpe <= 0:
-            return 0.5
-
-        test_stat = (observed_sharpe - exp_max_s) / se_sharpe
-        dsr = 0.5 * (1.0 + math.erf(test_stat / math.sqrt(2.0)))
-        return round(max(0.0, min(1.0, dsr)), 4)
+        return report.deflated_sharpe_ratio
 
 
 class RobustnessSpec(StrictModel):
@@ -167,6 +259,10 @@ class RobustnessReport(StrictModel):
     evidences: list[RobustnessEvidence] = Field(default_factory=list)
     details: dict[str, Any] = Field(default_factory=dict)
     summary: str = ""
+    global_ledger_report: GlobalLedgerReport | None = None
+    effective_trials: int = Field(default=1, ge=1)
+    total_raw_attempts: int = Field(default=0, ge=0)
+    unique_candidates: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -184,11 +280,14 @@ class RobustnessAnalyzer:
         candidate_id: str,
         base_expression: str,
         test_type: RobustnessTestType,
-        experiments: list[Experiment],
+        experiments: list[CandidateExperiment] | list[Experiment] | Any,
         total_trials: int = 1,
         all_trial_sharpes: list[float] | None = None,
         min_configurations: int = 2,
         min_pass_rate: float = 0.75,
+        ledger: GlobalExperimentLedger | Sequence[LedgerEntry] | None = None,
+        trial_policy: TrialAccountingPolicy | None = None,
+        scope_run_id: str | None = None,
     ) -> RobustnessReport:
         if not experiments:
             return RobustnessReport(
@@ -208,33 +307,36 @@ class RobustnessAnalyzer:
         passed_count = 0
 
         for exp in experiments:
-            metrics = exp.metrics
-            passed = exp.evaluation.passed if exp.evaluation else False
+            metrics = exp.metrics if hasattr(exp, "metrics") else {}
+            passed = exp.evaluation.passed if (hasattr(exp, "evaluation") and exp.evaluation) else False
             if passed:
                 passed_count += 1
-            for r in exp.rejection_reasons:
+            rej_reasons = list(exp.rejection_reasons) if hasattr(exp, "rejection_reasons") else []
+            for r in rej_reasons:
                 if r not in all_failures:
                     all_failures.append(r)
 
             s = metrics.get("sharpe")
-            if s is not None:
-                sharpe_values.append(s)
+            if s is not None and isinstance(s, (int, float)):
+                sharpe_values.append(float(s))
             t = metrics.get("turnover")
-            if t is not None:
-                turnover_values.append(t)
+            if t is not None and isinstance(t, (int, float)):
+                turnover_values.append(float(t))
 
-            cfg_name = exp.experiment_config.get(
+            cfg_dict = getattr(exp, "experiment_config", {}) or {}
+            cfg_name = cfg_dict.get(
                 "configuration_name", f"variant-{len(evidences) + 1}"
             )
+            expr_str = exp.candidate.expression if hasattr(exp, "candidate") else getattr(exp, "expression", base_expression)
             evidences.append(
                 RobustnessEvidence(
                     configuration_name=str(cfg_name),
-                    parameter_key=str(exp.experiment_config.get("parameter_key", "")),
-                    parameter_value=exp.experiment_config.get("parameter_value"),
-                    expression=exp.expression,
+                    parameter_key=str(cfg_dict.get("parameter_key", "")),
+                    parameter_value=cfg_dict.get("parameter_value"),
+                    expression=expr_str,
                     metrics=dict(metrics),
                     passed=passed,
-                    rejection_reasons=list(exp.rejection_reasons),
+                    rejection_reasons=rej_reasons,
                 )
             )
 
@@ -262,13 +364,48 @@ class RobustnessAnalyzer:
                 statistics.mean(turnover_values), 3
             )
 
-        # Deflated Sharpe Ratio calculation
+        # Deflated Sharpe Ratio calculation with Global Experiment Ledger integration
+        ledger_obj: GlobalExperimentLedger
+        if isinstance(ledger, GlobalExperimentLedger):
+            ledger_obj = ledger
+        elif isinstance(ledger, Sequence):
+            ledger_obj = GlobalExperimentLedger(entries=list(ledger))
+        else:
+            ledger_obj = GlobalExperimentLedger()
+            for exp in experiments:
+                m = exp.metrics if hasattr(exp, "metrics") else {}
+                s = m.get("sharpe")
+                ledger_obj.record_event(
+                    LedgerEntry(
+                        entry_id=f"entry-{getattr(exp, 'experiment_id', id(exp))}",
+                        run_id=scope_run_id or "local-run",
+                        event_type=LedgerEventType.SIMULATION_COMPLETED
+                        if s is not None
+                        else LedgerEventType.SIMULATION_FAILED,
+                        candidate_id=exp.candidate.candidate_id if hasattr(exp, "candidate") else candidate_id,
+                        expression=getattr(exp, "expression", base_expression),
+                        metrics=dict(m),
+                        rejection_reasons=list(getattr(exp, "rejection_reasons", [])),
+                        status="PASSED"
+                        if (hasattr(exp, "evaluation") and exp.evaluation and exp.evaluation.passed)
+                        else "FAILED",
+                    )
+                )
+
         base_sharpe = sharpe_values[0] if sharpe_values else 1.25
-        dsr = DeflatedSharpeCalculator.compute_dsr(
+        global_report = DeflatedSharpeCalculator.compute_dsr_with_ledger(
             observed_sharpe=base_sharpe,
+            ledger=ledger_obj,
+            policy=trial_policy or TrialAccountingPolicy(),
             n_trials=max(total_trials, len(experiments)),
-            all_trial_sharpes=all_trial_sharpes,
+            all_trial_sharpes=all_trial_sharpes or sharpe_values,
+            candidate_id=candidate_id,
+            scope_run_id=scope_run_id,
         )
+        dsr = global_report.deflated_sharpe_ratio
+        eff_trials = global_report.trial_accounting.effective_trials
+        raw_attempts = global_report.trial_accounting.raw_attempts
+        unique_cands = global_report.trial_accounting.unique_candidates
 
         if dsr < 0.80 and "SELECTION_BIAS_HIGH_DSR_FAIL" not in all_failures:
             all_failures.append("SELECTION_BIAS_HIGH_DSR_FAIL")
@@ -290,7 +427,7 @@ class RobustnessAnalyzer:
             std_s = metric_stability.get("sharpe_std_dev", 0.0)
             summary = (
                 f"Alpha validated as ROBUST across {total_tested} configs with "
-                f"{pass_rate * 100:.1f}% pass rate. Mean Sharpe={mean_s:.2f} "
+                f"{pass_rate * 100:.1f}% pass rate (N_eff={eff_trials}). Mean Sharpe={mean_s:.2f} "
                 f"(std={std_s:.2f}), DSR={dsr:.2f}."
             )
         else:
@@ -319,12 +456,17 @@ class RobustnessAnalyzer:
             failure_patterns=all_failures,
             confidence=confidence,
             evidences=evidences,
+            global_ledger_report=global_report,
+            effective_trials=eff_trials,
+            total_raw_attempts=raw_attempts,
+            unique_candidates=unique_cands,
             details={
                 "metric_stability": metric_stability,
                 "pass_rate": pass_rate,
                 "tested_configurations": total_tested,
                 "deflated_sharpe_ratio": dsr,
                 "parameter_cliff_detected": cliff_detected,
+                "effective_trials": eff_trials,
             },
             summary=summary,
         )

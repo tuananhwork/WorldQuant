@@ -30,6 +30,7 @@ def test_data_model_creates_expected_tables_and_constraints():
         "research_hypotheses",
         "research_findings",
         "experiments",
+        "experiment_ledger",
     }
 
     unique_constraints = inspect(engine).get_unique_constraints("candidates")

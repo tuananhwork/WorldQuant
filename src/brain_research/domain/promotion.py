@@ -19,7 +19,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
-from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.portfolio import CapabilityStatus, PortfolioAssessment
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 
 
@@ -31,6 +31,7 @@ class PromotionStage(StrEnum):
     PROMISING = "PROMISING"
     ROBUST = "ROBUST"
     PORTFOLIO_CANDIDATE = "PORTFOLIO_CANDIDATE"
+    CONDITIONAL_PORTFOLIO_CANDIDATE = "CONDITIONAL_PORTFOLIO_CANDIDATE"
     PROMOTED = "PROMOTED"
     SUBMITTED = "SUBMITTED"
     REJECTED = "REJECTED"
@@ -63,6 +64,7 @@ class AlphaPromotionPolicy(StrictModel):
     max_portfolio_correlation: float = 0.50
     min_structural_novelty: float = 0.50
     min_marginal_sharpe_gain: float = 0.0
+    allow_diversifying_promotion: bool = True
 
     def evaluate_promotion(
         self,
@@ -162,7 +164,7 @@ class AlphaPromotionPolicy(StrictModel):
             passed_gates.append("ROBUSTNESS_PASSED")
             current_stage = PromotionStage.ROBUST
 
-        # 3. Gate: PORTFOLIO_CANDIDATE (Structural Novelty)
+        # 3. Gate: PORTFOLIO_CANDIDATE (Structural Novelty & Diversification)
         if self.require_portfolio_novelty:
             if portfolio is None:
                 reasons.append("MISSING_PORTFOLIO_ASSESSMENT")
@@ -172,12 +174,18 @@ class AlphaPromotionPolicy(StrictModel):
                     or portfolio.structural_novelty_score < self.min_structural_novelty
                 ):
                     reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
+                
+                max_corr_val = (
+                    portfolio.max_absolute_correlation
+                    if portfolio.max_absolute_correlation is not None
+                    else portfolio.max_correlation
+                )
                 if (
-                    portfolio.max_correlation is not None
-                    and portfolio.max_correlation > self.max_portfolio_correlation
+                    max_corr_val is not None
+                    and max_corr_val > self.max_portfolio_correlation
                 ):
                     reasons.append(
-                        f"PORTFOLIO_CORRELATION_EXCEEDS_MAX:{portfolio.max_correlation:.2f}>{self.max_portfolio_correlation:.2f}"
+                        f"PORTFOLIO_CORRELATION_EXCEEDS_MAX:{max_corr_val:.2f}>{self.max_portfolio_correlation:.2f}"
                     )
                 if portfolio.marginal_sharpe_gain < self.min_marginal_sharpe_gain:
                     reasons.append(
@@ -201,29 +209,30 @@ class AlphaPromotionPolicy(StrictModel):
                     summary=f"Held at Robust stage: {'; '.join(reasons)}",
                 )
             passed_gates.append("PORTFOLIO_NOVELTY_PASSED")
-            current_stage = PromotionStage.PORTFOLIO_CANDIDATE
+            if (
+                portfolio
+                and portfolio.correlation_status == CapabilityStatus.LOCAL_APPROXIMATION
+            ):
+                current_stage = PromotionStage.CONDITIONAL_PORTFOLIO_CANDIDATE
+            else:
+                current_stage = PromotionStage.PORTFOLIO_CANDIDATE
 
-        # 4. Final: PROMOTED
-        current_stage = PromotionStage.PROMOTED
-        passed_gates.append("ALL_PROMOTION_GATES_PASSED")
-
-        rob_status = robustness.status.value if robustness else "N/A"
-        port_score = f"{portfolio.structural_novelty_score:.2f}" if portfolio else "N/A"
-        dsr_score = f"{robustness.deflated_sharpe_ratio:.2f}" if robustness else "N/A"
-        fit_str = f"{fitness:.2f}" if fitness is not None else "N/A"
-        summary = (
-            f"Alpha candidate '{candidate.expression}' successfully PROMOTED. "
-            f"Sharpe={sharpe:.2f}, Fitness={fit_str}, Turnover={turnover:.2f}. "
-            f"Robustness={rob_status} (DSR={dsr_score}). Novelty={port_score}."
+        # All sequential gates passed -> Promote!
+        confidence = (
+            robustness.confidence
+            if (robustness and hasattr(robustness, "confidence"))
+            else 0.90
         )
-
         return PromotionDecision(
             candidate_id=candidate.candidate_id,
             expression=candidate.expression,
-            stage=current_stage,
+            stage=PromotionStage.PROMOTED,
             promoted=True,
             rejection_reasons=[],
             passed_gates=passed_gates,
-            confidence=0.90,
-            summary=summary,
+            confidence=confidence,
+            summary=(
+                f"Promoted to portfolio candidate: Sharpe={sharpe:.2f}, "
+                f"Stage={current_stage.value}."
+            ),
         )
