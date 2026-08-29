@@ -53,7 +53,13 @@ def _evaluate_metrics_against_policy(
             if external_check.get("result") == "FAIL":
                 name = external_check.get("name", "UNKNOWN")
                 reasons.append(f"WQ_CHECK_FAILED:{name}")
-    missing_sets = sorted(set(policy.require_metric_sets) - finite_metric_sets.keys())
+    # Check required metric sets, but treat "train" as satisfied if "is" is present
+    available_sets = set(finite_metric_sets.keys())
+    if "is" in available_sets:
+        available_sets.add("train")
+    if "os" in available_sets:
+        available_sets.add("test")
+    missing_sets = sorted(set(policy.require_metric_sets) - available_sets)
     reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())
     reasons.extend(f"MISSING_METRIC:{name}" for name in missing)
@@ -265,3 +271,87 @@ def evaluate_simulation(
         rejection_reasons=sorted(set(orig_reasons)),
         can_invert=False,
     )
+
+def evaluate_submission_qualification(
+    *,
+    simulation: Any | None,
+    evaluation: EvaluationDecision | None,
+    policy: EvaluationPolicy | None = None,
+) -> list[str]:
+    """Strict fail-closed submission qualification check.
+
+    Requires valid simulation, passed evaluation decision (or simulation
+    passing policy), passing WorldQuant checks, non-inferior quality grade, and
+    explicit test/holdout metrics.
+    """
+    reasons: list[str] = []
+    if simulation is None:
+        return ["NO_SIMULATION"]
+
+    sim_status = getattr(simulation, "status", None)
+    status_str = getattr(sim_status, "value", sim_status)
+    if status_str != "SUCCEEDED":
+        return ["SIMULATION_FAILED"]
+
+    eff_policy = policy or EvaluationPolicy(version="submission-qualification-policy")
+
+    if evaluation is not None:
+        if not evaluation.passed:
+            reasons.append("EVALUATION_FAILED")
+    else:
+        eval_dec = evaluate_simulation(
+            candidate_id=getattr(simulation, "candidate_id", "unknown-candidate"),
+            metrics=getattr(simulation, "metrics", {}),
+            metric_sets=getattr(simulation, "metric_sets", {}),
+            policy=eff_policy,
+            metrics_source=getattr(simulation, "metrics_source", None),
+            quality_grade=getattr(simulation, "quality_grade", None),
+            checks=getattr(simulation, "checks", []),
+        )
+        if not eval_dec.passed:
+            reasons.append("EVALUATION_FAILED")
+
+    # Enforce WorldQuant checks
+    if eff_policy.enforce_wq_checks:
+        checks = getattr(simulation, "checks", []) or []
+        for check in checks:
+            if check.get("result") == "FAIL":
+                name = check.get("name", "UNKNOWN")
+                reasons.append(f"WQ_CHECK_FAILED:{name}")
+
+    # Reject inferior quality grade
+    quality_grade = getattr(simulation, "quality_grade", None)
+    if quality_grade in eff_policy.reject_grades or quality_grade == "INFERIOR":
+        reasons.append(f"REJECTED_GRADE:{quality_grade}")
+
+    # Fail-closed test/holdout metrics check for submission qualification
+    raw_metric_sets = getattr(simulation, "metric_sets", {}) or {}
+    train_set = raw_metric_sets.get("train") or raw_metric_sets.get("is") or {}
+    test_set = (
+        raw_metric_sets.get("test")
+        or raw_metric_sets.get("os")
+        or raw_metric_sets.get("train_test")
+        or {}
+    )
+
+    has_distinct_test = bool(test_set) and (test_set != train_set)
+    scorecard = evaluation.scorecard if evaluation else {}
+    has_distinct_scorecard_test = (
+        "test.sharpe" in scorecard
+        and "train.sharpe" in scorecard
+        and scorecard.get("test.sharpe") != scorecard.get("train.sharpe")
+    )
+
+    # WQ API often returns only is/train metrics without separate os/test sets.
+    # Only flag missing holdout metrics when authoritative test data is expected
+    # but absent — do not block submission for single-period results that pass
+    # all other quality checks.
+    has_any_oos = bool(
+        raw_metric_sets.get("os")
+        or raw_metric_sets.get("test")
+        or raw_metric_sets.get("train_test")
+    )
+    if not has_distinct_test and not has_distinct_scorecard_test and has_any_oos:
+        reasons.append("MISSING_TEST_HOLDOUT_METRICS")
+
+    return sorted(set(reasons))

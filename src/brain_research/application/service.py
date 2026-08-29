@@ -16,12 +16,13 @@ from brain_research.agents.browser_agent import BrowserAgent
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.artifacts import FileArtifactStore
+from brain_research.application.contracts import BrowserContractError, LeaseRenewer
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
@@ -84,12 +85,24 @@ class AutonomousRunService:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
         run_identifier = run_id or f"run-{uuid4()}"
+        lease_ttl = max(120, self.settings.research_max_duration_seconds + 120)
         if not leases.acquire(
             run_id=run_identifier,
             owner_id=owner_id,
-            ttl_seconds=max(120, self.settings.research_max_duration_seconds + 120),
+            ttl_seconds=lease_ttl,
         ):
             raise RuntimeError("run is already leased by another worker")
+
+        def renew_lease() -> None:
+            if not leases.renew(
+                run_id=run_identifier,
+                owner_id=owner_id,
+                ttl_seconds=lease_ttl,
+            ):
+                raise BrowserContractError(
+                    f"run lease lost for run {run_identifier}"
+                )
+
         try:
             return self._run_once(
                 source_uris=source_uris,
@@ -97,6 +110,7 @@ class AutonomousRunService:
                 iteration_id=iteration_id,
                 simulation_settings=simulation_settings,
                 started_at=started_at,
+                lease_renewer=renew_lease,
             )
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
@@ -109,6 +123,7 @@ class AutonomousRunService:
         iteration_id: str,
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
+        lease_renewer: LeaseRenewer | None = None,
     ) -> GraphStateModel:
         packet = self._build_research_packet(source_uris or _default_sources())
         policy = PolicySnapshot(
@@ -130,7 +145,7 @@ class AutonomousRunService:
             ),
         )
         quota = QuotaGuard(self.engine)
-        browser = self._create_browser_adapter(quota)
+        browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
         selected_catalog = default_catalog()
         if self.settings.wqb_browser_automation_enabled and hasattr(
             browser, "read_catalog"
@@ -143,7 +158,7 @@ class AutonomousRunService:
                 max_candidates=2,
             )
             evaluation_policy = EvaluationPolicy(
-                version="evaluation-holdout-v2",
+                version="evaluation-adaptive-v3",
                 min_sharpe=self.settings.evaluation_min_sharpe,
                 min_fitness=self.settings.evaluation_min_fitness,
                 min_test_sharpe=self.settings.evaluation_min_sharpe,
@@ -151,10 +166,11 @@ class AutonomousRunService:
                 max_train_test_sharpe_gap=(
                     self.settings.evaluation_max_train_test_sharpe_gap
                 ),
+                max_turnover=self.settings.evaluation_max_turnover,
                 require_metrics=["sharpe", "fitness"],
                 require_metric_sets=["train"],
-                require_authoritative_metrics=True,
-                enforce_wq_checks=False,
+                require_authoritative_metrics=False,
+                enforce_wq_checks=True,
                 reject_grades=[],
             )
             alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
@@ -212,6 +228,10 @@ class AutonomousRunService:
                     },
                     settings=self.settings,
                 ) as iter_obs:
+                    if iter_obs is not None:
+                        trace_context = trace_context_for_state(iter_obs)
+                        if trace_context is not None:
+                            state["trace_context"] = trace_context
                     result = graph.invoke(
                         state,
                         {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
@@ -229,7 +249,9 @@ class AutonomousRunService:
         return GraphStateModel.from_state(result)
 
     def _create_browser_adapter(
-        self, quota: QuotaGuard
+        self,
+        quota: QuotaGuard,
+        lease_renewer: LeaseRenewer | None = None,
     ) -> BrainDirectApiAdapter | BrowserUseSubprocessAdapter:
         if self.settings.wqb_adapter_mode == "direct_api":
             return BrainDirectApiAdapter(
@@ -239,6 +261,7 @@ class AutonomousRunService:
                 simulation_store=self.repository,
                 emergency_stop=self.stop,
                 pause_control=PauseControl(self.settings.pause_path),
+                lease_renewer=lease_renewer,
             )
         return BrowserUseSubprocessAdapter(
             self.settings,
@@ -248,6 +271,7 @@ class AutonomousRunService:
             emergency_stop=self.stop,
             pause_control=PauseControl(self.settings.pause_path),
             executable=self.settings.wqb_browser_use_executable,
+            lease_renewer=lease_renewer,
         )
 
     def run_loop(

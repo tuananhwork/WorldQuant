@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,8 +12,8 @@ from typing import Any
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from brain_research.config import Settings
@@ -162,29 +163,43 @@ class QuotaGuard:
             raise ValueError("quota amount must be positive")
         current_time = (self.now or utc_now()).astimezone(timezone.utc)
         day = current_time.date().isoformat()
-        with Session(self.engine) as session, session.begin():
-            row = session.execute(
-                select(QuotaCounterRecord)
-                .where(QuotaCounterRecord.counter_key == counter_key)
-                .where(QuotaCounterRecord.quota_day == day)
-                .with_for_update()
-            ).scalar_one_or_none()
-            used = row.used if row is not None else 0
-            if used + amount > limit:
-                raise QuotaExceededError(f"quota exhausted: {counter_key}")
-            if row is None:
-                row = QuotaCounterRecord(
-                    counter_key=counter_key,
-                    quota_day=day,
-                    used=amount,
-                    updated_at=current_time,
-                )
-                session.add(row)
-            else:
-                row.used += amount
-                row.updated_at = current_time
-            session.flush()
-            return row.used
+        is_sqlite = self.engine.url.get_backend_name() == "sqlite"
+        max_retries = 10
+        for attempt in range(max_retries):
+            try:
+                with Session(self.engine) as session:
+                    if is_sqlite:
+                        session.execute(text("BEGIN IMMEDIATE"))
+                    else:
+                        session.begin()
+                    row = session.execute(
+                        select(QuotaCounterRecord)
+                        .where(QuotaCounterRecord.counter_key == counter_key)
+                        .where(QuotaCounterRecord.quota_day == day)
+                        .with_for_update()
+                    ).scalar_one_or_none()
+                    used_before = row.used if row is not None else 0
+                    if used_before + amount > limit:
+                        raise QuotaExceededError(f"quota exhausted: {counter_key}")
+                    new_used = used_before + amount
+                    if row is None:
+                        row = QuotaCounterRecord(
+                            counter_key=counter_key,
+                            quota_day=day,
+                            used=new_used,
+                            updated_at=current_time,
+                        )
+                        session.add(row)
+                    else:
+                        row.used = QuotaCounterRecord.used + amount
+                        row.updated_at = current_time
+                    session.commit()
+                    return new_used
+            except (IntegrityError, OperationalError):
+                if attempt == max_retries - 1:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+        raise QuotaExceededError(f"quota system busy: {counter_key}")
 
     def simulations_used_today(self, counter_key: str = "daily_simulations") -> int:
         current_time = (self.now or utc_now()).astimezone(timezone.utc)
@@ -224,6 +239,20 @@ class RunLeaseManager:
             else:
                 row.owner_id = owner_id
                 row.expires_at = expires
+            return True
+
+    def renew(self, *, run_id: str, owner_id: str, ttl_seconds: int = 120) -> bool:
+        """Renew lease for run_id if still owned by owner_id.
+
+        Return True if renewed, False if lost.
+        """
+        now = utc_now()
+        expires = now + timedelta(seconds=ttl_seconds)
+        with Session(self.engine) as session, session.begin():
+            row = session.get(RunLeaseRecord, run_id)
+            if row is None or row.owner_id != owner_id:
+                return False
+            row.expires_at = expires
             return True
 
     def release(self, *, run_id: str, owner_id: str) -> None:

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation import (
+    EvaluationPolicy,
+    evaluate_simulation,
+    evaluate_submission_qualification,
+)
 from brain_research.domain.models import (
     ExecutionMode,
     ExternalOperationStatus,
@@ -111,3 +115,76 @@ def test_evaluate_simulation_preserves_distinct_os_metrics():
     assert decision.scorecard["train.sharpe"] == 1.6
     assert decision.scorecard["test.sharpe"] == 1.2
     assert decision.scorecard["test.fitness"] == 0.9
+
+
+def test_submission_qualification_blocks_missing_test_holdout_metrics():
+    sim = SimulationResult(
+        operation_key="test:op:train-only",
+        candidate_id="cand-train-only",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets={"train": {"sharpe": 1.5, "fitness": 1.2}},
+    )
+    # Manually pass raw metric_sets without test/os to simulate train-only result
+    sim.metric_sets = {"train": {"sharpe": 1.5, "fitness": 1.2}}
+    policy = EvaluationPolicy(version="v1", min_sharpe=1.0)
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=policy
+    )
+    assert "MISSING_TEST_HOLDOUT_METRICS" in reasons
+
+
+def test_submission_qualification_blocks_wq_check_failed():
+    sim = SimulationResult(
+        operation_key="test:op:check-fail",
+        candidate_id="cand-check-fail",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets={"is": {"sharpe": 1.5}, "os": {"sharpe": 1.2}},
+        checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
+    )
+    policy = EvaluationPolicy(version="v1", min_sharpe=1.0, enforce_wq_checks=True)
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=policy
+    )
+    assert "WQ_CHECK_FAILED:LOW_SHARPE" in reasons
+
+
+def test_submission_qualification_blocks_inferior_grade():
+    sim = SimulationResult(
+        operation_key="test:op:inferior",
+        candidate_id="cand-inferior",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets={"is": {"sharpe": 1.5}, "os": {"sharpe": 1.2}},
+        quality_grade="INFERIOR",
+    )
+    policy = EvaluationPolicy(version="v1", reject_grades=["INFERIOR"])
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=policy
+    )
+    assert "REJECTED_GRADE:INFERIOR" in reasons
+
+
+def test_submission_qualification_passes_valid_holdout_and_checks():
+    sim = SimulationResult(
+        operation_key="test:op:valid",
+        candidate_id="cand-valid",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets={
+            "is": {"sharpe": 1.5, "fitness": 1.2},
+            "os": {"sharpe": 1.2, "fitness": 1.0},
+        },
+        checks=[{"name": "LOW_SHARPE", "result": "PASS"}],
+        quality_grade="EXCELLENT",
+    )
+    policy = EvaluationPolicy(version="v1", min_sharpe=1.0, enforce_wq_checks=True)
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=policy
+    )
+    assert reasons == []
