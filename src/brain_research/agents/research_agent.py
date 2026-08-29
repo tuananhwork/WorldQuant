@@ -9,7 +9,11 @@ from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
 from brain_research.domain.models import ResearchPacket
-from brain_research.domain.research import SourceSpec
+from brain_research.domain.research import (
+    MULTI_FACTOR_CATEGORY_SPECS,
+    MultiFactorCategory,
+    SourceSpec,
+)
 
 
 class ResearchAgent:
@@ -29,6 +33,13 @@ class ResearchAgent:
             artifact_store=artifact_store,
         )
         self.packet_builder = packet_builder or ResearchPacketBuilder()
+
+    def get_diverse_hypotheses(self) -> dict[str, str]:
+        """Return representative hypotheses across 5 multi-factor categories."""
+        return {
+            cat.value: spec["hypothesis_template"]
+            for cat, spec in MULTI_FACTOR_CATEGORY_SPECS.items()
+        }
 
     def build_packet(
         self,
@@ -59,6 +70,7 @@ class ResearchAgent:
         seed: ResearchPacket | None,
         topic: str,
         provider: Callable[[str], ResearchPacket] | None = None,
+        category: MultiFactorCategory | str | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
 
