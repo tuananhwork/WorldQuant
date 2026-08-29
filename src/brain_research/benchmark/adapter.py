@@ -4,12 +4,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain_research.adapters.browser import BrowserAdapter
+from brain_research.application.contracts import BrowserAdapter
 from brain_research.benchmark.landscape import (
     LandscapeCandidateEvaluation,
     SyntheticAlphaLandscape,
 )
-from brain_research.domain.models import SimulationRequest, SimulationResult
+from brain_research.domain.models import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    SimulationRequest,
+    SimulationResult,
+    SubmissionRecord,
+    SubmissionRequest,
+    SubmissionStatus,
+)
 
 
 class BudgetExhaustedError(RuntimeError):
@@ -57,20 +65,22 @@ class BenchmarkBrowserAdapter(BrowserAdapter):
         self.simulation_history.append(record)
 
         return SimulationResult(
-            request=request,
-            status="COMPLETED",
+            operation_key=request.operation_key,
+            candidate_id=request.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.SIMULATED,
+            expression=request.expression,
             metrics=eval_res.metrics,
-            logs=[
-                f"Benchmark simulation #{self.simulation_count}",
-                f"Family: {eval_res.matched_family_id or 'UNKNOWN'}",
-                f"Observed Sharpe: {eval_res.observed_sharpe:.4f}",
-            ],
+            settings=request.settings,
         )
 
-    def submit(self, candidate_id: str, expression: str) -> dict[str, Any]:
+    def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         """Mock submission contract for benchmark environment."""
-        return {
-            "candidate_id": candidate_id,
-            "status": "SUBMITTED",
-            "benchmark": True,
-        }
+        return SubmissionRecord(
+            operation_key=request.operation_key,
+            candidate_id=request.candidate_id,
+            candidate_fingerprint=f"fp-{request.candidate_id}",
+            request_hash=f"hash-{request.candidate_id}",
+            status=SubmissionStatus.SUCCEEDED,
+            external_id=f"sub-{request.candidate_id}",
+        )

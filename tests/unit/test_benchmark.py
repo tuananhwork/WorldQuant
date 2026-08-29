@@ -52,7 +52,10 @@ def test_equal_budget_enforcement_by_adapter() -> None:
     adapter = BenchmarkBrowserAdapter(landscape, budget=3)
 
     req = SimulationRequest(
-        operation_key="op-1", candidate_id="c1", expression="rank(close)"
+        operation_key="op-1",
+        candidate_id="c1",
+        expression="rank(close)",
+        settings={"truncation": "100"},
     )
     adapter.simulate(req)
     adapter.simulate(req)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -156,14 +157,16 @@ class SyntheticAlphaLandscape:
 
     def _extract_features(self, expression: str) -> dict[str, Any]:
         val = self.compiler.validate(expression)
-        tokens = [t.lower() for t in val.tokens]
+        raw_tokens = [
+            t.lower() for t in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+", expression)
+        ]
         numbers: list[int] = []
-        for tok in tokens:
+        for tok in raw_tokens:
             if tok.isdigit():
                 numbers.append(int(tok))
 
         return {
-            "tokens": set(tokens),
+            "tokens": set(raw_tokens),
             "numbers": numbers,
             "valid": val.valid,
             "normalized": val.normalized_expression,

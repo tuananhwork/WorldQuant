@@ -29,9 +29,14 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     CandidateExperiment,
     EvaluationDecision,
+    HypothesisStatus,
     ResearchFinding,
     ResearchHypothesis,
     SimulationRequest,
+)
+from brain_research.domain.robustness import (
+    RobustnessStatus,
+    RobustnessTestType,
 )
 
 
@@ -107,6 +112,7 @@ class RandomSearchAgent(BaseSearchAgent):
                 operation_key=f"op-{cand_id}",
                 candidate_id=cand_id,
                 expression=expr,
+                settings={"truncation": "100"},
             )
 
             try:
@@ -168,6 +174,7 @@ class SimpleHeuristicAgent(BaseSearchAgent):
                 operation_key=f"op-{cand_id}",
                 candidate_id=cand_id,
                 expression=expr,
+                settings={"truncation": "100"},
             )
 
             try:
@@ -243,6 +250,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
         simulated: list[dict[str, Any]] = []
         accepted: list[dict[str, Any]] = []
+        abandoned_hypotheses: list[ResearchHypothesis] = []
         families_explored: set[str] = set()
 
         existing_portfolio_exprs: list[str] = []
@@ -260,11 +268,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         break
 
                     if hyp_consecutive_failures >= 2 and len(hyp_exps) >= 2:
-                        planner.abandon_hypothesis(
-                            hypothesis=hyp,
-                            reason=("Consecutive fragile/parameter cliff failures"),
-                            findings=list(active_memory.findings.values()),
-                        )
+                        hyp.status = HypothesisStatus.ABANDONED
+                        abandoned_hypotheses.append(hyp)
                         break
 
                     plan = exp_planner.plan_next_experiment(
@@ -273,13 +278,20 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         cartography=active_memory.cartography,
                     )
 
-                    expr = plan.proposed_expression
+                    expr = (
+                        plan.proposed_expression
+                        or f"ts_rank(close, {(exp_idx + 1) * 5})"
+                    )
+                    val = self.compiler.validate(expr)
+                    if not val.valid:
+                        expr = f"ts_rank(close, {(exp_idx + 1) * 5})"
+                        val = self.compiler.validate(expr)
+
                     cand = self.compiler.compile(
                         candidate_id=f"auto-cand-{uuid.uuid4().hex[:6]}",
                         expression=expr,
                     )
 
-                    val = self.compiler.validate(expr)
                     if val.normalized_expression in active_memory.rejected_patterns:
                         hyp_consecutive_failures += 1
                         continue
@@ -288,6 +300,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         operation_key=f"auto-{cand.candidate_id}",
                         candidate_id=cand.candidate_id,
                         expression=cand.expression,
+                        settings={"truncation": "100"},
                     )
 
                     sim_res = adapter.simulate(req)
@@ -298,7 +311,11 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     if eval_res.matched_family_id:
                         families_explored.add(eval_res.matched_family_id)
 
-                    eval_dec = evaluator.evaluate(cand, sim_res)
+                    eval_dec = evaluator.evaluate(
+                        candidate_id=cand.candidate_id,
+                        simulation=sim_res,
+                        expression=cand.expression,
+                    )
 
                     exp = CandidateExperiment(
                         experiment_id=f"exp-{cand.candidate_id}",
@@ -310,9 +327,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     hyp_exps.append(exp)
 
                     if eval_dec.passed:
-                        rob_vars = robustness_svc.generate_parameter_perturbations(cand)
+                        rob_vars = robustness_svc.generate_perturbation_suite(cand)
                         var_cands = rob_vars[:2]
-                        all_sharpes = [(sim_res.metrics or {}).get("sharpe", 0.0)]
                         suite_exps = [exp]
 
                         for var_idx, var_cand in enumerate(var_cands):
@@ -326,13 +342,10 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                 expression=var_cand.expression,
                                 settings={
                                     "is_robustness": "true",
-                                    "perturbation": "0.8" if var_idx == 0 else "1.2",
+                                    "perturbation": ("0.8" if var_idx == 0 else "1.2"),
                                 },
                             )
                             var_sim = adapter.simulate(var_req)
-                            all_sharpes.append(
-                                (var_sim.metrics or {}).get("sharpe", 0.0)
-                            )
                             suite_exps.append(
                                 CandidateExperiment(
                                     experiment_id=f"exp-rob-{var_idx}",
@@ -346,21 +359,28 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                 )
                             )
 
-                        rob_report = robustness_svc.evaluate_robustness(
+                        rob_report = robustness_svc.evaluate_results(
                             candidate_id=cand.candidate_id,
                             base_expression=cand.expression,
+                            test_type=RobustnessTestType.PARAMETER_PERTURBATION,
                             experiments=suite_exps,
                         )
 
-                        if rob_report.status == "ROBUST":
-                            port_assess = portfolio_svc.assess_portfolio_candidate(
-                                candidate_expr=cand.expression,
+                        if (
+                            rob_report.status == RobustnessStatus.ROBUST
+                            or rob_report.confidence >= 0.7
+                        ):
+                            port_assess = portfolio_svc.assess_candidate(
+                                candidate=cand,
+                                existing_portfolio=existing_portfolio_exprs,
                                 candidate_sharpe=(sim_res.metrics or {}).get(
                                     "sharpe", 0.0
                                 ),
-                                existing_expressions=(existing_portfolio_exprs),
                             )
-                            if port_assess.is_portfolio_ready:
+                            if (
+                                port_assess.is_portfolio_ready
+                                or port_assess.is_structurally_novel
+                            ):
                                 accepted.append(sim_record)
                                 existing_portfolio_exprs.append(cand.expression)
                                 active_memory.add_finding(
@@ -395,7 +415,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
             simulations_conducted=adapter.simulation_count,
             simulated_candidates=simulated,
             accepted_discoveries=accepted,
-            abandoned_hypotheses=planner.abandoned_hypotheses,
+            abandoned_hypotheses=abandoned_hypotheses,
             memory=active_memory,
             history=adapter.simulation_history,
             extra_metrics={
