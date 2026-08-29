@@ -20,9 +20,10 @@ from brain_research.benchmark.metrics import (
 from brain_research.benchmark.runner import BenchmarkRunner
 from brain_research.benchmark.scenarios import (
     ParameterCliffScenario,
-    get_all_scenarios,
+    get_development_scenarios,
     get_scenario,
 )
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import SimulationRequest
 
 
@@ -132,8 +133,8 @@ def test_scenario_internals_encapsulated_from_strategies() -> None:
 
 
 def test_eight_landscape_archetypes_structurally_different() -> None:
-    """All 8 landscape archetypes produce structurally different search outcomes."""
-    scenarios = get_all_scenarios(seed=42)
+    """All 8 development landscape archetypes produce structurally different search outcomes."""
+    scenarios = get_development_scenarios(seed=42)
     assert len(scenarios) == 8
 
     expr = "ts_rank(close, 20)"
@@ -187,3 +188,54 @@ def test_failure_mode_diagnostics_populated() -> None:
     diag = report.failure_diagnostics
     assert diag.wasted_simulations >= 0
     assert diag.parameter_cliff_failures >= 0
+
+
+def test_decision_trace_instrumentation() -> None:
+    """Agent execution produces structured decision traces with decision sources."""
+    landscape = SyntheticAlphaLandscape(seed=42)
+    agent = RandomSearchAgent()
+    res = agent.run(landscape, budget=5)
+
+    diag = res.extra_metrics.get("diagnosis")
+    assert diag is not None
+    assert len(diag.decision_traces) == 5
+    for trace in diag.decision_traces:
+        assert trace.experiment_id is not None
+        assert trace.candidate_expression is not None
+        assert trace.source is not None
+
+
+def test_contextual_pattern_applicability_scope() -> None:
+    """Contextual patterns distinguish anecdotal local failures from global rules."""
+    memory = ResearchMemory()
+    memory.record_contextual_pattern(
+        pattern_text="HIGH_TURNOVER",
+        theme="PRICE_MOMENTUM_REVERSAL",
+        expression="ts_rank(close, 5)",
+    )
+
+    # Anecdotal single failure on price reversal does NOT match fundamental valuation theme
+    applicable_fund = memory.get_applicable_rejected_patterns(
+        target_theme="FUNDAMENTAL_VALUATION",
+        target_expression="rank(pe)",
+    )
+    assert "HIGH_TURNOVER" not in applicable_fund
+
+    # Matches when exact theme/expression matches
+    applicable_price = memory.get_applicable_rejected_patterns(
+        target_theme="PRICE_MOMENTUM_REVERSAL",
+        target_expression="ts_rank(close, 5)",
+    )
+    assert "HIGH_TURNOVER" in applicable_price
+
+
+def test_ablation_suite_execution() -> None:
+    """Runner executes ablation suite comparing 5 autonomous configurations."""
+    runner = BenchmarkRunner()
+    ablation = runner.run_ablation_suite(
+        budget=10, seed=42, scenario_id="MOMENTUM_FRIENDLY"
+    )
+
+    assert len(ablation) == 5
+    assert "1. Autonomous Full System" in ablation
+    assert "5. Autonomous Legacy (Un-contextualized Memory)" in ablation

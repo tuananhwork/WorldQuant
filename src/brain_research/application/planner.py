@@ -241,11 +241,17 @@ class ExperimentPlanner:
                 retrieved_items = self.memory.retrieve(
                     f"{hypothesis.statement} {target_expr}"
                 )
+                applicable_pats = self.memory.get_applicable_rejected_patterns(
+                    target_theme=cartography.infer_theme(target_expr)
+                    if (cartography and hasattr(cartography, "infer_theme"))
+                    else None,
+                    target_expression=target_expr,
+                )
                 has_turnover_failure = any(
                     "HIGH_TURNOVER" in item.summary
                     or "turnover" in item.summary.lower()
                     for item in retrieved_items
-                ) or any("HIGH_TURNOVER" in p for p in self.memory.rejected_patterns)
+                ) or any("HIGH_TURNOVER" in p for p in applicable_pats)
 
                 if has_turnover_failure and "ts_decay_linear" not in target_expr:
                     smoothed_expr = f"ts_decay_linear({target_expr}, 5)"

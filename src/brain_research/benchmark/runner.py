@@ -1,10 +1,12 @@
-"""Benchmark Runner for multi-scenario multi-seed strategy comparisons and organic memory benchmarks."""
+"""Benchmark Runner for multi-scenario multi-seed strategy comparisons, holdout validation, and organic memory benchmarks."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Sequence
 
 from brain_research.benchmark.agents import (
+    FROZEN_STRATEGY_FINGERPRINT,
     AutonomousResearchAgent,
     RandomSearchAgent,
     SimpleHeuristicAgent,
@@ -12,17 +14,59 @@ from brain_research.benchmark.agents import (
 from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 from brain_research.benchmark.metrics import (
     BenchmarkMetricsCalculator,
+    GeneralizationGap,
+    MemoryCounterfactualReport,
     ResearchIntelligenceReport,
+    StrategyAggregateMetrics,
     aggregate_strategy_reports,
     compare_strategies_statistically,
+    compare_strategies_three_layers,
+    compute_generalization_gap,
 )
-from brain_research.benchmark.report import BenchmarkComparisonReport
+from brain_research.benchmark.protocol import (
+    PRE_REGISTERED_PROTOCOL,
+    PreRegisteredProtocol,
+)
+from brain_research.benchmark.report import (
+    BenchmarkComparisonReport,
+    HoldoutValidationReport,
+    evaluate_scientific_verdict,
+)
 from brain_research.benchmark.scenarios import (
+    BenchmarkPartition,
     BenchmarkScenario,
     get_all_scenarios,
     get_scenario,
 )
 from brain_research.domain.alpha import BrainCatalog, default_catalog
+
+
+class BenchmarkSuite:
+    """Partitioned benchmark scenario suite container with safeguards against partition mixing."""
+
+    def __init__(
+        self,
+        partition: BenchmarkPartition = BenchmarkPartition.DEVELOPMENT,
+        scenarios: Sequence[BenchmarkScenario] | None = None,
+        catalog: BrainCatalog | None = None,
+        seed: int = 42,
+    ) -> None:
+        self.partition = partition
+        self.catalog = catalog or default_catalog()
+        if scenarios:
+            self.scenarios = list(scenarios)
+        else:
+            self.scenarios = get_all_scenarios(
+                catalog=self.catalog, seed=seed, partition=partition
+            )
+
+        # Safeguard: Verify partition matching
+        for s in self.scenarios:
+            if s.partition != self.partition:
+                raise ValueError(
+                    f"Partition mismatch error: scenario '{s.scenario_id}' has partition '{s.partition.value}', "
+                    f"which does not match suite partition '{self.partition.value}'."
+                )
 
 
 class BenchmarkRunner:
@@ -83,6 +127,7 @@ class BenchmarkRunner:
         seeds: Sequence[int] | None = None,
         scenario_ids: Sequence[str] | None = None,
         compare_memory: bool = True,
+        partition: BenchmarkPartition | None = None,
     ) -> BenchmarkComparisonReport:
         """Run full benchmark suite across scenarios and seeds, returning aggregated report."""
         eval_seeds = list(seeds) if seeds else [seed]
@@ -90,11 +135,17 @@ class BenchmarkRunner:
 
         if scenario_ids:
             for sid in scenario_ids:
-                target_scenarios.append(
-                    get_scenario(sid, catalog=self.catalog, seed=seed)
-                )
+                scen = get_scenario(sid, catalog=self.catalog, seed=seed)
+                if partition is not None and scen.partition != partition:
+                    raise ValueError(
+                        f"Partition safeguard error: scenario '{sid}' has partition '{scen.partition.value}', "
+                        f"which does not match requested partition '{partition.value}'."
+                    )
+                target_scenarios.append(scen)
         else:
-            target_scenarios = get_all_scenarios(catalog=self.catalog, seed=seed)
+            target_scenarios = get_all_scenarios(
+                catalog=self.catalog, seed=seed, partition=partition
+            )
 
         all_reports: list[ResearchIntelligenceReport] = []
 
@@ -189,8 +240,258 @@ class BenchmarkRunner:
                 )
             )
 
+        reports_by_strategy = {
+            strat_name: [r for r in all_reports if r.strategy == strat_name]
+            for strat_name in strategies_set
+        }
+        three_layer_comp = compare_strategies_three_layers(reports_by_strategy)
+
         return BenchmarkComparisonReport(
             reports=all_reports,
             aggregates=aggregates,
             comparisons=comparisons,
+            three_layer_comparison=three_layer_comp,
+        )
+
+    def run_budget_sweep(
+        self,
+        budgets: Sequence[int] = (10, 15, 30, 50, 100),
+        seeds: Sequence[int] = (42, 101),
+        scenario_ids: Sequence[str] | None = None,
+        partition: BenchmarkPartition | None = None,
+    ) -> dict[int, BenchmarkComparisonReport]:
+        """Run benchmark suite across multiple budget thresholds to detect performance crossovers."""
+        results: dict[int, BenchmarkComparisonReport] = {}
+        for b in budgets:
+            comp = self.run_benchmark_suite(
+                budget=b,
+                seeds=seeds,
+                scenario_ids=scenario_ids,
+                compare_memory=True,
+                partition=partition,
+            )
+            results[b] = comp
+        return results
+
+    def run_memory_counterfactual_evaluation(
+        self,
+        scenario_id: str = "MOMENTUM_FRIENDLY",
+        seed: int = 42,
+        budget: int = 30,
+    ) -> MemoryCounterfactualReport:
+        """Run controlled 3-branch counterfactual memory evaluation.
+
+        Branch A: Memory enabled
+        Branch B: Memory masked
+        Branch C: Memory retrieved, planner influence masked
+        """
+        scen_obj = get_scenario(scenario_id, catalog=self.catalog, seed=seed)
+
+        # Branch A: Full Memory
+        l_a = SyntheticAlphaLandscape(catalog=self.catalog, seed=seed, scenario=scen_obj)
+        agent_a = AutonomousResearchAgent(catalog=self.catalog, enable_memory=True, mask_planner_influence=False)
+        res_a = agent_a.run(l_a, budget=budget)
+        rep_a = BenchmarkMetricsCalculator(l_a).calculate_metrics(res_a, seed=seed)
+
+        # Branch B: Memory Masked
+        l_b = SyntheticAlphaLandscape(catalog=self.catalog, seed=seed, scenario=scen_obj)
+        agent_b = AutonomousResearchAgent(catalog=self.catalog, enable_memory=False, mask_planner_influence=False)
+        res_b = agent_b.run(l_b, budget=budget)
+        rep_b = BenchmarkMetricsCalculator(l_b).calculate_metrics(res_b, seed=seed)
+
+        # Branch C: Memory Retrieved but Planner Masked
+        l_c = SyntheticAlphaLandscape(catalog=self.catalog, seed=seed, scenario=scen_obj)
+        agent_c = AutonomousResearchAgent(catalog=self.catalog, enable_memory=True, mask_planner_influence=True)
+        res_c = agent_c.run(l_c, budget=budget)
+        rep_c = BenchmarkMetricsCalculator(l_c).calculate_metrics(res_c, seed=seed)
+
+        pos_cnt = 0
+        neg_cnt = 0
+        neu_cnt = 0
+        unc_cnt = 0
+        details = []
+
+        rob_a = rep_a.robust_discoveries_count
+        rob_b = rep_b.robust_discoveries_count
+        rob_c = rep_c.robust_discoveries_count
+        wasted_a = rep_a.failure_diagnostics.wasted_simulations
+        wasted_b = rep_b.failure_diagnostics.wasted_simulations
+
+        if rob_a > rob_b or (rob_a == rob_b and wasted_a < wasted_b):
+            pos_cnt += 1
+            details.append({"branch": "Branch A vs B", "outcome": "POSITIVE", "reason": "Memory enabled achieved higher robust discoveries or lower waste than memory masked."})
+        elif rob_a < rob_b or (rob_a == rob_b and wasted_a > wasted_b):
+            neg_cnt += 1
+            details.append({"branch": "Branch A vs B", "outcome": "NEGATIVE", "reason": "Memory enabled achieved lower robust discoveries or higher waste than memory masked."})
+        else:
+            neu_cnt += 1
+            details.append({"branch": "Branch A vs B", "outcome": "NEUTRAL", "reason": "Branch A and Branch B outcomes were identical."})
+
+        if rob_c != rob_a:
+            unc_cnt += 1
+            details.append({"branch": "Branch C vs A", "outcome": "UNCERTAIN", "reason": "Planner influence masking produced divergent trajectory from full memory."})
+
+        net_causal = float(pos_cnt - neg_cnt)
+
+        return MemoryCounterfactualReport(
+            strategy_name="Autonomous Research Agent",
+            positive_contributions=pos_cnt,
+            negative_contributions=neg_cnt,
+            neutral_contributions=neu_cnt,
+            uncertain_contributions=unc_cnt,
+            net_causal_value=net_causal,
+            details=details,
+        )
+
+    def run_ablation_suite(
+        self,
+        budget: int = 30,
+        seed: int = 42,
+        scenario_id: str = "MOMENTUM_FRIENDLY",
+    ) -> dict[str, StrategyAggregateMetrics]:
+        """Run single-scenario ablation suite for legacy compatibility."""
+        scen = get_scenario(scenario_id, catalog=self.catalog, seed=seed)
+        full = self.run_full_component_ablation(scenarios=[scen], seeds=[seed], budget=budget)
+        return {k: v for k, v in full.items() if not k.startswith("6.")}
+
+    def run_full_component_ablation(
+        self,
+        scenarios: Sequence[BenchmarkScenario] | None = None,
+        seeds: Sequence[int] = (42, 101),
+        budget: int = 30,
+    ) -> dict[str, StrategyAggregateMetrics]:
+        """Multi-scenario multi-seed ablation evaluating 5 strategy configurations."""
+        target_scenarios = list(scenarios) if scenarios else get_all_scenarios(catalog=self.catalog, seed=42)
+
+        configs: dict[str, dict[str, bool]] = {
+            "1. Autonomous Full System": {
+                "enable_memory": True,
+                "enable_deterministic_rules": True,
+                "enable_robustness": True,
+                "enable_contextual_memory": True,
+                "enable_portfolio_awareness": True,
+            },
+            "2. Autonomous without Memory": {
+                "enable_memory": False,
+                "enable_deterministic_rules": True,
+                "enable_robustness": True,
+                "enable_contextual_memory": False,
+                "enable_portfolio_awareness": True,
+            },
+            "3. Autonomous without Deterministic Rules": {
+                "enable_memory": True,
+                "enable_deterministic_rules": False,
+                "enable_robustness": True,
+                "enable_contextual_memory": True,
+                "enable_portfolio_awareness": True,
+            },
+            "4. Autonomous without Robustness Layer": {
+                "enable_memory": True,
+                "enable_deterministic_rules": True,
+                "enable_robustness": False,
+                "enable_contextual_memory": True,
+                "enable_portfolio_awareness": True,
+            },
+            "5. Autonomous Legacy (Un-contextualized Memory)": {
+                "enable_memory": True,
+                "enable_deterministic_rules": True,
+                "enable_robustness": True,
+                "enable_contextual_memory": False,
+                "enable_portfolio_awareness": True,
+            },
+            "6. Autonomous without Portfolio Awareness": {
+                "enable_memory": True,
+                "enable_deterministic_rules": True,
+                "enable_robustness": True,
+                "enable_contextual_memory": True,
+                "enable_portfolio_awareness": False,
+            },
+        }
+
+        ablation_aggs: dict[str, StrategyAggregateMetrics] = {}
+
+        for cfg_name, kwargs in configs.items():
+            reports: list[ResearchIntelligenceReport] = []
+            for scen in target_scenarios:
+                for s in seeds:
+                    l = SyntheticAlphaLandscape(catalog=self.catalog, seed=s, scenario=scen.scenario_id)
+                    agent = AutonomousResearchAgent(catalog=self.catalog, **kwargs)
+                    res = agent.run(l, budget=budget)
+                    rep = BenchmarkMetricsCalculator(l).calculate_metrics(res, seed=s)
+                    reports.append(rep)
+
+            agg = aggregate_strategy_reports(cfg_name, reports)
+            ablation_aggs[cfg_name] = agg
+
+        return ablation_aggs
+
+    def run_holdout_validation_suite(
+        self,
+        protocol: PreRegisteredProtocol = PRE_REGISTERED_PROTOCOL,
+    ) -> HoldoutValidationReport:
+        """Run complete pre-registered holdout generalization validation protocol."""
+        dev_suite = BenchmarkSuite(partition=BenchmarkPartition.DEVELOPMENT, catalog=self.catalog, seed=protocol.seeds[0])
+        hold_suite = BenchmarkSuite(partition=BenchmarkPartition.HOLDOUT, catalog=self.catalog, seed=protocol.seeds[0])
+
+        dev_comp = self.run_benchmark_suite(
+            budget=30,
+            seeds=protocol.seeds,
+            scenario_ids=protocol.development_scenarios,
+            compare_memory=True,
+            partition=BenchmarkPartition.DEVELOPMENT,
+        )
+
+        hold_comp = self.run_benchmark_suite(
+            budget=30,
+            seeds=protocol.seeds,
+            scenario_ids=protocol.holdout_scenarios,
+            compare_memory=True,
+            partition=BenchmarkPartition.HOLDOUT,
+        )
+
+        # Generalization Gaps
+        gaps: list[GeneralizationGap] = []
+        dev_auto_agg = next((a for a in dev_comp.aggregates if a.strategy == "Autonomous Research Agent"), None)
+        hold_auto_agg = next((a for a in hold_comp.aggregates if a.strategy == "Autonomous Research Agent"), None)
+
+        if dev_auto_agg and hold_auto_agg:
+            gaps.append(compute_generalization_gap(dev_auto_agg.robust_discoveries_mean, hold_auto_agg.robust_discoveries_mean, "robust_discoveries"))
+            gaps.append(compute_generalization_gap(dev_auto_agg.discovery_efficiency_mean, hold_auto_agg.discovery_efficiency_mean, "discovery_efficiency"))
+            gaps.append(compute_generalization_gap(dev_auto_agg.false_discovery_rate_mean, hold_auto_agg.false_discovery_rate_mean, "false_discovery_rate"))
+            gaps.append(compute_generalization_gap(dev_auto_agg.oracle_regret_mean, hold_auto_agg.oracle_regret_mean, "oracle_regret"))
+
+        counterfactual = self.run_memory_counterfactual_evaluation(scenario_id="MOMENTUM_FRIENDLY", seed=protocol.seeds[0], budget=30)
+        ablation = self.run_full_component_ablation(scenarios=dev_suite.scenarios[:2] + hold_suite.scenarios[:2], seeds=protocol.seeds[:2], budget=30)
+
+        # Performance curves across budgets
+        perf_curves: dict[str, dict[int, BenchmarkComparisonReport]] = {
+            "DEVELOPMENT": self.run_budget_sweep(budgets=protocol.budgets, seeds=protocol.seeds[:2], scenario_ids=protocol.development_scenarios[:2], partition=BenchmarkPartition.DEVELOPMENT),
+            "HOLDOUT": self.run_budget_sweep(budgets=protocol.budgets, seeds=protocol.seeds[:2], scenario_ids=protocol.holdout_scenarios[:2], partition=BenchmarkPartition.HOLDOUT),
+        }
+
+        # Failure distribution comparison
+        dev_fails: dict[str, int] = {}
+        hold_fails: dict[str, int] = {}
+        for r in dev_comp.reports:
+            for k, v in asdict(r.failure_diagnostics).items():
+                dev_fails[k] = dev_fails.get(k, 0) + int(v)
+        for r in hold_comp.reports:
+            for k, v in asdict(r.failure_diagnostics).items():
+                hold_fails[k] = hold_fails.get(k, 0) + int(v)
+
+        failure_dist = {"development": dev_fails, "holdout": hold_fails}
+        verdict, justification = evaluate_scientific_verdict(dev_comp, hold_comp, gaps)
+
+        return HoldoutValidationReport(
+            strategy_fingerprint=FROZEN_STRATEGY_FINGERPRINT,
+            protocol=protocol,
+            development_comparison=dev_comp,
+            holdout_comparison=hold_comp,
+            generalization_gaps=gaps,
+            memory_counterfactual_report=counterfactual,
+            ablation_results=ablation,
+            performance_curves=perf_curves,
+            failure_distribution_comparison=failure_dist,
+            verdict=verdict,
+            verdict_justification=justification,
         )

@@ -1,0 +1,302 @@
+"""Adaptive Exploration Policy for autonomous closed-loop research.
+
+Provides scenario-agnostic candidate selection, hierarchical structural
+similarity calculation, evidence compression, dynamic Expected Information
+Gain (EIG) tracking, and Empirical Bayes Evidence Quality Index (EQI)
+shrinkage to mitigate Winner's Curse in noisy benchmark environments.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from brain_research.domain.alpha import BrainCatalog, default_catalog
+
+
+@dataclass
+class DynamicInformationGainTrace:
+    """Recorded trace of information gain for a simulation step."""
+
+    expression: str
+    observed_sharpe: float
+    turnover: float
+    novelty_score: float
+    uncertainty_score: float
+    marginal_information_gain: float
+    evidence_quality_index: float
+
+
+def extract_fields(expr: str) -> list[str]:
+    """Extract dataset fields present in expression."""
+    known_fields = [
+        "close", "open", "high", "low", "volume",
+        "returns", "vwap", "pe", "pb", "roe", "cap",
+    ]
+    low = expr.lower()
+    found = [
+        f for f in known_fields
+        if re.search(r"\b" + re.escape(f) + r"\b", low)
+    ]
+    return found if found else ["close"]
+
+
+def extract_operators(expr: str) -> list[str]:
+    """Extract functional operators present in expression."""
+    known_ops = [
+        "ts_rank", "ts_decay_linear", "group_neutralize", "group_rank",
+        "rank", "ts_mean", "ts_std", "ts_delta", "ts_max", "ts_min",
+        "multiply", "add", "subtract", "divide", "log", "abs",
+    ]
+    low = expr.lower()
+    found = [op for op in known_ops if op in low]
+    return found if found else ["rank"]
+
+
+def calculate_hierarchical_similarity(expr1: str, expr2: str) -> float:
+    """Calculate hierarchical structural similarity between two expressions.
+
+    Hierarchy:
+    - Tier 1: AST near-duplicate (token Jaccard >= 0.80) -> sim >= 0.85.
+    - Tier 2: Same primary dataset field & operator match -> sim >= 0.75.
+    - Tier 3: Same primary dataset field -> sim >= 0.65.
+    - Tier 4: Same operator archetype across fields -> sim >= 0.35.
+    - Distinct fields and operators -> sim = 0.05.
+    """
+    low1, low2 = expr1.lower(), expr2.lower()
+    t1 = set(re.findall(r"\w+", low1))
+    t2 = set(re.findall(r"\w+", low2))
+    jaccard = len(t1 & t2) / max(1, len(t1 | t2)) if (t1 and t2) else 0.0
+
+    f1, f2 = set(extract_fields(expr1)), set(extract_fields(expr2))
+    op1, op2 = set(extract_operators(expr1)), set(extract_operators(expr2))
+
+    same_fields = len(f1 & f2) > 0
+    same_ops = len(op1 & op2) > 0
+
+    if jaccard >= 0.80:
+        return max(jaccard, 0.85)
+    if same_fields:
+        if same_ops:
+            return max(jaccard, 0.75)
+        return max(jaccard, 0.65)
+    if same_ops:
+        return max(jaccard, 0.35)
+    return max(jaccard, 0.05)
+
+
+def compress_evidence(
+    discovery_pool: list[dict[str, Any]],
+    similarity_threshold: float = 0.80,
+    max_per_cluster: int = 2,
+) -> list[dict[str, Any]]:
+    """Evidence Compression Stage: Clusters raw discoveries by structural/factor
+    hierarchical similarity and selects top representative candidate(s) per cluster
+    before expensive Phase 2 robustness checks.
+    """
+    if not discovery_pool:
+        return []
+
+    def score(item: dict[str, Any]) -> float:
+        return float(item.get("sharpe", 0.0))
+
+    sorted_pool = sorted(discovery_pool, key=score, reverse=True)
+    clusters: list[list[dict[str, Any]]] = []
+
+    for item in sorted_pool:
+        expr = (
+            item["cand"].expression
+            if "cand" in item
+            else item.get("expression", "")
+        )
+        assigned = False
+        for cluster in clusters:
+            leader_expr = (
+                cluster[0]["cand"].expression
+                if "cand" in cluster[0]
+                else cluster[0].get("expression", "")
+            )
+            sim = calculate_hierarchical_similarity(expr, leader_expr)
+            if sim >= similarity_threshold:
+                cluster.append(item)
+                assigned = True
+                break
+        if not assigned:
+            clusters.append([item])
+
+    compressed: list[dict[str, Any]] = []
+    for cluster in clusters:
+        compressed.extend(cluster[:max_per_cluster])
+    return compressed
+
+
+class AdaptiveExplorationPolicy:
+    """Scenario-agnostic exploration policy balancing Expected Information Gain (EIG),
+    hierarchical AST novelty, soft coverage bonuses, and saturation penalties.
+    """
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog or default_catalog()
+        self.field_counts: dict[str, int] = {}
+        self.field_sharpe_sum: dict[str, float] = {}
+        self.operator_counts: dict[str, int] = {}
+        self.total_simulations: int = 0
+        self.tested_expressions: set[str] = set()
+        self.history_traces: list[DynamicInformationGainTrace] = []
+
+    def calculate_structural_novelty(self, expr: str) -> float:
+        """Calculate structural novelty distance against past tests."""
+        if not self.tested_expressions:
+            return 1.0
+        max_sim = 0.0
+        for past_expr in self.tested_expressions:
+            sim = calculate_hierarchical_similarity(expr, past_expr)
+            if sim > max_sim:
+                max_sim = sim
+        return 1.0 - max_sim
+
+    def calculate_uncertainty(self, expr: str) -> float:
+        """UCB-style uncertainty score with diminishing returns per field/operator."""
+        fields = extract_fields(expr)
+        operators = extract_operators(expr)
+        u_sum = 0.0
+        count = 0
+        for f in fields:
+            n = self.field_counts.get(f, 0)
+            u_sum += 1.0 / math.sqrt(n + 1.0)
+            count += 1
+        for op in operators:
+            n = self.operator_counts.get(op, 0)
+            u_sum += 1.0 / math.sqrt(n + 1.0)
+            count += 1
+        return u_sum / max(1, count)
+
+    def calculate_coverage_and_saturation(self, expr: str) -> tuple[float, float]:
+        """Calculate catalog-agnostic soft coverage bonus and saturation penalty."""
+        fields = extract_fields(expr)
+        operators = extract_operators(expr)
+
+        total_sims = max(1, self.total_simulations)
+        cov_bonus = 0.0
+        sat_penalty = 0.0
+
+        for f in fields:
+            n = self.field_counts.get(f, 0)
+            cov_bonus += 1.0 / math.sqrt(n + 1.0)
+            sat_penalty += (n / total_sims) * 0.40
+
+        for op in operators:
+            n = self.operator_counts.get(op, 0)
+            cov_bonus += 0.50 / math.sqrt(n + 1.0)
+
+        n_items = len(fields) + len(operators)
+        return cov_bonus / max(1, n_items), sat_penalty / max(1, len(fields))
+
+    def calculate_eqi(self, metrics: dict[str, Any], expr: str) -> float:
+        """Calculate Empirical Bayes Evidence Quality Index (EQI) for Phase 2 ranking.
+
+        EQI = S_shrunken - turnover_penalty - complexity_penalty
+        """
+        sharpe = float(metrics.get("sharpe", 0.0))
+        turnover = float(metrics.get("turnover", 1.0))
+        complexity = len(expr) / 100.0
+
+        turnover_penalty = max(0.0, turnover - 0.5) * 0.6
+        complexity_penalty = complexity * 0.15
+
+        fields = extract_fields(expr)
+        prior_mean = 0.0
+        if fields:
+            sum_sharpe = sum(
+                self.field_sharpe_sum.get(f, 0.0)
+                / max(1, self.field_counts.get(f, 0))
+                for f in fields
+            )
+            prior_mean = sum_sharpe / len(fields)
+
+        n_obs = sum(self.field_counts.get(f, 0) for f in fields) / max(1, len(fields))
+        shrinkage_weight = min(0.85, 0.40 + 0.10 * n_obs)
+
+        shrunken_sharpe = (
+            shrinkage_weight * sharpe + (1.0 - shrinkage_weight) * prior_mean
+        )
+        return shrunken_sharpe - turnover_penalty - complexity_penalty
+
+    def record_simulation(
+        self, expression: str, metrics: dict[str, Any]
+    ) -> DynamicInformationGainTrace:
+        """Record simulation result and calculate dynamic Marginal Information Gain."""
+        fields = extract_fields(expression)
+        operators = extract_operators(expression)
+        sharpe = float(metrics.get("sharpe", 0.0))
+        turnover = float(metrics.get("turnover", 1.0))
+
+        novelty = self.calculate_structural_novelty(expression)
+        uncertainty = self.calculate_uncertainty(expression)
+
+        self.total_simulations += 1
+        self.tested_expressions.add(expression)
+
+        for f in fields:
+            self.field_counts[f] = self.field_counts.get(f, 0) + 1
+            self.field_sharpe_sum[f] = self.field_sharpe_sum.get(f, 0.0) + sharpe
+
+        for op in operators:
+            self.operator_counts[op] = self.operator_counts.get(op, 0) + 1
+
+        mig = min(1.0, 0.5 * novelty + 0.5 * uncertainty)
+        eqi = self.calculate_eqi(metrics, expression)
+
+        trace = DynamicInformationGainTrace(
+            expression=expression,
+            observed_sharpe=sharpe,
+            turnover=turnover,
+            novelty_score=novelty,
+            uncertainty_score=uncertainty,
+            marginal_information_gain=mig,
+            evidence_quality_index=eqi,
+        )
+        self.history_traces.append(trace)
+        return trace
+
+    def select_next_candidate(
+        self,
+        candidate_pool: list[str],
+        rng: random.Random,
+        pure_exploration: bool = True,
+    ) -> str:
+        """Select next candidate expression maximizing Phase 1 EIG Utility.
+
+        When pure_exploration is True (Phase 1):
+        Utility = 0.40 * Uncertainty + 0.40 * Novelty + 0.20 * Coverage - Saturation
+
+        Notice: PriorSharpe is completely EXCLUDED from Phase 1 candidate selection,
+        preventing premature field-level exploitation during pure discovery.
+        """
+        untested = [c for c in candidate_pool if c not in self.tested_expressions]
+        search_pool = untested if untested else candidate_pool
+
+        best_expr = search_pool[0] if search_pool else "rank(close)"
+        best_score = -1e9
+
+        for expr in search_pool:
+            novelty = self.calculate_structural_novelty(expr)
+            uncertainty = self.calculate_uncertainty(expr)
+            cov_bonus, sat_penalty = self.calculate_coverage_and_saturation(expr)
+
+            score = (
+                0.40 * uncertainty
+                + 0.40 * novelty
+                + 0.20 * cov_bonus
+                - sat_penalty
+            )
+            score += rng.uniform(0.0, 0.01)
+
+            if score > best_score:
+                best_score = score
+                best_expr = expr
+
+        return best_expr

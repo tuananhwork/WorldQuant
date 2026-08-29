@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from pydantic import Field
@@ -24,6 +25,37 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+
+
+class ApplicabilityLevel(StrEnum):
+    """Scope level of pattern applicability."""
+
+    LOCAL = "LOCAL"  # Formula / specific archetype
+    FAMILY = "FAMILY"  # Factor theme / operator class
+    GLOBAL = "GLOBAL"  # Universal cross-theme rule
+
+
+class EvidenceLevel(StrEnum):
+    """Strength of empirical evidence backing a memory finding."""
+
+    ANECDOTAL = "ANECDOTAL"  # 1 failure / observation
+    REPEATED = "REPEATED"  # 2-3 failures in same scope
+    ROBUST = "ROBUST"  # 4+ failures across themes
+
+
+class ContextualPattern(StrictModel):
+    """Structured failure/promising pattern enriched with scope and evidence context."""
+
+    pattern_id: str = Field(min_length=1, max_length=128)
+    pattern_text: str = Field(min_length=1, max_length=1024)
+    theme: str | None = Field(default=None, max_length=128)
+    expression_archetype: str | None = Field(default=None, max_length=1024)
+    applicability: ApplicabilityLevel = ApplicabilityLevel.LOCAL
+    evidence: EvidenceLevel = EvidenceLevel.ANECDOTAL
+    fail_count: int = Field(default=1, ge=0)
+    success_count: int = Field(default=0, ge=0)
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 def _tokenize(text: str) -> set[str]:
@@ -50,6 +82,7 @@ class ResearchMemory(StrictModel):
     hypotheses: list[ResearchHypothesis] = Field(default_factory=list)
     experiments: list[Experiment] = Field(default_factory=list)
     rejected_patterns: list[str] = Field(default_factory=list)
+    contextual_patterns: list[ContextualPattern] = Field(default_factory=list)
     promising_alphas: list[str] = Field(default_factory=list)
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
@@ -132,12 +165,15 @@ class ResearchMemory(StrictModel):
         if passed or sharpe >= 1.25:
             if obj.expression not in self.promising_alphas:
                 self.promising_alphas.append(obj.expression)
-        for reason in obj.rejection_reasons:
-            if reason not in self.rejected_patterns:
-                self.rejected_patterns.append(reason)
-
-        # Update cartography
+        # Update cartography & contextual patterns
         theme_key = self._infer_theme_for_experiment(obj)
+        theme_str = (
+            theme_key.value if isinstance(theme_key, FactorTheme) else (theme_key or "")
+        )
+        for reason in obj.rejection_reasons:
+            self.record_contextual_pattern(
+                reason, theme=theme_str, expression=obj.expression
+            )
         self.cartography.record_experiment(
             theme=theme_key,
             passed=passed,
@@ -197,10 +233,101 @@ class ResearchMemory(StrictModel):
         }
         return [t for t in tokens if t not in common_ops]
 
+    def record_contextual_pattern(
+        self,
+        pattern_text: str,
+        theme: str | FactorTheme | None = None,
+        expression: str | None = None,
+    ) -> None:
+        """Record a failure pattern with explicit contextual applicability and evidence weighting."""
+        theme_str = theme.value if isinstance(theme, FactorTheme) else (theme or "")
+        existing = next(
+            (
+                p
+                for p in self.contextual_patterns
+                if p.pattern_text == pattern_text and p.theme == theme_str
+            ),
+            None,
+        )
+        if existing:
+            existing.fail_count += 1
+            if existing.fail_count >= 4:
+                existing.evidence = EvidenceLevel.ROBUST
+                existing.applicability = ApplicabilityLevel.GLOBAL
+                existing.confidence = 0.90
+            elif existing.fail_count >= 2:
+                existing.evidence = EvidenceLevel.REPEATED
+                existing.applicability = ApplicabilityLevel.FAMILY
+                existing.confidence = 0.70
+        else:
+            hash_id = hashlib.sha256(
+                f"{pattern_text}:{theme_str}".encode()
+            ).hexdigest()[:8]
+            pat = ContextualPattern(
+                pattern_id=f"cp-{hash_id}",
+                pattern_text=pattern_text,
+                theme=theme_str or None,
+                expression_archetype=expression,
+                applicability=ApplicabilityLevel.LOCAL,
+                evidence=EvidenceLevel.ANECDOTAL,
+                fail_count=1,
+                confidence=0.50,
+            )
+            self.contextual_patterns.append(pat)
+
+        if pattern_text not in self.rejected_patterns:
+            self.rejected_patterns.append(pattern_text)
+        self.updated_at = utc_now()
+
     def record_rejected_pattern(self, pattern: str) -> None:
-        if pattern not in self.rejected_patterns:
-            self.rejected_patterns.append(pattern)
-            self.updated_at = utc_now()
+        self.record_contextual_pattern(pattern)
+
+    def get_applicable_rejected_patterns(
+        self,
+        target_theme: str | FactorTheme | None = None,
+        target_expression: str | None = None,
+    ) -> list[str]:
+        """Retrieve failure patterns that contextually match target theme or expression."""
+        if not self.contextual_patterns:
+            return list(self.rejected_patterns)
+
+        theme_str = (
+            target_theme.value
+            if isinstance(target_theme, FactorTheme)
+            else (target_theme or "")
+        )
+        applicable: list[str] = []
+
+        for cp in self.contextual_patterns:
+            # GLOBAL ROBUST patterns apply across all themes
+            if (
+                cp.applicability == ApplicabilityLevel.GLOBAL
+                or cp.evidence == EvidenceLevel.ROBUST
+            ):
+                applicable.append(cp.pattern_text)
+                continue
+            # FAMILY REPEATED patterns apply if themes match
+            if (
+                cp.applicability == ApplicabilityLevel.FAMILY
+                and theme_str
+                and cp.theme == theme_str
+            ):
+                applicable.append(cp.pattern_text)
+                continue
+            # LOCAL ANECDOTAL patterns apply only if expression archetype matches
+            if (
+                cp.applicability == ApplicabilityLevel.LOCAL
+                and target_expression
+                and cp.expression_archetype
+            ):
+                if (
+                    target_expression == cp.expression_archetype
+                    or cp.pattern_text in target_expression
+                ):
+                    applicable.append(cp.pattern_text)
+                    continue
+
+        return applicable
 
     def record_promising_alpha(self, expression: str) -> None:
         if expression not in self.promising_alphas:
