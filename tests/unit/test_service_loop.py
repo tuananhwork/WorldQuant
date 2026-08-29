@@ -79,7 +79,10 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
 
 def test_run_loop_requires_explicit_policy(tmp_path):
     service = AutonomousRunService(
-        Settings(database_url=f"sqlite:///{tmp_path / 'loop.db'}")
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'loop.db'}",
+            research_loop_enabled=False,
+        )
     )
     try:
         with pytest.raises(RuntimeError, match="loop is disabled"):

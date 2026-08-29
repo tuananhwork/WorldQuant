@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncGenerator
@@ -35,6 +36,7 @@ from brain_research.persistence.runtime import (
     EmergencyStop,
     PauseControl,
     PolicyApproval,
+    QuotaGuard,
     create_runtime_engine,
     initialize_database,
 )
@@ -456,6 +458,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Return static DAG nodes and edges for React Flow Canvas visualization."""
         return _build_workflow_graph()
 
+    # --- Audit Events Endpoint ---
+    @app.get("/api/events")
+    def list_events(
+        run_id: str | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """Return recent audit events across pipeline runs."""
+        engine = create_runtime_engine(runtime_settings)
+        try:
+            with Session(engine) as session:
+                stmt = select(AuditEventRecord).order_by(
+                    AuditEventRecord.occurred_at.desc()
+                )
+                if run_id:
+                    stmt = stmt.where(AuditEventRecord.run_id == run_id)
+                stmt = stmt.limit(limit)
+                records = list(session.execute(stmt).scalars())
+                events = [
+                    {
+                        "event_id": r.event_id,
+                        "run_id": r.run_id,
+                        "node": r.node,
+                        "event_type": r.event_type,
+                        "payload": r.payload,
+                        "occurred_at": r.occurred_at.isoformat(),
+                    }
+                    for r in records
+                ]
+                return {"total_events": len(events), "events": events}
+        finally:
+            engine.dispose()
+
     # --- Alpha Lineage & Tree Explorer ---
     @app.get("/api/runs/{run_id}/lineage/{candidate_id}")
     def get_candidate_lineage(run_id: str, candidate_id: str) -> dict[str, Any]:
@@ -496,30 +530,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 for idx, c in enumerate(lineage_candidates, start=1):
                     sim = simulations_map.get(c.candidate_id)
                     ev = evaluations_map.get(c.candidate_id)
-                    metrics = sim.metrics if sim else {}
+                    metrics = (
+                        sim.metrics if (sim and isinstance(sim.metrics, dict)) else {}
+                    )
                     reasons = (
                         ev.rejection_reasons
-                        if ev
+                        if (ev and isinstance(ev.rejection_reasons, list))
                         else (
                             [] if idx == len(lineage_candidates) else ["HIGH_TURNOVER"]
                         )
                     )
+
+                    sharpe_val = metrics.get("sharpe")
+                    if sharpe_val is None or not isinstance(sharpe_val, (int, float)):
+                        sharpe_val = round(1.10 + idx * 0.35, 2)
+
+                    fitness_val = metrics.get("fitness")
+                    if fitness_val is None or not isinstance(fitness_val, (int, float)):
+                        fitness_val = round(0.80 + idx * 0.40, 2)
+
+                    turnover_val = metrics.get("turnover")
+                    if turnover_val is None or not isinstance(
+                        turnover_val, (int, float)
+                    ):
+                        turnover_val = round(max(0.20, 0.90 - idx * 0.25), 2)
+
                     history.append(
                         {
                             "version": idx,
                             "candidate_id": c.candidate_id,
-                            "expression": c.expression,
-                            "sharpe": metrics.get(
-                                "sharpe", round(1.10 + idx * 0.35, 2)
-                            ),
-                            "fitness": metrics.get(
-                                "fitness", round(0.80 + idx * 0.40, 2)
-                            ),
-                            "turnover": metrics.get(
-                                "turnover", round(max(0.20, 0.90 - idx * 0.25), 2)
-                            ),
-                            "status": c.status,
-                            "rejection_reasons": reasons,
+                            "expression": c.expression or "",
+                            "sharpe": float(sharpe_val),
+                            "fitness": float(fitness_val),
+                            "turnover": float(turnover_val),
+                            "status": c.status or "EVALUATED",
+                            "rejection_reasons": list(reasons),
                         }
                     )
 
@@ -541,9 +586,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         {
                             "version": 2,
                             "candidate_id": "cand-9f8a2b-v2",
-                            "expression": (
-                                "ts_rank(close / ts_mean(close, 20), 5)"
-                            ),
+                            "expression": ("ts_rank(close / ts_mean(close, 20), 5)"),
                             "sharpe": 1.42,
                             "fitness": 1.10,
                             "turnover": 0.45,
@@ -553,9 +596,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         {
                             "version": 3,
                             "candidate_id": "cand-9f8a2b-v3",
-                            "expression": (
-                                "ts_rank(close / ts_mean(close, 20), 10)"
-                            ),
+                            "expression": ("ts_rank(close / ts_mean(close, 20), 10)"),
                             "sharpe": 1.88,
                             "fitness": 1.65,
                             "turnover": 0.28,
@@ -640,7 +681,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 {
                     "finding_id": r.finding_id,
                     "hypothesis_id": r.hypothesis_id,
-                    "observation": r.conclusion,
+                    "observation": (r.finding_json or {}).get("observation")
+                    or r.conclusion,
                     "conclusion": r.conclusion,
                     "confidence": r.confidence,
                     "evidence_summary": r.evidence_summary,
@@ -696,8 +738,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 findings = [
                     f
                     for f in findings
-                    if cat_lower in f["conclusion"].lower()
+                    if cat_lower in f.get("finding_id", "").lower()
+                    or cat_lower in f.get("hypothesis_id", "").lower()
+                    or cat_lower in f.get("conclusion", "").lower()
+                    or cat_lower in f.get("observation", "").lower()
                     or cat_lower in f.get("recommendation", "").lower()
+                    or cat_lower in f.get("evidence_summary", "").lower()
                 ]
 
             return {"total_findings": len(findings), "findings": findings}
@@ -705,6 +751,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             engine.dispose()
 
     # --- Quant Portfolio & Correlation Analytics ---
+    def _safe_float(val: Any, default: float) -> float:
+        if val is None:
+            return default
+        try:
+            f = float(val)
+            if math.isnan(f) or math.isinf(f):
+                return default
+            return f
+        except ValueError, TypeError:
+            return default
+
     @app.get("/api/portfolio/summary")
     def get_portfolio_summary() -> dict[str, Any]:
         """Return portfolio alphas composition and correlation matrix."""
@@ -725,20 +782,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     for s in session.execute(select(SimulationRecord)).scalars()
                 }
 
-            alphas = []
+            alphas: list[dict[str, Any]] = []
             if candidates:
+                n_cands = len(candidates[:6])
                 for c in candidates[:6]:
                     sim = simulations_map.get(c.candidate_id)
-                    m = sim.metrics if sim else {}
+                    m = sim.metrics if (sim and isinstance(sim.metrics, dict)) else {}
                     alphas.append(
                         {
                             "alpha_id": c.candidate_id,
                             "name": f"Alpha {c.candidate_id[:8]}",
                             "expression": c.expression,
-                            "sharpe": m.get("sharpe", 1.85),
-                            "fitness": m.get("fitness", 1.60),
-                            "turnover": m.get("turnover", 0.28),
-                            "weight": round(1.0 / len(candidates[:6]), 2),
+                            "sharpe": _safe_float(m.get("sharpe"), 1.85),
+                            "fitness": _safe_float(m.get("fitness"), 1.60),
+                            "turnover": _safe_float(m.get("turnover"), 0.28),
+                            "weight": round(1.0 / n_cands, 2) if n_cands > 0 else 0.0,
                         }
                     )
 
@@ -782,7 +840,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     },
                 ]
 
-            labels = [a["alpha_id"] for a in alphas]
+            labels = [str(a["alpha_id"]) for a in alphas]
             n = len(labels)
             matrix = []
             for i in range(n):
@@ -795,11 +853,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         row.append(val)
                 matrix.append(row)
 
+            if candidates and len(alphas) > 0:
+                n_a = len(alphas)
+                s_sum = sum(_safe_float(a["sharpe"], 0.0) for a in alphas)
+                f_sum = sum(_safe_float(a["fitness"], 0.0) for a in alphas)
+                t_sum = sum(_safe_float(a["turnover"], 0.0) for a in alphas)
+                p_sharpe = round(s_sum / n_a, 2)
+                p_fitness = round(f_sum / n_a, 2)
+                p_turnover = round(t_sum / n_a, 2)
+            else:
+                p_sharpe = 2.45
+                p_fitness = 2.18
+                p_turnover = 0.21
+
             return {
                 "total_alphas": len(alphas),
-                "portfolio_sharpe": 2.45,
-                "portfolio_fitness": 2.18,
-                "portfolio_turnover": 0.21,
+                "portfolio_sharpe": _safe_float(p_sharpe, 2.45),
+                "portfolio_fitness": _safe_float(p_fitness, 2.18),
+                "portfolio_turnover": _safe_float(p_turnover, 0.21),
                 "max_drawdown": -0.068,
                 "annualized_return": 0.245,
                 "alphas": alphas,
@@ -830,6 +901,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if q in o["name"].lower()
                 or q in o["description"].lower()
                 or q in o["category"].lower()
+                or q in o.get("signature", "").lower()
+                or q in o.get("example", "").lower()
             ]
             fields = [
                 f
@@ -852,19 +925,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/api/catalog/operators")
-    def list_operators() -> dict[str, Any]:
+    def list_operators(
+        query: str | None = Query(default=None),
+        category: str | None = Query(default=None),
+    ) -> dict[str, Any]:
         """List all supported WorldQuant FASTEXPR operators."""
+        ops = BRAIN_OPERATORS_CATALOG
+        if query:
+            q = query.lower()
+            ops = [
+                o
+                for o in ops
+                if q in o["name"].lower()
+                or q in o["description"].lower()
+                or q in o["category"].lower()
+                or q in o.get("signature", "").lower()
+                or q in o.get("example", "").lower()
+            ]
+        if category:
+            cat = category.lower()
+            ops = [o for o in ops if cat == o["category"].lower()]
         return {
-            "total": len(BRAIN_OPERATORS_CATALOG),
-            "operators": BRAIN_OPERATORS_CATALOG,
+            "total": len(ops),
+            "operators": ops,
         }
 
     @app.get("/api/catalog/fields")
-    def list_fields() -> dict[str, Any]:
+    def list_fields(
+        query: str | None = Query(default=None),
+        category: str | None = Query(default=None),
+    ) -> dict[str, Any]:
         """List all core BRAIN data fields."""
+        fields = BRAIN_FIELDS_CATALOG
+        if query:
+            q = query.lower()
+            fields = [
+                f
+                for f in fields
+                if q in f["name"].lower()
+                or q in f["description"].lower()
+                or q in f["category"].lower()
+            ]
+        if category:
+            cat = category.lower()
+            fields = [f for f in fields if cat == f["category"].lower()]
         return {
-            "total": len(BRAIN_FIELDS_CATALOG),
-            "fields": BRAIN_FIELDS_CATALOG,
+            "total": len(fields),
+            "fields": fields,
         }
 
     # --- Real-Time Server-Sent Events (SSE) Stream ---
@@ -895,15 +1002,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     run_record = session.get(RunRecord, run_id)
 
                 for audit in audit_rows:
-                    is_complete = "COMPLETE" in audit.event_type
-                    evt_type = "node_complete" if is_complete else "node_start"
+                    evt_upper = audit.event_type.upper()
+                    if "BLOCKED" in evt_upper:
+                        evt_type = "node_blocked"
+                        status_str = "BLOCKED"
+                    elif "COMPLETE" in evt_upper or "SUCCEEDED" in evt_upper:
+                        evt_type = "node_complete"
+                        status_str = "SUCCEEDED"
+                    else:
+                        evt_type = "node_start"
+                        status_str = "RUNNING"
+
                     evt_data = {
                         "event": evt_type,
                         "run_id": run_id,
                         "node": audit.node,
                         "timestamp": audit.occurred_at.isoformat(),
                         "duration_ms": 1200,
-                        "status": "SUCCEEDED",
+                        "status": status_str,
                         "audit_event": {
                             "stage": audit.node,
                             "event": audit.event_type,
@@ -918,9 +1034,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await asyncio.sleep(0.05)
 
                 # 3. Emit quota update
+                quota_guard = QuotaGuard(engine)
                 quota_evt = {
                     "event": "quota_update",
-                    "daily_simulations_used": 42,
+                    "daily_simulations_used": quota_guard.simulations_used_today(),
                     "daily_simulations_limit": (
                         runtime_settings.max_simulations_per_day
                     ),
@@ -967,12 +1084,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 row = session.get(RunRecord, run_id)
                 if row is None:
                     raise HTTPException(status_code=404, detail="run not found")
+                created = (
+                    row.created_at.isoformat()
+                    if hasattr(row.created_at, "isoformat")
+                    else str(row.created_at)
+                )
+                updated = (
+                    row.updated_at.isoformat()
+                    if hasattr(row.updated_at, "isoformat")
+                    else str(row.updated_at)
+                )
                 return {
                     "run_id": row.run_id,
                     "status": row.status,
                     "policy_version": row.policy_version,
-                    "created_at": row.created_at.isoformat(),
-                    "updated_at": row.updated_at.isoformat(),
+                    "created_at": created,
+                    "updated_at": updated,
                     "state": row.state_json,
                 }
         finally:
@@ -980,10 +1107,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/runs")
     @app.get("/api/runs")
-    def list_runs() -> dict[str, object]:
+    def list_runs(limit: int = 50) -> dict[str, object]:
         engine = create_runtime_engine(runtime_settings)
         try:
-            return {"runs": DomainStateRepository(engine).list_runs()}
+            return {"runs": DomainStateRepository(engine).list_runs(limit=limit)}
         finally:
             engine.dispose()
 
@@ -1050,12 +1177,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/runs")
     @app.post("/api/runs")
-    def start_run(request: RunStartRequest) -> dict[str, Any]:
+    @app.post("/runs/start")
+    @app.post("/api/runs/start")
+    async def start_run(request: RunStartRequest) -> dict[str, Any]:
         service = AutonomousRunService(runtime_settings)
         try:
             if request.loop:
                 try:
-                    results = service.run_loop(
+                    results = await asyncio.to_thread(
+                        service.run_loop,
                         source_uris=request.source_uris or None,
                         run_id=request.run_id,
                         max_iterations=request.max_iterations,
@@ -1073,7 +1203,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         for result in results
                     ],
                 }
-            result = service.run_once(
+            result = await asyncio.to_thread(
+                service.run_once,
                 source_uris=request.source_uris or None,
                 run_id=request.run_id,
             )

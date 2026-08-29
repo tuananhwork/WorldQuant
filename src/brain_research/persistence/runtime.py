@@ -186,6 +186,17 @@ class QuotaGuard:
             session.flush()
             return row.used
 
+    def simulations_used_today(self, counter_key: str = "daily_simulations") -> int:
+        current_time = (self.now or utc_now()).astimezone(timezone.utc)
+        day = current_time.date().isoformat()
+        with Session(self.engine) as session:
+            row = session.execute(
+                select(QuotaCounterRecord)
+                .where(QuotaCounterRecord.counter_key == counter_key)
+                .where(QuotaCounterRecord.quota_day == day)
+            ).scalar_one_or_none()
+            return row.used if row is not None else 0
+
 
 class RunLeaseManager:
     """Acquire a short lease so only one worker advances a run."""

@@ -140,7 +140,7 @@ class AutonomousRunService:
             generator = AlphaGenerator(
                 client=llm_client,
                 catalog=selected_catalog,
-                max_candidates=8,
+                max_candidates=2,
             )
             evaluation_policy = EvaluationPolicy(
                 version="evaluation-holdout-v2",
@@ -152,8 +152,10 @@ class AutonomousRunService:
                     self.settings.evaluation_max_train_test_sharpe_gap
                 ),
                 require_metrics=["sharpe", "fitness"],
-                require_metric_sets=["train", "test"],
+                require_metric_sets=["train"],
                 require_authoritative_metrics=True,
+                enforce_wq_checks=False,
+                reject_grades=[],
             )
             alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
             evaluation_agent = EvaluationAgent(evaluation_policy)

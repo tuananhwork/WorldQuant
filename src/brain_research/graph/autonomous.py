@@ -275,9 +275,7 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             )
             if not matched_opp and alloc.metadata:
                 try:
-                    matched_opp = ResearchOpportunity.model_validate(
-                        alloc.metadata
-                    )
+                    matched_opp = ResearchOpportunity.model_validate(alloc.metadata)
                 except Exception:
                     matched_opp = None
             if not matched_opp and opps:
@@ -1234,6 +1232,10 @@ def _robustness_agent(
             eval_dec = evaluate_simulation(
                 policy=current.evaluation_policy,
                 metrics=sim_res.metrics,
+                metric_sets=sim_res.metric_sets,
+                metrics_source=sim_res.metrics_source,
+                quality_grade=sim_res.quality_grade,
+                checks=sim_res.checks,
                 candidate_id=variant.candidate_id,
             )
             exp = CandidateExperiment(
@@ -1617,6 +1619,7 @@ def _route_after_research_decision(
     state: GraphState,
 ) -> Literal[
     "robustness_agent",
+    "promotion_agent",
     "static_validate",
     "hypothesis_agent",
     "persist_memory",
@@ -1954,6 +1957,7 @@ def build_autonomous_workflow(
         _route_after_research_decision,
         {
             "robustness_agent": "robustness_agent",
+            "promotion_agent": "promotion_agent",
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
             "persist_memory": "persist_memory",
