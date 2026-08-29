@@ -126,8 +126,11 @@ def _build_prior_feedback(
             if turnover > 0.70:
                 lines.append(
                     "  => High Turnover Lesson: Signal has high turnover (> 0.70). "
-                    "Apply time-series smoothing such as ts_decay_linear(expr, 10) "
-                    "or ts_mean(expr, 20) with optimal window sizes (d=10, 20) "
+                    "Apply dynamic time-series smoothing ts_decay_linear(expr, d) "
+                    "or ts_mean(expr, d) with dynamic decay windows d in "
+                    "{3, 5, 8, 10, 15, 20} "
+                    "matched to signal horizon (fast reversal d=3-5 vs slow trend "
+                    "d=15-20) "
                     "to reduce turnover below 0.30-0.40."
                 )
             elif sharpe < 1.0 or fitness < 1.0:
@@ -136,7 +139,8 @@ def _build_prior_feedback(
                     "(multiply(rank(expr), ts_rank(volume, 10))), volatility weighting "
                     "(divide(expr, ts_std_dev(returns, 20))), or vwap normalization "
                     "(divide(expr, vwap)) combined with group_rank(..., subindustry) "
-                    "and decay smoothing (ts_decay_linear(..., 10))."
+                    "and dynamic decay smoothing ts_decay_linear(..., d) with "
+                    "d in {3, 5, 8, 10, 15, 20}."
                 )
             else:
                 lines.append("  => Positive Pattern: Keep this structural pattern.")
@@ -205,13 +209,21 @@ class AlphaGenerator:
             "FASTEXPR expressions. Return only the requested JSON schema. "
             "Use only catalog-resolved fields/operators. "
             "Aim for high Sharpe (> 1.25), Fitness (> 1.0), "
-            "and low Turnover (< 0.30-0.40). "
-            "Incorporate volume weighting (e.g. ts_rank(volume, 10)), "
-            "volatility weighting "
-            "(e.g. ts_std_dev(returns, 20)), or vwap normalizations, combined with "
-            "smoothing operators (ts_decay_linear, ts_mean) with "
-            "optimal window sizes (d=10, 20). "
-            "Never invent citations, credentials, or submit actions."
+            "and low Turnover (< 0.30-0.40).\n"
+            "FASTEXPR Syntax Rules:\n"
+            "- Always wrap outer expressions in dynamic decay smoothing: "
+            "ts_decay_linear(expr, d) or ts_mean(expr, d) with dynamic decay windows "
+            "d in {3, 5, 8, 10, 15, 20} matching signal horizon (fast reversal d=3-5 "
+            "vs medium momentum d=8-10 vs slow trend d=15-20) "
+            "to ensure turnover < 0.40.\n"
+            "- Group operators take group argument: group_rank(expr, subindustry), "
+            "group_neutralize(expr, subindustry), group_zscore(expr, subindustry).\n"
+            "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20} "
+            "matching signal frequency.\n"
+            "- Combine volume/volatility weighting (e.g. ts_rank(volume, 10), "
+            "ts_std_dev(returns, 20), vwap)\n  with group neutralization "
+            "to improve Sharpe.\n"
+            "- Never invent citations, credentials, or submit actions."
         )
 
         user_prompt_parts = [
@@ -233,21 +245,25 @@ class AlphaGenerator:
 
         user_prompt_parts.append(
             f"Produce a concise hypothesis and 1 to {self.max_candidates} "
-            "distinct expressions. Always incorporate volume/volatility weighting "
-            "and time-series decay smoothing (d=10, 20) to ensure high Fitness (> 1.0) "
+            "distinct expressions. Select dynamic decay windows d in "
+            "{3, 5, 8, 10, 15, 20} "
+            "matching signal horizon (fast reversal d=3-5 vs medium momentum "
+            "d=8-10 vs slow trend d=15-20) "
+            "and incorporate volume/volatility weighting to ensure high "
+            "Fitness (> 1.0) "
             "and low Turnover (< 0.30-0.40).\n"
             "Proven structural templates:\n"
-            "1. Volume-weighted & smoothed momentum:\n"
+            "1. Fast reversal (d=3, 5):\n"
+            "   ts_decay_linear(-group_rank(divide(subtract(close, open), vwap), "
+            "subindustry), 3)\n"
+            "2. Volume-weighted medium momentum (d=8, 10):\n"
             "   ts_decay_linear(multiply(group_rank(returns, subindustry), "
-            "ts_rank(volume, 10)), 10)\n"
-            "2. Volatility-weighted & smoothed price signal:\n"
-            "   ts_decay_linear(group_neutralize(divide(close - open, "
+            "ts_rank(volume, 8)), 8)\n"
+            "3. Volatility-weighted slow trend (d=15, 20):\n"
+            "   ts_decay_linear(group_neutralize(divide(subtract(close, open), "
             "ts_std_dev(returns, 20)), subindustry), 15)\n"
-            "3. VWAP-normalized smoothed reversal:\n"
-            "   ts_decay_linear(-group_rank(divide(close - open, vwap), "
-            "subindustry), 20)\n"
-            "4. Volume-scaled mean reversion:\n"
-            "   ts_mean(multiply(rank(ts_delta(close, 5)), ts_rank(volume, 20)), 10)\n"
+            "4. Volume-scaled mean reversion (d=10, 20):\n"
+            "   ts_mean(multiply(rank(ts_delta(close, 5)), ts_rank(volume, 20)), 20)\n"
             "The expressions array must not be empty."
         )
 
@@ -319,20 +335,34 @@ class AlphaGenerator:
 
         if not candidates:
             fallbacks = [
-                (
-                    "ts_decay_linear("
-                    "-group_neutralize(ts_rank(returns, 10), subindustry), 10)"
-                ),
-                (
-                    "ts_decay_linear("
-                    "-group_rank(subtract(close, open), subindustry), 10)"
-                ),
-                (
-                    "ts_decay_linear("
-                    "group_neutralize(ts_rank(volume, 10), subindustry), 10)"
-                ),
+                # Category 1: Fundamental Data & Financial Ratios
+                "ts_decay_linear(group_rank(divide(1, pb), subindustry), 3)",
+                "ts_decay_linear(group_neutralize(roic, subindustry), 12)",
+                "ts_decay_linear(-group_rank(pe, subindustry), 15)",
+                # Category 2: Analyst Estimates & Earnings Momentum
+                "ts_decay_linear(group_rank(roe, subindustry), 20)",
+                "ts_decay_linear(group_rank(ts_delta(ebitda, 60), subindustry), 15)",
+                # Category 3: Volume & Volatility Dynamics
+                "ts_decay_linear(group_rank(divide(volume, adv20), subindustry), 5)",
+                "ts_decay_linear("
+                "-group_rank(ts_std_dev(returns, 20), subindustry), 8)",
+                "ts_decay_linear("
+                "multiply(group_rank(returns, subindustry), ts_rank(volume, 20)), 12)",
+                # Category 4: Multi-Timeframe Trend & Momentum
+                "ts_decay_linear(group_rank(ts_delta(close, 5), subindustry), 3)",
+                "ts_decay_linear(group_rank(ts_delta(close, 20), subindustry), 8)",
+                "ts_decay_linear(group_rank(ts_delta(close, 60), subindustry), 15)",
+                # Category 5: Liquidity Imbalance & Microstructure Reversal
+                "ts_decay_linear("
+                "-group_rank(divide(subtract(close, open), vwap), subindustry), 3)",
+                "ts_decay_linear("
+                "-group_rank(divide(subtract(close, vwap), vwap), subindustry), 5)",
+                "ts_decay_linear("
+                "group_neutralize(divide(turnover, adv20), subindustry), 20)",
             ]
             for fb_idx, expression in enumerate(fallbacks):
+                if len(candidates) >= self.max_candidates:
+                    break
                 validation = self.compiler.validate(expression)
                 if validation.valid:
                     candidate = self.compiler.compile(
@@ -340,8 +370,9 @@ class AlphaGenerator:
                         expression=validation.normalized_expression,
                         lineage=[packet.packet_id, self.prompt_version],
                     )
-                    candidates.append(candidate)
-                    break
+                    if candidate.fingerprint not in seen:
+                        seen.add(candidate.fingerprint)
+                        candidates.append(candidate)
 
         return GenerationResult(
             prompt_version=self.prompt_version,

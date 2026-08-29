@@ -6,6 +6,7 @@ targeted experiment design based on evidence, failure patterns, and memory.
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
@@ -22,6 +23,59 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     utc_now,
 )
+
+
+def _is_overly_nested(expr: str | None, max_ops: int = 3) -> bool:
+    """Return True if expression has excessive nested rank/multiply operations."""
+    if not expr:
+        return False
+    low = expr.lower()
+    rank_count = low.count("rank(") + low.count("rank ")
+    multiply_count = low.count("multiply(") + low.count("multiply ")
+    group_rank_count = low.count("group_rank")
+    ts_rank_count = low.count("ts_rank")
+    pure_rank_count = max(0, rank_count - group_rank_count - ts_rank_count)
+    return (pure_rank_count + multiply_count) >= max_ops
+
+
+def _select_decay_window(
+    hypothesis: ResearchHypothesis | None = None,
+    target_expr: str | None = None,
+    is_high_turnover: bool = False,
+) -> int:
+    """Select dynamic decay window d based on signal horizon and failure feedback."""
+    curr_w: int | None = None
+    if target_expr:
+        match = re.search(r"(?:ts_decay_linear|ts_mean)(.+,s*(d+))", target_expr)
+        if match:
+            curr_w = int(match.group(1))
+
+    if is_high_turnover:
+        if curr_w is not None:
+            higher = [w for w in [3, 5, 8, 10, 15, 20] if w > curr_w]
+            if higher:
+                return higher[0]
+            return 20
+        return 8
+
+    if hypothesis is not None:
+        text = (
+            f"{hypothesis.statement} {hypothesis.title} {hypothesis.rationale}"
+        ).lower()
+        if any(
+            kw in text
+            for kw in ["intraday", "reversal", "fast", "short-term", "high-frequency"]
+        ):
+            return 3 if ("fast" in text or "intraday" in text) else 5
+        elif any(
+            kw in text
+            for kw in ["slow", "trend", "fundamental", "multi-day", "low-turnover"]
+        ):
+            return 15 if "trend" in text else 20
+        elif "momentum" in text:
+            return 8
+
+    return curr_w or 10
 
 
 class ResearchPlanner:
@@ -312,14 +366,28 @@ class ExperimentPlanner:
                 parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
             )
 
-        if "LOW_SHARPE" in failure_str or "LOW_FITNESS" in failure_str:
-            interacted = f"multiply(rank({target_expr}), rank(volume))"
-            val = self.compiler.validate(interacted)
-            prop = (
-                val.normalized_expression
-                if val.valid
-                else f"group_rank({target_expr}, subindustry)"
-            )
+        if (
+            "LOW_SHARPE" in failure_str
+            or "LOW_FITNESS" in failure_str
+            or "THRESHOLD_FAILED:SHARPE" in failure_str
+            or "THRESHOLD_FAILED:FITNESS" in failure_str
+        ):
+            if _is_overly_nested(target_expr or ""):
+                val = self.compiler.validate(
+                    f"group_neutralize({target_expr}, subindustry)"
+                )
+                if val.valid:
+                    prop = val.normalized_expression
+                else:
+                    prop = f"ts_decay_linear({target_expr}, 10)"
+            else:
+                interacted = f"multiply(rank({target_expr}), rank(volume))"
+                val = self.compiler.validate(interacted)
+                prop = (
+                    val.normalized_expression
+                    if val.valid
+                    else f"group_rank({target_expr}, subindustry)"
+                )
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
             return ExperimentPlan(
                 plan_id=plan_id,
@@ -406,3 +474,43 @@ class ExperimentPlanner:
             priority=1,
             parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
         )
+
+    def plan_decay_sweep(
+        self,
+        *,
+        hypothesis: ResearchHypothesis,
+        target_expression: str,
+        windows: list[int] | None = None,
+    ) -> list[ExperimentPlan]:
+        """Sweep decay lookback windows d in {3, 5, 8, 10, 15, 20}."""
+        sweep_windows = windows or [3, 5, 8, 10, 15, 20]
+        plans: list[ExperimentPlan] = []
+        for w in sweep_windows:
+            plan_id = f"plan-{uuid.uuid4().hex[:8]}"
+            if "ts_decay_linear" in target_expression:
+                expr_w = re.sub(
+                    r"ts_decay_linear\((.+),\s*\d+\)",
+                    f"ts_decay_linear(\\1, {w})",
+                    target_expression,
+                )
+            else:
+                expr_w = f"ts_decay_linear({target_expression}, {w})"
+            val = self.compiler.validate(expr_w)
+            prop = val.normalized_expression if val.valid else expr_w
+            plans.append(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=f"Decay window parameter sweep for w={w}",
+                    experiment_type=ExperimentType.ROBUSTNESS_TEST,
+                    proposed_expression=prop,
+                    parameters={"operator": "ts_decay_linear", "window": w},
+                    rationale=(
+                        f"Evaluating alpha stability across decay window d={w}."
+                    ),
+                    expected_information_gain=0.80,
+                    expected_cost=1.0,
+                    priority=1,
+                )
+            )
+        return plans
