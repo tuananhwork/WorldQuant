@@ -87,12 +87,96 @@ class BrainAuthSession:
         self.settings = settings
         self._cached_cookie: str | None = None
 
-    def get_cookie_header(self, *, force_refresh: bool = False) -> str:
+    def login_with_credentials(self, client: httpx.Client | None = None) -> str:
+        """Authenticate with WQB API using email + password
+        and extract the session cookie.
+        """
+        if not self.settings.wqb_email or not self.settings.wqb_password:
+            raise BrowserAuthenticationRequiredError(
+                "WQB credentials not configured (set WQB_EMAIL and WQB_PASSWORD)"
+            )
+
+        email = self.settings.wqb_email.get_secret_value().strip()
+        password = self.settings.wqb_password.get_secret_value().strip()
+        if not email or not password:
+            raise BrowserAuthenticationRequiredError(
+                "WQB email and password must not be empty"
+            )
+
+        api_url = self.settings.wqb_api_base_url.rstrip("/") + "/authentication"
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "WorldQuantBrainResearch/0.2",
+        }
+
+        def _do_login(http_client: httpx.Client) -> str:
+            try:
+                resp = http_client.post(
+                    api_url,
+                    auth=(email, password),
+                    headers=headers,
+                    timeout=self.settings.wqb_request_timeout_seconds,
+                )
+            except httpx.RequestError as exc:
+                raise BrowserContractError(
+                    f"Authentication network request failed: {exc}"
+                ) from exc
+
+            if resp.status_code in {401, 403}:
+                raise BrowserAuthenticationRequiredError(
+                    "WorldQuant Brain credentials authentication failed "
+                    "(invalid email or password)"
+                )
+            if resp.status_code not in {200, 201}:
+                raise BrowserContractError(
+                    f"Authentication endpoint returned status {resp.status_code}"
+                )
+
+            cookie_pairs: list[str] = []
+            for name, value in resp.cookies.items():
+                cookie_pairs.append(f"{name}={value}")
+
+            cookie_str = "; ".join(cookie_pairs).strip()
+            if not cookie_str:
+                raise BrowserContractError(
+                    "No cookies received from authentication response"
+                )
+
+            self._cached_cookie = cookie_str
+            try:
+                cache_path = self.settings.wqb_cookie_cache_path
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(cookie_str, encoding="utf-8")
+                cache_path.chmod(0o600)
+            except OSError as exc:
+                logger.warning("Failed to write cookie cache file: %s", exc)
+
+            return cookie_str
+
+        if client is not None:
+            return _do_login(client)
+
+        with httpx.Client() as standalone_client:
+            return _do_login(standalone_client)
+
+    def get_cookie_header(
+        self, *, force_refresh: bool = False, client: httpx.Client | None = None
+    ) -> str:
         """Resolve the Cookie header from configured sources."""
         if self._cached_cookie and not force_refresh:
             return self._cached_cookie
 
         cookie_str = ""
+        has_credentials = bool(
+            self.settings.wqb_email
+            and self.settings.wqb_password
+            and self.settings.wqb_email.get_secret_value().strip()
+            and self.settings.wqb_password.get_secret_value().strip()
+        )
+
+        if force_refresh and has_credentials:
+            return self.login_with_credentials(client=client)
+
         # 1. Direct cookie string in settings
         if self.settings.wqb_cookie_string is not None:
             cookie_str = self.settings.wqb_cookie_string.get_secret_value().strip()
@@ -109,13 +193,30 @@ class BrainAuthSession:
             except OSError as exc:
                 raise BrowserContractError(f"Cannot read cookie file: {exc}") from exc
 
-        # 3. Seamless extraction from CDP if available
-        elif self.settings.wqb_cdp_url:
+        # 3. Cookie cache file
+        elif (
+            self.settings.wqb_cookie_cache_path is not None
+            and self.settings.wqb_cookie_cache_path.is_file()
+        ):
+            try:
+                cookie_str = self.settings.wqb_cookie_cache_path.read_text(
+                    encoding="utf-8"
+                ).strip()
+            except OSError as exc:
+                logger.warning("Cannot read cookie cache file: %s", exc)
+
+        # 4. Credentials auto-login if configured and no cookie resolved
+        elif has_credentials:
+            return self.login_with_credentials(client=client)
+
+        # 5. Seamless extraction from CDP if available
+        if not cookie_str and self.settings.wqb_cdp_url:
             cookie_str = extract_cookies_from_cdp(self.settings.wqb_cdp_url)
 
         if not cookie_str:
             raise BrowserAuthenticationRequiredError(
-                "No WorldQuant Brain cookie found (set WQB_COOKIE_STRING)"
+                "No WorldQuant Brain cookie found "
+                "(set WQB_EMAIL/WQB_PASSWORD or WQB_COOKIE_STRING)"
             )
 
         self._cached_cookie = cookie_str
@@ -123,7 +224,7 @@ class BrainAuthSession:
 
     def validate_session(self, client: httpx.Client | None = None) -> dict[str, Any]:
         """Verify that the resolved session is currently authenticated with WQB API."""
-        cookie_header = self.get_cookie_header()
+        cookie_header = self.get_cookie_header(client=client)
         api_url = self.settings.wqb_api_base_url.rstrip("/") + "/authentication"
         headers = {
             "Cookie": cookie_header,
@@ -141,6 +242,8 @@ class BrainAuthSession:
                 raise BrowserAuthenticationRequiredError(
                     "WorldQuant Brain session is unauthenticated or expired"
                 )
+            if resp.status_code == 204:
+                return {"status": "authenticated"}
             if resp.status_code != 200:
                 raise BrowserContractError(
                     f"Authentication check failed with status {resp.status_code}"

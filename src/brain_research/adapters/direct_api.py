@@ -29,6 +29,7 @@ from brain_research.domain.models import (
     SubmissionRecord,
     SubmissionRequest,
     SubmissionStatus,
+    normalize_metric_sets,
 )
 from brain_research.persistence.runtime import (
     EmergencyStop,
@@ -99,18 +100,8 @@ def _finite_metrics(value: object) -> dict[str, float]:
 def _metric_sets(value: object) -> dict[str, dict[str, float]]:
     if not isinstance(value, dict):
         return {}
-    metric_sets = {
-        name: metrics
-        for name, raw_metrics in value.items()
-        if isinstance(name, str)
-        and isinstance(metrics := _finite_metrics(raw_metrics), dict)
-        and metrics
-    }
-    if "train" not in metric_sets and "is" in metric_sets:
-        metric_sets["train"] = metric_sets["is"]
-    if "test" not in metric_sets and "os" in metric_sets:
-        metric_sets["test"] = metric_sets["os"]
-    return metric_sets
+    _, clean_sets = normalize_metric_sets(metric_sets=value)
+    return clean_sets
 
 
 def _safe_checks(value: object) -> list[dict[str, Any]]:
@@ -216,9 +207,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
             return self._http_client
         return httpx.Client(timeout=self.settings.wqb_request_timeout_seconds)
 
-    def _headers(self) -> dict[str, str]:
+    def _headers(self, client: httpx.Client | None = None) -> dict[str, str]:
         return {
-            "Cookie": self.auth_session.get_cookie_header(),
+            "Cookie": self.auth_session.get_cookie_header(client=client),
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": "WorldQuantBrainResearch/0.2",
@@ -248,11 +239,31 @@ class BrainDirectApiAdapter(BrowserAdapter):
     def _api_get(self, client: httpx.Client, path: str) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         try:
-            resp = client.get(url, headers=self._headers())
+            resp = client.get(url, headers=self._headers(client))
         except httpx.RequestError as exc:
             raise BrowserContractError(
                 f"HTTP GET {path} network failure: {exc}"
             ) from exc
+
+        if resp.status_code in {401, 403}:
+            if (
+                self.settings.wqb_email
+                and self.settings.wqb_password
+                and self.settings.wqb_email.get_secret_value().strip()
+                and self.settings.wqb_password.get_secret_value().strip()
+            ):
+                logger.warning(
+                    "WorldQuant BRAIN session expired (HTTP %s). "
+                    "Attempting automatic cookie renewal...",
+                    resp.status_code,
+                )
+                try:
+                    self.auth_session.get_cookie_header(
+                        force_refresh=True, client=client
+                    )
+                    resp = client.get(url, headers=self._headers(client))
+                except Exception as renew_exc:
+                    logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
         if resp.status_code in {401, 403}:
             raise BrowserAuthenticationRequiredError(
@@ -277,11 +288,33 @@ class BrainDirectApiAdapter(BrowserAdapter):
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         try:
-            resp = client.post(url, json=json_data, headers=self._headers())
+            resp = client.post(url, json=json_data, headers=self._headers(client))
         except httpx.RequestError as exc:
             raise BrowserContractError(
                 f"HTTP POST {path} network failure: {exc}"
             ) from exc
+
+        if resp.status_code in {401, 403}:
+            if (
+                self.settings.wqb_email
+                and self.settings.wqb_password
+                and self.settings.wqb_email.get_secret_value().strip()
+                and self.settings.wqb_password.get_secret_value().strip()
+            ):
+                logger.warning(
+                    "WorldQuant BRAIN session expired (HTTP %s). "
+                    "Attempting automatic cookie renewal...",
+                    resp.status_code,
+                )
+                try:
+                    self.auth_session.get_cookie_header(
+                        force_refresh=True, client=client
+                    )
+                    resp = client.post(
+                        url, json=json_data, headers=self._headers(client)
+                    )
+                except Exception as renew_exc:
+                    logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
         if resp.status_code in {401, 403}:
             raise BrowserAuthenticationRequiredError(
@@ -375,10 +408,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         "simulation operation key belongs to another candidate"
                     )
                 if existing.status.value == "SUCCEEDED":
-                    if existing.alpha_id and not {
-                        "train",
-                        "test",
-                    }.issubset(existing.metric_sets):
+                    if existing.alpha_id and (
+                        existing.metrics_source != "worldquant_api"
+                        or not {"train", "test"}.issubset(existing.metric_sets)
+                    ):
                         reconciled = self._reconcile_existing_simulation(
                             existing, settings=request.settings
                         )

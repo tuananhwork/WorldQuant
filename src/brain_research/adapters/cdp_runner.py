@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 from websockets.sync.client import connect
 
+from brain_research.domain.models import normalize_metric_sets
+
 
 class RunnerError(Exception):
     """Raised when CDP or the observed page violates the safe contract."""
@@ -319,16 +321,16 @@ def _numeric_metrics(block: Any) -> dict[str, float]:
 
 
 def _metric_sets(item: dict[str, Any]) -> dict[str, dict[str, float]]:
-    result = {
+    if not isinstance(item, dict):
+        return {}
+    raw_sets = {
         name: metrics
         for name in ("train", "test", "is", "os")
         if (metrics := _numeric_metrics(item.get(name)))
     }
-    if "train" not in result and "is" in result:
-        result["train"] = result["is"]
-    if "test" not in result and "os" in result:
-        result["test"] = result["os"]
-    return result
+    raw_metrics = _numeric_metrics(item.get("metrics"))
+    _, clean_sets = normalize_metric_sets(raw_metrics, raw_sets)
+    return clean_sets
 
 
 def _alpha_result(item: dict[str, Any]) -> dict[str, Any]:

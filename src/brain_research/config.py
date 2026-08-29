@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
     wqb_adapter_mode: str = "direct_api"
     wqb_auth_mode: str = "browser_session"
+    wqb_email: SecretStr | None = None
+    wqb_password: SecretStr | None = None
+    wqb_cookie_cache_path: Path = Path(".local/wqb_cookie_cache.txt")
     wqb_cdp_url: str | None = None
     wqb_cookie_string: SecretStr | None = None
     wqb_cookie_file: Path | None = None
@@ -113,6 +116,20 @@ class Settings(BaseSettings):
     @field_validator("wqb_cookie_string", mode="before")
     @classmethod
     def empty_cookie_string_as_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("wqb_email", mode="before")
+    @classmethod
+    def empty_email_as_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("wqb_password", mode="before")
+    @classmethod
+    def empty_password_as_none(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
             return None
         return value
@@ -206,6 +223,10 @@ class Settings(BaseSettings):
             data["llm_api_key"] = "<redacted>"
         if data.get("wqb_cookie_string"):
             data["wqb_cookie_string"] = "<redacted>"
+        if data.get("wqb_email"):
+            data["wqb_email"] = "<redacted>"
+        if data.get("wqb_password"):
+            data["wqb_password"] = "<redacted>"
         if data.get("langfuse_secret_key"):
             data["langfuse_secret_key"] = "<redacted>"
         return data

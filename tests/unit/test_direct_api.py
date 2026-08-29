@@ -41,9 +41,11 @@ def test_auth_session_resolves_cookie_string(tmp_path: Path):
 
 def test_auth_session_missing_cookie_raises(tmp_path: Path):
     settings = Settings(
+        _env_file=None,
         wqb_cookie_string=None,
         wqb_cookie_file=None,
         wqb_cdp_url=None,
+        wqb_cookie_cache_path=tmp_path / "cache.txt",
         emergency_stop_path=tmp_path / "stop",
     )
     auth = BrainAuthSession(settings)
@@ -263,6 +265,127 @@ def test_direct_api_simulate_timeout(tmp_path: Path):
         )
 
 
+def test_auth_session_login_with_credentials_success(tmp_path: Path):
+    cache_file = tmp_path / "wqb_cookie_cache.txt"
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/authentication"):
+            assert request.headers.get("Authorization") is not None
+            return httpx.Response(
+                201,
+                json={"id": "user-100"},
+                headers={"Set-Cookie": "t=jwt_secret_token_123; Path=/"},
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        _env_file=None,
+        wqb_email=SecretStr("testuser@worldquant.com"),
+        wqb_password=SecretStr("supersecret123"),
+        wqb_cookie_cache_path=cache_file,
+        emergency_stop_path=tmp_path / "stop",
+    )
+    auth = BrainAuthSession(settings)
+    cookie_str = auth.get_cookie_header(client=client)
+
+    assert cookie_str == "t=jwt_secret_token_123"
+    assert cache_file.exists()
+    assert cache_file.read_text(encoding="utf-8") == "t=jwt_secret_token_123"
+
+
+def test_auth_session_login_with_credentials_failure(tmp_path: Path):
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/authentication"):
+            return httpx.Response(401, json={"message": "invalid credentials"})
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_email=SecretStr("baduser@worldquant.com"),
+        wqb_password=SecretStr("wrongpassword"),
+        emergency_stop_path=tmp_path / "stop",
+    )
+    auth = BrainAuthSession(settings)
+    with pytest.raises(BrowserAuthenticationRequiredError):
+        auth.login_with_credentials(client=client)
+
+
+def test_direct_api_auto_renews_cookie_on_401(tmp_path: Path):
+    simulation_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal simulation_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            simulation_calls += 1
+            if request.headers.get("Cookie") == "t=expired_token":
+                return httpx.Response(401, json={"message": "Unauthorized"})
+            if request.headers.get("Cookie") == "t=fresh_renewed_token":
+                return httpx.Response(201, json={"id": "sim-renewed-1"})
+
+        if request.method == "POST" and request.url.path.endswith("/authentication"):
+            return httpx.Response(
+                201,
+                json={"id": "user-100"},
+                headers={"Set-Cookie": "t=fresh_renewed_token; Path=/"},
+            )
+
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-renewed-1"
+        ):
+            return httpx.Response(
+                200,
+                json={"id": "sim-renewed-1", "status": "COMPLETE", "alpha": "alpha-r1"},
+            )
+
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[{"id": "alpha-r1", "is": {"sharpe": 2.1, "fitness": 1.5}}],
+            )
+
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_email=SecretStr("user@worldquant.com"),
+        wqb_password=SecretStr("pass123"),
+        wqb_cookie_string=SecretStr("t=expired_token"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    result = adapter.simulate(
+        SimulationRequest(
+            operation_key="op-renew-1",
+            candidate_id="cand-renew-1",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    )
+
+    assert result.status == ExternalOperationStatus.SUCCEEDED
+    assert simulation_calls == 2
+    assert adapter.auth_session.get_cookie_header() == "t=fresh_renewed_token"
+
+
+def test_settings_redacts_credentials():
+    settings = Settings(
+        wqb_email=SecretStr("secret@user.com"),
+        wqb_password=SecretStr("supersecretpassword"),
+        wqb_cookie_string=SecretStr("t=secretcookie"),
+    )
+    redacted_data = settings.redacted()
+    assert redacted_data["wqb_email"] == "<redacted>"
+    assert redacted_data["wqb_password"] == "<redacted>"
+    assert redacted_data["wqb_cookie_string"] == "<redacted>"
+
+
 def test_direct_api_read_catalog(tmp_path: Path):
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/operators"):
@@ -298,6 +421,7 @@ def test_direct_api_disabled_by_policy(tmp_path: Path):
     settings = Settings(
         wqb_adapter_mode="direct_api",
         wqb_browser_automation_enabled=False,
+        wqb_autonomous_submit_enabled=False,
         emergency_stop_path=tmp_path / "stop",
         pause_path=tmp_path / "pause",
         artifact_root=tmp_path / "artifacts",
