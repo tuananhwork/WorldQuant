@@ -154,3 +154,13 @@ def test_effective_independent_count_pca_trace() -> None:
         cartography.get_effective_portfolio_count(FactorTheme.PRICE_MOMENTUM_REVERSAL)
         == 1.0
     )
+
+
+def test_ast_distance_parse_fallback_regex() -> None:
+    """Fallback tokenization properly abstracts numbers using fixed regex."""
+    # Invalid syntax to force AST parse exception fallback
+    expr1 = "123.45 + INVALID SYNTAX % ! 67"
+    tokens = ASTDistanceCalculator._parse_and_canonicalize(
+        expr1, abstract_constants=True
+    )
+    assert "CONST" in tokens

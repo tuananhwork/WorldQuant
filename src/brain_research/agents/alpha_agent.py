@@ -70,6 +70,124 @@ class AlphaAgent:
             lineage=lineage,
         )
 
+    def mutate_expression(
+        self,
+        expression: str,
+        *,
+        rejection_reasons: list[str] | None = None,
+        limit: int = 3,
+    ) -> list[str]:
+        """Generate candidate expression strings tailored to evaluation failure
+        modes."""
+
+        rejection_reasons = rejection_reasons or []
+        reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
+        reason_upper = reason.upper()
+        expr_pool: list[str] = []
+
+        has_turnover = "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper
+        has_fitness = "LOW_FITNESS" in reason_upper or "LOW_SHARPE" in reason_upper
+        has_weight = (
+            "CONCENTRATED_WEIGHT" in reason_upper or "SUB_UNIVERSE" in reason_upper
+        )
+
+        # 1. Combined failure: both HIGH_TURNOVER and LOW_FITNESS
+        if has_turnover and has_fitness:
+            expr_pool.extend(
+                [
+                    f"ts_decay_linear(multiply(rank({expression}), "
+                    f"ts_rank(volume, 10)), 10)",
+                    f"ts_decay_linear(multiply(group_rank({expression}, "
+                    f"subindustry), ts_rank(volume, 10)), 15)",
+                    f"ts_decay_linear(divide({expression}, "
+                    f"ts_std_dev(returns, 20)), 10)",
+                    f"ts_decay_linear(group_neutralize(divide({expression}, "
+                    f"ts_std_dev(returns, 20)), subindustry), 15)",
+                    f"ts_decay_linear(divide({expression}, vwap), 20)",
+                    f"ts_decay_linear(multiply(rank({expression}), "
+                    f"ts_rank(volume, 20)), 20)",
+                    f"ts_mean(multiply(rank({expression}), ts_rank(volume, 10)), 20)",
+                ]
+            )
+
+        # 2. Targeted mutations for excessive turnover (HIGH_TURNOVER)
+        elif has_turnover:
+            expr_pool.extend(
+                [
+                    f"ts_decay_linear({expression}, 10)",
+                    f"ts_decay_linear({expression}, 20)",
+                    f"ts_decay_linear(rank({expression}), 10)",
+                    f"ts_mean({expression}, 10)",
+                    f"ts_mean({expression}, 20)",
+                    f"rank(ts_decay_linear({expression}, 10))",
+                    f"ts_decay_linear(group_neutralize({expression}, subindustry), 15)",
+                    f"ts_decay_linear({expression}, 5)",
+                ]
+            )
+
+        # 3. Targeted mutations for weak signal / low Sharpe (LOW_FITNESS)
+        elif has_fitness:
+            expr_pool.extend(
+                [
+                    f"ts_decay_linear(multiply(rank({expression}), "
+                    f"ts_rank(volume, 10)), 10)",
+                    f"multiply(rank({expression}), ts_rank(volume, 10))",
+                    f"ts_decay_linear(divide({expression}, "
+                    f"ts_std_dev(returns, 20)), 15)",
+                    f"divide({expression}, ts_std_dev(returns, 20))",
+                    f"group_neutralize(divide({expression}, "
+                    f"ts_std_dev(returns, 20)), subindustry)",
+                    f"multiply(group_rank({expression}, subindustry), "
+                    f"ts_rank(volume, 20))",
+                    f"divide({expression}, vwap)",
+                    f"group_rank({expression}, subindustry)",
+                    f"ts_rank({expression}, 22)",
+                    f"rank({expression})",
+                ]
+            )
+
+        # 4. Targeted mutations for concentrated risk / sub-universe spread
+        elif has_weight:
+            expr_pool.extend(
+                [
+                    f"group_rank({expression}, subindustry)",
+                    f"group_zscore({expression}, subindustry)",
+                    f"group_neutralize(rank({expression}), subindustry)",
+                    f"ts_decay_linear(group_neutralize({expression}, subindustry), 10)",
+                ]
+            )
+
+        # 5. Standard robust transformations as fallbacks
+        expr_pool.extend(
+            [
+                f"rank({expression})",
+                f"zscore({expression})",
+                f"abs({expression})",
+                f"ts_mean({expression}, 10)",
+                f"ts_decay_linear({expression}, 10)",
+            ]
+        )
+
+        valid_exprs: list[str] = []
+        seen: set[str] = set()
+
+        for raw_expr in expr_pool:
+            if len(valid_exprs) >= limit * 3:
+                break
+            if self.compiler is not None:
+                val = self.compiler.validate(raw_expr)
+                if not val.valid:
+                    continue
+                norm_expr = val.normalized_expression
+            else:
+                norm_expr = raw_expr
+
+            if norm_expr not in seen and norm_expr != expression:
+                seen.add(norm_expr)
+                valid_exprs.append(norm_expr)
+
+        return valid_exprs
+
     def mutate(
         self,
         candidate: AlphaCandidate,
@@ -83,62 +201,25 @@ class AlphaAgent:
             return []
 
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
-        reason_upper = reason.upper()
-        expr_pool: list[str] = []
+        candidate_limit = max(1, min(limit, 3))
 
-        # 1. Targeted mutations for excessive turnover
-        if "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper:
-            expr_pool.extend(
-                [
-                    f"ts_decay_linear({candidate.expression}, 5)",
-                    f"ts_decay_linear(rank({candidate.expression}), 10)",
-                    f"ts_mean({candidate.expression}, 10)",
-                    f"rank(ts_decay_linear({candidate.expression}, 8))",
-                ]
-            )
-
-        # 2. Targeted mutations for concentrated risk / sub-universe spread
-        elif "CONCENTRATED_WEIGHT" in reason_upper or "SUB_UNIVERSE" in reason_upper:
-            expr_pool.extend(
-                [
-                    f"group_rank({candidate.expression}, subindustry)",
-                    f"group_zscore({candidate.expression}, subindustry)",
-                    f"group_neutralize(rank({candidate.expression}), subindustry)",
-                ]
-            )
-
-        # 3. Targeted mutations for weak signal / low Sharpe
-        elif "LOW_SHARPE" in reason_upper or "LOW_FITNESS" in reason_upper:
-            expr_pool.extend(
-                [
-                    f"group_rank({candidate.expression}, subindustry)",
-                    f"multiply(rank({candidate.expression}), rank(volume))",
-                    f"ts_rank({candidate.expression}, 22)",
-                    f"rank({candidate.expression})",
-                ]
-            )
-
-        # 4. Standard robust transformations as fallbacks
-        expr_pool.extend(
-            [
-                f"rank({candidate.expression})",
-                f"zscore({candidate.expression})",
-                f"abs({candidate.expression})",
-                f"ts_mean({candidate.expression}, 5)",
-            ]
+        mutated_exprs = self.mutate_expression(
+            candidate.expression,
+            rejection_reasons=rejection_reasons,
+            limit=candidate_limit,
         )
 
         mutations: list[AlphaCandidate] = []
         seen: set[str] = set()
-        for _, expression in enumerate(expr_pool, 1):
-            if len(mutations) >= max(1, min(limit, 3)):
+        for expr in mutated_exprs:
+            if len(mutations) >= candidate_limit:
                 break
-            validation = self.compiler.validate(expression)
-            if not validation.valid:
+            val = self.compiler.validate(expr)
+            if not val.valid:
                 continue
             mutated = self.compiler.compile(
                 candidate_id=f"{candidate.candidate_id}-mutation-{len(mutations) + 1}",
-                expression=validation.normalized_expression,
+                expression=val.normalized_expression,
                 lineage=[
                     *candidate.lineage,
                     candidate.candidate_id,

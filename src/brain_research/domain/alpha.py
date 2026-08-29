@@ -147,7 +147,15 @@ class ExpressionCompiler:
                     operator = tokens[position].value
                     position += 1
                     parts.append(operator)
-                    parts.append(parse_primary())
+                    rhs = parse_primary()
+                    if operator == "/":
+                        try:
+                            if float(rhs) == 0.0:
+                                raise ValueError("static division by zero detected")
+                        except ValueError as exc:
+                            if str(exc) == "static division by zero detected":
+                                raise
+                    parts.append(rhs)
                 return "".join(parts)
 
             canonical = parse_value()
@@ -261,6 +269,7 @@ def default_catalog() -> BrainCatalog:
             CatalogOperator(name="scale", min_args=1, max_args=1),
             CatalogOperator(name="subtract", min_args=2, max_args=2),
             CatalogOperator(name="signed_power", min_args=2, max_args=2),
+            CatalogOperator(name="stddev", min_args=2, max_args=2),
             CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2),
             CatalogOperator(name="ts_delta", min_args=2, max_args=2),
             CatalogOperator(name="ts_mean", min_args=2, max_args=2),

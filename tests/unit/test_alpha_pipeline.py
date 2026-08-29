@@ -28,6 +28,18 @@ def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
     assert "secret_field" in invalid.errors[0]
 
 
+def test_expression_compiler_detects_static_division_by_zero():
+    compiler = ExpressionCompiler(default_catalog())
+
+    div_zero1 = compiler.validate("close / 0")
+    div_zero2 = compiler.validate("close / 0.0")
+
+    assert div_zero1.valid is False
+    assert "static division by zero detected" in div_zero1.errors
+    assert div_zero2.valid is False
+    assert "static division by zero detected" in div_zero2.errors
+
+
 def test_expression_compiler_accepts_official_group_rank_shape():
     compiler = ExpressionCompiler(default_catalog())
 
@@ -346,7 +358,7 @@ def test_llm_json_parser_accepts_fenced_json():
 
 def test_settings_require_automation_and_submission_quota():
     with pytest.raises(ValueError):
-        Settings(wqb_autonomous_submit_enabled=True)
+        Settings(_env_file=None, wqb_autonomous_submit_enabled=True)
 
 
 def test_httpx_is_available_for_live_compatible_client():
@@ -394,3 +406,47 @@ def test_llm_client_retries_transient_provider_failure(monkeypatch):
     assert result.expressions == ["rank(close)"]
     assert len(calls) == 2
     client.close()
+
+
+def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
+    agent = AlphaAgent(
+        generator=AlphaGenerator(
+            client=OpenAICompatibleClient(Settings(llm_api_key="k")),
+            catalog=default_catalog(),
+        ),
+        catalog=default_catalog(),
+    )
+
+    # 1. LOW_FITNESS failure triggers volume & volatility weighting
+    fitness_exprs = agent.mutate_expression(
+        "rank(close)",
+        rejection_reasons=["LOW_FITNESS"],
+    )
+    assert len(fitness_exprs) > 0
+    assert any(
+        "volume" in expr or "ts_std_dev" in expr or "vwap" in expr
+        for expr in fitness_exprs
+    )
+
+    # 2. HIGH_TURNOVER failure triggers optimal window (d=10, 20) smoothing
+    turnover_exprs = agent.mutate_expression(
+        "rank(close)",
+        rejection_reasons=["HIGH_TURNOVER"],
+    )
+    assert len(turnover_exprs) > 0
+    assert any(
+        ("ts_decay_linear" in expr or "ts_mean" in expr)
+        and ("10" in expr or "20" in expr)
+        for expr in turnover_exprs
+    )
+
+    # 3. Combined HIGH_TURNOVER and LOW_FITNESS triggers weighted + smoothed variants
+    combined_exprs = agent.mutate_expression(
+        "rank(close)",
+        rejection_reasons=["HIGH_TURNOVER", "LOW_FITNESS"],
+    )
+    assert len(combined_exprs) > 0
+    assert any(
+        "ts_decay_linear" in expr and ("volume" in expr or "ts_std_dev" in expr)
+        for expr in combined_exprs
+    )

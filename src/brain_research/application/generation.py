@@ -126,13 +126,17 @@ def _build_prior_feedback(
             if turnover > 0.70:
                 lines.append(
                     "  => High Turnover Lesson: Signal has high turnover (> 0.70). "
-                    "Apply time-series smoothing such as ts_decay_linear(expr, 5) "
-                    "or ts_mean(expr, 10) to reduce turnover below 0.70."
+                    "Apply time-series smoothing such as ts_decay_linear(expr, 10) "
+                    "or ts_mean(expr, 20) with optimal window sizes (d=10, 20) "
+                    "to reduce turnover below 0.30-0.40."
                 )
-            elif sharpe < 1.0:
+            elif sharpe < 1.0 or fitness < 1.0:
                 lines.append(
-                    "  => Low Sharpe Lesson: Combine cross-sectional group ranking "
-                    "(group_rank(..., subindustry)) or volume normalization."
+                    "  => Low Fitness/Sharpe Lesson: Incorporate volume weighting "
+                    "(multiply(rank(expr), ts_rank(volume, 10))), volatility weighting "
+                    "(divide(expr, ts_std_dev(returns, 20))), or vwap normalization "
+                    "(divide(expr, vwap)) combined with group_rank(..., subindustry) "
+                    "and decay smoothing (ts_decay_linear(..., 10))."
                 )
             else:
                 lines.append("  => Positive Pattern: Keep this structural pattern.")
@@ -142,7 +146,7 @@ def _build_prior_feedback(
 
     lines.append(
         "Directives: Learn from prior feedback above. "
-        "Aim for Sharpe > 1.25, Fitness > 1.0, and Turnover < 0.70."
+        "Aim for Sharpe > 1.25, Fitness > 1.0, and Turnover < 0.30-0.40."
     )
     return "\n".join(lines)
 
@@ -200,7 +204,13 @@ class AlphaGenerator:
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema. "
             "Use only catalog-resolved fields/operators. "
-            "Aim for high Sharpe (> 1.25), Fitness (> 1.0), and low Turnover (< 0.70). "
+            "Aim for high Sharpe (> 1.25), Fitness (> 1.0), "
+            "and low Turnover (< 0.30-0.40). "
+            "Incorporate volume weighting (e.g. ts_rank(volume, 10)), "
+            "volatility weighting "
+            "(e.g. ts_std_dev(returns, 20)), or vwap normalizations, combined with "
+            "smoothing operators (ts_decay_linear, ts_mean) with "
+            "optimal window sizes (d=10, 20). "
             "Never invent citations, credentials, or submit actions."
         )
 
@@ -223,10 +233,22 @@ class AlphaGenerator:
 
         user_prompt_parts.append(
             f"Produce a concise hypothesis and 1 to {self.max_candidates} "
-            "distinct expressions. Always include smoothing (e.g. ts_decay_linear "
-            "or ts_mean) or cross-sectional ranking (rank, group_rank) to ensure "
-            "low turnover (< 0.70). The expressions array must not be empty; "
-            "use rank(close) if no other expression is justified."
+            "distinct expressions. Always incorporate volume/volatility weighting "
+            "and time-series decay smoothing (d=10, 20) to ensure high Fitness (> 1.0) "
+            "and low Turnover (< 0.30-0.40).\n"
+            "Proven structural templates:\n"
+            "1. Volume-weighted & smoothed momentum:\n"
+            "   ts_decay_linear(multiply(group_rank(returns, subindustry), "
+            "ts_rank(volume, 10)), 10)\n"
+            "2. Volatility-weighted & smoothed price signal:\n"
+            "   ts_decay_linear(group_neutralize(divide(close - open, "
+            "ts_std_dev(returns, 20)), subindustry), 15)\n"
+            "3. VWAP-normalized smoothed reversal:\n"
+            "   ts_decay_linear(-group_rank(divide(close - open, vwap), "
+            "subindustry), 20)\n"
+            "4. Volume-scaled mean reversion:\n"
+            "   ts_mean(multiply(rank(ts_delta(close, 5)), ts_rank(volume, 20)), 10)\n"
+            "The expressions array must not be empty."
         )
 
         user_prompt = "\n\n".join(user_prompt_parts)
@@ -249,10 +271,35 @@ class AlphaGenerator:
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         seen: set[str] = set()
-        expressions = [
+        raw_expressions = [
             *packet.formula_patterns,
             *response.expressions,
-        ][: self.max_candidates]
+        ]
+
+        def _expression_priority(expr: str) -> int:
+            score = 0
+            low = expr.lower()
+            norm_expr = re.sub(r"\s+", "", low)
+            if any(
+                norm_expr == re.sub(r"\s+", "", pat.lower())
+                for pat in packet.formula_patterns
+            ):
+                score += 100
+            if "ts_decay_linear" in low or "ts_mean" in low:
+                score += 10
+            if "volume" in low or "ts_rank" in low:
+                score += 5
+            if "ts_std_dev" in low or "stddev" in low or "vwap" in low:
+                score += 5
+            if "group_neutralize" in low or "group_rank" in low:
+                score += 3
+            if "returns" in low:
+                score += 2
+            return -score
+
+        expressions = sorted(raw_expressions, key=_expression_priority)[
+            : self.max_candidates
+        ]
 
         for index, expression in enumerate(expressions):
             validation = self.compiler.validate(expression)
@@ -269,6 +316,32 @@ class AlphaGenerator:
                 continue
             seen.add(candidate.fingerprint)
             candidates.append(candidate)
+
+        if not candidates:
+            fallbacks = [
+                (
+                    "ts_decay_linear("
+                    "-group_neutralize(ts_rank(returns, 10), subindustry), 10)"
+                ),
+                (
+                    "ts_decay_linear("
+                    "-group_rank(subtract(close, open), subindustry), 10)"
+                ),
+                (
+                    "ts_decay_linear("
+                    "group_neutralize(ts_rank(volume, 10), subindustry), 10)"
+                ),
+            ]
+            for fb_idx, expression in enumerate(fallbacks):
+                validation = self.compiler.validate(expression)
+                if validation.valid:
+                    candidate = self.compiler.compile(
+                        candidate_id=f"candidate-{packet.packet_id}-fb-{fb_idx + 1}",
+                        expression=validation.normalized_expression,
+                        lineage=[packet.packet_id, self.prompt_version],
+                    )
+                    candidates.append(candidate)
+                    break
 
         return GenerationResult(
             prompt_version=self.prompt_version,
