@@ -174,7 +174,7 @@ class AlphaPromotionPolicy(StrictModel):
                     or portfolio.structural_novelty_score < self.min_structural_novelty
                 ):
                     reasons.append("FAILED_PORTFOLIO_STRUCTURAL_NOVELTY")
-                
+
                 max_corr_val = (
                     portfolio.max_absolute_correlation
                     if portfolio.max_absolute_correlation is not None

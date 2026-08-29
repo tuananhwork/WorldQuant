@@ -25,10 +25,13 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
+from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
+    AlphaCandidate,
     CandidateExperiment,
     EvaluationDecision,
+    Experiment,
     HypothesisStatus,
     ResearchFinding,
     ResearchHypothesis,
@@ -56,7 +59,7 @@ class AgentExecutionResult:
 
 
 class BaseSearchAgent:
-    """Base class for search agent strategies."""
+    """Base class for search agent strategies under equal budget B."""
 
     def __init__(self, catalog: BrainCatalog | None = None) -> None:
         self.catalog = catalog or default_catalog()
@@ -72,7 +75,7 @@ class BaseSearchAgent:
 
 
 class RandomSearchAgent(BaseSearchAgent):
-    """Random search baseline sampling expressions uniformly."""
+    """Random search baseline sampling expressions uniformly from allowed catalog."""
 
     def run(
         self,
@@ -90,10 +93,10 @@ class RandomSearchAgent(BaseSearchAgent):
         fields = [
             f.name
             for f in self.catalog.fields
-            if f.category in {"price", "fundamental"}
+            if f.category in {"price", "fundamental", "volume"}
         ]
         lookbacks = [3, 5, 10, 15, 20, 30, 60]
-        ops = ["ts_rank", "rank", "ts_decay_linear", "stddev"]
+        ops = ["ts_rank", "rank", "ts_decay_linear", "stddev", "group_rank"]
 
         while adapter.simulation_count < budget:
             field_name = rng.choice(fields)
@@ -104,6 +107,8 @@ class RandomSearchAgent(BaseSearchAgent):
                 expr = f"rank({field_name})"
             elif op == "stddev":
                 expr = f"stddev({field_name}, {lookback})"
+            elif op == "group_rank":
+                expr = f"group_rank({field_name}, subindustry)"
             else:
                 expr = f"{op}({field_name}, {lookback})"
 
@@ -140,7 +145,7 @@ class RandomSearchAgent(BaseSearchAgent):
 
 
 class SimpleHeuristicAgent(BaseSearchAgent):
-    """Simple Heuristic search baseline mutating promising candidates."""
+    """Simple Heuristic search baseline mutating promising candidates with expert rules."""
 
     def run(
         self,
@@ -150,23 +155,24 @@ class SimpleHeuristicAgent(BaseSearchAgent):
     ) -> AgentExecutionResult:
         adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
         active_memory = memory or ResearchMemory()
+        rng = random.Random(landscape.seed + 202)
 
         simulated: list[dict[str, Any]] = []
         accepted: list[dict[str, Any]] = []
 
-        fields = ["close", "open", "volume", "returns"]
+        fields = ["close", "open", "volume", "returns", "pe", "roe"]
         lookbacks = [5, 10, 20, 30]
 
         promising_seeds: list[tuple[str, int, str]] = []
 
         while adapter.simulation_count < budget:
-            if not promising_seeds or random.random() < 0.35:
-                f_name = random.choice(fields)
-                lb = random.choice(lookbacks)
+            if not promising_seeds or rng.random() < 0.35:
+                f_name = rng.choice(fields)
+                lb = rng.choice(lookbacks)
                 expr = f"ts_rank({f_name}, {lb})"
             else:
-                f_name, lb, _ = random.choice(promising_seeds)
-                new_lb = max(2, lb + random.choice([-3, -2, 2, 3]))
+                f_name, lb, _ = rng.choice(promising_seeds)
+                new_lb = max(2, lb + rng.choice([-3, -2, 2, 3]))
                 expr = f"ts_decay_linear(ts_rank({f_name}, {new_lb}), 5)"
 
             cand_id = f"cand-heur-{uuid.uuid4().hex[:6]}"
@@ -203,7 +209,7 @@ class SimpleHeuristicAgent(BaseSearchAgent):
 
 
 class AutonomousResearchAgent(BaseSearchAgent):
-    """Closed-loop autonomous research agent using planner and memory."""
+    """Closed-loop autonomous research agent using production planner, robustness checks, portfolio intelligence, and memory."""
 
     def run(
         self,
@@ -213,14 +219,12 @@ class AutonomousResearchAgent(BaseSearchAgent):
     ) -> AgentExecutionResult:
         adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
 
-        active_memory = memory or ResearchMemory()
+        active_memory = memory if memory is not None else ResearchMemory()
         planner = ResearchPlanner(active_memory)
         exp_planner = ExperimentPlanner(self.catalog, active_memory)
 
         robustness_svc = RobustnessService(self.catalog)
         portfolio_svc = PortfolioIntelligence()
-        from brain_research.domain.evaluation import EvaluationPolicy
-
         evaluator = EvaluationAgent(policy=EvaluationPolicy(version="benchmark-policy"))
         opportunity_engine = ResearchOpportunityEngine()
 
@@ -253,7 +257,9 @@ class AutonomousResearchAgent(BaseSearchAgent):
         abandoned_hypotheses: list[ResearchHypothesis] = []
         families_explored: set[str] = set()
 
-        existing_portfolio_exprs: list[str] = []
+        existing_portfolio_exprs: list[str] = [
+            a for a in active_memory.promising_alphas
+        ]
 
         try:
             for hyp in hypotheses:
@@ -272,32 +278,35 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         abandoned_hypotheses.append(hyp)
                         break
 
+                    prior_experiments_list: list[Experiment] = list(hyp_exps)
+
                     plan = exp_planner.plan_next_experiment(
                         hypothesis=hyp,
-                        prior_experiments=hyp_exps,
+                        prior_experiments=prior_experiments_list,
                         cartography=active_memory.cartography,
                     )
 
-                    expr = (
-                        plan.proposed_expression
-                        or f"ts_rank(close, {(exp_idx + 1) * 5})"
-                    )
-                    val = self.compiler.validate(expr)
+                    expr_to_test = plan.proposed_expression
+                    if not expr_to_test:
+                        # Derive from hypothesis or memory if plan proposal is empty
+                        target_field = "close" if exp_idx % 2 == 0 else "volume"
+                        expr_to_test = f"ts_rank({target_field}, 5)"
+
+                    val = self.compiler.validate(expr_to_test)
                     if not val.valid:
-                        expr = f"ts_rank(close, {(exp_idx + 1) * 5})"
-                        val = self.compiler.validate(expr)
+                        expr_to_test = "rank(close)"
+                        val = self.compiler.validate(expr_to_test)
 
-                    cand = self.compiler.compile(
-                        candidate_id=f"auto-cand-{uuid.uuid4().hex[:6]}",
-                        expression=expr,
+                    cand_id = f"cand-auto-{uuid.uuid4().hex[:6]}"
+                    cand = AlphaCandidate(
+                        candidate_id=cand_id,
+                        hypothesis_id=hyp.hypothesis_id,
+                        expression=expr_to_test,
+                        fingerprint=f"fp-{cand_id}",
                     )
-
-                    if val.normalized_expression in active_memory.rejected_patterns:
-                        hyp_consecutive_failures += 1
-                        continue
 
                     req = SimulationRequest(
-                        operation_key=f"auto-{cand.candidate_id}",
+                        operation_key=f"op-auto-{cand.candidate_id}",
                         candidate_id=cand.candidate_id,
                         expression=cand.expression,
                         settings={"truncation": "100"},
@@ -325,6 +334,9 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         evaluation=eval_dec,
                     )
                     hyp_exps.append(exp)
+
+                    # Update memory with raw experiment details
+                    active_memory.add_experiment(exp)
 
                     if eval_dec.passed:
                         rob_vars = robustness_svc.generate_perturbation_suite(cand)
@@ -387,30 +399,45 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                     ResearchFinding(
                                         finding_id=(f"find-robust-{cand.candidate_id}"),
                                         hypothesis_id=hyp.hypothesis_id,
-                                        conclusion=(
-                                            f"ROBUST_ALPHA: {cand.candidate_id}"
-                                        ),
+                                        conclusion=(f"ROBUST_ALPHA: {cand.expression}"),
+                                        confidence=rob_report.confidence,
                                     )
+                                )
+                                active_memory.record_promising_alpha(cand.expression)
+                            else:
+                                hyp_consecutive_failures += 1
+                                active_memory.record_rejected_pattern(
+                                    f"PORTFOLIO_CORRELATION_TOO_HIGH: {cand.expression}"
                                 )
                         else:
                             hyp_consecutive_failures += 1
-                            active_memory.rejected_patterns.append(
-                                f"FRAGILE_SIGNAL: {val.normalized_expression}"
+                            active_memory.record_rejected_pattern(
+                                f"FRAGILE_SIGNAL: {cand.expression}"
                             )
                             active_memory.add_finding(
                                 ResearchFinding(
                                     finding_id=(f"find-fragile-{cand.candidate_id}"),
                                     hypothesis_id=hyp.hypothesis_id,
-                                    conclusion=f"FRAGILE: {cand.candidate_id}",
+                                    conclusion=f"FRAGILE: {cand.expression}",
+                                    confidence=0.5,
                                 )
                             )
                     else:
                         hyp_consecutive_failures += 1
+                        for r_reason in eval_dec.rejection_reasons:
+                            active_memory.record_rejected_pattern(r_reason)
+
         except BudgetExhaustedError:
             pass
 
+        strategy_title = (
+            "Autonomous Agent (Accumulated Memory)"
+            if memory is not None
+            else "Autonomous Research Agent"
+        )
+
         return AgentExecutionResult(
-            strategy_name="Autonomous Research Agent",
+            strategy_name=strategy_title,
             budget=budget,
             simulations_conducted=adapter.simulation_count,
             simulated_candidates=simulated,

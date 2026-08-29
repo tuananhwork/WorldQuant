@@ -17,7 +17,10 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler, default_catalog
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+)
 from brain_research.domain.ledger import (
     GlobalExperimentLedger,
     GlobalLedgerReport,
@@ -29,7 +32,6 @@ from brain_research.domain.ledger import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    EvaluationDecision,
     Experiment,
     StrictModel,
     utc_now,

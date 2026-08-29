@@ -25,7 +25,7 @@ class BudgetExhaustedError(RuntimeError):
 
 
 class BenchmarkBrowserAdapter(BrowserAdapter):
-    """Adapter bridging simulation requests to the benchmark landscape."""
+    """Adapter bridging simulation requests to the benchmark landscape under equal budget B."""
 
     def __init__(
         self,
@@ -64,6 +64,7 @@ class BenchmarkBrowserAdapter(BrowserAdapter):
         }
         self.simulation_history.append(record)
 
+        # Standard observable metrics returned to agent strategy (no hidden latent fields)
         return SimulationResult(
             operation_key=request.operation_key,
             candidate_id=request.candidate_id,

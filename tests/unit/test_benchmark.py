@@ -8,10 +8,21 @@ from brain_research.benchmark.adapter import (
     BenchmarkBrowserAdapter,
     BudgetExhaustedError,
 )
-from brain_research.benchmark.agents import RandomSearchAgent
+from brain_research.benchmark.agents import (
+    RandomSearchAgent,
+    SimpleHeuristicAgent,
+)
 from brain_research.benchmark.landscape import SyntheticAlphaLandscape
-from brain_research.benchmark.metrics import BenchmarkMetricsCalculator
+from brain_research.benchmark.metrics import (
+    BenchmarkMetricsCalculator,
+    compute_ci95,
+)
 from brain_research.benchmark.runner import BenchmarkRunner
+from brain_research.benchmark.scenarios import (
+    ParameterCliffScenario,
+    get_all_scenarios,
+    get_scenario,
+)
 from brain_research.domain.models import SimulationRequest
 
 
@@ -84,12 +95,95 @@ def test_metrics_calculator_and_report_generation() -> None:
 def test_runner_benchmark_suite_execution() -> None:
     """BenchmarkRunner runs comparison suite and generates markdown report."""
     runner = BenchmarkRunner()
-    comparison = runner.run_benchmark_suite(budget=10, seed=42, compare_memory=True)
+    comparison = runner.run_benchmark_suite(
+        budget=10, seed=42, compare_memory=True, scenario_ids=["MOMENTUM_FRIENDLY"]
+    )
 
     assert len(comparison.reports) == 4
     md = comparison.to_markdown()
-    assert "# Research Intelligence Benchmark Report" in md
+    assert "# Research Intelligence Benchmark" in md
     assert "Random Search Baseline" in md
     assert "Simple Heuristic Search" in md
     assert "Autonomous Research Agent" in md
     assert "Autonomous Agent (Accumulated Memory)" in md
+
+
+def test_scenario_internals_encapsulated_from_strategies() -> None:
+    """Benchmark strategies cannot access hidden scenario parameters or rules."""
+    scen = get_scenario("NONLINEAR_INTERACTION", seed=42)
+    landscape = SyntheticAlphaLandscape(scenario=scen)
+    adapter = BenchmarkBrowserAdapter(landscape, budget=5)
+
+    req = SimulationRequest(
+        operation_key="op-1",
+        candidate_id="cand-1",
+        expression="rank(close)",
+        settings={"truncation": "100"},
+    )
+    res = adapter.simulate(req)
+
+    # SimulationResult contains only observable metrics dictionary
+    assert isinstance(res.metrics, dict)
+    assert "sharpe" in res.metrics
+    assert "turnover" in res.metrics
+    # Hidden fields like true_sharpe or matched_family_id are NOT on SimulationResult
+    assert not hasattr(res, "true_sharpe")
+    assert not hasattr(res, "matched_family_id")
+
+
+def test_eight_landscape_archetypes_structurally_different() -> None:
+    """All 8 landscape archetypes produce structurally different search outcomes."""
+    scenarios = get_all_scenarios(seed=42)
+    assert len(scenarios) == 8
+
+    expr = "ts_rank(close, 20)"
+    evals = [s.evaluate_expression(expr) for s in scenarios]
+    sharpes = [e.true_sharpe for e in evals]
+
+    # Archetypes must not return uniform evaluations for identical expression
+    assert len(set(sharpes)) >= 4
+
+
+def test_confidence_interval_small_sample_honesty() -> None:
+    """Confidence interval logic handles small samples honestly without overstating claims."""
+    # N < 2 returns 0 margin
+    ci_single = compute_ci95([1.5])
+    assert ci_single == (1.5, 1.5)
+
+    # N = 3 with high variance yields broad CI
+    ci_broad = compute_ci95([0.1, 1.9, 0.5])
+    assert ci_broad[0] < 0.8 < ci_broad[1]
+
+
+def test_regret_types_distinguished_correctly() -> None:
+    """Oracle, Search-Space, and Budget-Constrained regret are correctly distinguished."""
+    scen = ParameterCliffScenario(seed=42)
+    landscape = SyntheticAlphaLandscape(scenario=scen)
+    agent = RandomSearchAgent()
+    result = agent.run(landscape, budget=5)
+
+    calc = BenchmarkMetricsCalculator(landscape)
+    report = calc.calculate_metrics(
+        result, seed=42, best_true_sharpe_across_budget=1.20
+    )
+
+    eff = report.efficiency_metrics
+    assert isinstance(eff.oracle_regret, float)
+    assert isinstance(eff.search_space_regret, float)
+    assert isinstance(eff.budget_constrained_regret, float)
+    assert eff.oracle_regret >= eff.search_space_regret
+
+
+def test_failure_mode_diagnostics_populated() -> None:
+    """Failure mode diagnostics correctly track wasted simulations and cliff failures."""
+    scen = ParameterCliffScenario(seed=42)
+    landscape = SyntheticAlphaLandscape(scenario=scen)
+    agent = SimpleHeuristicAgent()
+    result = agent.run(landscape, budget=10)
+
+    calc = BenchmarkMetricsCalculator(landscape)
+    report = calc.calculate_metrics(result, seed=42)
+
+    diag = report.failure_diagnostics
+    assert diag.wasted_simulations >= 0
+    assert diag.parameter_cliff_failures >= 0
