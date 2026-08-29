@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="wq-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="50%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="node-glow" x1="0" y1="0" x2="64" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+  <!-- Rounded Box Background -->
+  <rect width="64" height="64" rx="16" fill="url(#wq-grad)" />
+  <!-- Outer Neural Grid Lines -->
+  <path d="M16 22L32 14L48 22L48 42L32 50L16 42Z" stroke="#ffffff" stroke-width="2.5" stroke-opacity="0.3" fill="none" stroke-linejoin="round"/>
+  <!-- Trend / Alpha Chart Vector Curve -->
+  <path d="M18 40L28 30L36 36L46 20" stroke="url(#node-glow)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Connection Nodes -->
+  <circle cx="18" cy="40" r="3.5" fill="#60a5fa"/>
+  <circle cx="28" cy="30" r="3.5" fill="#818cf8"/>
+  <circle cx="36" cy="36" r="3.5" fill="#a78bfa"/>
+  <circle cx="46" cy="20" r="4.5" fill="#34d399"/>
+  <!-- Alpha Symbol Dot Glow -->
+  <circle cx="46" cy="20" r="8" stroke="#34d399" stroke-width="1.5" stroke-opacity="0.6" fill="none"/>
+</svg>

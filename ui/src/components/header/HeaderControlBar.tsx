@@ -79,8 +79,28 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
         {/* Left: Brand & System Status */}
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-black text-sm shadow-md">
-              WQ
+            <div className="relative flex items-center justify-center">
+              <svg className="w-9 h-9 shadow-lg rounded-xl shadow-blue-500/20" viewBox="0 0 64 64" fill="none">
+                <defs>
+                  <linearGradient id="header-wq-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#2563eb" />
+                    <stop offset="50%" stopColor="#4f46e5" />
+                    <stop offset="100%" stopColor="#7c3aed" />
+                  </linearGradient>
+                  <linearGradient id="header-node-glow" x1="0" y1="0" x2="64" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#60a5fa" />
+                    <stop offset="100%" stopColor="#34d399" />
+                  </linearGradient>
+                </defs>
+                <rect width="64" height="64" rx="16" fill="url(#header-wq-grad)" />
+                <path d="M16 22L32 14L48 22L48 42L32 50L16 42Z" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.3" fill="none" strokeLinejoin="round"/>
+                <path d="M18 40L28 30L36 36L46 20" stroke="url(#header-node-glow)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="18" cy="40" r="3.5" fill="#60a5fa"/>
+                <circle cx="28" cy="30" r="3.5" fill="#818cf8"/>
+                <circle cx="36" cy="36" r="3.5" fill="#a78bfa"/>
+                <circle cx="46" cy="20" r="4.5" fill="#34d399"/>
+                <circle cx="46" cy="20" r="8" stroke="#34d399" strokeWidth="1.5" strokeOpacity="0.6" fill="none"/>
+              </svg>
             </div>
             <div>
               <h1 className="font-bold text-sm text-slate-100 tracking-tight flex items-center gap-2">
