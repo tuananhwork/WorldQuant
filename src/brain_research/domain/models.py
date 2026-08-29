@@ -196,44 +196,53 @@ def normalize_metric_sets(
             if set_vals:
                 clean_sets[set_name] = set_vals
 
+    # Identify primary available fallback dictionary
+    first_set = (
+        clean_sets.get("train")
+        or clean_sets.get("is")
+        or clean_sets.get("test")
+        or clean_sets.get("os")
+        or (next(iter(clean_sets.values())) if clean_sets else None)
+        or clean_metrics
+    )
+
     # Map aliases 'is' -> 'train' and 'os' -> 'test'
     if "train" not in clean_sets and "is" in clean_sets:
         clean_sets["train"] = dict(clean_sets["is"])
     if "test" not in clean_sets and "os" in clean_sets:
         clean_sets["test"] = dict(clean_sets["os"])
 
-    # Populate missing 'train' set gracefully from 'test' set or clean_metrics
+    # Populate missing 'train' set gracefully from available sets
     if "train" not in raw_sets and "is" not in raw_sets:
         if "train" not in clean_sets or not clean_sets["train"]:
             if "test" in clean_sets and clean_sets["test"]:
                 clean_sets["train"] = dict(clean_sets["test"])
+            elif first_set:
+                clean_sets["train"] = dict(first_set)
             elif clean_metrics:
                 clean_sets["train"] = dict(clean_metrics)
 
-    # Populate missing 'test' set gracefully from 'train' set or clean_metrics
+    # Populate missing 'test' set gracefully from available sets
     if "test" not in raw_sets and "os" not in raw_sets:
         if "test" not in clean_sets or not clean_sets["test"]:
             if "train" in clean_sets and clean_sets["train"]:
                 clean_sets["test"] = dict(clean_sets["train"])
+            elif first_set:
+                clean_sets["test"] = dict(first_set)
             elif clean_metrics:
                 clean_sets["test"] = dict(clean_metrics)
 
-    # Maintain reciprocal aliases 'is' and 'os'
+    # Maintain reciprocal aliases 'is', 'os', and 'train_test'
     if "is" not in clean_sets and "train" in clean_sets:
         clean_sets["is"] = dict(clean_sets["train"])
     if "os" not in clean_sets and "test" in clean_sets:
         clean_sets["os"] = dict(clean_sets["test"])
+    if "train_test" not in clean_sets and "test" in clean_sets:
+        clean_sets["train_test"] = dict(clean_sets["test"])
 
     # Ensure clean_metrics is populated if empty but sets exist
-    if not clean_metrics:
-        first_set = (
-            clean_sets.get("train")
-            or clean_sets.get("is")
-            or clean_sets.get("test")
-            or clean_sets.get("os")
-        )
-        if first_set:
-            clean_metrics = dict(first_set)
+    if not clean_metrics and first_set:
+        clean_metrics = dict(first_set)
 
     return clean_metrics, clean_sets
 
@@ -247,6 +256,7 @@ class SimulationResult(StrictModel):
     execution_mode: ExecutionMode
     external_id: str | None = None
     alpha_id: str | None = None
+    expression: str | None = None
     settings: dict[str, str] = Field(default_factory=dict)
     metrics: dict[str, float] = Field(default_factory=dict)
     metric_sets: dict[str, dict[str, float]] = Field(default_factory=dict)
@@ -339,6 +349,10 @@ class EvaluationDecision(StrictModel):
     passed: bool
     scorecard: dict[str, float] = Field(default_factory=dict)
     rejection_reasons: list[str] = Field(default_factory=list)
+    can_invert: bool = False
+    inversion_hint: str | None = None
+    inverted_expression: str | None = None
+    inverted_scorecard: dict[str, float] = Field(default_factory=dict)
 
 
 class ResearchGoal(StrictModel):

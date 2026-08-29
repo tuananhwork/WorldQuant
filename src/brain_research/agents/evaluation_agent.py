@@ -17,7 +17,11 @@ class EvaluationAgent:
         *,
         candidate_id: str,
         simulation: SimulationResult,
+        expression: str | None = None,
     ) -> EvaluationDecision:
+        expr = expression
+        if expr is None and hasattr(simulation, "expression"):
+            expr = getattr(simulation, "expression", None)
         return evaluate_simulation(
             candidate_id=candidate_id,
             metrics=simulation.metrics,
@@ -26,4 +30,5 @@ class EvaluationAgent:
             metrics_source=simulation.metrics_source,
             quality_grade=simulation.quality_grade,
             checks=simulation.checks,
+            expression=expr,
         )

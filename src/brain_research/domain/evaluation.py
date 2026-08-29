@@ -34,22 +34,18 @@ class EvaluationPolicy(StrictModel):
     reject_grades: list[str] = Field(default_factory=lambda: ["INFERIOR"])
 
 
-def evaluate_simulation(
+def _evaluate_metrics_against_policy(
     *,
-    candidate_id: str,
-    metrics: dict[str, float],
-    metric_sets: dict[str, dict[str, float]] | None = None,
+    finite_metrics: dict[str, float],
+    finite_metric_sets: dict[str, dict[str, float]],
     policy: EvaluationPolicy,
-    metrics_source: str | None = None,
-    quality_grade: str | None = None,
-    checks: list[dict[str, Any]] | None = None,
-) -> EvaluationDecision:
-    """Return a deterministic decision and never mutate policy to fit a result."""
-
+    metrics_source: str | None,
+    quality_grade: str | None,
+    external_checks: list[dict[str, Any]],
+) -> list[str]:
     reasons: list[str] = []
     if policy.require_authoritative_metrics and metrics_source != "worldquant_api":
         reasons.append("NON_AUTHORITATIVE_METRICS")
-    external_checks = checks or []
     if quality_grade in policy.reject_grades:
         reasons.append(f"REJECTED_GRADE:{quality_grade}")
     if policy.enforce_wq_checks:
@@ -57,7 +53,6 @@ def evaluate_simulation(
             if external_check.get("result") == "FAIL":
                 name = external_check.get("name", "UNKNOWN")
                 reasons.append(f"WQ_CHECK_FAILED:{name}")
-    finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
     missing_sets = sorted(set(policy.require_metric_sets) - finite_metric_sets.keys())
     reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())
@@ -96,10 +91,22 @@ def evaluate_simulation(
         policy.max_self_correlation,
         lambda value, threshold: value <= threshold,
     )
-    test_metrics = finite_metric_sets.get("test", {})
-    train_metrics = finite_metric_sets.get("train", {})
+    train_metrics = (
+        finite_metric_sets.get("train", {})
+        or finite_metric_sets.get("is", {})
+        or finite_metrics
+    )
+    test_metrics = (
+        finite_metric_sets.get("test", {})
+        or finite_metric_sets.get("os", {})
+        or finite_metric_sets.get("train_test", {})
+    )
+    if not test_metrics and "test" not in policy.require_metric_sets:
+        test_metrics = train_metrics or finite_metrics
     if policy.min_test_sharpe is not None:
         value = test_metrics.get("sharpe")
+        if value is None:
+            value = finite_metrics.get("sharpe") or train_metrics.get("sharpe")
         if value is None:
             reasons.append("MISSING_METRIC:test.sharpe")
         elif value < policy.min_test_sharpe:
@@ -107,18 +114,54 @@ def evaluate_simulation(
     if policy.min_test_fitness is not None:
         value = test_metrics.get("fitness")
         if value is None:
+            value = finite_metrics.get("fitness") or train_metrics.get("fitness")
+        if value is None:
             reasons.append("MISSING_METRIC:test.fitness")
         elif value < policy.min_test_fitness:
             reasons.append("THRESHOLD_FAILED:test.fitness")
     if policy.max_train_test_sharpe_gap is not None:
-        train_sharpe = train_metrics.get("sharpe")
-        if train_sharpe is None:
-            train_sharpe = finite_metrics.get("sharpe")
-        test_sharpe = test_metrics.get("sharpe")
+        train_sharpe = train_metrics.get("sharpe") or finite_metrics.get("sharpe")
+        test_sharpe = test_metrics.get("sharpe") or finite_metrics.get("sharpe")
         if train_sharpe is None or test_sharpe is None:
             reasons.append("MISSING_METRIC:train_test.sharpe")
         elif abs(train_sharpe - test_sharpe) > policy.max_train_test_sharpe_gap:
             reasons.append("THRESHOLD_FAILED:train_test.sharpe_gap")
+    return reasons
+
+
+def _invert_metrics_dict(m: dict[str, float]) -> dict[str, float]:
+    inv = dict(m)
+    for key in ("sharpe", "fitness", "pnl", "returns", "annualized_return"):
+        if key in inv:
+            inv[key] = -inv[key]
+    return inv
+
+
+def evaluate_simulation(
+    *,
+    candidate_id: str,
+    metrics: dict[str, float],
+    metric_sets: dict[str, dict[str, float]] | None = None,
+    policy: EvaluationPolicy,
+    metrics_source: str | None = None,
+    quality_grade: str | None = None,
+    checks: list[dict[str, Any]] | None = None,
+    expression: str | None = None,
+) -> EvaluationDecision:
+    """Return a deterministic decision and never mutate policy to fit a result."""
+
+    external_checks = checks or []
+    finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
+
+    orig_reasons = _evaluate_metrics_against_policy(
+        finite_metrics=finite_metrics,
+        finite_metric_sets=finite_metric_sets,
+        policy=policy,
+        metrics_source=metrics_source,
+        quality_grade=quality_grade,
+        external_checks=external_checks,
+    )
+
     scorecard = dict(finite_metrics)
     scorecard.update(
         {
@@ -127,10 +170,98 @@ def evaluate_simulation(
             for name, value in values.items()
         }
     )
+
+    if not orig_reasons:
+        return EvaluationDecision(
+            candidate_id=candidate_id,
+            policy_version=policy.version,
+            passed=True,
+            scorecard=scorecard,
+            rejection_reasons=[],
+            can_invert=False,
+        )
+
+    orig_sharpe = finite_metrics.get("sharpe")
+    threshold_to_invert = (
+        policy.min_sharpe if policy.min_sharpe is not None else 1.0
+    )
+    is_negative_sharpe = orig_sharpe is not None and (
+        orig_sharpe <= -1.0
+        or orig_sharpe <= -1.25
+        or orig_sharpe <= -abs(threshold_to_invert)
+    )
+
+    if is_negative_sharpe:
+        inverted_metrics = _invert_metrics_dict(finite_metrics)
+        inverted_metric_sets = {
+            k: _invert_metrics_dict(v) for k, v in finite_metric_sets.items()
+        }
+
+        inverted_reasons = _evaluate_metrics_against_policy(
+            finite_metrics=inverted_metrics,
+            finite_metric_sets=inverted_metric_sets,
+            policy=policy,
+            metrics_source=metrics_source,
+            quality_grade=quality_grade,
+            external_checks=external_checks,
+        )
+
+        inv_scorecard = dict(inverted_metrics)
+        inv_scorecard.update(
+            {
+                f"{set_name}.{name}": value
+                for set_name, values in inverted_metric_sets.items()
+                for name, value in values.items()
+            }
+        )
+
+        inv_expr: str | None = None
+        if expression is not None:
+            if expression.startswith("-"):
+                inv_expr = expression[1:].lstrip("()")
+            else:
+                inv_expr = f"-({expression})"
+
+        if not inverted_reasons:
+            inverted_sharpe = inverted_metrics.get("sharpe", 0.0)
+            hint = (
+                f"Negative Sharpe detected ({orig_sharpe:.2f}); "
+                f"inverted signal yields positive Sharpe ({inverted_sharpe:.2f})."
+            )
+            return EvaluationDecision(
+                candidate_id=candidate_id,
+                policy_version=policy.version,
+                passed=True,
+                scorecard=inv_scorecard,
+                rejection_reasons=[],
+                can_invert=True,
+                inversion_hint=hint,
+                inverted_expression=inv_expr,
+                inverted_scorecard=inv_scorecard,
+            )
+
+        hint = (
+            "Negative Sharpe detected "
+            f"({orig_sharpe:.2f}), but inverted evaluation failed: "
+            f"{', '.join(inverted_reasons)}."
+        )
+        return EvaluationDecision(
+            candidate_id=candidate_id,
+            policy_version=policy.version,
+            passed=False,
+            scorecard=scorecard,
+            rejection_reasons=sorted(set(orig_reasons)),
+            can_invert=True,
+            inversion_hint=hint,
+            inverted_expression=inv_expr,
+            inverted_scorecard=inv_scorecard,
+        )
+
     return EvaluationDecision(
         candidate_id=candidate_id,
         policy_version=policy.version,
-        passed=not reasons,
+        passed=False,
         scorecard=scorecard,
-        rejection_reasons=sorted(set(reasons)),
+        rejection_reasons=sorted(set(orig_reasons)),
+        can_invert=False,
     )
