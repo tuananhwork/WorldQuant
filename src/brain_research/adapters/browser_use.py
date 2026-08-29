@@ -17,6 +17,7 @@ from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
+    LeaseRenewer,
     SimulationStore,
 )
 from brain_research.application.submission import request_hash
@@ -52,6 +53,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         emergency_stop: EmergencyStop | None = None,
         pause_control: PauseControl | None = None,
         executable: str = "browser-use",
+        lease_renewer: LeaseRenewer | None = None,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
@@ -62,6 +64,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
         )
         self.pause_control = pause_control or PauseControl(settings.pause_path)
         self.executable = executable
+        self.lease_renewer = lease_renewer
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:

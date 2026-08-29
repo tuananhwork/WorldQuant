@@ -24,7 +24,11 @@ from brain_research.domain.models import (
 )
 from brain_research.persistence.runtime import (
     DomainStateRepository,
+    EmergencyStop,
+    EmergencyStopError,
+    PauseControl,
     QuotaExceededError,
+    RunPausedError,
     create_runtime_engine,
     initialize_database,
 )
@@ -436,3 +440,199 @@ def test_direct_api_disabled_by_policy(tmp_path: Path):
                 settings={"region": "USA", "universe": "TOP3000"},
             )
         )
+
+
+def test_direct_api_polling_rechecks_emergency_stop(tmp_path: Path):
+    get_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-stop"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-stop"
+        ):
+            get_calls += 1
+            if get_calls == 1:
+                stop.set()
+                return httpx.Response(200, json={"id": "sim-stop", "status": "RUNNING"})
+            return httpx.Response(
+                200, json={"id": "sim-stop", "status": "COMPLETE", "alpha": "alpha-1"}
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    stop = EmergencyStop(tmp_path / "stop")
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client, emergency_stop=stop)
+
+    with pytest.raises(EmergencyStopError):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="op-stop",
+                candidate_id="cand-stop",
+                expression="rank(close)",
+                settings={"region": "USA", "universe": "TOP3000"},
+            )
+        )
+
+    assert get_calls == 1
+
+
+def test_direct_api_polling_rechecks_pause_control(tmp_path: Path):
+    get_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-pause"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-pause"
+        ):
+            get_calls += 1
+            if get_calls == 1:
+                pause.set()
+                return httpx.Response(
+                    200, json={"id": "sim-pause", "status": "RUNNING"}
+                )
+            return httpx.Response(
+                200, json={"id": "sim-pause", "status": "COMPLETE", "alpha": "alpha-1"}
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    pause = PauseControl(tmp_path / "pause")
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client, pause_control=pause)
+
+    with pytest.raises(RunPausedError):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="op-pause",
+                candidate_id="cand-pause",
+                expression="rank(close)",
+                settings={"region": "USA", "universe": "TOP3000"},
+            )
+        )
+
+    assert get_calls == 1
+
+
+def test_direct_api_polling_renews_lease(tmp_path: Path):
+    get_calls = 0
+    renew_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-lease"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-lease"
+        ):
+            get_calls += 1
+            if get_calls == 1:
+                return httpx.Response(
+                    200, json={"id": "sim-lease", "status": "RUNNING"}
+                )
+            return httpx.Response(
+                200,
+                json={"id": "sim-lease", "status": "COMPLETE", "alpha": "alpha-lease"},
+            )
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[{"id": "alpha-lease", "is": {"sharpe": 1.8, "fitness": 1.3}}],
+            )
+        return httpx.Response(404)
+
+    def fake_renewer():
+        nonlocal renew_calls
+        renew_calls += 1
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(
+        settings, http_client=client, lease_renewer=fake_renewer
+    )
+
+    result = adapter.simulate(
+        SimulationRequest(
+            operation_key="op-lease",
+            candidate_id="cand-lease",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    )
+
+    assert result.status == ExternalOperationStatus.SUCCEEDED
+    assert get_calls == 2
+    assert renew_calls == 2
+
+
+def test_direct_api_polling_stops_if_lease_lost(tmp_path: Path):
+    get_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-lost"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-lost"
+        ):
+            get_calls += 1
+            return httpx.Response(200, json={"id": "sim-lost", "status": "RUNNING"})
+        return httpx.Response(404)
+
+    def failing_renewer():
+        if get_calls >= 1:
+            raise BrowserContractError("run lease lost for run-123")
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(
+        settings, http_client=client, lease_renewer=failing_renewer
+    )
+
+    with pytest.raises(BrowserContractError, match="run lease lost"):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="op-lost",
+                candidate_id="cand-lost",
+                expression="rank(close)",
+                settings={"region": "USA", "universe": "TOP3000"},
+            )
+        )
+
+    assert get_calls == 1

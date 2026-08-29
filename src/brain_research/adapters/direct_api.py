@@ -16,6 +16,7 @@ from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
+    LeaseRenewer,
     SimulationStore,
 )
 from brain_research.application.submission import request_hash
@@ -45,7 +46,7 @@ DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "region": "USA",
     "universe": "TOP3000",
     "delay": 1,
-    "decay": 4,
+    "decay": 6,
     "neutralization": "SUBINDUSTRY",
     "truncation": 0.08,
     "pasteurization": "ON",
@@ -189,6 +190,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         pause_control: PauseControl | None = None,
         auth_session: BrainAuthSession | None = None,
         http_client: httpx.Client | None = None,
+        lease_renewer: LeaseRenewer | None = None,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
@@ -200,6 +202,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self.pause_control = pause_control or PauseControl(settings.pause_path)
         self.auth_session = auth_session or BrainAuthSession(settings)
         self._http_client = http_client
+        self.lease_renewer = lease_renewer
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
     def _client(self) -> httpx.Client:
@@ -317,12 +320,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
         if resp.status_code in {401, 403}:
+            if path.endswith("/submit") and any(
+                k in resp.text for k in ("checks", "is", "selfCorrelated", "result")
+            ):
+                return resp
             raise BrowserAuthenticationRequiredError(
                 f"Authentication failed on POST {path}: {resp.status_code}"
             )
         if resp.status_code == 429:
             raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
         if resp.status_code not in {200, 201, 202}:
+            if path.endswith("/submit"):
+                return resp
             raise BrowserContractError(
                 f"Unexpected status code {resp.status_code} on POST {path}: {resp.text}"
             )
@@ -397,6 +406,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
             "metric_sets": metric_sets,
             "quality_grade": grade,
             "checks": checks,
+            "dateSubmitted": item.get("dateSubmitted"),
+            "status": item.get("status"),
+            "stage": item.get("stage"),
         }
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
@@ -491,6 +503,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
             deadline = time.monotonic() + timeout
 
             while time.monotonic() < deadline:
+                self.emergency_stop.assert_clear()
+                self.pause_control.assert_clear()
+                if self.lease_renewer is not None:
+                    self.lease_renewer()
+
                 poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
                 if not isinstance(poll_data, dict):
                     time.sleep(poll_interval)
@@ -691,18 +708,41 @@ class BrainDirectApiAdapter(BrowserAdapter):
         client_ctx = self._client()
         try:
             resp = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
-            submitted = resp.status_code in {200, 201, 204}
-            status = (
-                SubmissionStatus.SUCCEEDED
-                if submitted
-                else SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            is_http_ok = resp.status_code in {200, 201, 204}
+
+            # Two-step verification: query GET /alphas/{alpha_id} to reconcile state
+            reconciled_details = self._fetch_alpha_details(
+                client_ctx, request.alpha_id
             )
+            date_submitted = (reconciled_details or {}).get("dateSubmitted")
+            alpha_status = (reconciled_details or {}).get("status")
+            alpha_stage = (reconciled_details or {}).get("stage")
+
+            is_truly_submitted = (
+                date_submitted is not None
+                or alpha_status == "ACTIVE"
+                or alpha_stage == "OS"
+            )
+
+            if is_truly_submitted:
+                status = SubmissionStatus.SUCCEEDED
+            elif resp.status_code in {400, 403, 422} or (
+                is_http_ok and not is_truly_submitted
+            ):
+                status = SubmissionStatus.FAILED
+            else:
+                status = SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+
             evidence = self._evidence(
                 {
                     "operation": "submit",
                     "request_key": request.operation_key,
                     "alpha_id": request.alpha_id,
                     "status_code": resp.status_code,
+                    "date_submitted": date_submitted,
+                    "alpha_status": alpha_status,
+                    "alpha_stage": alpha_stage,
+                    "body_snippet": resp.text[:500] if hasattr(resp, "text") else None,
                 }
             )
             return SubmissionRecord(
