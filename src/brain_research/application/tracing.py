@@ -4,10 +4,57 @@ from __future__ import annotations
 
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from typing import Any, Callable, Generator
 
 from brain_research.config import Settings, load_settings
 from brain_research.graph.state import GraphState
+
+_ACTIVE_TRACE_CONTEXT: ContextVar[Any | None] = ContextVar(
+    "worldquant_langfuse_trace_context", default=None
+)
+
+
+def _observation_trace_context(observation: Any) -> Any | None:
+    """Build an explicit SDK context for propagation across graph boundaries."""
+    if isinstance(observation, dict):
+        trace_id = observation.get("trace_id")
+        observation_id = observation.get("parent_span_id")
+    else:
+        trace_id = getattr(observation, "trace_id", None)
+        observation_id = getattr(observation, "id", None)
+    if not trace_id or not observation_id:
+        return None
+    try:
+        from langfuse.types import TraceContext
+
+        return TraceContext(trace_id=str(trace_id), parent_span_id=str(observation_id))
+    except Exception:
+        return None
+
+
+def trace_context_for_state(observation: Any) -> dict[str, str] | None:
+    """Return the serializable trace context carried through LangGraph state."""
+    context = _observation_trace_context(observation)
+    if context is None:
+        return None
+    return {
+        "trace_id": context.trace_id,
+        "parent_span_id": context.get("parent_span_id", ""),
+    }
+
+
+@contextmanager
+def _activate_observation(observation: Any) -> Generator[None, None, None]:
+    token: Token[Any | None] | None = None
+    context = _observation_trace_context(observation)
+    if context is not None:
+        token = _ACTIVE_TRACE_CONTEXT.set(context)
+    try:
+        yield
+    finally:
+        if token is not None:
+            _ACTIVE_TRACE_CONTEXT.reset(token)
 
 
 class LangfuseTracer:
@@ -105,7 +152,8 @@ class LangfuseTracer:
             obs = None
 
         try:
-            yield obs
+            with _activate_observation(obs):
+                yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -188,7 +236,8 @@ class LangfuseTracer:
             obs = None
 
         try:
-            yield obs
+            with _activate_observation(obs):
+                yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -215,6 +264,7 @@ class LangfuseTracer:
         input_data: Any = None,
         metadata: dict[str, Any] | None = None,
         require_active_trace: bool = True,
+        trace_context: Any | None = None,
     ) -> Generator[Any, None, None]:
         """Span for an individual node or subagent in the LangGraph pipeline.
 
@@ -240,6 +290,7 @@ class LangfuseTracer:
         obs = None
         try:
             obs_cm = client.start_as_current_observation(
+                trace_context=trace_context or _ACTIVE_TRACE_CONTEXT.get(),
                 name=name,
                 as_type=as_type,
                 input=input_data,
@@ -250,7 +301,8 @@ class LangfuseTracer:
             obs = None
 
         try:
-            yield obs
+            with _activate_observation(obs):
+                yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -280,6 +332,7 @@ class LangfuseTracer:
         obs = None
         try:
             obs_cm = client.start_as_current_observation(
+                trace_context=_ACTIVE_TRACE_CONTEXT.get(),
                 name=name,
                 as_type="generation",
                 model=model,
@@ -291,7 +344,8 @@ class LangfuseTracer:
             obs = None
 
         try:
-            yield obs
+            with _activate_observation(obs):
+                yield obs
         finally:
             if obs_cm is not None:
                 try:
@@ -347,6 +401,7 @@ def traced_graph_node(
             with LangfuseTracer.trace_node(
                 name=name,
                 as_type=as_type,
+                trace_context=state.get("trace_context"),
                 input_data={
                     "status": state.get("status"),
                     "iteration_id": state.get("iteration_id"),

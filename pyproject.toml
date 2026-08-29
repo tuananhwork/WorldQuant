@@ -40,6 +40,8 @@ addopts = ["--strict-markers", "-ra"]
 markers = [
     "acceptance: workflow-level acceptance tests",
     "unit: isolated unit tests",
+    "contract: contract-level probe and boundary tests",
+    "live: controlled live-contract probe tests against external services",
 ]
 
 [tool.ruff]

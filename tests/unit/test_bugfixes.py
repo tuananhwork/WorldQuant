@@ -145,7 +145,7 @@ def test_bug3_runaway_nested_mutation_prevention():
         statement="Overly nested expression hypothesis",
     )
 
-    nested_expr = "multiply(rank(multiply(rank(close), rank(volume))), rank(volume))"
+    nested_expr = "multiply(rank(multiply(rank(close), volume)), rank(volume))"
     assert _is_overly_nested(nested_expr) is True
 
     # Simulate LOW_SHARPE failure on nested expression
@@ -355,3 +355,48 @@ def test_pattern2_diverse_multi_factor_hypothesis_and_fallbacks():
         assert val.valid is True, (
             f"Expression {c.expression} failed static validation: {val.error_message}"
         )
+
+
+def test_submit_verification_two_step_and_failed_status():
+    """Verify submit status is FAILED when unverified or check failed."""
+    from unittest.mock import MagicMock
+
+    from brain_research.adapters.direct_api import BrainDirectApiAdapter
+    from brain_research.domain.models import SubmissionRequest, SubmissionStatus
+
+    settings = Settings(wqb_browser_automation_enabled=True)
+    adapter = BrainDirectApiAdapter(settings=settings)
+
+    # Case 1: HTTP 201 returned, but GET /alphas/{id} shows UNSUBMITTED
+    mock_post_resp = MagicMock()
+    mock_post_resp.status_code = 201
+    mock_post_resp.text = '{"status": "UNSUBMITTED"}'
+
+    adapter._api_post = MagicMock(return_value=mock_post_resp)
+    adapter._fetch_alpha_details = MagicMock(
+        return_value={"status": "UNSUBMITTED", "dateSubmitted": None}
+    )
+
+    req = SubmissionRequest(
+        operation_key="op-sub-1",
+        candidate_id="cand-sub-1",
+        candidate_fingerprint="fp-sub-1",
+        policy_version="v1",
+        evidence_refs=["ref-1"],
+        alpha_id="A1unsub",
+    )
+    record = adapter.submit(req)
+    assert record.status == SubmissionStatus.FAILED
+
+    # Case 2: HTTP 403 returned with self-correlation check failure
+    mock_403_resp = MagicMock()
+    mock_403_resp.status_code = 403
+    mock_403_resp.text = (
+        '{"is": {"checks": [{"name": "SELF_CORRELATION", "result": "FAIL"}]}}'
+    )
+
+    adapter._api_post = MagicMock(return_value=mock_403_resp)
+    adapter._fetch_alpha_details = MagicMock(return_value=None)
+
+    record_403 = adapter.submit(req)
+    assert record_403.status == SubmissionStatus.FAILED

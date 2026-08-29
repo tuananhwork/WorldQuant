@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,39 @@ from brain_research.domain.models import SimulationResult, SubmissionRecord
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add custom command-line options."""
+    parser.addoption(
+        "--live",
+        action="store_true",
+        default=False,
+        help="Run live contract probe tests against external endpoints",
+    )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip tests marked with 'live' by default unless explicitly enabled."""
+    live_enabled = (
+        config.getoption("--live", False)
+        or os.environ.get("WQB_LIVE_TESTS_ENABLED", "").lower()
+        in ("true", "1", "yes")
+        or os.environ.get("RUN_LIVE_CONTRACT_TESTS", "").lower()
+        in ("true", "1", "yes")
+    )
+    if not live_enabled:
+        skip_live = pytest.mark.skip(
+            reason=(
+                "Live contract test skipped by default "
+                "(enable with --live or WQB_LIVE_TESTS_ENABLED=true)"
+            )
+        )
+        for item in items:
+            if "live" in item.keywords:
+                item.add_marker(skip_live)
 
 
 @pytest.fixture

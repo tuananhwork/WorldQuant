@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from brain_research.adapters.live_probe import LiveContractProbe
 from brain_research.application.service import AutonomousRunService
 from brain_research.application.worker import AutonomousWorker
 from brain_research.config import load_settings
@@ -64,6 +65,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="explicitly approve the current local policy for autonomous submit",
     )
     approve.set_defaults(handler=_approve_policy)
+    probe = subparsers.add_parser("probe")
+    probe.add_argument(
+        "--live",
+        action="store_true",
+        help="execute live contract probes against external endpoints",
+    )
+    probe.set_defaults(handler=_probe)
     return parser
 
 
@@ -181,6 +189,14 @@ def _approve_policy(args: argparse.Namespace) -> int:
     PolicyApproval(settings.policy_approval_path).approve()
     print("autonomous submit policy approved locally")
     return 0
+
+
+def _probe(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    probe = LiveContractProbe(settings)
+    summary = probe.run_all_probes(live=args.live)
+    print(json.dumps(summary.model_dump(mode="json"), indent=2, sort_keys=True))
+    return 0 if summary.overall_status == "PASS" else 1
 
 
 def _report(args: argparse.Namespace) -> int:

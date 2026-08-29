@@ -1,7 +1,7 @@
 # Đặc tả adapter contracts — WorldQuant Brain Alpha Factory
 
 **Trạng thái:** IMPLEMENTED — direct HTTP API adapter + browser-use CDP adapter; Submit write vẫn gated
-**Ngày cập nhật:** 2026-08-27
+**Ngày cập nhật:** 2026-08-29
 **Mục tiêu:** Tách graph khỏi browser/API, LLM và persistence implementation.
 **Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`worldquant-brain-alpha-state-contract.md`](worldquant-brain-alpha-state-contract.md)
 **Assumption:** Adapter thật chỉ được bật sau contract validation và allowlisted host.
@@ -9,6 +9,7 @@
 **Người/agent tạo:** AI Assistant
 **Change log:** 2026-08-25 — tạo Protocol và fixture adapter đầu tiên.
 2026-08-27 — bổ sung Direct Authenticated API Adapter (httpx) và Session Resolver bên cạnh browser-use CDP runner.
+2026-08-29 — bổ sung quy trình xác minh 2 bước cho Submit contract (kiểm tra dateSubmitted và status ACTIVE để tránh bẫy HTTP 201 hallucination) và xử lý HTTP 403 check failures thành SubmissionStatus.FAILED.
 
 ## 1. BrowserAdapter
 
@@ -58,11 +59,19 @@ LLM adapter hiện đã triển khai qua OpenAI-compatible client. Contract vậ
 - timeout, token/cost usage và prompt/model version được ghi vào state/audit;
 - không đưa credential hoặc browser state vào prompt.
 
-## 4. Trạng thái external operation
+## 4. Quy trình xác minh hai bước (Two-Step Submit Verification) & Trạng thái External Operation
+
+Khi gọi submit Alpha qua endpoint `POST /alphas/{id}/submit`:
+1. **Bẫy HTTP 201 Created:** API WorldQuant BRAIN trả về `HTTP 201 Created` để xác nhận đã tiếp nhận request submit. Tuy nhiên, backend WorldQuant tiến hành kiểm tra bất đồng bộ các tiêu chuẩn nộp (bao gồm Self-Correlation check đối với các Alpha đã nộp trước đó). Nếu bị vi phạm (Self-Correlation > 0.70 hoặc Low Fitness), Alpha sẽ bị từ chối nộp và giữ nguyên ở trạng thái `UNSUBMITTED` (hoặc trả về `HTTP 403 Forbidden` kèm thông tin `checks`).
+2. **Quy trình xác minh hai bước:**
+   - **Bước 1:** Kiểm tra HTTP Status Code (`200/201/204`).
+   - **Bước 2 (Bắt buộc):** Reconcile bằng `GET /alphas/{alpha_id}` để đối soát xem `dateSubmitted` có giá trị hợp lệ HOẶC `status == "ACTIVE"` / `stage == "OS"`. Chỉ khi thỏa mãn cả 2 bước mới được gắn nhãn `SubmissionStatus.SUCCEEDED`.
+   - Nếu `dateSubmitted` là `None` hoặc API trả về HTTP 403 (kèm kết quả check FAIL), adapter ghi nhận `SubmissionStatus.FAILED` (không kết luận nhầm là `SUCCEEDED` hay lỗi Auth).
 
 | Tình huống | Kết quả | Được retry tự động? |
 |---|---|---|
-| HTTP/UI xác nhận thành công | `SUCCEEDED` | Không cần |
+| HTTP 201 + Reconcile `dateSubmitted` hợp lệ / `ACTIVE` | `SUCCEEDED` | Không cần |
+| HTTP 201 nhưng `dateSubmitted=None` hoặc HTTP 403 check fail | `FAILED` | Tùy chọn điều chỉnh công thức |
 | HTTP/UI xác nhận lỗi trước khi write | `FAILED`/`BLOCKED` | Chỉ theo policy cụ thể |
 | Timeout sau click hoặc mất session | `UNKNOWN_EXTERNAL_RESULT` | Không |
 | Request trùng `operation_key` | Record cũ | Không gọi write lần hai |

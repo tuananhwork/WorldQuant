@@ -6,7 +6,7 @@ therefore remain testable without a live browser, LLM, or database server.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from brain_research.domain.models import (
@@ -16,6 +16,8 @@ from brain_research.domain.models import (
     SubmissionRequest,
     SubmissionStatus,
 )
+
+LeaseRenewer = Callable[[], None]
 
 
 class BrowserOperationTimeoutError(Exception):

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     wqb_browser_automation_enabled: bool = False
     wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
     wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
+    wqb_default_decay: int = Field(default=6, ge=0, le=20)
+    wqb_max_expression_depth: int = Field(default=6, ge=2, le=20)
+    wqb_max_rank_nesting: int = Field(default=2, ge=1, le=5)
     wqb_autonomous_submit_enabled: bool = False
     wqb_submit_contract_verified: bool = False
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
@@ -57,7 +60,13 @@ class Settings(BaseSettings):
                 "universe": "TOP3000",
                 "delay": "1",
                 "instrumentType": "EQUITY",
-            }
+            },
+            {
+                "region": "USA",
+                "universe": "TOP500",
+                "delay": "1",
+                "instrumentType": "EQUITY",
+            },
         ]
     )
     research_loop_enabled: bool = False
@@ -90,10 +99,11 @@ class Settings(BaseSettings):
             "data.oecd.org",
         ]
     )
-    evaluation_min_sharpe: float | None = 0.0
-    evaluation_min_fitness: float | None = 0.0
+    evaluation_min_sharpe: float | None = 1.25
+    evaluation_min_fitness: float | None = 0.7
+    evaluation_max_turnover: float | None = 0.70
     evaluation_max_train_test_sharpe_gap: float | None = Field(
-        default=1.0, ge=0.0, le=100.0
+        default=1.5, ge=0.0, le=100.0
     )
     emergency_stop_path: Path = Path(".local/emergency_stop")
     pause_path: Path = Path(".local/research_pause")
