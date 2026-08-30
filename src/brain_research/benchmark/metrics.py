@@ -888,7 +888,9 @@ class BenchmarkMetricsCalculator:
         robust_items = [
             item
             for item in accepted
-            if (ev := get_eval(item)) and ev.true_sharpe >= 1.20 and not ev.is_lucky
+            if (eval_obj := get_eval(item)) is not None
+            and getattr(eval_obj, "true_sharpe", 0.0) >= 1.20
+            and not getattr(eval_obj, "is_lucky", False)
         ]
 
         matched_indices: set[int] = set()
@@ -896,8 +898,8 @@ class BenchmarkMetricsCalculator:
 
         for item in robust_items:
             expr = item["expression"].lower()
-            ev = get_eval(item)
-            matched_family = getattr(ev, "matched_family_id", None) or expr
+            item_eval: Any = get_eval(item)
+            matched_family = getattr(item_eval, "matched_family_id", None) or expr
             matched_families.add(matched_family)
 
             if oracle_opps:
@@ -957,10 +959,11 @@ class BenchmarkMetricsCalculator:
         # LAYER 3: Portfolio Value
         family_peaks: dict[str, float] = {}
         for item in robust_items:
-            ev = get_eval(item)
-            fam = getattr(ev, "matched_family_id", None) or item["expression"]
+            eval_item_p: Any = get_eval(item)
+            fam = getattr(eval_item_p, "matched_family_id", None) or item["expression"]
             family_peaks[fam] = max(
-                family_peaks.get(fam, 0.0), ev.true_sharpe if ev else 0.0
+                family_peaks.get(fam, 0.0),
+                getattr(eval_item_p, "true_sharpe", 0.0) if eval_item_p else 0.0,
             )
 
         ortho_alphas_cnt = len(family_peaks)
@@ -969,8 +972,12 @@ class BenchmarkMetricsCalculator:
 
         family_counts: dict[str, int] = {}
         for item in accepted:
-            ev = get_eval(item)
-            fam = getattr(ev, "matched_family_id", None) or "OTHER" if ev else "OTHER"
+            eval_item_c: Any = get_eval(item)
+            fam = (
+                getattr(eval_item_c, "matched_family_id", None) or "OTHER"
+                if eval_item_c
+                else "OTHER"
+            )
             family_counts[fam] = family_counts.get(fam, 0) + 1
 
         total_acc = max(1, len(accepted))

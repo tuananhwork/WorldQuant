@@ -88,13 +88,13 @@ class BenchmarkEnvironment(BrowserAdapter):
             )
 
         self.simulation_count += 1
-        is_robustness = (
-            request.settings.get("is_robustness", "false").lower() == "true"
-        )
+        is_robustness = request.settings.get("is_robustness", "false").lower() == "true"
 
         eval_entry = _SECRET_EVALUATORS.get(self._env_id)
         if eval_entry is None:
-            raise RuntimeError(f"Benchmark environment '{self._env_id}' is not registered")
+            raise RuntimeError(
+                f"Benchmark environment '{self._env_id}' is not registered"
+            )
 
         eval_fn, sink = eval_entry
         eval_res: LandscapeCandidateEvaluation = eval_fn(

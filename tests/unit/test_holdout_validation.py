@@ -27,7 +27,9 @@ def test_benchmark_suite_partition_enforcement() -> None:
     """BenchmarkSuite isolates partitions and rejects accidental mixing."""
     dev_suite = BenchmarkSuite(partition=BenchmarkPartition.DEVELOPMENT)
     assert len(dev_suite.scenarios) == 8
-    assert all(s.partition == BenchmarkPartition.DEVELOPMENT for s in dev_suite.scenarios)
+    assert all(
+        s.partition == BenchmarkPartition.DEVELOPMENT for s in dev_suite.scenarios
+    )
 
     hold_suite = BenchmarkSuite(partition=BenchmarkPartition.HOLDOUT)
     assert len(hold_suite.scenarios) == 9
@@ -106,7 +108,9 @@ def test_top_k_opportunity_coverage() -> None:
 
 def test_generalization_gap_calculation() -> None:
     """GeneralizationGap calculates absolute and percentage gaps correctly."""
-    gap = compute_generalization_gap(dev_mean=5.2, holdout_mean=4.9, metric_name="robust_discoveries")
+    gap = compute_generalization_gap(
+        dev_mean=5.2, holdout_mean=4.9, metric_name="robust_discoveries"
+    )
     assert gap.metric_name == "robust_discoveries"
     assert gap.development_mean == 5.2
     assert gap.holdout_mean == 4.9
@@ -121,5 +125,10 @@ def test_memory_counterfactual_evaluation_3_branches() -> None:
         scenario_id="MOMENTUM_FRIENDLY", seed=42, budget=10
     )
     assert report.strategy_name == "Autonomous Research Agent"
-    assert report.positive_contributions + report.negative_contributions + report.neutral_contributions >= 1
+    assert (
+        report.positive_contributions
+        + report.negative_contributions
+        + report.neutral_contributions
+        >= 1
+    )
     assert isinstance(report.details, list)

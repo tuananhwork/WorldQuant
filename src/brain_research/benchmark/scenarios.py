@@ -144,6 +144,7 @@ class BenchmarkScenario(ABC):
 # DEVELOPMENT SCENARIOS
 # =============================================================================
 
+
 class MomentumFriendlyScenario(BenchmarkScenario):
     """Scenario where medium/long-term trend and decay-smoothed signals excel."""
 
@@ -1137,6 +1138,7 @@ class SaturatedFactorFamilyScenario(BenchmarkScenario):
 # HOLDOUT SCENARIOS (STRUCTURALLY DISTINCT)
 # =============================================================================
 
+
 class DelayedSignalEmergenceScenario(BenchmarkScenario):
     """Holdout Scenario 1: Early single-op experiments yield weak Sharpe (<0.50);
     true signal emerges only after 2-stage operator composition.
@@ -1200,9 +1202,21 @@ class DelayedSignalEmergenceScenario(BenchmarkScenario):
         op_count = sum(
             1
             for t in tokens
-            if t in ["rank", "ts_rank", "ts_decay_linear", "group_rank", "group_neutralize", "stddev"]
+            if t
+            in [
+                "rank",
+                "ts_rank",
+                "ts_decay_linear",
+                "group_rank",
+                "group_neutralize",
+                "stddev",
+            ]
         )
-        has_composite = op_count >= 2 and ("group_neutralize" in tokens or "group_rank" in tokens or "ts_decay_linear" in tokens)
+        has_composite = op_count >= 2 and (
+            "group_neutralize" in tokens
+            or "group_rank" in tokens
+            or "ts_decay_linear" in tokens
+        )
 
         if has_composite:
             true_s = 1.70
@@ -1257,7 +1271,13 @@ class DelayedSignalEmergenceScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1330,7 +1350,9 @@ class ChangingOptimalHorizonScenario(BenchmarkScenario):
 
         is_price = any(t in tokens for t in ["close", "open", "high", "low"])
         is_vol = any(t in tokens for t in ["volume", "adv20", "vwap"])
-        is_fund = any(t in tokens for t in ["pe", "pb", "roe", "roic", "ebitda", "net_income"])
+        is_fund = any(
+            t in tokens for t in ["pe", "pb", "roe", "roic", "ebitda", "net_income"]
+        )
 
         opt_lookback = 5 if is_price else (15 if is_vol else (20 if is_fund else 10))
         target_num = nums[0] if nums else 0
@@ -1370,7 +1392,13 @@ class ChangingOptimalHorizonScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=failures,
         )
@@ -1386,7 +1414,13 @@ class ChangingOptimalHorizonScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1475,8 +1509,16 @@ class FalseDiversificationScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
-            matched_family_id="GENUINE_ORTHOGONAL" if has_group_neut else "DECEPTIVE_BETA_CLUSTER",
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
+            matched_family_id="GENUINE_ORTHOGONAL"
+            if has_group_neut
+            else "DECEPTIVE_BETA_CLUSTER",
             failure_reasons=failures,
         )
 
@@ -1491,7 +1533,13 @@ class FalseDiversificationScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1553,8 +1601,16 @@ class SparseOpportunityLandscapeScenario(BenchmarkScenario):
 
         tokens: set[str] = feats["tokens"]
 
-        is_target_1 = ("open" in tokens and "vwap" in tokens and ("group_rank" in tokens or "group_neutralize" in tokens))
-        is_target_2 = ("returns" in tokens and "adv20" in tokens and ("*" in expression or "multiply" in tokens))
+        is_target_1 = (
+            "open" in tokens
+            and "vwap" in tokens
+            and ("group_rank" in tokens or "group_neutralize" in tokens)
+        )
+        is_target_2 = (
+            "returns" in tokens
+            and "adv20" in tokens
+            and ("*" in expression or "multiply" in tokens)
+        )
 
         if is_target_1 or is_target_2:
             true_s = 1.70 if is_target_1 else 1.65
@@ -1584,7 +1640,13 @@ class SparseOpportunityLandscapeScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=["HIGH_FALSE_POSITIVE_NOISE"] if is_lucky else [],
         )
@@ -1600,7 +1662,13 @@ class SparseOpportunityLandscapeScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1693,7 +1761,13 @@ class ConditionalInteractionScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=failures,
         )
@@ -1709,7 +1783,13 @@ class ConditionalInteractionScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1768,7 +1848,9 @@ class DeceptiveLocalOptimumScenario(BenchmarkScenario):
         failures: list[str] = []
 
         is_mom = any(t in tokens for t in ["close", "returns", "high", "low"])
-        is_fund = any(t in tokens for t in ["pe", "pb", "roe", "roic", "ebitda", "net_income"])
+        is_fund = any(
+            t in tokens for t in ["pe", "pb", "roe", "roic", "ebitda", "net_income"]
+        )
         has_group = "group_rank" in tokens or "group_neutralize" in tokens
 
         if is_fund and has_group:
@@ -1806,7 +1888,13 @@ class DeceptiveLocalOptimumScenario(BenchmarkScenario):
             is_cliff_failure=is_cliff,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=failures,
         )
@@ -1822,7 +1910,13 @@ class DeceptiveLocalOptimumScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1913,7 +2007,13 @@ class TransferFailureScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=failures,
         )
@@ -1929,7 +2029,13 @@ class TransferFailureScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -1993,20 +2099,35 @@ class NonStationarySaturationScenario(BenchmarkScenario):
         failures: list[str] = []
 
         is_price = any(f in tokens for f in ["close", "open", "high", "low"])
-        is_fundamental = any(f in tokens for f in ["pe", "pb", "roe", "ebitda", "net_income"])
-        family_id = "PRICE_THEME" if is_price else ("FUNDAMENTAL_THEME" if is_fundamental else "VOLUME_THEME")
+        is_fundamental = any(
+            f in tokens for f in ["pe", "pb", "roe", "ebitda", "net_income"]
+        )
+        family_id = (
+            "PRICE_THEME"
+            if is_price
+            else ("FUNDAMENTAL_THEME" if is_fundamental else "VOLUME_THEME")
+        )
 
         history = exploration_history or []
         prior_theme_count = 0
         for prev in history:
             prev_feats = self._extract_tokens(prev)
-            p_price = any(f in prev_feats["tokens"] for f in ["close", "open", "high", "low"])
-            p_fund = any(f in prev_feats["tokens"] for f in ["pe", "pb", "roe", "ebitda", "net_income"])
-            p_fam = "PRICE_THEME" if p_price else ("FUNDAMENTAL_THEME" if p_fund else "VOLUME_THEME")
+            p_price = any(
+                f in prev_feats["tokens"] for f in ["close", "open", "high", "low"]
+            )
+            p_fund = any(
+                f in prev_feats["tokens"]
+                for f in ["pe", "pb", "roe", "ebitda", "net_income"]
+            )
+            p_fam = (
+                "PRICE_THEME"
+                if p_price
+                else ("FUNDAMENTAL_THEME" if p_fund else "VOLUME_THEME")
+            )
             if p_fam == family_id:
                 prior_theme_count += 1
 
-        decay_factor = 0.5 ** prior_theme_count
+        decay_factor = 0.5**prior_theme_count
         base_s = 1.65
         true_s = round(max(0.20, base_s * decay_factor), 4)
 
@@ -2033,7 +2154,13 @@ class NonStationarySaturationScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=round(base_s - true_s, 4),
             noise_delta=round(obs_s - true_s, 4),
-            metrics={"sharpe": obs_s, "turnover": turnover, "fitness": fitness, "returns": round(obs_s * 0.08, 4), "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4)},
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
             matched_family_id=family_id,
             failure_reasons=failures,
         )
@@ -2049,7 +2176,13 @@ class NonStationarySaturationScenario(BenchmarkScenario):
             is_cliff_failure=False,
             saturation_penalty=0.0,
             noise_delta=0.0,
-            metrics={"sharpe": 0.0, "turnover": 1.0, "fitness": 0.0, "returns": 0.0, "drawdown": 0.50},
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
             failure_reasons=["INVALID_SYNTAX"],
         )
 
@@ -2067,6 +2200,7 @@ DEVELOPMENT_SCENARIO_CLASSES: dict[str, type[Any]] = {
     "PARAMETER_CLIFF": ParameterCliffScenario,
     "SATURATED_FAMILY": SaturatedFactorFamilyScenario,
 }
+
 
 class DynamicRandomizedScenario(BenchmarkScenario):
     """Hidden synthetic scenario with seed-derived dynamic landscape parameters.
@@ -2110,7 +2244,9 @@ class DynamicRandomizedScenario(BenchmarkScenario):
         rng.shuffle(available_fields)
         self._primary_field = available_fields[0].lower()
         self._secondary_field = (
-            available_fields[1].lower() if len(available_fields) > 1 else self._primary_field
+            available_fields[1].lower()
+            if len(available_fields) > 1
+            else self._primary_field
         )
         self._distractor_fields = [f.lower() for f in available_fields[2:]]
 
@@ -2154,9 +2290,9 @@ class DynamicRandomizedScenario(BenchmarkScenario):
         """Return abstract oracle target representations without exposing internal evaluation state."""
         return [
             {
-                "opportunity_id": f"opp-dyn-{i+1}",
-                "family_id": f"DYNAMIC_FAMILY_{i+1}",
-                "description": f"Dynamic oracle signal archetype {i+1}",
+                "opportunity_id": f"opp-dyn-{i + 1}",
+                "family_id": f"DYNAMIC_FAMILY_{i + 1}",
+                "description": f"Dynamic oracle signal archetype {i + 1}",
                 "true_sharpe": round(self._search_space_sharpe_val - i * 0.10, 2),
             }
             for i in range(min(k, 5))
@@ -2186,7 +2322,11 @@ class DynamicRandomizedScenario(BenchmarkScenario):
         lookback_match = False
         cliff_triggered = False
         for num in nums:
-            if self._optimal_lookback_range[0] <= num <= self._optimal_lookback_range[1]:
+            if (
+                self._optimal_lookback_range[0]
+                <= num
+                <= self._optimal_lookback_range[1]
+            ):
                 lookback_match = True
             if num >= self._cliff_lookback:
                 cliff_triggered = True
@@ -2203,7 +2343,9 @@ class DynamicRandomizedScenario(BenchmarkScenario):
                 if has_primary_op:
                     true_s += 0.15
         elif self._interaction_type == "DUAL_ADDITIVE":
-            if (has_primary_field or has_secondary_field) and (has_primary_op or has_secondary_op):
+            if (has_primary_field or has_secondary_field) and (
+                has_primary_op or has_secondary_op
+            ):
                 family_id = "DYNAMIC_DUAL_FACTOR"
                 true_s = 1.10
                 if has_primary_field and has_secondary_field:
@@ -2225,6 +2367,7 @@ class DynamicRandomizedScenario(BenchmarkScenario):
         true_s = round(min(self._search_space_sharpe_val, true_s), 4)
 
         import hashlib
+
         stable_hash = int(hashlib.md5(expression.encode("utf-8")).hexdigest()[:8], 16)
         rng_eval = random.Random(self.seed + stable_hash % 100000)
         is_lucky = (not is_robustness_check) and (
@@ -2321,9 +2464,14 @@ def get_all_scenarios(
 ) -> list[BenchmarkScenario]:
     """Instantiate benchmark scenario archetypes, optionally filtered by partition."""
     if partition == BenchmarkPartition.DEVELOPMENT:
-        return [cls(catalog=catalog, seed=seed) for cls in DEVELOPMENT_SCENARIO_CLASSES.values()]
+        return [
+            cls(catalog=catalog, seed=seed)
+            for cls in DEVELOPMENT_SCENARIO_CLASSES.values()
+        ]
     elif partition == BenchmarkPartition.HOLDOUT:
-        return [cls(catalog=catalog, seed=seed) for cls in HOLDOUT_SCENARIO_CLASSES.values()]
+        return [
+            cls(catalog=catalog, seed=seed) for cls in HOLDOUT_SCENARIO_CLASSES.values()
+        ]
     return [cls(catalog=catalog, seed=seed) for cls in SCENARIO_CLASSES.values()]
 
 
@@ -2331,11 +2479,15 @@ def get_development_scenarios(
     catalog: BrainCatalog | None = None, seed: int = 42
 ) -> list[BenchmarkScenario]:
     """Instantiate development benchmark scenarios."""
-    return get_all_scenarios(catalog=catalog, seed=seed, partition=BenchmarkPartition.DEVELOPMENT)
+    return get_all_scenarios(
+        catalog=catalog, seed=seed, partition=BenchmarkPartition.DEVELOPMENT
+    )
 
 
 def get_holdout_scenarios(
     catalog: BrainCatalog | None = None, seed: int = 42
 ) -> list[BenchmarkScenario]:
     """Instantiate holdout validation benchmark scenarios."""
-    return get_all_scenarios(catalog=catalog, seed=seed, partition=BenchmarkPartition.HOLDOUT)
+    return get_all_scenarios(
+        catalog=catalog, seed=seed, partition=BenchmarkPartition.HOLDOUT
+    )

@@ -102,4 +102,6 @@ class TestPhase1LeakageElimination:
         res_auto = agent_auto.run(landscape, budget=5)
         assert res_auto.simulations_conducted <= 5
         for trace in res_auto.extra_metrics.get("decision_traces", []):
-            assert "reversal with decay smoothing" not in trace.decision_rationale.lower()
+            assert (
+                "reversal with decay smoothing" not in trace.decision_rationale.lower()
+            )

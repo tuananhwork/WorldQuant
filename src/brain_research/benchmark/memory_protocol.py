@@ -84,7 +84,7 @@ class MemoryExperimentProtocol:
         initial_memory: ResearchMemory | None = None,
     ) -> list[ResearchIntelligenceReport]:
         """Execute a scenario sequence accumulating organic memory strictly across scenarios.
-        
+
         Guarantees:
         1. Non-memory pass has clean reset boundaries per scenario.
         2. Memory pass updates ResearchMemory strictly via public observed outcomes.
@@ -103,7 +103,9 @@ class MemoryExperimentProtocol:
 
             # Run agent with accumulating organic memory
             result = agent.run(landscape, budget=budget, memory=active_memory)
-            result.strategy_name = f"Autonomous Strategy (Sequence: {sequence.sequence_id})"
+            result.strategy_name = (
+                f"Autonomous Strategy (Sequence: {sequence.sequence_id})"
+            )
 
             # Calculate Phase 2 metrics post-hoc
             calc = BenchmarkMetricsCalculator(landscape)
@@ -117,7 +119,13 @@ class MemoryExperimentProtocol:
 
     def _verify_memory_purity(self, memory: ResearchMemory) -> None:
         """Verify that ResearchMemory contains no latent ground-truth attributes."""
-        latent_keywords = ["true_sharpe", "is_lucky", "is_cliff", "is_viable", "true_returns"]
+        latent_keywords = [
+            "true_sharpe",
+            "is_lucky",
+            "is_cliff",
+            "is_viable",
+            "true_returns",
+        ]
         mem_str = str(memory.__dict__).lower()
         for kw in latent_keywords:
             if kw in mem_str:

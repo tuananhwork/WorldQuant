@@ -14,7 +14,7 @@ from brain_research.benchmark.metrics import (
     StrategyAggregateMetrics,
     ThreeLayerComparison,
 )
-from brain_research.benchmark.protocol import PreRegisteredProtocol
+from brain_research.benchmark.protocol import ExperimentManifest, PreRegisteredProtocol
 
 
 class ScientificVerdict(str, Enum):
@@ -458,6 +458,7 @@ class Phase5AblationReport:
         """Create Phase5AblationReport instance from raw ablation execution results."""
         import hashlib
         import json
+
         from brain_research.benchmark.protocol import (
             PRE_REGISTERED_PROTOCOL,
             utc_now_iso,
@@ -490,7 +491,7 @@ class Phase5AblationReport:
             f"- **Manifest ID**: `{self.manifest_id}`",
             f"- **Paired Sample Size per Variant (N)**: `{self.sample_size_per_variant}`",
             f"- **Evaluated Ablation Variants**: `{self.total_ablation_variants}` (A0 to A5)",
-            f"- **Primary Fair Baseline**: `SimpleHeuristicAgent` (Level 1 Static Heuristic)",
+            "- **Primary Fair Baseline**: `SimpleHeuristicAgent` (Level 1 Static Heuristic)",
             "",
             "## Executive Summary & Ablation Verdict Matrix",
             "",
@@ -632,10 +633,12 @@ class ScientificBenchmarkReport:
             if hasattr(self.paired_comparison, "to_dict")
             else self.paired_comparison,
             "sanity_baseline_comparison": self.sanity_baseline_comparison.to_dict()
-            if hasattr(self.sanity_baseline_comparison, "to_dict")
+            if self.sanity_baseline_comparison is not None
+            and hasattr(self.sanity_baseline_comparison, "to_dict")
             else self.sanity_baseline_comparison,
             "memory_counterfactual_comparison": self.memory_counterfactual_comparison.to_dict()
-            if hasattr(self.memory_counterfactual_comparison, "to_dict")
+            if self.memory_counterfactual_comparison is not None
+            and hasattr(self.memory_counterfactual_comparison, "to_dict")
             else self.memory_counterfactual_comparison,
             "completion_statistics": self.completion_statistics,
             "verdict": self.verdict,

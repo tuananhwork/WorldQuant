@@ -155,6 +155,8 @@ __all__ = [
     "BenchmarkComparisonReport",
     "BenchmarkReport",
     "HoldoutValidationReport",
+    "Phase5AblationReport",
+    "Phase5AblationReport",
     "ScientificBenchmarkReport",
     "ScientificVerdict",
     "evaluate_scientific_verdict",

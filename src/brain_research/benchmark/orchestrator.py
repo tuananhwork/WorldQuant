@@ -254,7 +254,10 @@ class ExperimentOrchestrator:
             r
             for r in completed
             if r.metrics_report
-            and r.metrics_report.viable_alpha_discovery_rate.viable_count == 0
+            and getattr(r.metrics_report, "viable_alpha_discovery_rate", None)
+            is not None
+            and getattr(r.metrics_report.viable_alpha_discovery_rate, "viable_count", 0)
+            == 0
         ]
 
         # Calculate incomplete pairs

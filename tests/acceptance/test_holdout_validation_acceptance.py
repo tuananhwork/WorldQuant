@@ -31,8 +31,13 @@ def test_holdout_validation_suite_acceptance() -> None:
     assert len(val_report.generalization_gaps) >= 1
 
     markdown_text = val_report.to_markdown()
-    assert "# Holdout Generalization Validation & Empirical Audit Report" in markdown_text
-    assert f"**Strategy Version / Fingerprint**: `{FROZEN_STRATEGY_FINGERPRINT}`" in markdown_text
+    assert (
+        "# Holdout Generalization Validation & Empirical Audit Report" in markdown_text
+    )
+    assert (
+        f"**Strategy Version / Fingerprint**: `{FROZEN_STRATEGY_FINGERPRINT}`"
+        in markdown_text
+    )
     assert "## 3. Generalization Gap Analysis" in markdown_text
     assert "## 5. Memory Counterfactual Evaluation" in markdown_text
     assert "## 6. Full Component Ablation" in markdown_text

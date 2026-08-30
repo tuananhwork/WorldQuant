@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict
-from typing import Sequence
+from typing import Any, Sequence
 
 from brain_research.benchmark.agents import (
     FROZEN_STRATEGY_FINGERPRINT,
@@ -27,7 +27,6 @@ from brain_research.benchmark.metrics import (
 from brain_research.benchmark.orchestrator import (
     ExperimentMatrix,
     ExperimentOrchestrator,
-    ExperimentSpec,
 )
 from brain_research.benchmark.protocol import (
     PRE_REGISTERED_PROTOCOL,
@@ -36,8 +35,10 @@ from brain_research.benchmark.protocol import (
 )
 from brain_research.benchmark.report import (
     BenchmarkComparisonReport,
+    HoldoutValidationReport,
     Phase5AblationReport,
     ScientificBenchmarkReport,
+    evaluate_scientific_verdict,
 )
 from brain_research.benchmark.scenarios import (
     BenchmarkPartition,
@@ -464,12 +465,12 @@ class BenchmarkRunner:
             reports: list[ResearchIntelligenceReport] = []
             for scen in target_scenarios:
                 for s in seeds:
-                    l = SyntheticAlphaLandscape(
+                    ls = SyntheticAlphaLandscape(
                         catalog=self.catalog, seed=s, scenario=scen.scenario_id
                     )
                     agent = AutonomousResearchAgent(catalog=self.catalog, **kwargs)
-                    res = agent.run(l, budget=budget)
-                    rep = BenchmarkMetricsCalculator(l).calculate_metrics(res, seed=s)
+                    res = agent.run(ls, budget=budget)
+                    rep = BenchmarkMetricsCalculator(ls).calculate_metrics(res, seed=s)
                     reports.append(rep)
 
             agg = aggregate_strategy_reports(cfg_name, reports)
@@ -757,11 +758,10 @@ class BenchmarkRunner:
         budgets: Sequence[int] = (10, 30, 100),
     ) -> dict[str, Any]:
         """Execute pre-registered Phase 5 Ablation Suite (A0-A5 vs SimpleHeuristicAgent)."""
-        from brain_research.benchmark.protocol import PHASE5_ABLATION_VARIANTS
         from brain_research.benchmark.diagnosis import (
             BottleneckDiagnosticMetrics,
-            compute_theme_hhi,
         )
+        from brain_research.benchmark.protocol import PHASE5_ABLATION_VARIANTS
 
         results: dict[str, Any] = {}
         verdict_engine = ScientificVerdictEngine(
@@ -775,31 +775,30 @@ class BenchmarkRunner:
         for scen_id in scenarios:
             for s in seeds:
                 for b in budgets:
-                    l = SyntheticAlphaLandscape(
+                    ls_b = SyntheticAlphaLandscape(
                         catalog=self.catalog, seed=s, scenario=scen_id
                     )
-                    agent = SimpleHeuristicAgent(catalog=self.catalog)
-                    res = agent.run(l, budget=b)
-                    rep = BenchmarkMetricsCalculator(l).calculate_metrics(res, seed=s)
+                    base_agent = SimpleHeuristicAgent(catalog=self.catalog)
+                    res = base_agent.run(ls_b, budget=b)
+                    rep = BenchmarkMetricsCalculator(ls_b).calculate_metrics(res, seed=s)
                     baseline_reports.append(rep)
 
         # 2. Run each Ablation Variant (A0 - A5)
         for var_id, spec in PHASE5_ABLATION_VARIANTS.items():
             variant_reports: list[ResearchIntelligenceReport] = []
-            variant_traces: list[Any] = []
             b10_rates, b30_rates, b100_rates = [], [], []
 
             for scen_id in scenarios:
                 for s in seeds:
                     for b in budgets:
-                        l = SyntheticAlphaLandscape(
+                        ls_v = SyntheticAlphaLandscape(
                             catalog=self.catalog, seed=s, scenario=scen_id
                         )
-                        agent = AutonomousResearchAgent(
+                        auto_agent = AutonomousResearchAgent(
                             catalog=self.catalog, **spec.kwargs
                         )
-                        res = agent.run(l, budget=b)
-                        rep = BenchmarkMetricsCalculator(l).calculate_metrics(
+                        res = auto_agent.run(ls_v, budget=b)
+                        rep = BenchmarkMetricsCalculator(ls_v).calculate_metrics(
                             res, seed=s
                         )
                         variant_reports.append(rep)
@@ -862,7 +861,6 @@ def run_full_phase5_ablation_pipeline(
 ) -> Any:
     """Execute complete Phase 5 Ablation Pipeline & Persist Scientific Artifacts."""
     import os
-    from brain_research.benchmark.report import Phase5AblationReport
 
     os.makedirs(output_dir, exist_ok=True)
     runner = BenchmarkRunner()

@@ -237,25 +237,21 @@ class MultipleComparisonAdjuster:
         if not valid_results:
             return results
 
-        sorted_indices = sorted(
-            range(len(valid_results)),
-            key=lambda i: (
-                valid_results[i].p_value_superiority
-                if valid_results[i].p_value_superiority is not None
-                else (valid_results[i].p_value_raw or 1.0)
-            ),
-        )
+        def _get_sort_key(i: int) -> float:
+            p_sup = valid_results[i].p_value_superiority
+            if p_sup is not None:
+                return float(p_sup)
+            p_raw = valid_results[i].p_value_raw
+            return float(p_raw) if p_raw is not None else 1.0
+
+        sorted_indices = sorted(range(len(valid_results)), key=_get_sort_key)
         m = len(valid_results)
 
         adjusted_map: dict[int, tuple[float, bool]] = {}
         cum_max_p = 0.0
 
         for rank, idx in enumerate(sorted_indices):
-            raw_p = (
-                valid_results[idx].p_value_superiority
-                if valid_results[idx].p_value_superiority is not None
-                else (valid_results[idx].p_value_raw or 1.0)
-            )
+            raw_p: float = _get_sort_key(idx)
             adj_p = min(1.0, raw_p * (m - rank))
             adj_p = max(adj_p, cum_max_p)
             cum_max_p = adj_p
@@ -619,7 +615,7 @@ class ScientificVerdictEngine:
                 f"(diff={pri_res.difference_mean:+.4f}, p_superiority={pri_res.p_value_superiority:.4f}, "
                 f"paired rank-biserial r_rb={pri_res.rank_biserial_r:.2f} >= {self.protocol.min_paired_rank_biserial})."
             )
-            if speed_superior:
+            if speed_superior and speed_res is not None:
                 evidence.append(
                     f"SUPPORTIVE H2 CONFIRMED: SimulationsToFirstViableAlpha reduced by {speed_res.difference_mean:.2f} sims (p_adj={speed_res.p_value_adjusted})."
                 )

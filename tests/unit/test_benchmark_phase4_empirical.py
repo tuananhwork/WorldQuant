@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import tempfile
-import pytest
 
 from brain_research.benchmark.protocol import (
     PRE_REGISTERED_PROTOCOL,
