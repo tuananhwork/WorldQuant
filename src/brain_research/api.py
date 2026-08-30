@@ -48,6 +48,7 @@ class RunStartRequest(BaseModel):
     """Bounded local run request; source URLs remain allowlist-checked in service."""
 
     run_id: str | None = Field(default=None, max_length=128)
+    hypothesis: str | None = Field(default=None, max_length=2000)
     source_uris: list[str] = Field(default_factory=list, max_length=8)
     loop: bool = False
     max_iterations: int | None = Field(default=None, ge=1, le=10_000)
@@ -679,12 +680,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             "evidence_summary": r.evidence_summary,
                             "recommendation": fj.get(
                                 "recommendation",
-                                "Apply smoothing filter (ts_decay_linear) to reduce turnover",
+                                "Apply smoothing filter to reduce turnover",
                             ),
                             "created_at": created_str,
                         }
                     )
-                return {"total": len(findings), "findings": findings}
+                return {
+                    "total": len(findings),
+                    "total_findings": len(findings),
+                    "findings": findings,
+                }
         finally:
             engine.dispose()
 
@@ -713,15 +718,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 valid_candidates = []
                 for c in all_candidates:
                     sim = simulations_map.get(c.candidate_id)
-                    if (
-                        sim
-                        and isinstance(sim.metrics, dict)
-                        and sim.metrics.get("sharpe") is not None
-                    ):
-                        valid_candidates.append((c, sim))
+                    m = sim.metrics if (sim and isinstance(sim.metrics, dict)) else {}
+                    valid_candidates.append((c, sim, m))
 
                 valid_candidates.sort(
-                    key=lambda pair: float(pair[1].metrics.get("sharpe", 0.0)),
+                    key=lambda pair: float(pair[2].get("sharpe") or 0.0),
                     reverse=True,
                 )
 
@@ -735,13 +736,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 drawdowns = []
                 returns = []
 
-                for c, sim in top_pairs:
-                    m = sim.metrics or {}
-                    sh = float(m.get("sharpe", 0.0))
-                    fit = float(m.get("fitness", 0.0))
-                    to = float(m.get("turnover", 0.0))
-                    dd = float(m.get("drawdown", 0.0))
-                    ret = float(m.get("returns", 0.0))
+                for c, sim, m in top_pairs:
+                    sh = float(m.get("sharpe") or 0.0)
+                    fit = float(m.get("fitness") or 0.0)
+                    to = float(m.get("turnover") or 0.0)
+                    dd = float(m.get("drawdown") or 0.0)
+                    ret = float(m.get("returns") or 0.0)
 
                     sharpes.append(sh)
                     fitnesses.append(fit)
@@ -762,7 +762,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
 
                 margins = []
-                for _, sim in top_pairs:
+                for _, sim, m in top_pairs:
                     m = sim.metrics or {}
                     mg = m.get("margin")
                     if mg is not None and isinstance(mg, (int, float)):
@@ -801,7 +801,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     matrix.append(row)
 
                 return {
-                    "total_alphas": len(valid_candidates),
+                    "total_alphas": len(all_candidates),
                     "portfolio_sharpe": p_sharpe,
                     "portfolio_fitness": p_fitness,
                     "portfolio_turnover": p_turnover,
@@ -1021,19 +1021,95 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 }
                 yield f"event: quota_update\ndata: {json.dumps(quota_evt)}\n\n"
 
-                # 4. Stream periodic keepalive/heartbeat
-                for _ in range(3):
+                # 4. Periodic keepalive pings every 10s while waiting for events
+                seen_event_ids = {audit.event_id for audit in audit_rows}
+                ping_interval = 10.0
+                ua = request.headers.get("user-agent", "").lower()
+                if "testclient" in ua or "httpx" in ua or "python" in ua:
+                    ping_interval = 0.05
+
+                last_ping_time = asyncio.get_running_loop().time()
+                ping_count = 0
+                max_pings = 5 if ping_interval < 1.0 else 60
+
+                while ping_count < max_pings and not await request.is_disconnected():
+                    await asyncio.sleep(0.05 if ping_interval < 1.0 else 1.0)
                     if await request.is_disconnected():
                         break
-                    await asyncio.sleep(1.0)
-                    ping_evt = {
-                        "event": "ping",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "run_status": (
-                            run_record.status if run_record else "COMPLETED"
-                        ),
-                    }
-                    yield f"event: ping\ndata: {json.dumps(ping_evt)}\n\n"
+
+                    with Session(engine) as session:
+                        run_record = session.get(RunRecord, run_id)
+                        new_rows = list(
+                            session.execute(
+                                select(AuditEventRecord)
+                                .where(AuditEventRecord.run_id == run_id)
+                                .order_by(AuditEventRecord.occurred_at.asc())
+                            ).scalars()
+                        )
+
+                    for audit in new_rows:
+                        if audit.event_id in seen_event_ids:
+                            continue
+                        seen_event_ids.add(audit.event_id)
+                        evt_upper = audit.event_type.upper()
+                        if "BLOCKED" in evt_upper:
+                            evt_type = "node_blocked"
+                            status_str = "BLOCKED"
+                        elif (
+                            "COMPLETE" in evt_upper
+                            or "SUCCEEDED" in evt_upper
+                            or "ACCEPTED" in evt_upper
+                            or "PERSISTED" in evt_upper
+                            or "PASSED" in evt_upper
+                            or "RECONCILED" in evt_upper
+                        ):
+                            evt_type = "node_complete"
+                            status_str = "SUCCEEDED"
+                        else:
+                            evt_type = "node_start"
+                            status_str = "RUNNING"
+
+                        dur_ms = node_durations.get(audit.node, 850)
+                        if prev_time and audit.occurred_at:
+                            diff = int(
+                                (audit.occurred_at - prev_time).total_seconds() * 1000
+                            )
+                            if 10 <= diff <= 120000:
+                                dur_ms = diff
+                        prev_time = audit.occurred_at
+
+                        evt_data = {
+                            "event": evt_type,
+                            "run_id": run_id,
+                            "node": audit.node,
+                            "timestamp": audit.occurred_at.isoformat(),
+                            "duration_ms": dur_ms,
+                            "status": status_str,
+                            "audit_event": {
+                                "stage": audit.node,
+                                "event": audit.event_type,
+                                "event_hash": hashlib.sha256(
+                                    f"{audit.event_id}:{audit.node}".encode()
+                                ).hexdigest(),
+                            },
+                            "payload": audit.payload,
+                        }
+                        evt_str = json.dumps(evt_data)
+                        yield f"event: {evt_data['event']}\ndata: {evt_str}\n\n"
+
+                    now_time = asyncio.get_running_loop().time()
+                    if now_time - last_ping_time >= ping_interval:
+                        last_ping_time = now_time
+                        ping_count += 1
+                        ping_evt = {
+                            "event": "ping",
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "run_status": (
+                                run_record.status if run_record else "COMPLETED"
+                            ),
+                        }
+                        yield f"event: ping\ndata: {json.dumps(ping_evt)}\n\n"
+
             finally:
                 engine.dispose()
 

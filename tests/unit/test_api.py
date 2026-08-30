@@ -84,11 +84,8 @@ def test_api_starts_bounded_run_and_loop(monkeypatch, tmp_path):
 
     single = client.post("/runs", json={})
     assert single.status_code == 200
-    assert single.json() == {
-        "run_id": "api-run",
-        "status": "BLOCKED",
-        "current_node": "persist_memory",
-    }
+    assert single.json()["status"] == "ACCEPTED"
+    assert "run_id" in single.json()
 
     loop = client.post(
         "/runs",
@@ -97,11 +94,6 @@ def test_api_starts_bounded_run_and_loop(monkeypatch, tmp_path):
     assert loop.status_code == 200
     assert loop.json() == {
         "run_id": "api-loop",
-        "iterations": [
-            {
-                "iteration_id": "iteration-1",
-                "status": "BLOCKED",
-                "current_node": "persist_memory",
-            }
-        ],
+        "status": "ACCEPTED",
+        "message": "Run pipeline launched asynchronously in background",
     }
