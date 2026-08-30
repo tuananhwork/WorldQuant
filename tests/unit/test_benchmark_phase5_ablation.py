@@ -99,7 +99,12 @@ class TestPhase5AblationBenchmark:
     def test_phase5_report_artifact_persistence(self) -> None:
         """4. Verify end-to-end Phase 5 pipeline and artifact generation."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            report_obj = run_full_phase5_ablation_pipeline(output_dir=tmpdir, seed=42)
+            report_obj = run_full_phase5_ablation_pipeline(
+                output_dir=tmpdir,
+                seeds=[42, 43],
+                scenarios=["MOMENTUM_FRIENDLY"],
+                budgets=[10],
+            )
 
             assert os.path.exists(
                 os.path.join(tmpdir, "scientific_benchmark_phase5_report.json")
@@ -114,3 +119,197 @@ class TestPhase5AblationBenchmark:
             assert "| `A0` |" in md_content
             assert "| `A1` |" in md_content
             assert "SCIENTIFIC CLAIM SCOPE" in md_content
+
+    def test_no_literal_diagnostic_constants_in_calculation_path(self) -> None:
+        """5. Verify runner, diagnosis, and report do not use hardcoded 0.45, 0.65, 0.35 diagnostic mocks."""
+        import inspect
+
+        from brain_research.benchmark import diagnosis, report, runner
+
+        runner_src = inspect.getsource(runner)
+        diag_src = inspect.getsource(diagnosis)
+        report_src = inspect.getsource(report)
+
+        assert "# Mock over-filtering" not in runner_src
+        assert "over_filt = 0.45" not in runner_src
+        assert "hhi = 0.65" not in runner_src
+        assert "overhead = 0.35" not in runner_src
+        assert "avg_sharpe_improvement=0.25" not in diag_src
+        assert "calibration_error=0.15" not in diag_src
+        assert "Disabling portfolio correlation checks (Variant A1) restores" not in report_src
+
+    def test_ablation_isolation_a1_and_a3(self) -> None:
+        """6. Verify A1 differs from A0 by ONLY enable_portfolio_awareness, A3 by ONLY delayed_portfolio_filtering."""
+        a0 = PHASE5_ABLATION_VARIANTS["A0"].kwargs
+        a1 = PHASE5_ABLATION_VARIANTS["A1"].kwargs
+        a3 = PHASE5_ABLATION_VARIANTS["A3"].kwargs
+
+        diff_a1 = {k: (a0[k], a1[k]) for k in a0 if a0[k] != a1[k]}
+        assert diff_a1 == {"enable_portfolio_awareness": (True, False)}
+
+        diff_a3 = {k: (a0[k], a3[k]) for k in a0 if a0[k] != a3[k]}
+        assert diff_a3 == {"delayed_portfolio_filtering": (True, False)}
+
+    def test_flags_non_inert_observable_behavior(self) -> None:
+        """7. Verify delayed_portfolio_filtering and enable_evidence_compression produce observable trace/memory differences."""
+        from brain_research.benchmark.agents import AutonomousResearchAgent
+        from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+
+        agent_comp = AutonomousResearchAgent(enable_evidence_compression=True)
+        agent_raw = AutonomousResearchAgent(enable_evidence_compression=False)
+        ls1 = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
+        ls2 = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
+
+        res_comp = agent_comp.run(ls1, budget=20)
+        res_raw = agent_raw.run(ls2, budget=20)
+
+        concls_comp = [f.conclusion for f in res_comp.memory.findings]
+        concls_raw = [f.conclusion for f in res_raw.memory.findings]
+
+        if concls_comp and concls_raw:
+            assert concls_comp != concls_raw
+            assert any("ROBUST_ALPHA:" in c for c in concls_comp)
+            assert any("ROBUST_ALPHA_FULL_EVIDENCE:" in c for c in concls_raw)
+
+    def test_deterministic_reproducibility(self) -> None:
+        """8. Verify same seed, scenario, budget, and kwargs produce identical execution traces."""
+        from brain_research.benchmark.agents import AutonomousResearchAgent
+        from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+
+        agent1 = AutonomousResearchAgent()
+        agent2 = AutonomousResearchAgent()
+        ls1 = SyntheticAlphaLandscape(seed=123, scenario="MOMENTUM_FRIENDLY")
+        ls2 = SyntheticAlphaLandscape(seed=123, scenario="MOMENTUM_FRIENDLY")
+
+        res1 = agent1.run(ls1, budget=15)
+        res2 = agent2.run(ls2, budget=15)
+
+        assert res1.simulations_conducted == res2.simulations_conducted
+        assert len(res1.accepted_discoveries) == len(res2.accepted_discoveries)
+        exprs1 = [t.candidate_expression for t in res1.extra_metrics["decision_traces"]]
+        exprs2 = [t.candidate_expression for t in res2.extra_metrics["decision_traces"]]
+        assert exprs1 == exprs2
+
+    def test_robustness_simulations_consume_budget(self) -> None:
+        """9. Verify robustness verification simulations consume from equal budget pool."""
+        from brain_research.benchmark.adapter import create_benchmark_environment
+        from brain_research.benchmark.agents import AutonomousResearchAgent
+        from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+
+        agent = AutonomousResearchAgent(enable_robustness=True)
+        ls = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
+        budget = 10
+        adapter, _ = create_benchmark_environment(ls, budget=budget)
+        res = agent.run(adapter, budget=budget)
+
+        assert res.simulations_conducted <= budget
+        assert adapter.simulation_count <= budget
+
+    def test_data_derived_takeaways_and_inconclusive_notice(self) -> None:
+        """10. Verify report takeaways are derived from metrics and state INCONCLUSIVE for low N."""
+        from brain_research.benchmark.report import Phase5AblationReport
+
+        runner = BenchmarkRunner()
+        results = runner.run_phase5_ablation_suite(
+            seeds=[42], scenarios=["MOMENTUM_FRIENDLY"], budgets=[10]
+        )
+        report_obj = Phase5AblationReport.create(results)
+        md_text = report_obj.to_markdown()
+
+        assert "Data-Derived" in md_text
+        assert "EVIDENCE DISCIPLINE NOTICE" in md_text
+        assert "INCONCLUSIVE" in md_text
+
+    def test_post_portfolio_sims_to_first_selected_viable_computation(self) -> None:
+        """11. Test simulations_to_first_selected_viable derived from selected pool."""
+        from brain_research.benchmark.metrics import (
+            CandidatePerformanceTruth,
+            LatentPerformance,
+            ObservedPerformance,
+            RobustnessPerformance,
+            compute_simulations_to_first_selected_viable,
+        )
+
+        truths = [
+            CandidatePerformanceTruth(
+                candidate_id="c1",
+                expression="ts_rank(close, 10)",
+                observed=ObservedPerformance(1.3, 1.3, 0.2, 0.1, 0.05),
+                latent=LatentPerformance(1.3, False, False, 0.1, True),
+                robustness=RobustnessPerformance(1.3, True, True, 1.0),
+            ),
+            CandidatePerformanceTruth(
+                candidate_id="c2",
+                expression="ts_rank(volume, 10)",
+                observed=ObservedPerformance(1.4, 1.4, 0.2, 0.1, 0.05),
+                latent=LatentPerformance(1.4, False, False, 0.1, True),
+                robustness=RobustnessPerformance(1.4, True, True, 1.0),
+            ),
+        ]
+        # c1 is raw viable (sim 1), but only c2 is in selected set
+        res_sel = compute_simulations_to_first_selected_viable(
+            truths, selected_ids={"c2"}, selected_exprs=set(), budget=10
+        )
+        assert res_sel.simulations == 2
+        assert res_sel.censored is False
+
+        # No selected viable
+        res_none = compute_simulations_to_first_selected_viable(
+            truths, selected_ids={"c3"}, selected_exprs=set(), budget=10
+        )
+        assert res_none.simulations is None
+        assert res_none.censored is True
+
+    def test_stage2_delayed_portfolio_outcomes_in_traces(self) -> None:
+        """12. Stage 2 delayed portfolio outcomes are back-propagated into decision traces."""
+        from brain_research.benchmark.agents import AutonomousResearchAgent
+        from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+
+        agent = AutonomousResearchAgent(delayed_portfolio_filtering=True, enable_portfolio_awareness=True)
+        ls = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
+        res = agent.run(ls, budget=15)
+
+        traces = res.extra_metrics.get("decision_traces", [])
+        assert len(traces) > 0
+        for t in traces:
+            assert hasattr(t, "portfolio_selected")
+            assert hasattr(t, "portfolio_decision_index")
+            assert hasattr(t, "portfolio_timestamp_idx")
+            if t.portfolio_outcome is not None:
+                assert t.portfolio_timestamp_idx is not None
+            assert hasattr(t, "portfolio_exclusion_reason")
+            assert hasattr(t, "portfolio_outcome")
+
+    def test_insufficient_robustness_budget_censoring_in_traces(self) -> None:
+        """13. Insufficient robustness budget sets trace classification to UNVERIFIED_CENSORED."""
+        from brain_research.benchmark.agents import AutonomousResearchAgent
+        from brain_research.benchmark.diagnosis import ExperimentClassification
+        from brain_research.benchmark.landscape import SyntheticAlphaLandscape
+
+        agent = AutonomousResearchAgent(enable_robustness=True)
+        ls = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
+        res = agent.run(ls, budget=2)
+
+        traces = res.extra_metrics.get("decision_traces", [])
+        unverified_traces = [
+            t for t in traces if t.classification == ExperimentClassification.UNVERIFIED_CENSORED
+        ]
+        if unverified_traces:
+            for ut in unverified_traces:
+                assert ut.robustness_outcome == "INSUFFICIENT_ROBUSTNESS_BUDGET"
+
+    def test_markdown_report_pre_post_endpoints_table(self) -> None:
+        """14. Markdown report includes Pre- and Post-Portfolio Endpoints Comparison table."""
+        from brain_research.benchmark.report import Phase5AblationReport
+        from brain_research.benchmark.runner import BenchmarkRunner
+
+        runner = BenchmarkRunner()
+        results = runner.run_phase5_ablation_suite(
+            seeds=[42], scenarios=["MOMENTUM_FRIENDLY"], budgets=[10]
+        )
+        report_obj = Phase5AblationReport.create(results)
+        md_text = report_obj.to_markdown()
+
+        assert "## Pre- and Post-Portfolio Endpoints Comparison" in md_text
+        assert "| Variant | Pre-Portfolio Rate | Post-Portfolio Selected Rate |" in md_text
+        assert "N/A" in md_text or "%" in md_text

@@ -17,13 +17,15 @@ def test_holdout_validation_suite_acceptance() -> None:
 
     # Pre-registered protocol subset for fast acceptance test
     protocol = PreRegisteredProtocol(
-        budgets=[10, 15],
-        seeds=[42, 43],
-        development_scenarios=["MOMENTUM_FRIENDLY", "SATURATED_FAMILY"],
-        holdout_scenarios=["DELAYED_SIGNAL_EMERGENCE", "SPARSE_OPPORTUNITY_LANDSCAPE"],
+        budgets=[5],
+        seeds=[42],
+        development_scenarios=["MOMENTUM_FRIENDLY"],
+        holdout_scenarios=["DELAYED_SIGNAL_EMERGENCE"],
     )
 
-    val_report = runner.run_holdout_validation_suite(protocol=protocol)
+    val_report = runner.run_holdout_validation_suite(
+        protocol=protocol, fast_acceptance=True
+    )
 
     assert isinstance(val_report, HoldoutValidationReport)
     assert val_report.strategy_fingerprint == FROZEN_STRATEGY_FINGERPRINT

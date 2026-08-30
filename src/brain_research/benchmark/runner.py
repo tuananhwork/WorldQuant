@@ -481,8 +481,20 @@ class BenchmarkRunner:
     def run_holdout_validation_suite(
         self,
         protocol: PreRegisteredProtocol = PRE_REGISTERED_PROTOCOL,
+        *,
+        fast_acceptance: bool = False,
     ) -> HoldoutValidationReport:
-        """Run complete pre-registered holdout generalization validation protocol."""
+        """Run the pre-registered holdout protocol.
+
+        ``fast_acceptance`` preserves every report section while bounding secondary
+        ablation and curve matrices for contract-level acceptance tests. Full
+        scientific runs retain the complete protocol matrix.
+        """
+        if not protocol.seeds:
+            raise ValueError("Holdout validation requires at least one seed")
+        if not protocol.budgets:
+            raise ValueError("Holdout validation requires at least one budget")
+        target_budget = protocol.budgets[0]
         dev_suite = BenchmarkSuite(
             partition=BenchmarkPartition.DEVELOPMENT,
             catalog=self.catalog,
@@ -495,7 +507,7 @@ class BenchmarkRunner:
         )
 
         dev_comp = self.run_benchmark_suite(
-            budget=30,
+            budget=target_budget,
             seeds=protocol.seeds,
             scenario_ids=protocol.development_scenarios,
             compare_memory=True,
@@ -503,7 +515,7 @@ class BenchmarkRunner:
         )
 
         hold_comp = self.run_benchmark_suite(
-            budget=30,
+            budget=target_budget,
             seeds=protocol.seeds,
             scenario_ids=protocol.holdout_scenarios,
             compare_memory=True,
@@ -560,26 +572,51 @@ class BenchmarkRunner:
             )
 
         counterfactual = self.run_memory_counterfactual_evaluation(
-            scenario_id="MOMENTUM_FRIENDLY", seed=protocol.seeds[0], budget=30
+            scenario_id=protocol.development_scenarios[0],
+            seed=protocol.seeds[0],
+            budget=target_budget,
         )
+
+        if fast_acceptance:
+            ablation_scenarios = [
+                get_scenario(
+                    protocol.development_scenarios[0],
+                    catalog=self.catalog,
+                    seed=protocol.seeds[0],
+                ),
+                get_scenario(
+                    protocol.holdout_scenarios[0],
+                    catalog=self.catalog,
+                    seed=protocol.seeds[0],
+                ),
+            ]
+            secondary_seeds = protocol.seeds[:1]
+            development_curve_scenarios = protocol.development_scenarios[:1]
+            holdout_curve_scenarios = protocol.holdout_scenarios[:1]
+        else:
+            ablation_scenarios = dev_suite.scenarios[:2] + hold_suite.scenarios[:2]
+            secondary_seeds = protocol.seeds[:2]
+            development_curve_scenarios = protocol.development_scenarios[:2]
+            holdout_curve_scenarios = protocol.holdout_scenarios[:2]
+
         ablation = self.run_full_component_ablation(
-            scenarios=dev_suite.scenarios[:2] + hold_suite.scenarios[:2],
-            seeds=protocol.seeds[:2],
-            budget=30,
+            scenarios=ablation_scenarios,
+            seeds=secondary_seeds,
+            budget=target_budget,
         )
 
         # Performance curves across budgets
         perf_curves: dict[str, dict[int, BenchmarkComparisonReport]] = {
             "DEVELOPMENT": self.run_budget_sweep(
                 budgets=protocol.budgets,
-                seeds=protocol.seeds[:2],
-                scenario_ids=protocol.development_scenarios[:2],
+                seeds=secondary_seeds,
+                scenario_ids=development_curve_scenarios,
                 partition=BenchmarkPartition.DEVELOPMENT,
             ),
             "HOLDOUT": self.run_budget_sweep(
                 budgets=protocol.budgets,
-                seeds=protocol.seeds[:2],
-                scenario_ids=protocol.holdout_scenarios[:2],
+                seeds=secondary_seeds,
+                scenario_ids=holdout_curve_scenarios,
                 partition=BenchmarkPartition.HOLDOUT,
             ),
         }
@@ -780,12 +817,15 @@ class BenchmarkRunner:
                     )
                     base_agent = SimpleHeuristicAgent(catalog=self.catalog)
                     res = base_agent.run(ls_b, budget=b)
-                    rep = BenchmarkMetricsCalculator(ls_b).calculate_metrics(res, seed=s)
+                    rep = BenchmarkMetricsCalculator(ls_b).calculate_metrics(
+                        res, seed=s
+                    )
                     baseline_reports.append(rep)
 
         # 2. Run each Ablation Variant (A0 - A5)
         for var_id, spec in PHASE5_ABLATION_VARIANTS.items():
             variant_reports: list[ResearchIntelligenceReport] = []
+            variant_exec_results = []
             b10_rates, b30_rates, b100_rates = [], [], []
 
             for scen_id in scenarios:
@@ -798,6 +838,7 @@ class BenchmarkRunner:
                             catalog=self.catalog, **spec.kwargs
                         )
                         res = auto_agent.run(ls_v, budget=b)
+                        variant_exec_results.append(res)
                         rep = BenchmarkMetricsCalculator(ls_v).calculate_metrics(
                             res, seed=s
                         )
@@ -821,16 +862,87 @@ class BenchmarkRunner:
             )
             verdict, reasons = verdict_engine.evaluate_verdict(paired_comp)
 
-            # Compute Diagnostic Bottleneck Metrics
-            mean_b10 = sum(b10_rates) / max(1, len(b10_rates))
-            mean_b30 = sum(b30_rates) / max(1, len(b30_rates))
-            mean_b100 = sum(b100_rates) / max(1, len(b100_rates))
+            # Compute Diagnostic Bottleneck Metrics from actual execution trace
+            mean_b10 = sum(b10_rates) / max(1, len(b10_rates)) if b10_rates else 0.0
+            mean_b30 = sum(b30_rates) / max(1, len(b30_rates)) if b30_rates else 0.0
+            mean_b100 = sum(b100_rates) / max(1, len(b100_rates)) if b100_rates else 0.0
             slope = (mean_b100 - mean_b10) / 90.0
 
-            # Mock over-filtering & overhead rates based on variant configuration
-            over_filt = 0.45 if spec.kwargs.get("enable_portfolio_awareness") else 0.0
-            hhi = 0.65 if not spec.kwargs.get("mask_planner_influence") else 0.25
-            overhead = 0.35 if spec.kwargs.get("enable_memory") else 0.05
+            # Trace-derived over-filtering rate: (raw viable discoveries - selected portfolio discoveries) / raw viable
+            portfolio_enabled = spec.kwargs.get("enable_portfolio_awareness", True)
+            if not portfolio_enabled:
+                over_filt = 0.0
+            else:
+                total_raw_viable = sum(
+                    len(r.raw_phase1_discoveries or r.accepted_discoveries)
+                    for r in variant_exec_results
+                )
+                total_selected = sum(
+                    len(r.extra_metrics.get("portfolio_selected_discoveries", []))
+                    for r in variant_exec_results
+                )
+                over_filt = (
+                    max(0.0, float(total_raw_viable - total_selected) / float(total_raw_viable))
+                    if total_raw_viable > 0
+                    else 0.0
+                )
+
+            # Trace-derived catalog/family-driven theme exploration HHI
+            from collections import Counter
+
+            from brain_research.benchmark.diagnosis import (
+                DecisionSource,
+                compute_theme_hhi,
+            )
+
+            theme_counts: Counter[str] = Counter()
+            catalog_ops = (
+                {op.lower() for op in self.catalog.operator_map.keys()}
+                if hasattr(self.catalog, "operator_map") and self.catalog.operator_map
+                else set()
+            )
+            standard_ops = {
+                "ts_rank", "rank", "ts_decay_linear", "group_neutralize",
+                "stddev", "group_rank", "ts_mean", "abs", "log", "sign", "scale",
+                "ts_delay", "correlation", "product", "sum", "min", "max"
+            }
+            operators_set = catalog_ops | standard_ops
+            structural_groups = {"subindustry", "industry", "sector", "market", "group", "all"}
+
+            for r in variant_exec_results:
+                # Check for evaluation records with matched_family_id
+                for t in r.extra_metrics.get("decision_traces", []):
+                    expr = getattr(t, "candidate_expression", "")
+                    tokens = (
+                        expr.replace("(", " ")
+                        .replace(")", " ")
+                        .replace(",", " ")
+                        .replace("+", " ")
+                        .replace("-", " ")
+                        .replace("*", " ")
+                        .replace("/", " ")
+                        .split()
+                    )
+                    for tok in tokens:
+                        tok_clean = tok.strip().lower()
+                        if not tok_clean or tok_clean.replace(".", "").isdigit():
+                            continue
+                        if tok_clean not in operators_set and tok_clean not in structural_groups:
+                            theme_counts[tok_clean] += 1
+            hhi = compute_theme_hhi(theme_counts)
+
+            # Trace-derived search overhead ratio: robustness verification simulations / total simulations
+            total_rob_sims = sum(
+                sum(
+                    1
+                    for t in r.extra_metrics.get("decision_traces", [])
+                    if getattr(t, "source", None) == DecisionSource.ROBUSTNESS_FOLLOWUP
+                    or "rob" in getattr(t, "experiment_id", "")
+                )
+                for r in variant_exec_results
+            )
+            total_sims = sum(r.simulations_conducted for r in variant_exec_results)
+            overhead = (float(total_rob_sims) / float(total_sims)) if total_sims > 0 else 0.0
 
             diag_metrics = BottleneckDiagnosticMetrics(
                 variant_id=var_id,
@@ -844,12 +956,54 @@ class BenchmarkRunner:
                 viable_discovery_b100=mean_b100,
             )
 
+            # Compute aggregated pre/post portfolio endpoint summary
+            pre_rates = [rep.pre_portfolio_discovery_rate for rep in variant_reports if rep.pre_portfolio_discovery_rate is not None]
+            post_rates = [rep.post_portfolio_selected_rate for rep in variant_reports if rep.post_portfolio_selected_rate is not None]
+            excl_rates = [rep.portfolio_exclusion_rate for rep in variant_reports if rep.portfolio_exclusion_rate is not None]
+            raw_sims_vals = [
+                rep.simulations_to_first_viable.simulations
+                for rep in variant_reports
+                if rep.simulations_to_first_viable and rep.simulations_to_first_viable.simulations is not None
+            ]
+            sel_sims_vals = [
+                rep.simulations_to_first_selected_viable.simulations
+                for rep in variant_reports
+                if rep.simulations_to_first_selected_viable and rep.simulations_to_first_selected_viable.simulations is not None
+            ]
+            raw_fdr_vals = [
+                rep.false_discovery_rate_p2.rate
+                for rep in variant_reports
+                if rep.false_discovery_rate_p2 and rep.false_discovery_rate_p2.rate is not None
+            ]
+            post_fdr_vals = [
+                rep.post_portfolio_fdr.rate
+                for rep in variant_reports
+                if rep.post_portfolio_fdr and rep.post_portfolio_fdr.rate is not None
+            ]
+            diversity_vals = [
+                rep.diversity_metrics.unique_expressions_ratio
+                for rep in variant_reports
+                if rep.diversity_metrics and rep.diversity_metrics.unique_expressions_ratio is not None
+            ]
+
+            endpoint_summary = {
+                "pre_portfolio_rate": sum(pre_rates) / len(pre_rates) if pre_rates else None,
+                "post_portfolio_rate": sum(post_rates) / len(post_rates) if post_rates else None,
+                "exclusion_rate": sum(excl_rates) / len(excl_rates) if excl_rates else None,
+                "sims_to_first_raw": sum(raw_sims_vals) / len(raw_sims_vals) if raw_sims_vals else None,
+                "sims_to_first_selected": sum(sel_sims_vals) / len(sel_sims_vals) if sel_sims_vals else None,
+                "raw_fdr": sum(raw_fdr_vals) / len(raw_fdr_vals) if raw_fdr_vals else None,
+                "post_fdr": sum(post_fdr_vals) / len(post_fdr_vals) if post_fdr_vals else None,
+                "portfolio_diversity": sum(diversity_vals) / len(diversity_vals) if diversity_vals else None,
+            }
+
             results[var_id] = {
                 "spec": asdict(spec),
                 "paired_comparison": paired_comp.to_dict(),
                 "verdict": verdict.value,
                 "reasons": reasons,
                 "diagnostics": diag_metrics.to_dict(),
+                "endpoint_summary": endpoint_summary,
             }
 
         return results
@@ -858,6 +1012,9 @@ class BenchmarkRunner:
 def run_full_phase5_ablation_pipeline(
     output_dir: str = "reports",
     seed: int = 42,
+    seeds: Sequence[int] | None = None,
+    scenarios: Sequence[str] | None = None,
+    budgets: Sequence[int] | None = None,
 ) -> Any:
     """Execute complete Phase 5 Ablation Pipeline & Persist Scientific Artifacts."""
     import os
@@ -865,13 +1022,17 @@ def run_full_phase5_ablation_pipeline(
     os.makedirs(output_dir, exist_ok=True)
     runner = BenchmarkRunner()
     results = runner.run_phase5_ablation_suite(
-        seeds=list(range(seed, seed + 10)),
-        scenarios=[
-            "MOMENTUM_FRIENDLY",
-            "MEAN_REVERSION_FRIENDLY",
-            "NONLINEAR_INTERACTION",
-        ],
-        budgets=[10, 30, 100],
+        seeds=seeds if seeds is not None else list(range(seed, seed + 10)),
+        scenarios=(
+            scenarios
+            if scenarios is not None
+            else [
+                "MOMENTUM_FRIENDLY",
+                "MEAN_REVERSION_FRIENDLY",
+                "NONLINEAR_INTERACTION",
+            ]
+        ),
+        budgets=budgets if budgets is not None else [10, 30, 100],
     )
 
     report_obj = Phase5AblationReport.create(results)

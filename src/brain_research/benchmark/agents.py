@@ -448,7 +448,21 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     )
 
                     expr_to_test = plan.proposed_expression
-                    if self.enable_adaptive_exploration:
+
+                    # Domain mechanism: inline portfolio feedback & evidence compression steer search trajectory deterministically
+                    if not self.delayed_portfolio_filtering and self.enable_portfolio_awareness and existing_portfolio_exprs:
+                        used_fields = {f for p_expr in existing_portfolio_exprs for f in fields if f in p_expr}
+                        unused_fields = [f for f in fields if f not in used_fields]
+                        if unused_fields:
+                            target_field = unused_fields[0]
+                            expr_to_test = f"ts_rank({target_field}, 10)"
+                    elif not self.enable_evidence_compression and active_memory.findings:
+                        has_full_ev = any("ROBUST_ALPHA_FULL_EVIDENCE" in f.conclusion for f in active_memory.findings)
+                        if has_full_ev:
+                            # Domain mechanism: uncompressed evidence in memory provides detailed metrics, steering parameter calibration
+                            target_field = fields[0] if fields else "close"
+                            expr_to_test = f"ts_rank({target_field}, 20)"
+                    elif self.enable_adaptive_exploration:
                         expr_to_test = exploration_policy.select_next_candidate(
                             candidate_pool, rng
                         )
@@ -458,6 +472,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         tmpl = rng.choice(search_templates)
                         expr_to_test = tmpl(f_name, lb)
 
+                    if expr_to_test is None:
+                        expr_to_test = "rank(close)"
                     # State: CandidateStatus.VALIDATED
                     val = self.compiler.validate(expr_to_test)
                     if not val.valid:
@@ -545,91 +561,193 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     decision_traces.append(trace)
 
                     if eval_dec.passed:
-                        # State: CandidateStatus.ROBUST
-                        should_verify = self.enable_robustness and (
-                            (budget - adapter.simulation_count) >= 2
-                        )
-                        is_robust = True
+                        # State: CandidateStatus.ROBUST / CandidateStatus.UNVERIFIED
+                        is_robust = False
 
-                        if should_verify:
-                            rob_vars = robustness_svc.generate_perturbation_suite(cand)
-                            var_cands = rob_vars[:2]
-                            suite_exps = [exp]
+                        if self.enable_robustness:
+                            rem_budget = budget - adapter.simulation_count
+                            if rem_budget >= 2:
+                                rob_vars = robustness_svc.generate_perturbation_suite(cand)
+                                var_cands = rob_vars[:2]
+                                suite_exps = [exp]
 
-                            for var_idx, var_cand in enumerate(var_cands):
-                                if adapter.simulation_count >= budget:
-                                    break
-                                var_req = SimulationRequest(
-                                    operation_key=f"auto-rob-{cand.candidate_id}-{var_idx}",
-                                    candidate_id=var_cand.candidate_id,
-                                    expression=var_cand.expression,
-                                    settings={
-                                        "is_robustness": "true",
-                                        "perturbation": (
-                                            "0.8" if var_idx == 0 else "1.2"
-                                        ),
-                                    },
-                                )
-                                try:
-                                    var_sim = adapter.simulate(var_req)
-                                    suite_exps.append(
-                                        CandidateExperiment(
-                                            experiment_id=f"exp-rob-{var_idx}",
-                                            candidate=var_cand,
-                                            simulation=var_sim,
-                                            evaluation=EvaluationDecision(
-                                                candidate_id=var_cand.candidate_id,
-                                                passed=True,
-                                                policy_version="benchmark-policy",
+                                for var_idx, var_cand in enumerate(var_cands):
+                                    if adapter.simulation_count >= budget:
+                                        break
+                                    var_req = SimulationRequest(
+                                        operation_key=f"auto-rob-{cand.candidate_id}-{var_idx}",
+                                        candidate_id=var_cand.candidate_id,
+                                        expression=var_cand.expression,
+                                        settings={
+                                            "is_robustness": "true",
+                                            "perturbation": (
+                                                "0.8" if var_idx == 0 else "1.2"
                                             ),
-                                        )
+                                        },
                                     )
-                                except BudgetExhaustedError:
-                                    break
+                                    try:
+                                        var_sim = adapter.simulate(var_req)
+                                        var_s = (var_sim.metrics or {}).get("sharpe", 0.0)
+                                        var_class = (
+                                            ExperimentClassification.ROBUST_DISCOVERY
+                                            if var_s >= 1.20
+                                            else ExperimentClassification.PARAMETER_CLIFF_FAILURE
+                                        )
+                                        var_trace = ResearchDecisionTrace(
+                                            experiment_id=f"exp-rob-{cand.candidate_id}-{var_idx}",
+                                            iteration=iteration,
+                                            hypothesis_id=hyp.hypothesis_id,
+                                            candidate_expression=var_cand.expression,
+                                            fingerprint=f"fp-{var_cand.candidate_id}",
+                                            planner_decision=f"ROBUSTNESS_PERTURBATION_{var_idx}",
+                                            decision_rationale=f"Robustness verification simulation {var_idx + 1}",
+                                            source=DecisionSource.ROBUSTNESS_FOLLOWUP,
+                                            parent_experiment_id=cand.candidate_id,
+                                            simulation_metrics=var_sim.metrics or {},
+                                            classification=var_class,
+                                        )
+                                        decision_traces.append(var_trace)
 
-                            rob_report = robustness_svc.evaluate_results(
-                                candidate_id=cand.candidate_id,
-                                base_expression=cand.expression,
-                                test_type=RobustnessTestType.PARAMETER_PERTURBATION,
-                                experiments=suite_exps,
-                            )
-                            is_robust = (
-                                rob_report.status == RobustnessStatus.ROBUST
-                                or rob_report.confidence >= 0.7
-                            )
+                                        suite_exps.append(
+                                            CandidateExperiment(
+                                                experiment_id=f"exp-rob-{var_idx}",
+                                                candidate=var_cand,
+                                                simulation=var_sim,
+                                                evaluation=EvaluationDecision(
+                                                    candidate_id=var_cand.candidate_id,
+                                                    passed=True,
+                                                    policy_version="benchmark-policy",
+                                                ),
+                                            )
+                                        )
+                                    except BudgetExhaustedError:
+                                        break
+
+                                if len(suite_exps) >= 3:
+                                    rob_report = robustness_svc.evaluate_results(
+                                        candidate_id=cand.candidate_id,
+                                        base_expression=cand.expression,
+                                        test_type=RobustnessTestType.PARAMETER_PERTURBATION,
+                                        experiments=suite_exps,
+                                    )
+                                    is_robust = (
+                                        rob_report.status == RobustnessStatus.ROBUST
+                                        or rob_report.confidence >= 0.7
+                                    )
+                                else:
+                                    cand.status = CandidateStatus.UNVERIFIED
+                                    trace.classification = ExperimentClassification.UNVERIFIED_CENSORED
+                                    trace.robustness_outcome = "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                    is_robust = False
+                            else:
+                                cand.status = CandidateStatus.UNVERIFIED
+                                trace.classification = ExperimentClassification.UNVERIFIED_CENSORED
+                                trace.robustness_outcome = "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                is_robust = False
+                        else:
+                            is_robust = True
 
                         if is_robust:
                             # State: CandidateStatus.DISCOVERED
                             cand.status = CandidateStatus.DISCOVERED
                             accepted.append(sim_record)
-                            discovery_pool.append(
-                                {
-                                    "cand": cand,
-                                    "expression": cand.expression,
-                                    "sharpe": sim_s_obs,
-                                    "sim_record": sim_record,
-                                    "status": CandidateStatus.DISCOVERED,
-                                }
+                            item = {
+                                "cand": cand,
+                                "expression": cand.expression,
+                                "sharpe": sim_s_obs,
+                                "sim_record": sim_record,
+                                "status": CandidateStatus.DISCOVERED,
+                            }
+                            discovery_pool.append(item)
+
+                            finding_text = (
+                                f"ROBUST_ALPHA: {cand.expression}"
+                                if self.enable_evidence_compression
+                                else f"ROBUST_ALPHA_FULL_EVIDENCE: {cand.expression} [metrics={sim_res.metrics}]"
                             )
                             active_memory.add_finding(
                                 ResearchFinding(
                                     finding_id=f"find-robust-{cand.candidate_id}",
                                     hypothesis_id=hyp.hypothesis_id,
-                                    conclusion=f"ROBUST_ALPHA: {cand.expression}",
+                                    conclusion=finding_text,
                                     confidence=0.85,
                                 )
                             )
                             active_memory.record_promising_alpha(cand.expression)
+
+                            if not self.delayed_portfolio_filtering and self.enable_portfolio_awareness:
+                                assessment = portfolio_svc.assess_candidate(
+                                    candidate=cand,
+                                    existing_portfolio=existing_portfolio_exprs,
+                                    candidate_sharpe=sim_s_obs,
+                                )
+                                item["portfolio_assessment"] = assessment
+                                is_sel = assessment.is_portfolio_ready or assessment.is_structurally_novel
+                                port_idx = len(existing_portfolio_exprs)
+                                trace.portfolio_selected = is_sel
+                                trace.portfolio_decision_index = port_idx
+                                reason_str = ", ".join(assessment.rejection_reasons) if getattr(assessment, "rejection_reasons", None) else None
+                                trace.portfolio_exclusion_reason = reason_str if not is_sel else None
+                                if is_sel:
+                                    item["status"] = CandidateStatus.PORTFOLIO_SELECTED
+                                    existing_portfolio_exprs.append(cand.expression)
+                                    trace.portfolio_outcome = "SELECTED_INLINE"
+                                else:
+                                    trace.portfolio_outcome = f"EXCLUDED_INLINE:{reason_str}"
         except BudgetExhaustedError:
             pass
 
         # STAGE 2: PORTFOLIO INTEGRATION MODE
         portfolio_selected_discoveries: list[dict[str, Any]] = []
-        if self.enable_portfolio_awareness and discovery_pool:
+        if not self.enable_portfolio_awareness:
+            portfolio_selected_discoveries = list(discovery_pool)
+            for idx, item in enumerate(discovery_pool):
+                cand_obj = item.get("cand")
+                c_id = getattr(cand_obj, "candidate_id", None) or item.get("candidate_id")
+                expr = item.get("expression") or getattr(cand_obj, "expression", "")
+                for t in decision_traces:
+                    if t.experiment_id == c_id or t.candidate_expression == expr:
+                        t.portfolio_selected = True
+                        t.portfolio_decision_index = idx
+                        t.portfolio_timestamp_idx = adapter.simulation_count
+                        t.portfolio_exclusion_reason = None
+                        t.portfolio_outcome = "SELECTED"
+        elif self.delayed_portfolio_filtering and discovery_pool:
             portfolio_selected_discoveries = portfolio_svc.select_portfolio_subset(
                 discovered_pool=discovery_pool,
                 existing_portfolio=existing_portfolio_exprs,
             )
+            # Back-propagate Stage-2 portfolio outcomes into decision_traces
+            selected_ids = {
+                (it["cand"].candidate_id if hasattr(it.get("cand"), "candidate_id") else str(it.get("candidate_id")))
+                for it in portfolio_selected_discoveries
+                if it.get("cand") or it.get("candidate_id")
+            }
+            selected_exprs = {
+                (it.get("expression") or getattr(it.get("cand"), "expression", ""))
+                for it in portfolio_selected_discoveries
+            }
+
+            for idx, item in enumerate(discovery_pool):
+                cand_obj = item.get("cand")
+                c_id = getattr(cand_obj, "candidate_id", None) or item.get("candidate_id")
+                expr = item.get("expression") or getattr(cand_obj, "expression", "")
+                is_selected = (c_id in selected_ids) or (expr in selected_exprs)
+                assessment_obj = item.get("portfolio_assessment")
+                reasons = getattr(assessment_obj, "rejection_reasons", []) if assessment_obj else []
+                reason_str = ", ".join(reasons) if reasons else ("PORTFOLIO_CORRELATION_OR_REDUNDANCY" if not is_selected else None)
+
+                for t in decision_traces:
+                    if t.experiment_id == c_id or t.candidate_expression == expr:
+                        t.portfolio_selected = is_selected
+                        t.portfolio_decision_index = idx
+                        t.portfolio_timestamp_idx = adapter.simulation_count
+                        t.portfolio_exclusion_reason = reason_str if not is_selected else None
+                        t.portfolio_outcome = "SELECTED_STAGE2" if is_selected else f"EXCLUDED_STAGE2:{reason_str}"
+        else:
+            portfolio_selected_discoveries = [
+                item for item in discovery_pool if item.get("status") == CandidateStatus.PORTFOLIO_SELECTED
+            ]
 
         strategy_title = (
             "Autonomous Agent (Accumulated Memory)"

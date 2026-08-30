@@ -555,6 +555,42 @@ class Phase5AblationReport:
         lines.extend(
             [
                 "",
+                "## Pre- and Post-Portfolio Endpoints Comparison",
+                "",
+                f"> **Sample Scope & Denominator**: Aggregated across N={self.sample_size_per_variant} paired runs per variant. Pre-portfolio metrics reflect raw candidate discoveries prior to Stage-2 portfolio selection; Post-portfolio metrics reflect final selected portfolio discoveries. Censored or undefined values are reported as `N/A`. Primary Verdict evaluates raw viable alpha discovery rate.",
+                "",
+                "| Variant | Pre-Portfolio Rate | Post-Portfolio Selected Rate | Exclusion Rate | Sims to First Raw | Sims to First Selected | Raw FDR | Post FDR | Portfolio Incremental/Diversity |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ]
+        )
+
+        for var_id, res in self.ablation_results.items():
+            ep_sum = res.get("endpoint_summary", {})
+            pre_r = ep_sum.get("pre_portfolio_rate")
+            post_r = ep_sum.get("post_portfolio_rate")
+            excl_r = ep_sum.get("exclusion_rate")
+            raw_s = ep_sum.get("sims_to_first_raw")
+            sel_s = ep_sum.get("sims_to_first_selected")
+            raw_fdr = ep_sum.get("raw_fdr")
+            post_fdr = ep_sum.get("post_fdr")
+            p_div = ep_sum.get("portfolio_diversity")
+
+            pre_str = f"{pre_r:.2%}" if pre_r is not None else "N/A"
+            post_str = f"{post_r:.2%}" if post_r is not None else "N/A"
+            excl_str = f"{excl_r:.2%}" if excl_r is not None else "N/A"
+            raw_s_str = f"{raw_s:.2f}" if raw_s is not None else "N/A"
+            sel_s_str = f"{sel_s:.2f}" if sel_s is not None else "N/A"
+            raw_fdr_str = f"{raw_fdr:.2%}" if raw_fdr is not None else "N/A"
+            post_fdr_str = f"{post_fdr:.2%}" if post_fdr is not None else "N/A"
+            p_div_str = f"{p_div:.4f}" if p_div is not None else "N/A"
+
+            lines.append(
+                f"| `{var_id}` | {pre_str} | {post_str} | {excl_str} | {raw_s_str} | {sel_s_str} | {raw_fdr_str} | {post_fdr_str} | {p_div_str} |"
+            )
+
+        lines.extend(
+            [
+                "",
                 "## Bottleneck Diagnostic Metrics & Budget Slope Analysis",
                 "",
                 "| Variant | Over-Filtering Rate | Theme HHI | Overhead Ratio | B=10 Mean | B=30 Mean | B=100 Mean | Budget Slope |",
@@ -568,21 +604,50 @@ class Phase5AblationReport:
                 f"| `{var_id}` | {diag['over_filtering_rate']:.2%} | {diag['theme_exploration_hhi']:.4f} | {diag['search_overhead_ratio']:.2%} | {diag['viable_discovery_b10']:.2%} | {diag['viable_discovery_b30']:.2%} | {diag['viable_discovery_b100']:.2%} | {diag['budget_regime_slope']:+.6f} |"
             )
 
-        lines.extend(
+        a0_diag = self.ablation_results.get("A0", {}).get("diagnostics", {})
+        a1_diag = self.ablation_results.get("A1", {}).get("diagnostics", {})
+        a2_diag = self.ablation_results.get("A2", {}).get("diagnostics", {})
+        a4_diag = self.ablation_results.get("A4", {}).get("diagnostics", {})
+
+        a0_of = a0_diag.get("over_filtering_rate", 0.0)
+        a1_of = a1_diag.get("over_filtering_rate", 0.0)
+        a0_slope = a0_diag.get("budget_regime_slope", 0.0)
+        a4_slope = a4_diag.get("budget_regime_slope", 0.0)
+        a0_hhi = a0_diag.get("theme_exploration_hhi", 0.0)
+        a2_hhi = a2_diag.get("theme_exploration_hhi", 0.0)
+
+        t1 = (
+            f"1. **Portfolio Over-Filtering Analysis**: Disabling portfolio awareness (Variant A1) shifted measured over-filtering rate from {a0_of:.1%} (Control A0) to {a1_of:.1%}."
+            if a0_of > 0.0
+            else f"1. **Portfolio Over-Filtering Analysis**: Measured over-filtering rate in Control A0 was {a0_of:.1%}; no portfolio over-filtering bottleneck was detected under current landscape."
+        )
+        t2 = f"2. **Budget Regime Slope & Search Overhead**: Control A0 budget slope is {a0_slope:+.6f}, compared to minimal variant A4 ({a4_slope:+.6f})."
+        t3 = f"3. **Theme Exploration Concentration**: Measured theme exploration HHI was {a0_hhi:.4f} in Control A0 vs {a2_hhi:.4f} in Unconstrained Planner A2."
+
+        takeaways = [
+            "",
+            "## Key Diagnostic Findings & Architectural Takeaways (Data-Derived)",
+            "",
+            t1,
+            t2,
+            t3,
+        ]
+
+        if self.sample_size_per_variant < 10:
+            takeaways.append(
+                f"4. **EVIDENCE DISCIPLINE NOTICE**: Paired sample size per variant (N={self.sample_size_per_variant}) is below the pre-registered minimum floor (N=10). Verdict status is **INCONCLUSIVE** for final scientific claims until full matrix N>=10 execution."
+            )
+
+        takeaways.extend(
             [
                 "",
-                "## Key Diagnostic Findings & Architectural Takeaways",
-                "",
-                "1. **Portfolio Over-Filtering Bottleneck**: Disabling portfolio correlation checks (Variant A1) restores single alpha discovery performance.",
-                "2. **Budget Degradation Elimination**: Variants removing orchestration overhead show non-negative budget slopes from B=10 to B=100.",
-                "3. **Objective Alignment**: Aligning optimization strictly with raw discovery rate (A5) resolves the Objective Mismatch.",
-                "",
-                "## Allowed Scientific Claim Scope & Methodological Limitations",
+                "## Allowed Scientific Claim Scope & Methodological Limitations (SYNTHETIC BENCHMARK ENVIRONMENT)",
                 "",
                 f"> **{self.allowed_claim_scope}**",
                 "",
             ]
         )
+        lines.extend(takeaways)
 
         return "\n".join(lines)
 

@@ -35,28 +35,27 @@ class ExperimentClassification(StrEnum):
     REGIME_INSTABILITY_FAILURE = "REGIME_INSTABILITY_FAILURE"
     INVALID_SYNTAX_FAILURE = "INVALID_SYNTAX_FAILURE"
     NOISE_FAILURE = "NOISE_FAILURE"
+    UNVERIFIED_CENSORED = "UNVERIFIED_CENSORED"
+    UNVERIFIED = "UNVERIFIED"
 
 
 class MemoryOutcome(StrEnum):
     """Operational outcome of a retrieved memory item on agent performance."""
 
-    HELPFUL = "HELPFUL"  # Steered toward robust discovery or avoided true waste without suppressing good candidates
-    HARMFUL = "HARMFUL"  # Suppressed or redirected exploration away from a robust discovery, or forced bad transformation
-    NEUTRAL = "NEUTRAL"  # Minor or no operational impact
+    HELPFUL = "HELPFUL"
+    HARMFUL = "HARMFUL"
+    NEUTRAL = "NEUTRAL"
 
 
 class AutonomousStrategyFailure(StrEnum):
     """Structured taxonomy of autonomous research strategy failure modes."""
 
     PREMATURE_CONVERGENCE = "PREMATURE_CONVERGENCE"
-    EXCESSIVE_EXPLORATION = "EXCESSIVE_EXPLORATION"
-    VERIFICATION_OVERHEAD = "VERIFICATION_OVERHEAD"
-    HARMFUL_MEMORY = "HARMFUL_MEMORY"
-    STALE_MEMORY = "STALE_MEMORY"
-    MEMORY_OVERGENERALIZATION = "MEMORY_OVERGENERALIZATION"
-    DEAD_END_HYPOTHESIS = "DEAD_END_HYPOTHESIS"
-    DUPLICATE_EXPLORATION = "DUPLICATE_EXPLORATION"
-    PORTFOLIO_PREMATURE_OPTIMIZATION = "PORTFOLIO_PREMATURE_OPTIMIZATION"
+    OVER_FITTING = "OVER_FITTING"
+    EXCESSIVE_PERTURBATION_OVERHEAD = "EXCESSIVE_PERTURBATION_OVERHEAD"
+    MEMORY_POISONING = "MEMORY_POISONING"
+    PORTFOLIO_REDUNDANCY = "PORTFOLIO_REDUNDANCY"
+    EXPRESSION_RIGIDITY = "EXPRESSION_RIGIDITY"
     LOW_HYPOTHESIS_CALIBRATION = "LOW_HYPOTHESIS_CALIBRATION"
     INEFFECTIVE_INTERVENTION = "INEFFECTIVE_INTERVENTION"
 
@@ -78,7 +77,12 @@ class ResearchDecisionTrace:
     robustness_outcome: str | None = None
     portfolio_outcome: str | None = None
     promotion_outcome: str | None = None
+    prior_probability: float | None = None
     classification: ExperimentClassification = ExperimentClassification.NOISE_FAILURE
+    portfolio_selected: bool | None = None
+    portfolio_decision_index: int | None = None
+    portfolio_exclusion_reason: str | None = None
+    portfolio_timestamp_idx: int | None = None
 
 
 @dataclass
@@ -112,16 +116,16 @@ class BudgetAllocationAnalysis:
     portfolio_validation_count: int = 0
     duplicate_redundant_count: int = 0
     memory_driven_count: int = 0
-    dead_end_continuation_count: int = 0
+    dead_end_continuation_count: int | None = None
 
     # Computed Ratio Metrics
     exploration_ratio: float = 0.0
     exploitation_ratio: float = 0.0
     verification_overhead_ratio: float = 0.0
     duplicate_rate: float = 0.0
-    dead_end_continuation_rate: float = 0.0
+    dead_end_continuation_rate: float | None = None
     avg_experiment_depth_per_hypothesis: float = 0.0
-    hypothesis_abandonment_rate: float = 0.0
+    hypothesis_abandonment_rate: float | None = None
     experiments_per_robust_discovery: float = 0.0
 
 
@@ -134,15 +138,15 @@ class MemoryAttributionAnalysis:
     harmful_count: int = 0
     neutral_count: int = 0
     overgeneralization_count: int = 0
-    stale_count: int = 0
+    stale_count: int | None = None
 
     retrieval_precision: float = 0.0
     helpful_memory_rate: float = 0.0
     harmful_memory_rate: float = 0.0
     neutral_memory_rate: float = 0.0
     overgeneralization_rate: float = 0.0
-    stale_memory_rate: float = 0.0
-    rejected_pattern_avoidance_rate: float = 0.0
+    stale_memory_rate: float | None = None
+    rejected_pattern_avoidance_rate: float | None = None
     avoided_pattern_false_negative_rate: float = 0.0
 
 
@@ -164,13 +168,13 @@ class HypothesisQualityAnalysis:
     total_hypotheses: int = 0
     productive_count: int = 0
     neutral_count: int = 0
-    misleading_count: int = 0
-    repeatedly_failing_count: int = 0
+    misleading_count: int | None = None
+    repeatedly_failing_count: int | None = None
 
     hypothesis_success_rate: float = 0.0
     avg_sharpe_improvement: float = 0.0
     probability_of_robust_discovery: float = 0.0
-    calibration_error: float = 0.0
+    calibration_error: float | None = None
 
 
 @dataclass
@@ -251,16 +255,16 @@ class ResearchDiagnosisEngine:
             portfolio_validation_count=port_val,
             duplicate_redundant_count=dups,
             memory_driven_count=mem_driven,
-            dead_end_continuation_count=0,
+            dead_end_continuation_count=None,
             exploration_ratio=round(novel_exp / conducted, 4),
             exploitation_ratio=round(local_exp / conducted, 4),
             verification_overhead_ratio=round(rob_verif / conducted, 4),
             duplicate_rate=round(dups / conducted, 4),
-            dead_end_continuation_rate=0.0,
+            dead_end_continuation_rate=None,
             avg_experiment_depth_per_hypothesis=round(
                 conducted / max(1, hypotheses_count), 2
             ),
-            hypothesis_abandonment_rate=0.0,
+            hypothesis_abandonment_rate=None,
             experiments_per_robust_discovery=(
                 round(conducted / robust_count, 2) if robust_count > 0 else float("inf")
             ),
@@ -289,7 +293,7 @@ class ResearchDiagnosisEngine:
             harmful_count=harmful,
             neutral_count=neutral,
             overgeneralization_count=overgen,
-            stale_count=0,
+            stale_count=None,
             retrieval_precision=round(helpful / max(1, n_mem), 4) if n_mem > 0 else 0.0,
             helpful_memory_rate=round(helpful / max(1, n_mem), 4) if n_mem > 0 else 0.0,
             harmful_memory_rate=round(harmful / max(1, n_mem), 4) if n_mem > 0 else 0.0,
@@ -297,8 +301,8 @@ class ResearchDiagnosisEngine:
             overgeneralization_rate=round(overgen / max(1, n_mem), 4)
             if n_mem > 0
             else 0.0,
-            stale_memory_rate=0.0,
-            rejected_pattern_avoidance_rate=1.0 if n_mem > 0 else 0.0,
+            stale_memory_rate=None,
+            rejected_pattern_avoidance_rate=None,
             avoided_pattern_false_negative_rate=round(harmful / max(1, n_mem), 4)
             if n_mem > 0
             else 0.0,
@@ -306,14 +310,19 @@ class ResearchDiagnosisEngine:
 
         # 3. Diversity Trajectory
         iter_pts = list(range(1, conducted + 1))
-        f_families = []
-        archetypes = []
-        operators = []
-        entropies = []
+        f_families: list[int] = []
+        archetypes: list[int] = []
+        operators: list[int] = []
+        entropies: list[float] = []
 
-        running_families = set()
-        running_archetypes = set()
-        running_ops = set()
+        running_families: set[str] = set()
+        running_archetypes: set[str] = set()
+        running_ops: set[str] = set()
+
+        operators_set = {
+            "ts_rank", "rank", "ts_decay_linear", "group_neutralize",
+            "stddev", "group_rank", "ts_mean", "abs", "log", "sign", "scale"
+        }
 
         for idx, trace in enumerate(decision_traces):
             expr = trace.candidate_expression
@@ -329,19 +338,20 @@ class ResearchDiagnosisEngine:
                 for t in expr.replace("(", " ")
                 .replace(")", " ")
                 .replace(",", " ")
+                .replace("+", " ")
+                .replace("-", " ")
+                .replace("*", " ")
+                .replace("/", " ")
                 .split()
             ]
             for tok in tokens:
-                if tok in {"close", "open", "volume", "returns", "pe", "pb", "roe"}:
-                    running_families.add(tok)
-                elif tok in {
-                    "ts_rank",
-                    "rank",
-                    "ts_decay_linear",
-                    "group_neutralize",
-                    "stddev",
-                }:
-                    running_ops.add(tok)
+                tok_clean = tok.strip()
+                if not tok_clean or tok_clean.replace(".", "").isdigit():
+                    continue
+                if tok_clean in operators_set:
+                    running_ops.add(tok_clean)
+                else:
+                    running_families.add(tok_clean)
 
             f_families.append(len(running_families))
             archetypes.append(len(running_archetypes))
@@ -359,33 +369,51 @@ class ResearchDiagnosisEngine:
             hypothesis_entropy=entropies,
         )
 
+        # Calculate actual Sharpe improvement across parent-child experiment pairs
+        trace_map = {t.experiment_id: t for t in decision_traces}
+        sharpe_diffs: list[float] = []
+        for t in decision_traces:
+            if t.parent_experiment_id and t.parent_experiment_id in trace_map:
+                parent_t = trace_map[t.parent_experiment_id]
+                c_sharpe = t.simulation_metrics.get("sharpe")
+                p_sharpe = parent_t.simulation_metrics.get("sharpe")
+                if c_sharpe is not None and p_sharpe is not None:
+                    sharpe_diffs.append(c_sharpe - p_sharpe)
+        avg_sharpe_imp = round(sum(sharpe_diffs) / len(sharpe_diffs), 4) if sharpe_diffs else 0.0
+
+        # Calculate calibration error ONLY if model predictions exist on traces
+        traced_priors = [
+            (t.prior_probability, 1.0 if t.classification == ExperimentClassification.ROBUST_DISCOVERY else 0.0)
+            for t in decision_traces
+            if t.prior_probability is not None
+        ]
+        calib_error = (
+            round(sum(abs(p - v) for p, v in traced_priors) / len(traced_priors), 4)
+            if traced_priors
+            else None
+        )
+
         # 4. Hypothesis Quality Analysis
         hyp_qual = HypothesisQualityAnalysis(
             total_hypotheses=hypotheses_count,
             productive_count=robust_count,
             neutral_count=max(0, hypotheses_count - robust_count),
-            misleading_count=0,
-            repeatedly_failing_count=0,
+            misleading_count=None,
+            repeatedly_failing_count=None,
             hypothesis_success_rate=round(robust_count / max(1, hypotheses_count), 4),
-            avg_sharpe_improvement=0.25,
+            avg_sharpe_improvement=avg_sharpe_imp,
             probability_of_robust_discovery=round(robust_count / conducted, 4),
-            calibration_error=0.15,
+            calibration_error=calib_error,
         )
 
-        # 5. Failure Mode Identification
-        identified_failures: list[AutonomousStrategyFailure] = []
+        # 5. Identify Strategy Failure Modes
+        failures: list[AutonomousStrategyFailure] = []
         if rob_verif / conducted > 0.25 and robust_count == 0:
-            identified_failures.append(AutonomousStrategyFailure.VERIFICATION_OVERHEAD)
-        if harmful / max(1, n_mem) > 0.30:
-            identified_failures.append(AutonomousStrategyFailure.HARMFUL_MEMORY)
-        if overgen / max(1, n_mem) > 0.20:
-            identified_failures.append(
-                AutonomousStrategyFailure.MEMORY_OVERGENERALIZATION
-            )
-        if dups / conducted > 0.20:
-            identified_failures.append(AutonomousStrategyFailure.DUPLICATE_EXPLORATION)
-        if f_families and f_families[-1] <= 1 and conducted >= 10:
-            identified_failures.append(AutonomousStrategyFailure.PREMATURE_CONVERGENCE)
+            failures.append(AutonomousStrategyFailure.EXCESSIVE_PERTURBATION_OVERHEAD)
+        if dups / conducted > 0.30:
+            failures.append(AutonomousStrategyFailure.PREMATURE_CONVERGENCE)
+        if n_mem > 0 and (harmful / n_mem) > 0.40:
+            failures.append(AutonomousStrategyFailure.MEMORY_POISONING)
 
         return StrategyDiagnosisReport(
             strategy_name=strategy_name,
@@ -398,7 +426,7 @@ class ResearchDiagnosisEngine:
             memory_attribution=m_attr,
             diversity_trajectory=div_traj,
             hypothesis_quality=hyp_qual,
-            identified_failures=identified_failures,
+            identified_failures=failures,
             decision_traces=decision_traces,
             memory_traces=memory_traces,
         )

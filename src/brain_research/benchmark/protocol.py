@@ -319,7 +319,7 @@ PHASE5_ABLATION_VARIANTS: dict[str, AblationVariantSpec] = {
             "enable_contextual_memory": True,
             "enable_portfolio_awareness": False,
             "mask_planner_influence": False,
-            "delayed_portfolio_filtering": False,
+            "delayed_portfolio_filtering": True,
             "enable_adaptive_exploration": True,
             "enable_evidence_compression": True,
         },
@@ -342,8 +342,8 @@ PHASE5_ABLATION_VARIANTS: dict[str, AblationVariantSpec] = {
     "A3": AblationVariantSpec(
         variant_id="A3",
         name="No Staged Delay",
-        description="Autonomous System with Delayed Portfolio Verification & Evidence Compression disabled.",
-        target_hypothesis="Execution Latency Hypothesis: Tests if delayed verification creates artificial search latency.",
+        description="Autonomous System with Delayed Portfolio Verification disabled (Inline Portfolio Selection).",
+        target_hypothesis="Execution Latency Hypothesis: Tests if delayed verification creates artificial search latency compared to inline filtering.",
         kwargs={
             "enable_memory": True,
             "enable_contextual_memory": True,
@@ -351,7 +351,7 @@ PHASE5_ABLATION_VARIANTS: dict[str, AblationVariantSpec] = {
             "mask_planner_influence": False,
             "delayed_portfolio_filtering": False,
             "enable_adaptive_exploration": True,
-            "enable_evidence_compression": False,
+            "enable_evidence_compression": True,
         },
     ),
     "A4": AblationVariantSpec(

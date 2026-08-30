@@ -312,6 +312,21 @@ def compute_simulations_to_first_viable(
     return SimulationsToFirstViableAlpha(simulations=None, censored=True, budget=budget)
 
 
+def compute_simulations_to_first_selected_viable(
+    truths: Sequence[CandidatePerformanceTruth],
+    selected_ids: set[str],
+    selected_exprs: set[str],
+    budget: int,
+) -> SimulationsToFirstViableAlpha:
+    """Compute simulations required until first selected viable candidate in simulation order."""
+    for idx, rec in enumerate(truths):
+        if (rec.candidate_id in selected_ids or rec.expression in selected_exprs) and rec.latent.is_viable:
+            return SimulationsToFirstViableAlpha(
+                simulations=idx + 1, censored=False, budget=budget
+            )
+    return SimulationsToFirstViableAlpha(simulations=None, censored=True, budget=budget)
+
+
 def compute_viable_alpha_discovery_rate(
     truths: Sequence[CandidatePerformanceTruth], budget: int
 ) -> ViableAlphaDiscoveryRate:
@@ -580,6 +595,11 @@ class ResearchIntelligenceReport:
     false_discovery_rate_p2: FalseDiscoveryRate | None = None
     oracle_regret_p2: OracleRegret | None = None
     robustness_effectiveness: RobustnessEffectiveness | None = None
+    pre_portfolio_discovery_rate: float = 0.0
+    post_portfolio_selected_rate: float = 0.0
+    portfolio_exclusion_rate: float = 0.0
+    simulations_to_first_selected_viable: SimulationsToFirstViableAlpha | None = None
+    post_portfolio_fdr: FalseDiscoveryRate | None = None
     performance_truths: list[CandidatePerformanceTruth] = field(default_factory=list)
 
 
@@ -1094,6 +1114,43 @@ class BenchmarkMetricsCalculator:
         oracle_reg_p2 = compute_oracle_regret(oracle_max, best_latent_disc)
         rob_eff = compute_robustness_effectiveness(performance_truths, accepted_truths)
 
+        selected_discoveries = result.extra_metrics.get("portfolio_selected_discoveries", []) if hasattr(result, "extra_metrics") else []
+        selected_count = len(selected_discoveries) if isinstance(selected_discoveries, list) else 0
+
+        selected_ids: set[str] = set()
+        selected_exprs: set[str] = set()
+        if isinstance(selected_discoveries, list):
+            for item in selected_discoveries:
+                if isinstance(item, dict):
+                    cand_obj = item.get("cand")
+                    if cand_obj and hasattr(cand_obj, "candidate_id"):
+                        selected_ids.add(str(getattr(cand_obj, "candidate_id")))
+                    if item.get("candidate_id"):
+                        selected_ids.add(str(item["candidate_id"]))
+                    if item.get("expression"):
+                        selected_exprs.add(str(item["expression"]))
+                    elif cand_obj and hasattr(cand_obj, "expression"):
+                        selected_exprs.add(str(getattr(cand_obj, "expression")))
+                elif hasattr(item, "candidate_id"):
+                    selected_ids.add(str(getattr(item, "candidate_id")))
+                    if hasattr(item, "expression"):
+                        selected_exprs.add(str(getattr(item, "expression")))
+
+        selected_truths = [
+            r
+            for r in performance_truths
+            if r.candidate_id in selected_ids or r.expression in selected_exprs
+        ]
+
+        sim_to_first_selected = compute_simulations_to_first_selected_viable(
+            performance_truths, selected_ids, selected_exprs, budget
+        )
+        post_port_fdr = compute_false_discovery_rate(selected_truths)
+
+        pre_port_rate = round(raw_accepted_count / budget, 4)
+        post_port_rate = round(selected_count / budget, 4)
+        port_excl_rate = round(max(0.0, (raw_accepted_count - selected_count) / float(raw_accepted_count)), 4) if raw_accepted_count > 0 else 0.0
+
         return ResearchIntelligenceReport(
             strategy=result.strategy_name,
             scenario_id=scenario_id,
@@ -1116,6 +1173,11 @@ class BenchmarkMetricsCalculator:
             false_discovery_rate_p2=fdr_p2,
             oracle_regret_p2=oracle_reg_p2,
             robustness_effectiveness=rob_eff,
+            pre_portfolio_discovery_rate=pre_port_rate,
+            post_portfolio_selected_rate=post_port_rate,
+            portfolio_exclusion_rate=port_excl_rate,
+            simulations_to_first_selected_viable=sim_to_first_selected,
+            post_portfolio_fdr=post_port_fdr,
             performance_truths=performance_truths,
         )
 
