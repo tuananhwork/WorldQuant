@@ -13,13 +13,17 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import _research_manager
 from brain_research.graph.state import (
+    MAX_PAYLOAD_LIST_ITEMS,
+    MAX_PAYLOAD_STR_LEN,
     MAX_STATE_AUDIT_EVENTS,
     MAX_STATE_ERRORS,
     MAX_STATE_EXPERIMENTS,
     MAX_STATE_FINDINGS,
     MAX_STATE_HYPOTHESES,
     GraphStateModel,
+    bound_errors,
     bound_list,
+    bound_payload,
 )
 from brain_research.graph.workflow import _with_event
 
@@ -154,3 +158,54 @@ def test_research_manager_budget_preserved_when_state_experiments_bounded():
     assert budget is not None
     # experiments_consumed should accurately reflect 30, not 20
     assert budget["experiments_consumed"] == 30
+
+
+def test_bound_errors_deduplicates_and_clamps():
+    raw_errors = ["err_a", "err_a", "err_b", "err_a", "err_c"]
+    bounded = bound_errors(raw_errors)
+    assert bounded == ["err_a", "err_b", "err_c"]
+
+    oversized = [f"err_{i}" for i in range(30)] + ["err_repeat", "err_repeat"]
+    bounded_over = bound_errors(oversized)
+    assert len(bounded_over) == MAX_STATE_ERRORS
+    assert bounded_over.count("err_repeat") == 1
+    assert bounded_over[-1] == "err_repeat"
+
+
+def test_bound_payload_utility():
+    long_str = "x" * 2000
+    long_list = [f"item_{i}" for i in range(30)] + ["dup", "dup"]
+    payload = {
+        "text": long_str,
+        "items": long_list,
+        "nested": {"sub_text": long_str, "sub_list": ["a", "a", "b"]},
+    }
+    bounded = bound_payload(payload)
+    assert bounded["text"].endswith("...[truncated]")
+    assert len(bounded["text"]) == MAX_PAYLOAD_STR_LEN + len("...[truncated]")
+    assert len(bounded["items"]) == MAX_PAYLOAD_LIST_ITEMS
+    assert bounded["items"].count("dup") == 1
+    assert bounded["nested"]["sub_list"] == ["a", "b"]
+
+
+def test_audit_event_payload_is_bounded_and_non_redundant():
+    state = GraphStateModel(run_id="run-payload-test")
+    huge_str = "z" * 3000
+    dup_list = ["r1", "r1", "r2", "r1"]
+    update = _with_event(
+        state, "node_a", "EVENT_TEST", huge_text=huge_str, reasons=dup_list
+    )
+    event = update["audit_events"][-1]
+    pl = event["payload"]
+    assert pl["huge_text"].endswith("...[truncated]")
+    assert pl["reasons"] == ["r1", "r2"]
+    assert "event_hash" in pl
+    assert "previous_hash" in pl
+
+
+def test_graph_state_model_to_state_deduplicates_errors():
+    model = GraphStateModel(
+        run_id="run-err-test", errors=["err1", "err1", "err2", "err2", "err1"]
+    )
+    state = model.to_state()
+    assert state["errors"] == ["err1", "err2"]

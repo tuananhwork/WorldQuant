@@ -81,6 +81,10 @@ def test_scenario_1_continue_hypothesis_uses_prior_evidence(sqlite_saver):
             "metrics": {"sharpe": 1.60, "turnover": 0.95, "fitness": 0.80},
             "checks": [{"name": "HIGH_TURNOVER", "result": "FAIL"}],
         },
+        "ts_decay_linear(rank(close-open),9)": {
+            "metrics": {"sharpe": 1.55, "turnover": 0.35, "fitness": 1.25},
+            "checks": [{"name": "PASS", "result": "PASS"}],
+        },
         "ts_decay_linear(rank(close-open),5)": {
             "metrics": {"sharpe": 1.55, "turnover": 0.35, "fitness": 1.25},
             "checks": [{"name": "PASS", "result": "PASS"}],

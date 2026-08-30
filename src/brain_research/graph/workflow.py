@@ -36,6 +36,7 @@ from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
     bound_list,
+    bound_payload,
 )
 
 
@@ -78,6 +79,7 @@ def _event(
 ) -> dict[str, Any]:
     """Create a redactable audit event for a node transition."""
 
+    bounded_pl = bound_payload(payload)
     event_identity = (
         f"{state.run_id}|{state.iteration_id}|{len(state.audit_events) + 1}|"
         f"{node}|{event_type}"
@@ -87,7 +89,7 @@ def _event(
         "run_id": state.run_id,
         "node": node,
         "event_type": event_type,
-        "payload": payload,
+        "payload": bounded_pl,
         "occurred_at": utc_now().isoformat(),
     }
 
@@ -106,18 +108,19 @@ def _with_event(
         previous_payload = existing_events[-1].get("payload", {})
         if isinstance(previous_payload, dict):
             previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
-    event = _event(state, node, event_type, **payload)
+    bounded_pl = bound_payload(payload)
+    event = _event(state, node, event_type, **bounded_pl)
     hash_input = {
         "event_id": event["event_id"],
         "event_type": event_type,
-        "payload": payload,
+        "payload": bounded_pl,
         "previous_hash": previous_hash,
     }
     event_hash = hashlib.sha256(
         json.dumps(hash_input, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     event["payload"] = {
-        **payload,
+        **bounded_pl,
         "previous_hash": previous_hash,
         "event_hash": event_hash,
     }

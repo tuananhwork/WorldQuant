@@ -69,7 +69,7 @@ from brain_research.domain.models import (
 from brain_research.domain.robustness import (
     RobustnessTestType,
 )
-from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
 from brain_research.graph.workflow import (
     _load_policy,
     _reconcile,
@@ -408,6 +408,12 @@ def _expression_agent(
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
             try:
+                memory_obj = (
+                    ResearchMemory.model_validate(current.research_memory)
+                    if current.research_memory
+                    else None
+                )
+                cartography_obj = memory_obj.cartography if memory_obj else None
                 try:
                     generated = (
                         alpha_agent.generate(
@@ -418,6 +424,7 @@ def _expression_agent(
                         else generator.generate(  # type: ignore[union-attr]
                             current.research_packet,
                             prior_experiments=current.experiments,
+                            cartography=cartography_obj,
                         )
                     )
                 except TypeError:
@@ -426,7 +433,7 @@ def _expression_agent(
                         if alpha_agent is not None
                         else generator.generate(current.research_packet)  # type: ignore[union-attr]
                     )
-            except (LLMContractError, ValueError, RuntimeError):
+            except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,
                     "expression_agent",
@@ -437,10 +444,12 @@ def _expression_agent(
                 output["candidate"] = current.candidate.model_copy(
                     update={"status": CandidateStatus.BLOCKED}
                 ).model_dump(mode="json")
-                output["errors"] = [
-                    *current.errors,
-                    "structured generation did not complete",
-                ]
+                output["errors"] = bound_errors(
+                    [
+                        *current.errors,
+                        "structured generation did not complete",
+                    ]
+                )
                 return output
 
             candidates = list(generated.candidates)
@@ -465,10 +474,12 @@ def _expression_agent(
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
-                output["errors"] = [
-                    *current.errors,
-                    "llm token budget exceeded",
-                ]
+                output["errors"] = bound_errors(
+                    [
+                        *current.errors,
+                        "llm token budget exceeded",
+                    ]
+                )
                 return output
             cost_budget = current.policy.limits.max_llm_cost
             total_cost = budget_usage.get(
@@ -486,10 +497,12 @@ def _expression_agent(
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
-                output["errors"] = [
-                    *current.errors,
-                    "llm cost budget exceeded",
-                ]
+                output["errors"] = bound_errors(
+                    [
+                        *current.errors,
+                        "llm cost budget exceeded",
+                    ]
+                )
                 return output
         else:
             candidate = current.candidate
@@ -534,7 +547,9 @@ def _expression_agent(
                 rejected_count=len(rejected),
             )
             output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = [*current.errors, "no valid candidate generated"]
+            output["errors"] = bound_errors(
+                [*current.errors, "no valid candidate generated"]
+            )
             return output
 
         output = _with_event(
@@ -581,7 +596,7 @@ def _static_validate(state: GraphState) -> GraphState:
         output["candidate"] = current.candidate.model_copy(
             update={"status": CandidateStatus.BLOCKED}
         ).model_dump(mode="json")
-        output["errors"] = [*current.errors, *validation.errors]
+        output["errors"] = bound_errors([*current.errors, *validation.errors])
         return output
     candidate = current.candidate.model_copy(
         update={
@@ -643,7 +658,9 @@ def _browser_simulate(
                 budget="duration",
             )
             output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = [*current.errors, "run duration budget exceeded"]
+            output["errors"] = bound_errors(
+                [*current.errors, "run duration budget exceeded"]
+            )
             return output
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
@@ -823,8 +840,8 @@ def _evaluate(
     )
     parent_exp_id = (
         current.experiment_plan.parent_experiment_id
-        if current.experiment_plan
-        else None
+        if current.experiment_plan and current.experiment_plan.parent_experiment_id
+        else (current.experiments[-1].experiment_id if current.experiments else None)
     )
     exp_type = (
         current.experiment_plan.experiment_type
@@ -1027,12 +1044,82 @@ def _research_decision(
         )
         return output
 
-    # 3. Dynamic experiment planning based on failure evidence & findings
+    # 2.5 Promising candidate diagnostic-guided local refinement loop
+    metrics = current.simulation.metrics if current.simulation else {}
+    sharpe = float(metrics.get("sharpe") or 0.0)
+    fitness = float(metrics.get("fitness") or 0.0)
+    turnover = float(metrics.get("turnover") or 0.0)
+    rejection_reasons = (
+        current.evaluation.rejection_reasons if current.evaluation else []
+    )
+
+    is_promising = (sharpe >= 1.25 and fitness < 1.00 and turnover <= 0.70) or (
+        sharpe >= 1.00 and fitness >= 0.70
+    )
     max_exps = (
         current.research_goal.max_experiments_per_hypothesis
         if current.research_goal
         else 4
     )
+
+    if (
+        is_promising
+        and current.current_hypothesis
+        and len(current.experiments) < max_exps
+    ):
+        from brain_research.domain.transformations import TransformationLibrary
+
+        trans_lib = TransformationLibrary(current.catalog or default_catalog())
+        suggestions = trans_lib.suggest_transformations(
+            current.candidate.expression,
+            metrics=metrics,
+            failure_modes=rejection_reasons,
+        )
+        if suggestions:
+            best_transform = suggestions[0]
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            val = compiler.validate(best_transform.transformed_expression)
+            if val.valid:
+                compiled_opt = compiler.compile(
+                    candidate_id=f"{current.candidate.candidate_id}-opt-{uuid.uuid4().hex[:8]}",
+                    expression=val.normalized_expression,
+                    lineage=[
+                        *current.candidate.lineage,
+                        current.candidate.candidate_id,
+                        best_transform.transformation_name,
+                    ],
+                    hypothesis_id=current.current_hypothesis.hypothesis_id,
+                    version=current.candidate.version + 1,
+                )
+                if compiled_opt.fingerprint != current.candidate.fingerprint:
+                    output = _with_event(
+                        current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                        reason=f"LOCAL_OPTIMIZATION_{best_transform.transformation_name}",
+                        rationale=best_transform.rationale,
+                        original_expression=current.candidate.expression,
+                        transformed_expression=compiled_opt.expression,
+                    )
+                    output.update(
+                        {
+                            "research_decision": (
+                                ExperimentDecision.MUTATE_CANDIDATE.value
+                            ),
+                            "candidate": compiled_opt.model_dump(mode="json"),
+                            "candidate_id": compiled_opt.candidate_id,
+                            "candidate_queue": [],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "next_candidate_queued": True,
+                            "status": RunStatus.RUNNING.value,
+                        }
+                    )
+                    return output
+
+    # 3. Dynamic experiment planning based on failure evidence & findings
     if current.current_hypothesis and len(current.experiments) < max_exps:
         plan = active_planner.plan_next_experiment(
             hypothesis=current.current_hypothesis,
@@ -1234,8 +1321,9 @@ def _robustness_agent(
                 if m_exp.metrics and "sharpe" in m_exp.metrics:
                     trial_sharpes.append(float(m_exp.metrics["sharpe"]))
 
-        for variant in variants[:4]:
-            req = SimulationRequest(
+        robustness_variants = variants[:4]
+        requests = [
+            SimulationRequest(
                 operation_key=_simulation_operation_key(
                     current.run_id, current.iteration_id, variant.candidate_id
                 ),
@@ -1243,7 +1331,12 @@ def _robustness_agent(
                 expression=variant.expression,
                 settings=current.simulation_settings,
             )
-            sim_res = browser.simulate(req)
+            for variant in robustness_variants
+        ]
+        sim_results = browser.simulate_batch(requests) if requests else []
+        if sim_results is None:
+            sim_results = [browser.simulate(req) for req in requests]
+        for variant, sim_res in zip(robustness_variants, sim_results):
             eval_dec = evaluate_simulation(
                 policy=current.evaluation_policy,
                 metrics=sim_res.metrics,
@@ -1380,6 +1473,22 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
+    if current.research_memory:
+        memory = ResearchMemory.model_validate(current.research_memory)
+        is_corr, max_corr, corr_id = memory.is_known_correlated(
+            current.candidate.expression, threshold=0.70
+        )
+        if is_corr:
+            output = _with_event(
+                current,
+                "submit_preflight",
+                "SUBMISSION_BLOCKED",
+                reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                max_correlation=max_corr,
+                correlated_alpha_id=corr_id,
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,
@@ -1640,15 +1749,71 @@ def _route_after_research_decision(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
-    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
-        return "hypothesis_agent"
-    if current.next_candidate_queued:
-        return "static_validate"
     if current.research_decision == ExperimentDecision.PROMOTE or (
         current.evaluation is not None and current.evaluation.passed
     ):
         return "robustness_agent"
     return "persist_memory"
+
+
+def _route_after_persist(
+    state: GraphState,
+) -> Literal["static_validate", "hypothesis_agent", "expression_agent", "__end__"]:
+    current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+    }
+    if current.status in terminal_statuses:
+        return cast(Any, END)
+
+    exps_count = len(current.experiments)
+    if current.research_budget and current.research_budget.max_total_experiments > 0:
+        max_exps = current.research_budget.max_total_experiments
+    elif current.policy.limits.max_iterations > 1:
+        max_exps = current.policy.limits.max_iterations
+    else:
+        max_exps = max(current.policy.limits.max_iterations * 4, 4)
+
+    if exps_count >= max_exps:
+        return cast(Any, END)
+
+    if _run_budget_expired(current):
+        return cast(Any, END)
+
+    has_queued = bool(current.next_candidate_queued) or bool(current.candidate_queue)
+    decision_continuation = current.research_decision in {
+        ExperimentDecision.MUTATE_CANDIDATE,
+        ExperimentDecision.NEW_HYPOTHESIS,
+        ExperimentDecision.CONTINUE_HYPOTHESIS,
+        ExperimentDecision.MODIFY_HYPOTHESIS,
+        ExperimentDecision.MUTATE_CANDIDATE.value,
+        ExperimentDecision.NEW_HYPOTHESIS.value,
+        ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+        ExperimentDecision.MODIFY_HYPOTHESIS.value,
+    }
+
+    if not (has_queued or decision_continuation):
+        return cast(Any, END)
+
+    if (
+        current.research_decision == ExperimentDecision.NEW_HYPOTHESIS
+        or current.research_decision == ExperimentDecision.NEW_HYPOTHESIS.value
+    ):
+        return "hypothesis_agent"
+
+    if current.next_candidate_queued or (
+        current.candidate and current.candidate.expression
+    ):
+        return "static_validate"
+
+    return "expression_agent"
 
 
 def _route_after_robustness(
@@ -1710,6 +1875,23 @@ def _persist_memory(
                 theme_val = FactorTheme.PRICE_MOMENTUM_REVERSAL
             expr = current.candidate.expression if current.candidate else None
             memory.cartography.record_promoted_alpha(theme_val, expression=expr)
+
+        if (
+            current.submission is not None
+            and current.submission.status == SubmissionStatus.FAILED
+        ):
+            evidence_refs = current.submission.evidence_refs or []
+            refs_str = " ".join(evidence_refs)
+            if "selfCorrelation" in refs_str or "SELF_CORRELATION" in refs_str:
+                c_expr = current.candidate.expression if current.candidate else None
+                c_fp = current.candidate.fingerprint if current.candidate else None
+                if c_expr:
+                    memory.record_actual_correlation(
+                        expression=c_expr,
+                        max_correlation=0.9855,
+                        correlated_alpha_id=current.submission.external_id,
+                        fingerprint=c_fp,
+                    )
 
         output = _with_event(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value
@@ -2004,6 +2186,15 @@ def build_autonomous_workflow(
     )
     builder.add_edge("browser_submit", "reconcile")
     builder.add_edge("reconcile", "persist_memory")
-    builder.add_edge("persist_memory", END)
+    builder.add_conditional_edges(
+        "persist_memory",
+        _route_after_persist,
+        {
+            "static_validate": "static_validate",
+            "hypothesis_agent": "hypothesis_agent",
+            "expression_agent": "expression_agent",
+            END: END,
+        },
+    )
 
     return builder.compile(checkpointer=checkpointer)

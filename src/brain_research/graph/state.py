@@ -89,6 +89,23 @@ MAX_STATE_EXPERIMENTS: int = 20
 MAX_STATE_HYPOTHESES: int = 20
 MAX_STATE_FINDINGS: int = 20
 MAX_STATE_ERRORS: int = 20
+MAX_PAYLOAD_STR_LEN: int = 1024
+MAX_PAYLOAD_LIST_ITEMS: int = 20
+
+
+def _dedupe_list(items: list[Any]) -> list[Any]:
+    """Deduplicate elements preserving order, handling unhashable types safely."""
+    unique: list[Any] = []
+    seen_hashable: set[Any] = set()
+    for item in items:
+        try:
+            if item not in seen_hashable:
+                seen_hashable.add(item)
+                unique.append(item)
+        except TypeError:
+            if item not in unique:
+                unique.append(item)
+    return unique
 
 
 def bound_list(items: list[Any], max_items: int) -> list[Any]:
@@ -96,6 +113,32 @@ def bound_list(items: list[Any], max_items: int) -> list[Any]:
     if len(items) > max_items:
         return items[-max_items:]
     return items
+
+
+def bound_errors(errors: list[str], max_items: int = MAX_STATE_ERRORS) -> list[str]:
+    """Return non-redundant errors preserving order, capped at max_items."""
+    unique_errors = _dedupe_list(errors)
+    return bound_list(unique_errors, max_items)
+
+
+def bound_payload_value(val: Any) -> Any:
+    """Trim and bound individual payload value recursively."""
+    if isinstance(val, str):
+        if len(val) > MAX_PAYLOAD_STR_LEN:
+            return val[:MAX_PAYLOAD_STR_LEN] + "...[truncated]"
+        return val
+    elif isinstance(val, list):
+        bounded_items = [bound_payload_value(item) for item in val]
+        unique_items = _dedupe_list(bounded_items)
+        return bound_list(unique_items, MAX_PAYLOAD_LIST_ITEMS)
+    elif isinstance(val, dict):
+        return {k: bound_payload_value(v) for k, v in val.items()}
+    return val
+
+
+def bound_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Ensure audit event payload elements are strictly bounded and non-redundant."""
+    return {k: bound_payload_value(v) for k, v in payload.items()}
 
 
 def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +159,7 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     if "findings" in bounded and isinstance(bounded["findings"], list):
         bounded["findings"] = bound_list(bounded["findings"], MAX_STATE_FINDINGS)
     if "errors" in bounded and isinstance(bounded["errors"], list):
-        bounded["errors"] = bound_list(bounded["errors"], MAX_STATE_ERRORS)
+        bounded["errors"] = bound_errors(bounded["errors"], MAX_STATE_ERRORS)
     return bounded
 
 
