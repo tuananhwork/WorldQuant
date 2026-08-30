@@ -80,30 +80,44 @@ def test_expression_fingerprint_is_stable():
     assert first.status == "STATIC_VALID"
 
 
-def test_alpha_agent_mutates_once_with_rejection_lineage():
+def test_alpha_agent_bounded_multi_hop_mutation():
     class Generator:
         def generate(self, _packet):
             raise AssertionError("mutation must not call the LLM")
 
-    candidate = ExpressionCompiler(default_catalog()).compile(
+    cat = default_catalog()
+    candidate = ExpressionCompiler(cat).compile(
         candidate_id="candidate-mutation",
         expression="rank(close)",
         lineage=["packet-1"],
     )
-    agent = AlphaAgent(Generator(), catalog=default_catalog())
+    agent = AlphaAgent(Generator(), catalog=cat)
 
-    mutations = agent.mutate(
+    # Hop 1
+    hop1 = agent.mutate(
         candidate,
         rejection_reasons=["THRESHOLD_FAILED:test.sharpe"],
+        max_mutation_depth=2,
     )
+    assert len(hop1) > 0
+    assert all(any("mutation-hop-1" in x for x in item.lineage) for item in hop1)
 
-    assert [item.expression for item in mutations] == [
-        "rank(rank(close))",
-        "zscore(rank(close))",
-        "abs(rank(close))",
-    ]
-    assert all("mutation-v1" in item.lineage for item in mutations)
-    assert agent.mutate(mutations[0], rejection_reasons=["again"]) == []
+    # Hop 2 (multi-hop mutation permitted within max_mutation_depth=2)
+    hop2 = agent.mutate(
+        hop1[0],
+        rejection_reasons=["HIGH_TURNOVER"],
+        max_mutation_depth=2,
+    )
+    assert len(hop2) > 0
+    assert all(any("mutation-hop-2" in x for x in item.lineage) for item in hop2)
+
+    # Hop 3 (blocked at depth 2)
+    hop3 = agent.mutate(
+        hop2[0],
+        rejection_reasons=["HIGH_TURNOVER"],
+        max_mutation_depth=2,
+    )
+    assert hop3 == []
 
 
 def test_evaluation_policy_reports_missing_and_failed_metrics():
@@ -565,3 +579,135 @@ def test_alpha_agent_mutate_expression_rejects_invalid_expression():
         rejection_reasons=["LOW_FITNESS"],
     )
     assert syntax_error_exprs == []
+
+def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatch):
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+
+    invalid_8 = [f"invalid_func_{i}(close)" for i in range(8)]
+    valid_8 = [f"ts_decay_linear(rank(close), {i + 1})" for i in range(8)]
+
+    monkeypatch.setattr(
+        client,
+        "complete_json",
+        lambda **_: GeneratedAlphaBatch(
+            hypothesis="Test hypothesis",
+            expressions=invalid_8 + valid_8,
+        ),
+    )
+    packet = ResearchPacket(
+        packet_id="packet-dedupe",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="Test claim",
+                source_ids=["source"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Test hypothesis",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    generator = AlphaGenerator(client=client, catalog=default_catalog(), max_candidates=4)
+    result = generator.generate(packet)
+
+    assert len(result.candidates) == 4
+    assert len(result.rejected_expressions) == 8
+
+
+def test_fallback_does_not_use_absent_field(monkeypatch):
+    from brain_research.domain.alpha import BrainCatalog, CatalogField
+
+    cat = BrainCatalog(
+        catalog_version="custom-v1",
+        fields=[
+            CatalogField(name="close", category="price"),
+            CatalogField(name="open", category="price"),
+            CatalogField(name="high", category="price"),
+            CatalogField(name="low", category="price"),
+            CatalogField(name="volume", category="volume"),
+            CatalogField(name="vwap", category="price"),
+            CatalogField(name="returns", category="price"),
+            CatalogField(name="fcf", category="fundamental"),
+            CatalogField(name="cap", category="fundamental"),
+            CatalogField(name="subindustry", category="group"),
+        ],
+        operators=default_catalog().operators,
+    )
+
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+
+    monkeypatch.setattr(
+        client,
+        "complete_json",
+        lambda **_: GeneratedAlphaBatch(
+            hypothesis="Fail",
+            expressions=["invalid_expr()"],
+        ),
+    )
+    packet = ResearchPacket(
+        packet_id="packet-fb",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="Test claim",
+                source_ids=["source"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Fail",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    generator = AlphaGenerator(client=client, catalog=cat, max_candidates=4)
+    result = generator.generate(packet)
+
+    assert len(result.candidates) > 0
+    compiler = ExpressionCompiler(cat)
+    for cand in result.candidates:
+        val = compiler.validate(cand.expression)
+        assert val.valid
+        assert "free_cash_flow" not in val.referenced_fields
+
+
+def test_negative_sharpe_inversion_round_trips_compiler_valid():
+    cat = default_catalog()
+    compiler = ExpressionCompiler(cat)
+    decision = evaluate_simulation(
+        candidate_id="cand-1",
+        metrics={"sharpe": -1.8, "fitness": -1.2},
+        policy=EvaluationPolicy(version="v1", min_sharpe=1.0, min_fitness=1.0),
+        expression="ts_decay_linear(rank(close), 5)",
+    )
+
+    assert decision.can_invert
+    assert decision.inverted_expression is not None
+    val = compiler.validate(decision.inverted_expression)
+    assert val.valid, f"Inverted expression invalid: {val.errors}"
+
+
+def test_semantic_hypothesis_deduplication():
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import ResearchHypothesis
+
+    mem = ResearchMemory()
+    h1 = ResearchHypothesis(
+        hypothesis_id="hyp-1",
+        statement="Short-term price reversal smoothed by decay window",
+    )
+    h2 = ResearchHypothesis(
+        hypothesis_id="hyp-2",
+        statement="short-term price reversal smoothed by decay window!",
+    )
+
+    mem.add_hypothesis(h1)
+    mem.add_hypothesis(h2)
+
+    assert len(mem.hypotheses) == 1
+    assert mem.hypotheses[0].hypothesis_id == "hyp-1"

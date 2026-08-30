@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
@@ -50,6 +51,8 @@ from brain_research.persistence.models import (
     SimulationRecord,
     SubmissionOperationRecord,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def create_runtime_engine(settings: Settings) -> Engine:
@@ -662,13 +665,37 @@ class DomainStateRepository:
                     .limit(limit)
                 ).scalars()
             )
-            exp_records = list(
+            exp_cand_records = list(
                 session.execute(
-                    select(ExperimentRecord)
+                    select(ExperimentRecord, CandidateRecord)
+                    .outerjoin(
+                        CandidateRecord,
+                        ExperimentRecord.candidate_id == CandidateRecord.candidate_id,
+                    )
                     .order_by(ExperimentRecord.created_at.desc())
                     .limit(limit)
-                ).scalars()
+                ).all()
             )
+            candidate_ids = {
+                exp_rec.candidate_id
+                for exp_rec, _ in exp_cand_records
+                if exp_rec.candidate_id
+            }
+            eval_records = (
+                list(
+                    session.execute(
+                        select(EvaluationRecord)
+                        .where(EvaluationRecord.candidate_id.in_(candidate_ids))
+                        .order_by(EvaluationRecord.created_at.desc())
+                    ).scalars()
+                )
+                if candidate_ids
+                else []
+            )
+            latest_evaluations: dict[str, EvaluationRecord] = {}
+            for e_rec in eval_records:
+                if e_rec.candidate_id not in latest_evaluations:
+                    latest_evaluations[e_rec.candidate_id] = e_rec
 
         findings = [
             {
@@ -696,10 +723,72 @@ class DomainStateRepository:
             }
             for r in hyp_records
         ]
+        experiments = []
+        for exp_rec, cand_rec in exp_cand_records:
+            try:
+                if cand_rec is not None:
+                    cand_dict = {
+                        "candidate_id": cand_rec.candidate_id,
+                        "expression": cand_rec.expression,
+                        "fingerprint": cand_rec.fingerprint,
+                        "status": cand_rec.status,
+                        "lineage": cand_rec.lineage or [],
+                    }
+                else:
+                    logger.warning(
+                        "Missing candidate join for historical experiment %s (candidate_id=%s)",
+                        exp_rec.experiment_id,
+                        exp_rec.candidate_id,
+                    )
+                    cand_dict = {
+                        "candidate_id": exp_rec.candidate_id,
+                        "expression": "UNKNOWN",
+                        "fingerprint": f"fp-{exp_rec.candidate_id}",
+                        "status": "GENERATED",
+                        "lineage": [],
+                    }
+
+                eval_rec = latest_evaluations.get(exp_rec.candidate_id)
+                eval_dict = None
+                passed_val = None
+                if eval_rec is not None:
+                    eval_dict = {
+                        "candidate_id": eval_rec.candidate_id,
+                        "policy_version": eval_rec.policy_version,
+                        "passed": eval_rec.passed,
+                        "scorecard": eval_rec.scorecard or {},
+                        "rejection_reasons": eval_rec.rejection_reasons or [],
+                    }
+                    passed_val = eval_rec.passed
+
+                experiments.append(
+                    {
+                        "experiment_id": exp_rec.experiment_id,
+                        "hypothesis_id": exp_rec.hypothesis_id,
+                        "parent_experiment_id": exp_rec.parent_experiment_id,
+                        "candidate": cand_dict,
+                        "evaluation": eval_dict,
+                        "passed": passed_val,
+                        "experiment_type": exp_rec.experiment_type,
+                        "decision": exp_rec.decision,
+                        "metrics": exp_rec.metrics or {},
+                        "rejection_reasons": exp_rec.rejection_reasons or [],
+                        "analysis": exp_rec.analysis or "",
+                        "created_at": exp_rec.created_at.isoformat(),
+                    }
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Malformed historical experiment row %s: %s",
+                    getattr(exp_rec, "experiment_id", "unknown"),
+                    exc,
+                )
+
         return {
             "findings": findings,
             "hypotheses": hypotheses,
-            "raw_experiment_count": len(exp_records),
+            "experiments": experiments,
+            "raw_experiment_count": len(exp_cand_records),
         }
 
     def run_report(self, run_id: str) -> dict[str, object] | None:

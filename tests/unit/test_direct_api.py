@@ -297,7 +297,136 @@ def test_auth_session_login_with_credentials_success(tmp_path: Path):
 
     assert cookie_str == "t=jwt_secret_token_123"
     assert cache_file.exists()
-    assert cache_file.read_text(encoding="utf-8") == "t=jwt_secret_token_123"
+
+
+# --- Round 3 Direct API Pagination & Auth/Quota Fail-Closed Contract Tests ---
+
+def test_direct_api_pagination_target_on_page_2(tmp_path: Path):
+    visited_urls: list[str] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        visited_urls.append(request.url.raw_path.decode("utf-8"))
+        path = request.url.path
+        if path == "/alphas/alpha-page2-target":
+            return httpx.Response(404, json={"message": "Not found via detail endpoint"})
+
+        if path == "/users/self/alphas":
+            offset = int(request.url.params.get("offset", 0))
+            limit = int(request.url.params.get("limit", 50))
+
+            if offset == 0:
+                # Page 1: 50 non-matching alphas
+                records = [{"id": f"alpha-p0-{i}", "is": {"sharpe": 1.0}} for i in range(limit)]
+                return httpx.Response(200, json={"count": 100, "results": records})
+            elif offset == 50:
+                # Page 2: Target alpha is present
+                records = [
+                    {"id": f"alpha-p1-{i}", "is": {"sharpe": 1.0}} for i in range(limit - 1)
+                ]
+                records.append({
+                    "id": "alpha-page2-target",
+                    "is": {"sharpe": 1.85, "fitness": 1.4, "turnover": 0.2},
+                    "os": {"sharpe": 1.5},
+                })
+                return httpx.Response(200, json={"count": 100, "results": records})
+
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    details = adapter._fetch_alpha_details(client, "alpha-page2-target")
+
+    assert details is not None
+    assert details["metrics"]["sharpe"] == 1.85
+    assert "/alphas/alpha-page2-target" in visited_urls[0]
+    assert "/users/self/alphas?limit=50&offset=0" in visited_urls[1]
+    assert "/users/self/alphas?limit=50&offset=50" in visited_urls[2]
+
+
+def test_direct_api_pagination_target_not_found_bounded_max_pages(tmp_path: Path):
+    visited_offsets: list[int] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/alphas/alpha-exhausted":
+            return httpx.Response(404, json={"message": "Not found"})
+
+        if path == "/users/self/alphas":
+            offset = int(request.url.params.get("offset", 0))
+            limit = int(request.url.params.get("limit", 50))
+            visited_offsets.append(offset)
+            # Always return 50 non-matching alphas
+            records = [{"id": f"alpha-off{offset}-{i}", "is": {"sharpe": 1.0}} for i in range(limit)]
+            return httpx.Response(200, json={"count": 1000, "results": records})
+
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    details = adapter._fetch_alpha_details(client, "alpha-exhausted")
+
+    assert details is None
+    # Max pages capped at 10 (offsets 0, 50, 100, 150, 200, 250, 300, 350, 400, 450)
+    assert len(visited_offsets) == 10
+    assert visited_offsets == [0, 50, 100, 150, 200, 250, 300, 350, 400, 450]
+
+
+def test_direct_api_auth_and_quota_errors_propagate_fail_closed(tmp_path: Path):
+    # Test 1: Auth error propagates immediately without pagination fallback.
+    auth_paths: list[str] = []
+
+    def auth_err_handler(request: httpx.Request) -> httpx.Response:
+        auth_paths.append(request.url.path)
+        return httpx.Response(401, json={"message": "Unauthorized"})
+
+    client_auth = httpx.Client(transport=httpx.MockTransport(auth_err_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=expired"),
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter_auth = BrainDirectApiAdapter(settings, http_client=client_auth)
+
+    with pytest.raises(BrowserAuthenticationRequiredError):
+        adapter_auth._fetch_alpha_details(client_auth, "alpha-1")
+    assert auth_paths[0] == "/alphas/alpha-1"
+    assert "/users/self/alphas" not in auth_paths
+
+    # Test 2: 404 on GET /alphas/{id} falls back to pagination, which returns 429 -> QuotaExceededError propagates
+    def quota_err_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/alphas/alpha-1":
+            return httpx.Response(404, json={"message": "Not found"})
+        if path == "/users/self/alphas":
+            return httpx.Response(429, json={"message": "Rate limit exceeded"})
+        return httpx.Response(404)
+
+    client_quota = httpx.Client(transport=httpx.MockTransport(quota_err_handler))
+    adapter_quota = BrainDirectApiAdapter(settings, http_client=client_quota)
+
+    with pytest.raises(QuotaExceededError):
+        adapter_quota._fetch_alpha_details(client_quota, "alpha-1")
 
 
 def test_auth_session_login_with_credentials_failure(tmp_path: Path):

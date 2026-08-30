@@ -167,6 +167,7 @@ class ResearchOpportunityEngine:
         cartography: FactorCartography,
         memory: ResearchMemory,
         portfolio: PortfolioAssessment | None = None,
+        catalog: Any | None = None,
     ) -> list[ResearchOpportunity]:
         """Score all Factor Themes and return ranked opportunities."""
         opportunities: list[ResearchOpportunity] = []
@@ -235,6 +236,21 @@ class ResearchOpportunityEngine:
             )
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
 
+            cand_fields = list(meta["candidate_fields"])
+            sugg_ops = list(meta["suggested_operators"])
+            if catalog is not None:
+                raw_field_names: Any = getattr(catalog, "field_names", set())
+                avail_fields = set(raw_field_names() if callable(raw_field_names) else raw_field_names)
+                raw_ops: Any = getattr(catalog, "operator_map", {})
+                avail_ops = set(raw_ops.keys() if isinstance(raw_ops, dict) else [])
+                if avail_fields:
+                    cand_fields = [f for f in cand_fields if f in avail_fields]
+                if avail_ops:
+                    sugg_ops = [op for op in sugg_ops if op in avail_ops]
+
+            if not cand_fields:
+                continue
+
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             opportunities.append(
                 ResearchOpportunity(
@@ -242,8 +258,8 @@ class ResearchOpportunityEngine:
                     theme=theme,
                     title=meta["title"],
                     economic_rationale=meta["rationale"],
-                    candidate_fields=meta["candidate_fields"],
-                    suggested_operators=meta["suggested_operators"],
+                    candidate_fields=cand_fields,
+                    suggested_operators=sugg_ops,
                     expected_value=round(expected_value, 2),
                     expected_information_gain=round(expected_info_gain, 2),
                     portfolio_orthogonality=round(portfolio_orthogonality, 2),

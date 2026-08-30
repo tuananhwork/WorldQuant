@@ -224,7 +224,7 @@ def test_default_sources_returns_multi_category_curated_list():
     assert len(sources) >= 4
     assert any("sec.gov" in url for url in sources)
     assert any("arxiv.org" in url for url in sources)
-    assert any("ssrn.com" in url for url in sources)
+    assert any("nber.org" in url for url in sources)
     assert any("stlouisfed.org" in url for url in sources)
 
 

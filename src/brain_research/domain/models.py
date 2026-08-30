@@ -7,6 +7,8 @@ represented as a normal failure that is safe to retry.
 
 from __future__ import annotations
 
+import hashlib
+import re
 import uuid
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -69,6 +71,7 @@ class CandidateStatus(StrEnum):
     STATIC_VALID = "STATIC_VALID"
     DUPLICATE = "DUPLICATE"
     SIMULATED = "SIMULATED"
+    UNVERIFIED = "UNVERIFIED"
     ROBUST = "ROBUST"
     DISCOVERED = "DISCOVERED"
     PORTFOLIO_ANALYZED = "PORTFOLIO_ANALYZED"
@@ -398,6 +401,11 @@ class ResearchHypothesis(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
+    @property
+    def semantic_fingerprint(self) -> str:
+        norm = " ".join(re.findall(r"\w+", self.statement.lower()))
+        return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
 
 Hypothesis = ResearchHypothesis
 
@@ -494,6 +502,7 @@ class CandidateExperiment(StrictModel):
     rejection_reasons: list[str] = Field(default_factory=list)
     analysis: str = ""
     decision: ExperimentDecision | None = None
+    passed: bool | None = Field(default=None)
     lineage: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
 
@@ -504,6 +513,8 @@ class CandidateExperiment(StrictModel):
             object.__setattr__(
                 self, "rejection_reasons", list(self.evaluation.rejection_reasons)
             )
+        if self.passed is None and self.evaluation is not None:
+            object.__setattr__(self, "passed", self.evaluation.passed)
 
     @property
     def simulation_result(self) -> SimulationResult | None:

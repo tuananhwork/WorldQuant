@@ -5,14 +5,51 @@ Provides generic, samplable expression transformation strategies for local optim
 
 from __future__ import annotations
 
-import re
-
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
 )
 from brain_research.domain.models import StrictModel
+
+
+def _find_call(expr: str, func_name: str) -> tuple[int, int, list[str]] | None:
+    """Find the top-level call to func_name in expr.
+
+    Returns (start_idx, end_idx, list_of_top_level_arguments) if found, else None.
+    """
+    prefix = func_name + "("
+    pos = expr.find(prefix)
+    if pos == -1:
+        return None
+
+    start_idx = pos
+    args_start = pos + len(prefix)
+    depth = 1
+    i = args_start
+    args: list[str] = []
+    current_arg: list[str] = []
+
+    while i < len(expr):
+        char = expr[i]
+        if char == "(":
+            depth += 1
+            current_arg.append(char)
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                args.append("".join(current_arg).strip())
+                end_idx = i + 1
+                return start_idx, end_idx, args
+            else:
+                current_arg.append(char)
+        elif char == "," and depth == 1:
+            args.append("".join(current_arg).strip())
+            current_arg = []
+        else:
+            current_arg.append(char)
+        i += 1
+    return None
 
 
 class TransformationResult(StrictModel):
@@ -44,26 +81,25 @@ class TransformationLibrary:
         if not val.valid:
             return expression
 
-        pattern = r"group_neutralize(s*ts_decay_linear(s*(.*?)s*,s*(d+)s*)s*,s*(w+)s*)"
-        match = re.search(pattern, expression)
-        if match:
-            core = match.group(1).strip()
-            decay = match.group(2)
-            group = match.group(3)
-
-            inner_a = core if core.startswith("rank(") else f"rank({core})"
-            inner_b = (
-                second_factor
-                if (
-                    second_factor.startswith("rank(")
-                    or second_factor.startswith("ts_rank(")
+        gn_call = _find_call(expression, "group_neutralize")
+        if gn_call is not None and len(gn_call[2]) == 2:
+            inner_expr, group = gn_call[2]
+            decay_call = _find_call(inner_expr, "ts_decay_linear")
+            if decay_call is not None and len(decay_call[2]) == 2:
+                core, decay = decay_call[2]
+                inner_a = core if core.startswith("rank(") else f"rank({core})"
+                inner_b = (
+                    second_factor
+                    if (
+                        second_factor.startswith("rank(")
+                        or second_factor.startswith("ts_rank(")
+                    )
+                    else f"rank({second_factor})"
                 )
-                else f"rank({second_factor})"
-            )
-            transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, {inner_b}), {decay}), {group})"
-            v = self.compiler.validate(transformed)
-            if v.valid:
-                return v.normalized_expression
+                transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, {inner_b}), {decay}), {group})"
+                v = self.compiler.validate(transformed)
+                if v.valid:
+                    return v.normalized_expression
 
         inner_a = (
             expression if expression.startswith("rank(") else f"rank({expression})"
@@ -81,12 +117,14 @@ class TransformationLibrary:
         if not val.valid:
             return expression
 
-        pattern = r"ts_decay_linear(s*(.*?)s*,s*d+s*)"
-        match = re.search(pattern, expression)
-        if match:
-            core = match.group(1)
-            transformed = re.sub(
-                pattern, f"ts_decay_linear({core}, {target_decay})", expression
+        decay_call = _find_call(expression, "ts_decay_linear")
+        if decay_call is not None and len(decay_call[2]) == 2:
+            start_idx, end_idx, args = decay_call
+            core = args[0]
+            transformed = (
+                f"{expression[:start_idx]}"
+                f"ts_decay_linear({core}, {target_decay})"
+                f"{expression[end_idx:]}"
             )
             v = self.compiler.validate(transformed)
             if v.valid:
@@ -98,13 +136,32 @@ class TransformationLibrary:
 
     def apply_volume_weighting(self, expression: str, window: int = 5) -> str:
         """Multiply signal by time-series volume rank weighting."""
-        pattern = r"group_neutralize(s*ts_decay_linear(s*(.*?)s*,s*(d+)s*)s*,s*(w+)s*)"
-        match = re.search(pattern, expression)
-        if match:
-            core = match.group(1).strip()
-            decay = match.group(2)
-            group = match.group(3)
-            transformed = f"group_neutralize(ts_decay_linear(multiply({core}, ts_rank(volume, {window})), {decay}), {group})"
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return expression
+
+        norm_expr = val.normalized_expression
+        vol_pattern = f"ts_rank(volume,{window})"
+        if vol_pattern in norm_expr or f"ts_rank(volume, {window})" in expression:
+            return norm_expr
+
+        gn_call = _find_call(expression, "group_neutralize")
+        if gn_call is not None and len(gn_call[2]) == 2:
+            inner_expr, group = gn_call[2]
+            decay_call = _find_call(inner_expr, "ts_decay_linear")
+            if decay_call is not None and len(decay_call[2]) == 2:
+                core, decay = decay_call[2]
+                transformed = f"group_neutralize(ts_decay_linear(multiply({core}, ts_rank(volume, {window})), {decay}), {group})"
+            else:
+                transformed = f"group_neutralize(ts_decay_linear(multiply({inner_expr}, ts_rank(volume, {window})), 5), {group})"
+            v = self.compiler.validate(transformed)
+            if v.valid:
+                return v.normalized_expression
+
+        decay_call = _find_call(expression, "ts_decay_linear")
+        if decay_call is not None and len(decay_call[2]) == 2:
+            core, decay = decay_call[2]
+            transformed = f"ts_decay_linear(multiply({core}, ts_rank(volume, {window})), {decay})"
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
@@ -115,13 +172,32 @@ class TransformationLibrary:
 
     def apply_volatility_normalization(self, expression: str, window: int = 20) -> str:
         """Divide signal by return volatility to stabilize risk exposure."""
-        pattern = r"group_neutralize(s*ts_decay_linear(s*(.*?)s*,s*(d+)s*)s*,s*(w+)s*)"
-        match = re.search(pattern, expression)
-        if match:
-            core = match.group(1).strip()
-            decay = match.group(2)
-            group = match.group(3)
-            transformed = f"group_neutralize(ts_decay_linear(divide({core}, ts_std_dev(returns, {window})), {decay}), {group})"
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return expression
+
+        norm_expr = val.normalized_expression
+        vol_pattern = f"ts_std_dev(returns,{window})"
+        if vol_pattern in norm_expr or f"ts_std_dev(returns, {window})" in expression:
+            return norm_expr
+
+        gn_call = _find_call(expression, "group_neutralize")
+        if gn_call is not None and len(gn_call[2]) == 2:
+            inner_expr, group = gn_call[2]
+            decay_call = _find_call(inner_expr, "ts_decay_linear")
+            if decay_call is not None and len(decay_call[2]) == 2:
+                core, decay = decay_call[2]
+                transformed = f"group_neutralize(ts_decay_linear(divide({core}, ts_std_dev(returns, {window})), {decay}), {group})"
+            else:
+                transformed = f"group_neutralize(ts_decay_linear(divide({inner_expr}, ts_std_dev(returns, {window})), 5), {group})"
+            v = self.compiler.validate(transformed)
+            if v.valid:
+                return v.normalized_expression
+
+        decay_call = _find_call(expression, "ts_decay_linear")
+        if decay_call is not None and len(decay_call[2]) == 2:
+            core, decay = decay_call[2]
+            transformed = f"ts_decay_linear(divide({core}, ts_std_dev(returns, {window})), {decay})"
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
@@ -148,8 +224,13 @@ class TransformationLibrary:
 
         # 1. High Turnover diagnosis -> Increase decay smoothing
         if turnover > 0.60 or "HIGH_TURNOVER" in failure_modes:
-            curr_decay_match = re.search(r"ts_decay_linear([^,]+,s*(d+))", expression)
-            curr_decay = int(curr_decay_match.group(1)) if curr_decay_match else 5
+            curr_decay = 5
+            decay_call = _find_call(expression, "ts_decay_linear")
+            if decay_call is not None and len(decay_call[2]) == 2:
+                try:
+                    curr_decay = int(decay_call[2][1])
+                except ValueError:
+                    pass
             new_decay = min(20, curr_decay + 4)
             t_expr = self.apply_decay_tuning(expression, new_decay)
             if t_expr != expression:
@@ -182,10 +263,13 @@ class TransformationLibrary:
 
             # 2b. Decay reduction if turnover allows (turnover < 0.40)
             if turnover < 0.40 and turnover > 0.0:
-                curr_decay_match = re.search(
-                    r"ts_decay_linear([^,]+,s*(d+))", expression
-                )
-                curr_decay = int(curr_decay_match.group(1)) if curr_decay_match else 8
+                curr_decay = 8
+                decay_call = _find_call(expression, "ts_decay_linear")
+                if decay_call is not None and len(decay_call[2]) == 2:
+                    try:
+                        curr_decay = int(decay_call[2][1])
+                    except ValueError:
+                        pass
                 if curr_decay > 4:
                     new_decay = max(4, curr_decay - 2)
                     t_decay = self.apply_decay_tuning(expression, new_decay)

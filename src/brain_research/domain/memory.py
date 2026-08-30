@@ -329,10 +329,14 @@ class ResearchMemory(StrictModel):
                 i
                 for i, h in enumerate(self.hypotheses)
                 if h.hypothesis_id == obj.hypothesis_id
+                or h.semantic_fingerprint == obj.semantic_fingerprint
             ),
             None,
         )
         if existing_idx is not None:
+            existing = self.hypotheses[existing_idx]
+            if existing.hypothesis_id != obj.hypothesis_id:
+                obj = obj.model_copy(update={"hypothesis_id": existing.hypothesis_id})
             self.hypotheses[existing_idx] = obj
         else:
             self.hypotheses.append(obj)
@@ -361,6 +365,40 @@ class ResearchMemory(StrictModel):
             self.opportunities.append(obj)
         self.updated_at = utc_now()
 
+    def _determine_pass_state(
+        self, obj: Experiment, raw_experiment: Experiment | dict[str, object]
+    ) -> bool | None:
+        """Determine pass-state truth hierarchy:
+        1. persisted EvaluationRecord.passed attached to candidate
+        2. explicit pass field in experiment DTO if present
+        3. documented decision mapping fallback
+        4. UNKNOWN state (None) if no evidence
+        """
+        if obj.evaluation is not None and isinstance(obj.evaluation.passed, bool):
+            return obj.evaluation.passed
+
+        if getattr(obj, "passed", None) is not None and isinstance(obj.passed, bool):
+            return obj.passed
+        if isinstance(raw_experiment, dict):
+            raw_passed = raw_experiment.get("passed")
+            if raw_passed is not None and isinstance(raw_passed, bool):
+                return raw_passed
+            raw_eval_passed = raw_experiment.get("evaluation_passed")
+            if raw_eval_passed is not None and isinstance(raw_eval_passed, bool):
+                return raw_eval_passed
+
+        decision = obj.decision
+        if decision is None and isinstance(raw_experiment, dict):
+            decision = raw_experiment.get("decision")  # type: ignore[assignment]
+        if decision is not None:
+            dec_str = decision.value if hasattr(decision, "value") else str(decision)
+            if dec_str in {"PROMOTE", "ROBUSTNESS_TEST", "PORTFOLIO_TEST"}:
+                return True
+            if dec_str in {"ABANDON"}:
+                return False
+
+        return None
+
     def add_experiment(self, experiment: Experiment | dict[str, object]) -> None:
         """Record an experiment, extract patterns, and update cartography."""
         obj = (
@@ -371,8 +409,8 @@ class ResearchMemory(StrictModel):
         self.experiments.append(obj)
         metrics = obj.metrics
         sharpe = metrics.get("sharpe", 0.0)
-        passed = obj.evaluation.passed if obj.evaluation else False
-        if passed or sharpe >= 1.25:
+        passed = self._determine_pass_state(obj, experiment)
+        if passed is True or sharpe >= 1.25:
             if obj.expression not in self.promising_alphas:
                 self.promising_alphas.append(obj.expression)
         # Update cartography & contextual patterns

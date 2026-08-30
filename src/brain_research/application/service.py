@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -25,7 +26,7 @@ from brain_research.application.planner import ExperimentPlanner, ResearchPlanne
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
-from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
@@ -53,6 +54,8 @@ from brain_research.persistence.runtime import (
     initialize_database,
 )
 from brain_research.persistence.submissions import SqlAlchemySubmissionStore
+
+logger = logging.getLogger(__name__)
 
 
 class AutonomousRunService:
@@ -150,11 +153,29 @@ class AutonomousRunService:
         )
         quota = QuotaGuard(self.engine)
         browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
-        selected_catalog = default_catalog()
-        if self.settings.wqb_browser_automation_enabled and hasattr(
-            browser, "read_catalog"
-        ):
-            selected_catalog = browser.read_catalog()
+        selected_catalog: BrainCatalog
+        is_synthetic = self.settings.wqb_adapter_mode == "synthetic"
+        if hasattr(browser, "read_catalog"):
+            try:
+                selected_catalog = browser.read_catalog()
+            except Exception as cat_exc:
+                if not is_synthetic:
+                    raise BrowserContractError(
+                        f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
+                    ) from cat_exc
+                selected_catalog = default_catalog()
+                selected_catalog = selected_catalog.model_copy(
+                    update={"catalog_version": "synthetic-default-v1"}
+                )
+        else:
+            if not is_synthetic:
+                raise BrowserContractError(
+                    "Browser adapter does not expose read_catalog for real execution mode"
+                )
+            selected_catalog = default_catalog().model_copy(
+                update={"catalog_version": "synthetic-default-v1"}
+            )
+
         with OpenAICompatibleClient(self.settings) as llm_client:
             generator = AlphaGenerator(
                 client=llm_client,
@@ -190,6 +211,15 @@ class AutonomousRunService:
                     for h in memory_data.get("hypotheses", [])
                 ],
             )
+            for exp_dict in memory_data.get("experiments", []):
+                try:
+                    memory.add_experiment(exp_dict)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to hydrate historical experiment %s: %s",
+                        exp_dict.get("experiment_id"),
+                        exc,
+                    )
             research_planner = ResearchPlanner(memory=memory)
             experiment_planner = ExperimentPlanner(
                 catalog=selected_catalog, memory=memory

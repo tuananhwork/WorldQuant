@@ -79,6 +79,7 @@ class FactorCartography(StrictModel):
 
     theme_experiment_counts: dict[str, int] = Field(default_factory=dict)
     theme_success_counts: dict[str, int] = Field(default_factory=dict)
+    theme_unknown_counts: dict[str, int] = Field(default_factory=dict)
     theme_failure_patterns: dict[str, list[str]] = Field(default_factory=dict)
     sub_theme_coverage: dict[str, int] = Field(default_factory=dict)
     archetype_coverage: dict[str, int] = Field(default_factory=dict)
@@ -91,14 +92,18 @@ class FactorCartography(StrictModel):
     def record_experiment(
         self,
         theme: FactorTheme | str,
-        passed: bool,
+        passed: bool | None,
         rejection_reasons: list[str] | None = None,
         fields_used: list[str] | None = None,
     ) -> None:
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
-        if passed:
+        if passed is True:
+            self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
             self.theme_success_counts[key] = self.theme_success_counts.get(key, 0) + 1
+        elif passed is False:
+            self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
+        else:
+            self.theme_unknown_counts[key] = self.theme_unknown_counts.get(key, 0) + 1
         if rejection_reasons:
             existing = self.theme_failure_patterns.get(key, [])
             for reason in rejection_reasons:

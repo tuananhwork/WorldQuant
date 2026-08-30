@@ -362,32 +362,52 @@ class BrainDirectApiAdapter(BrowserAdapter):
     ) -> dict[str, Any] | None:
         try:
             item = self._api_get(client, f"/alphas/{alpha_id}")
-        except (
-            BrowserContractError,
-            BrowserAuthenticationRequiredError,
-            QuotaExceededError,
-        ):
-            # Fallback to /users/self/alphas
-            try:
-                payload = self._api_get(client, "/users/self/alphas?limit=50&offset=0")
-            except Exception:
-                return None
-            records = (
-                payload
-                if isinstance(payload, list)
-                else payload.get("results", [])
-                if isinstance(payload, dict)
-                else []
-            )
-            item = next(
-                (
-                    rec
-                    for rec in records
-                    if isinstance(rec, dict)
-                    and (rec.get("id") == alpha_id or rec.get("alpha_id") == alpha_id)
-                ),
-                None,
-            )
+        except BrowserAuthenticationRequiredError:
+            raise
+        except BrowserContractError:
+            item = None
+            limit = 50
+            offset = 0
+            max_pages = 10
+            page = 0
+
+            while page < max_pages:
+                payload = self._api_get(
+                    client, f"/users/self/alphas?limit={limit}&offset={offset}"
+                )
+                records: list[dict[str, Any]] = []
+                total_count: int | None = None
+
+                if isinstance(payload, list):
+                    records = [r for r in payload if isinstance(r, dict)]
+                elif isinstance(payload, dict):
+                    raw_recs = payload.get("results", [])
+                    if isinstance(raw_recs, list):
+                        records = [r for r in raw_recs if isinstance(r, dict)]
+                    raw_count = payload.get("count")
+                    if isinstance(raw_count, int):
+                        total_count = raw_count
+
+                matched = next(
+                    (
+                        rec
+                        for rec in records
+                        if rec.get("id") == alpha_id or rec.get("alpha_id") == alpha_id
+                    ),
+                    None,
+                )
+                if matched is not None:
+                    item = matched
+                    break
+
+                if not records:
+                    break
+
+                offset += len(records)
+                if total_count is not None and offset >= total_count:
+                    break
+
+                page += 1
 
         if not isinstance(item, dict):
             return None

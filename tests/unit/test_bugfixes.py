@@ -216,7 +216,7 @@ def test_auto_signal_inversion_negative_sharpe():
     assert decision.scorecard["sharpe"] == 1.39
     assert decision.scorecard["fitness"] == 1.1
     assert decision.scorecard["pnl"] == 3310000.0
-    assert decision.inverted_expression == "-(rank(close))"
+    assert decision.inverted_expression == "multiply(rank(close), -1)"
     assert decision.inversion_hint is not None
     assert "Negative Sharpe detected" in decision.inversion_hint
 
@@ -240,7 +240,7 @@ def test_auto_signal_inversion_negative_sharpe():
     assert agent_decision.can_invert is True
     assert agent_decision.rejection_reasons == []
     assert agent_decision.scorecard["sharpe"] == 1.39
-    assert agent_decision.inverted_expression == "-(rank(close))"
+    assert agent_decision.inverted_expression == "multiply(rank(close), -1)"
 
     # 3. Negative Sharpe candidate where inverted metrics fail other checks
     decision_high_turnover = evaluate_simulation(

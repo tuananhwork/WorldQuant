@@ -210,3 +210,58 @@ def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):
     assert packet.hypothesis == "Testing tolerant fallback packet"
     assert len(packet.claims) > 0
     assert "Fallback synthetic research content" in packet.claims[0].text
+
+
+# --- Round 3 Real Catalog Fail-Closed Contract Test ---
+
+def test_real_mode_missing_catalog_snapshot_fails_closed_before_generation(tmp_path, monkeypatch):
+    from brain_research.application.contracts import BrowserContractError
+    from brain_research.application.service import AutonomousRunService
+
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'cat_fail.db'}",
+            wqb_adapter_mode="direct_api",  # Real execution mode
+            emergency_stop_path=tmp_path / "stop",
+            pause_path=tmp_path / "pause",
+            artifact_root=tmp_path / "artifacts",
+        )
+    )
+
+    class FailingBrowserAdapter:
+        def read_catalog(self):
+            raise RuntimeError("Catalog store snapshot missing")
+
+    monkeypatch.setattr(service, "_create_browser_adapter", lambda *args, **kwargs: FailingBrowserAdapter())
+
+    try:
+        with pytest.raises(BrowserContractError, match="Verified catalog snapshot unavailable for real execution mode"):
+            service.run_once(run_id="test-cat-fail")
+    finally:
+        service.close()
+
+
+def test_real_mode_no_read_catalog_method_fails_closed_before_generation(tmp_path, monkeypatch):
+    from brain_research.application.contracts import BrowserContractError
+    from brain_research.application.service import AutonomousRunService
+
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'cat_nocat.db'}",
+            wqb_adapter_mode="direct_api",  # Real execution mode
+            emergency_stop_path=tmp_path / "stop",
+            pause_path=tmp_path / "pause",
+            artifact_root=tmp_path / "artifacts",
+        )
+    )
+
+    class NoCatalogBrowserAdapter:
+        pass
+
+    monkeypatch.setattr(service, "_create_browser_adapter", lambda *args, **kwargs: NoCatalogBrowserAdapter())
+
+    try:
+        with pytest.raises(BrowserContractError, match="Browser adapter does not expose read_catalog for real execution mode"):
+            service.run_once(run_id="test-cat-nocat")
+    finally:
+        service.close()

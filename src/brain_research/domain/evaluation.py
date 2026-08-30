@@ -221,10 +221,14 @@ def evaluate_simulation(
 
         inv_expr: str | None = None
         if expression is not None:
-            if expression.startswith("-"):
-                inv_expr = expression[1:].lstrip("()")
+            norm = expression.strip()
+            if norm.startswith("multiply(") and (norm.endswith(", -1)") or norm.endswith(",-1)")):
+                pos = norm.rfind(",")
+                inv_expr = norm[len("multiply("):pos].strip()
+            elif norm.startswith("-") and not norm.startswith("-("):
+                inv_expr = norm[1:].strip()
             else:
-                inv_expr = f"-({expression})"
+                inv_expr = f"multiply({norm}, -1)"
 
         if not inverted_reasons:
             inverted_sharpe = inverted_metrics.get("sharpe", 0.0)

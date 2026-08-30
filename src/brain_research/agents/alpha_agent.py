@@ -212,10 +212,17 @@ class AlphaAgent:
         *,
         rejection_reasons: list[str],
         limit: int = 3,
+        max_mutation_depth: int = 2,
     ) -> list[AlphaCandidate]:
         """Create bounded variants tailored to evaluation failure modes."""
 
-        if self.compiler is None or "mutation-v1" in candidate.lineage:
+        current_depth = sum(
+            1
+            for item in candidate.lineage
+            if isinstance(item, str)
+            and (item.startswith("mutation-hop-") or item == "mutation-v1")
+        )
+        if self.compiler is None or current_depth >= max_mutation_depth:
             return []
 
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
@@ -236,12 +243,12 @@ class AlphaAgent:
             if not val.valid:
                 continue
             mutated = self.compiler.compile(
-                candidate_id=f"{candidate.candidate_id}-mutation-{len(mutations) + 1}",
+                candidate_id=f"{candidate.candidate_id}-mut-{current_depth + 1}-{len(mutations) + 1}",
                 expression=val.normalized_expression,
                 lineage=[
                     *candidate.lineage,
                     candidate.candidate_id,
-                    "mutation-v1",
+                    f"mutation-hop-{current_depth + 1}",
                     reason,
                 ],
             )

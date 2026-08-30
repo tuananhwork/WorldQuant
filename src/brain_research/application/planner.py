@@ -142,11 +142,14 @@ class ResearchPlanner:
         opportunity: ResearchOpportunity,
     ) -> ResearchHypothesis:
         """Formulate a structured ResearchHypothesis directly from an Opportunity."""
-        fields_str = ", ".join(opportunity.candidate_fields[:4])
-        statement = (
-            f"{opportunity.title}: {opportunity.economic_rationale} "
-            f"(Utilizing key factors: {fields_str})"
-        )
+        if opportunity.candidate_fields:
+            fields_str = ", ".join(opportunity.candidate_fields[:4])
+            statement = (
+                f"{opportunity.title}: {opportunity.economic_rationale} "
+                f"(Utilizing key factors: {fields_str})"
+            )
+        else:
+            statement = f"{opportunity.title}: {opportunity.economic_rationale}"
         hyp_id = f"hyp-{opportunity.theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,

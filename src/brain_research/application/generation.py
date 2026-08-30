@@ -635,28 +635,37 @@ class AlphaGenerator:
                 score -= 20
             return -score
 
-        expressions = sorted(raw_expressions, key=_expression_priority)[
-            : self.max_candidates
-        ]
+        valid_unique_exprs: list[str] = []
+        seen_raw_fingerprints: set[str] = set()
 
-        for index, expression in enumerate(expressions):
-            validation = self.compiler.validate(expression)
+        for raw_expr in raw_expressions:
+            validation = self.compiler.validate(raw_expr)
             if not validation.valid:
-                rejected.append(expression)
+                rejected.append(raw_expr)
                 continue
+            norm_expr = validation.normalized_expression
+            fp = hashlib.sha256(norm_expr.encode("utf-8")).hexdigest()
+            if fp in seen_raw_fingerprints:
+                rejected.append(raw_expr)
+                continue
+            seen_raw_fingerprints.add(fp)
+            valid_unique_exprs.append(norm_expr)
+
+        sorted_valid_exprs = sorted(valid_unique_exprs, key=_expression_priority)
+        selected_exprs = sorted_valid_exprs[: self.max_candidates]
+
+        for index, expression in enumerate(selected_exprs):
             candidate = self.compiler.compile(
                 candidate_id=f"candidate-{packet.packet_id}-{index + 1}",
-                expression=validation.normalized_expression,
+                expression=expression,
                 lineage=[packet.packet_id, self.prompt_version],
             )
-            if candidate.fingerprint in seen:
-                rejected.append(expression)
-                continue
             seen.add(candidate.fingerprint)
             candidates.append(candidate)
 
         if not candidates:
-            fallbacks = [
+            avail_fields = self.compiler.catalog.field_names
+            raw_fallbacks = [
                 # Category 1: PROVEN WINNER - Volatility-normalized reversal
                 "ts_decay_linear(group_neutralize(divide(subtract(open,close),"
                 "multiply(vwap,ts_std_dev(returns,20))),subindustry),10)",
@@ -671,7 +680,7 @@ class AlphaGenerator:
                 "ts_decay_linear(group_neutralize(divide(free_cash_flow,cap),"
                 "subindustry),15)",
                 # Category 6: Volatility - Low Vol Factor
-                "ts_decay_linear(-group_rank(ts_std_dev(returns,60),subindustry),20)",
+                "ts_decay_linear(multiply(group_rank(ts_std_dev(returns,60),subindustry),-1),20)",
                 # Category 7: Volume-Price Divergence
                 "ts_decay_linear(group_neutralize(divide(ts_rank(volume,20),"
                 "ts_rank(returns,20)),subindustry),8)",
@@ -688,24 +697,32 @@ class AlphaGenerator:
                 # Category 12: Volume Dynamics
                 "ts_decay_linear(group_rank(divide(volume,adv20),subindustry),5)",
                 # Category 13: Liquidity-Adjusted Reversal
-                "ts_decay_linear(-group_rank(divide(subtract(close,vwap),"
-                "vwap),subindustry),5)",
+                "ts_decay_linear(multiply(group_rank(divide(subtract(close,vwap),"
+                "vwap),subindustry),-1),5)",
                 # Category 14: Debt Quality
-                "ts_decay_linear(-group_rank(divide(debt,ebitda),subindustry),20)",
+                "ts_decay_linear(multiply(group_rank(divide(debt,ebitda),subindustry),-1),20)",
             ]
+            fallbacks: list[str] = []
+            for fb in raw_fallbacks:
+                # Map field if necessary e.g. free_cash_flow -> fcf if free_cash_flow not in catalog
+                fb_expr = fb
+                if "free_cash_flow" in fb_expr and "free_cash_flow" not in avail_fields and "fcf" in avail_fields:
+                    fb_expr = fb_expr.replace("free_cash_flow", "fcf")
+                val = self.compiler.validate(fb_expr)
+                if val.valid:
+                    fallbacks.append(val.normalized_expression)
+
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:
                     break
-                validation = self.compiler.validate(expression)
-                if validation.valid:
-                    candidate = self.compiler.compile(
-                        candidate_id=f"candidate-{packet.packet_id}-fb-{fb_idx + 1}",
-                        expression=validation.normalized_expression,
-                        lineage=[packet.packet_id, self.prompt_version],
-                    )
-                    if candidate.fingerprint not in seen:
-                        seen.add(candidate.fingerprint)
-                        candidates.append(candidate)
+                candidate = self.compiler.compile(
+                    candidate_id=f"candidate-{packet.packet_id}-fb-{fb_idx + 1}",
+                    expression=expression,
+                    lineage=[packet.packet_id, self.prompt_version],
+                )
+                if candidate.fingerprint not in seen:
+                    seen.add(candidate.fingerprint)
+                    candidates.append(candidate)
 
         return GenerationResult(
             prompt_version=self.prompt_version,
