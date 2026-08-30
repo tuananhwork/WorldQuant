@@ -114,7 +114,7 @@ export function RagFindingsDrawer({
 }: RagFindingsDrawerProps) {
   const isDark = theme === 'dark';
 
-  const [findings, setFindings] = useState<ResearchFinding[]>(DEFAULT_FINDINGS);
+  const [findings, setFindings] = useState<ResearchFinding[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -131,31 +131,25 @@ export function RagFindingsDrawer({
       }
       const data = await res.json();
       const rawFindings = data.findings || [];
-      if (Array.isArray(rawFindings) && rawFindings.length > 0) {
-        // Map backend schema to UI format
-        const mapped: ResearchFinding[] = rawFindings.map((item: any) => ({
-          finding_id: item.finding_id || item.id || `find-${Math.random().toString(36).substr(2, 6)}`,
-          run_id: item.run_id,
-          hypothesis_id: item.hypothesis_id || item.hypothesis || 'hyp-general',
-          topic: item.topic || deriveTopic(item.hypothesis_id, item.observation || item.conclusion),
-          observation: item.observation || item.conclusion || 'No observation recorded.',
-          conclusion: item.conclusion || item.observation,
-          confidence: item.confidence !== undefined ? item.confidence : 0.85,
-          evidence_summary: item.evidence_summary,
-          recommendation: item.recommendation || 'Apply standard AST operators to improve signal.',
-          created_at: item.created_at,
-          trial_count: item.trial_count ?? item.evidence_count ?? 10,
-          evidence_count: item.evidence_count ?? item.trial_count ?? 10,
-        }));
-        setFindings(mapped);
-      } else {
-        // Fallback to default mock findings if backend DB is empty
-        setFindings(DEFAULT_FINDINGS);
-      }
+      const mapped: ResearchFinding[] = (Array.isArray(rawFindings) ? rawFindings : []).map((item: any) => ({
+        finding_id: item.finding_id || item.id || `find-${Math.random().toString(36).substr(2, 6)}`,
+        run_id: item.run_id,
+        hypothesis_id: item.hypothesis_id || item.hypothesis || 'hyp-general',
+        topic: item.topic || deriveTopic(item.hypothesis_id, item.observation || item.conclusion),
+        observation: item.observation || item.conclusion || 'No observation recorded.',
+        conclusion: item.conclusion || item.observation,
+        confidence: item.confidence !== undefined ? item.confidence : 0.0,
+        evidence_summary: item.evidence_summary,
+        recommendation: item.recommendation || 'Apply standard AST operators to improve signal.',
+        created_at: item.created_at,
+        trial_count: item.trial_count ?? item.evidence_count ?? 0,
+        evidence_count: item.evidence_count ?? item.trial_count ?? 0,
+      }));
+      setFindings(mapped);
     } catch (err: any) {
-      console.warn('Could not fetch research findings from API, using default dataset:', err);
+      console.warn('Could not fetch research findings from API:', err);
       setError(err.message || 'Failed to fetch findings');
-      setFindings(DEFAULT_FINDINGS);
+      setFindings([]);
     } finally {
       setLoading(false);
     }

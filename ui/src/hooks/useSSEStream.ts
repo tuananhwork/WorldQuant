@@ -127,6 +127,8 @@ export function useSSEStream(
   const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const eventSourceRef = useRef<EventSource | null>(null);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryDelayRef = useRef<number>(1000);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
@@ -139,6 +141,11 @@ export function useSSEStream(
   }, []);
 
   const reconnect = useCallback(() => {
+    retryDelayRef.current = 1000;
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
     setReconnectNonce((prev) => prev + 1);
   }, []);
 
@@ -146,6 +153,7 @@ export function useSSEStream(
     if (!runId) {
       setStatus('idle');
       setError(null);
+      retryDelayRef.current = 1000;
       return;
     }
 
@@ -259,24 +267,29 @@ export function useSSEStream(
       onEventRef.current?.(parsedData);
     };
 
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let retryDelay = 1500;
-
     es.onopen = () => {
+      retryDelayRef.current = 1000;
       setStatus('connected');
       setError(null);
-      retryDelay = 1500;
     };
 
-    es.onerror = () => {
+    es.onerror = (e) => {
+      console.warn('SSE stream error:', e);
       setStatus('error');
       setError(new Error(`SSE stream disconnected for run ${runId}`));
-      try { es.close(); } catch (_) {}
-      if (!retryTimer) {
-        retryTimer = setTimeout(() => {
+      try {
+        es.close();
+      } catch (_) {}
+      eventSourceRef.current = null;
+
+      const currentDelay = retryDelayRef.current;
+      retryDelayRef.current = Math.min(16000, currentDelay * 2);
+
+      if (!reconnectTimeoutRef.current) {
+        reconnectTimeoutRef.current = setTimeout(() => {
+          reconnectTimeoutRef.current = null;
           setReconnectNonce((prev) => prev + 1);
-          retryDelay = Math.min(16000, retryDelay * 2);
-        }, retryDelay);
+        }, currentDelay);
       }
     };
 
@@ -311,6 +324,10 @@ export function useSSEStream(
     es.addEventListener('message', genericHandler);
 
     return () => {
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
       listeners.forEach(([name, listener]) => {
         es.removeEventListener(name, listener as EventListener);
       });

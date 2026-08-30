@@ -190,42 +190,42 @@ export default function App() {
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Portfolio Sharpe</div>
                 <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                  {portfolio?.portfolio_sharpe?.toFixed(2) || '1.85'}
+                  {portfolio?.portfolio_sharpe !== undefined ? portfolio.portfolio_sharpe.toFixed(2) : '0.00'}
                 </div>
               </div>
 
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Fitness Score</div>
                 <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                  {portfolio?.portfolio_fitness?.toFixed(2) || '1.60'}
+                  {portfolio?.portfolio_fitness !== undefined ? portfolio.portfolio_fitness.toFixed(2) : '0.00'}
                 </div>
               </div>
 
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Ann. Return</div>
                 <div className="text-2xl font-bold font-mono text-blue-400 mt-1">
-                  +{((portfolio?.annualized_return || 0.245) * 100).toFixed(1)}%
+                  +{((portfolio?.annualized_return || 0.0) * 100).toFixed(1)}%
                 </div>
               </div>
 
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Daily Turnover</div>
                 <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                  {((portfolio?.portfolio_turnover || 0.28) * 100).toFixed(1)}%
+                  {((portfolio?.portfolio_turnover || 0.0) * 100).toFixed(1)}%
                 </div>
               </div>
 
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Max Drawdown</div>
                 <div className="text-2xl font-bold font-mono text-amber-400 mt-1">
-                  {((portfolio?.max_drawdown || -0.068) * 100).toFixed(1)}%
+                  {((portfolio?.max_drawdown || 0.0) * 100).toFixed(1)}%
                 </div>
               </div>
 
               <div className="bg-[#12141c] p-4 rounded-xl border border-[#232736]">
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">Avg Margin</div>
                 <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
-                  {portfolio?.average_margin_bps || 14.2} bps
+                  {portfolio?.average_margin_bps !== undefined ? portfolio.average_margin_bps : 0.0} bps
                 </div>
               </div>
             </div>
@@ -252,7 +252,10 @@ export default function App() {
             </div>
 
             <div className="bg-[#12141c] border border-[#232736] rounded-xl p-5">
-              <CorrelationHeatmap />
+              <CorrelationHeatmap
+                alphas={portfolio?.correlation_matrix?.labels}
+                matrix={portfolio?.correlation_matrix?.matrix}
+              />
             </div>
           </div>
         )}

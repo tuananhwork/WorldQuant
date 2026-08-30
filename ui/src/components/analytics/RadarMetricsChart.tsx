@@ -63,15 +63,13 @@ export function RadarMetricsChart({
 
   const candidateData = useMemo(() => {
     if (candidate) return candidate;
-    if (empty) return null;
-    return DEFAULT_CANDIDATE_METRICS;
-  }, [candidate, empty]);
+    return null;
+  }, [candidate]);
 
   const baselineData = useMemo(() => {
     if (baseline) return baseline;
-    if (empty) return null;
-    return DEFAULT_BASELINE_METRICS;
-  }, [baseline, empty]);
+    return null;
+  }, [baseline]);
 
   const indicators = useMemo(
     () => [

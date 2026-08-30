@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   GitBranch,
   AlertOctagon,
@@ -142,6 +142,7 @@ export const DEFAULT_LINEAGE_DATA: LineageNode[] = [
 ];
 
 export function LineageExplorer({
+  runId,
   lineageData,
   selectedNodeId: explicitSelectedId,
   onSelectNode,
@@ -160,12 +161,57 @@ export function LineageExplorer({
   // RAG Findings Drawer State
   const [isRagDrawerOpen, setIsRagDrawerOpen] = useState<boolean>(false);
   const [showMutationDiff, setShowMutationDiff] = useState<boolean>(true);
+  const [fetchedLineage, setFetchedLineage] = useState<LineageNode[] | null>(null);
+
+  // Fetch live lineage from REST API if runId is provided and no explicit lineageData
+  useEffect(() => {
+    if (!runId || lineageData) return;
+    let isCancelled = false;
+
+    fetch(`/api/runs/${encodeURIComponent(runId)}/lineage`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (isCancelled || !data || !Array.isArray(data.lineages) || data.lineages.length === 0) return;
+        const firstCandidateId = data.lineages[0].candidate_id;
+
+        fetch(`/api/runs/${encodeURIComponent(runId)}/lineage/${encodeURIComponent(firstCandidateId)}`)
+          .then((res) => (res.ok ? res.json() : null))
+          .then((detail) => {
+            if (isCancelled || !detail || !Array.isArray(detail.history)) return;
+            const mapped: LineageNode[] = detail.history.map((item: any, idx: number) => ({
+              id: item.candidate_id,
+              version: `v${item.version || idx + 1}.0`,
+              name: `Candidate ${item.candidate_id.substring(0, 8)}`,
+              parentId: idx > 0 ? detail.history[idx - 1].candidate_id : null,
+              status: item.status || 'EVALUATED',
+              expression: item.expression || '',
+              metrics: {
+                sharpe: item.sharpe || 0.0,
+                fitness: item.fitness || 0.0,
+                turnover: item.turnover || 0.0,
+              },
+              mutationType: idx === 0 ? 'Hypothesis Baseline' : 'AST Expression Mutation',
+              rejectionReasons: item.rejection_reasons || [],
+              timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+              author: 'Alpha Refinement Engine',
+              notes: `Candidate lineage version step in run ${runId}`,
+            }));
+            setFetchedLineage(mapped);
+          })
+          .catch(() => {});
+      })
+      .catch(() => {});
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [runId, lineageData]);
 
   const nodes = useMemo(() => {
     if (lineageData && lineageData.length > 0) return lineageData;
-    if (empty) return [];
-    return DEFAULT_LINEAGE_DATA;
-  }, [lineageData, empty]);
+    if (fetchedLineage && fetchedLineage.length > 0) return fetchedLineage;
+    return [];
+  }, [lineageData, fetchedLineage]);
 
   // Selected node state
   const [internalSelectedId, setInternalSelectedId] = useState<string>(() => {

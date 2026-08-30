@@ -71,6 +71,7 @@ export interface LangGraphCanvasProps {
 
 export const LangGraphCanvas: React.FC<LangGraphCanvasProps> = ({
   className,
+  nodeStates,
   onNodeSelect,
 }) => {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<LangGraphNodeData>>(
@@ -81,7 +82,7 @@ export const LangGraphCanvas: React.FC<LangGraphCanvasProps> = ({
   const [selectedNode, setSelectedNode] = useState<LangGraphNodeData | null>(null);
   const [isSimulating, setIsSimulating] = useState(false);
   const [selectedPhase, setSelectedPhase] = useState<PhaseId | 'ALL'>('ALL');
-  const [simIndex, setSimIndex] = useState<number>(9); // Default: browser_simulate running
+  const [simIndex, setSimIndex] = useState<number>(0);
 
   // Node selection handler
   const handleNodeClick: NodeMouseHandler = useCallback(
@@ -194,6 +195,45 @@ export const LangGraphCanvas: React.FC<LangGraphCanvasProps> = ({
       setIsSimulating(false);
     }
   }, [isSimulating]);
+
+  // Sync real-time SSE stream nodeStates to React Flow canvas nodes & edges
+  React.useEffect(() => {
+    if (!nodeStates || Object.keys(nodeStates).length === 0) return;
+
+    setNodes((nds) =>
+      nds.map((n) => {
+        const state = nodeStates[n.id];
+        if (state) {
+          const formattedDuration = state.duration_ms
+            ? `${(state.duration_ms / 1000).toFixed(2)}s`
+            : n.data.duration;
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              status: (state.status as NodeStatus) || n.data.status,
+              duration: formattedDuration,
+              payload: state.payload ?? n.data.payload,
+            },
+          };
+        }
+        return n;
+      })
+    );
+
+    setEdges((eds) =>
+      eds.map((e) => {
+        const sourceState = nodeStates[e.source];
+        const targetState = nodeStates[e.target];
+        const isRunning =
+          sourceState?.status === 'RUNNING' || targetState?.status === 'RUNNING';
+        return {
+          ...e,
+          animated: isRunning,
+        };
+      })
+    );
+  }, [nodeStates, setNodes, setEdges]);
 
   // Effect for automatic simulation stepping when active
   React.useEffect(() => {

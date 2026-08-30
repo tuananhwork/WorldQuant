@@ -183,7 +183,7 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
           <div className="hidden sm:block text-center font-mono">
             <div className="text-[10px] text-slate-400 font-medium uppercase">Pass Yield</div>
             <div className="text-xs font-bold text-emerald-400">
-              {stats?.pass_yield_pct ?? 18.5}%
+              {stats?.pass_yield_pct ?? 0.0}%
             </div>
           </div>
 
@@ -191,7 +191,7 @@ export const HeaderControlBar: React.FC<HeaderControlBarProps> = ({
           <div className="hidden sm:block text-center font-mono">
             <div className="text-[10px] text-slate-400 font-medium uppercase">Budget Left</div>
             <div className="text-xs font-bold text-blue-400">
-              {stats?.duration_budget_seconds_left ?? 14200}s
+              {stats?.duration_budget_seconds_left ?? 0}s
             </div>
           </div>
 

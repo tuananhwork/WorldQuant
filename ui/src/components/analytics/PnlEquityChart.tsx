@@ -83,12 +83,11 @@ export function PnlEquityChart({
   const colors = getChartThemeColors(theme);
   const isDark = theme === 'dark';
 
-  // Process or generate data
+  // Process data from props
   const chartData = useMemo(() => {
     if (data && data.length > 0) return data;
-    if (empty) return [];
-    return generateSyntheticPnlData(days);
-  }, [data, days, empty]);
+    return [];
+  }, [data]);
 
   // Derived metrics for summary banner
   const summaryMetrics = useMemo(() => {

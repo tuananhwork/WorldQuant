@@ -58,15 +58,13 @@ export function CorrelationHeatmap({
 
   const alphaLabels = useMemo(() => {
     if (alphas && alphas.length > 0) return alphas;
-    if (empty) return [];
-    return DEFAULT_ALPHAS;
-  }, [alphas, empty]);
+    return [];
+  }, [alphas]);
 
   const corrMatrix = useMemo(() => {
     if (matrix && matrix.length > 0) return matrix;
-    if (empty) return [];
-    return DEFAULT_CORRELATION_MATRIX;
-  }, [matrix, empty]);
+    return [];
+  }, [matrix]);
 
   // Format matrix data for ECharts Heatmap: [i, j, value]
   const formattedData = useMemo<[number, number, number][]>(() => {
