@@ -41,6 +41,12 @@ def test_data_model_creates_expected_tables_and_constraints():
     engine.dispose()
 
 
+def test_default_simulation_settings_contains_decay():
+    from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS
+
+    assert DEFAULT_SIMULATION_SETTINGS.get("decay") == "10"
+
+
 def test_sqlalchemy_submission_store_is_durable_and_idempotent():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)

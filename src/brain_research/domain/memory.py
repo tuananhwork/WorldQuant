@@ -10,7 +10,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, field_validator
 
 from brain_research.domain.manager import (
     FactorCartography,
@@ -18,6 +18,7 @@ from brain_research.domain.manager import (
     ResearchOpportunity,
 )
 from brain_research.domain.models import (
+    AlphaCandidate,
     Experiment,
     ResearchFinding,
     ResearchHypothesis,
@@ -25,6 +26,94 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+
+
+class MemoryIsolationError(TypeError):
+    """Raised when an object containing latent ground-truth attributes is passed to memory."""
+
+    pass
+
+
+FORBIDDEN_LATENT_KEYS = {
+    "true_sharpe",
+    "is_lucky",
+    "is_cliff",
+    "is_viable",
+    "true_returns",
+    "latent_performance",
+    "ground_truth",
+}
+
+
+class PublicObservationDTO(StrictModel):
+    """Public observation DTO containing strictly observable performance evidence.
+
+    Primitive-only immutable boundary:
+    - Immutable (`frozen=True`)
+    - Accepts ONLY primitive types (`str`, `dict[str, float]`, `list[str]`, `dict[str, str]`)
+    - Rejects any nested complex objects, instances, or forbidden latent ground-truth keys.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    candidate_id: str = Field(min_length=1, max_length=128)
+    expression: str = Field(min_length=1, max_length=1024)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    rejection_reasons: list[str] = Field(default_factory=list)
+    settings: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("metrics")
+    @classmethod
+    def _validate_primitive_metrics(cls, v: dict[str, Any]) -> dict[str, float]:
+        validated: dict[str, float] = {}
+        for key, val in v.items():
+            if not isinstance(key, str):
+                raise TypeError(f"Metric key '{key}' must be a primitive string.")
+            key_lower = key.lower()
+            if any(forbidden in key_lower for forbidden in FORBIDDEN_LATENT_KEYS):
+                raise MemoryIsolationError(
+                    f"Memory isolation violation: latent key '{key}' is forbidden in PublicObservationDTO metrics."
+                )
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                validated[key] = float(val)
+            else:
+                raise TypeError(
+                    f"Metric value for '{key}' must be a primitive float/int, got {type(val).__name__}."
+                )
+        return validated
+
+    @field_validator("settings")
+    @classmethod
+    def _validate_primitive_settings(cls, v: dict[str, Any]) -> dict[str, str]:
+        validated: dict[str, str] = {}
+        for key, val in v.items():
+            if not isinstance(key, str):
+                raise TypeError(f"Setting key '{key}' must be a primitive string.")
+            key_lower = key.lower()
+            if any(forbidden in key_lower for forbidden in FORBIDDEN_LATENT_KEYS):
+                raise MemoryIsolationError(
+                    f"Memory isolation violation: latent key '{key}' is forbidden in PublicObservationDTO settings."
+                )
+            if isinstance(val, str):
+                validated[key] = val
+            else:
+                raise TypeError(
+                    f"Setting value for '{key}' must be a primitive string, got {type(val).__name__}."
+                )
+        return validated
+
+    @field_validator("rejection_reasons")
+    @classmethod
+    def _validate_primitive_rejection_reasons(cls, v: list[Any]) -> list[str]:
+        validated: list[str] = []
+        for item in v:
+            if isinstance(item, str):
+                validated.append(item)
+            else:
+                raise TypeError(
+                    f"Rejection reason item must be a primitive string, got {type(item).__name__}."
+                )
+        return validated
 
 
 class ApplicabilityLevel(StrEnum):
@@ -86,7 +175,121 @@ class ResearchMemory(StrictModel):
     promising_alphas: list[str] = Field(default_factory=list)
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
+    known_correlations: list[dict[str, Any]] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
+
+    def record_actual_correlation(
+        self,
+        expression: str,
+        max_correlation: float,
+        correlated_alpha_id: str | None = None,
+        fingerprint: str | None = None,
+    ) -> None:
+        """Record verified actual server self-correlation from WorldQuant BRAIN submission check."""
+        entry = {
+            "expression": expression,
+            "fingerprint": fingerprint,
+            "max_correlation": max_correlation,
+            "correlated_alpha_id": correlated_alpha_id,
+            "recorded_at": utc_now().isoformat(),
+        }
+        self.known_correlations.append(entry)
+        self.updated_at = utc_now()
+
+    def is_known_correlated(
+        self, expression: str, threshold: float = 0.70
+    ) -> tuple[bool, float | None, str | None]:
+        """Return (True, max_corr, correlated_id) if expression matches a known high-correlation record."""
+        from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+        compiler = ExpressionCompiler(default_catalog())
+        val = compiler.validate(expression)
+        target_norm = val.normalized_expression if val.valid else expression
+        target_fp = compiler.fingerprint(expression=target_norm, catalog_version=compiler.catalog.catalog_version)
+
+        for record in self.known_correlations:
+            rec_fp = record.get("fingerprint")
+            rec_expr = record.get("expression")
+            max_corr = float(record.get("max_correlation") or 0.0)
+            corr_id = record.get("correlated_alpha_id")
+
+            if max_corr >= threshold:
+                if rec_fp and rec_fp == target_fp:
+                    return True, max_corr, corr_id
+                if rec_expr:
+                    rec_val = compiler.validate(str(rec_expr))
+                    rec_norm = rec_val.normalized_expression if rec_val.valid else str(rec_expr)
+                    if rec_norm == target_norm:
+                        return True, max_corr, corr_id
+        return False, None, None
+
+    def add_public_observation(self, observation: Any) -> None:
+        """Record a public observation with strict type isolation boundaries.
+
+        Raises MemoryIsolationError if the observation object contains latent ground-truth attributes
+        or originates from audit sinks / landscape evaluation classes.
+        """
+        forbidden_types = {
+            "SyntheticAlphaLandscape",
+            "GroundTruthAuditSink",
+            "LatentPerformance",
+            "CandidatePerformanceTruth",
+            "LandscapeCandidateEvaluation",
+        }
+        type_name = type(observation).__name__
+        if type_name in forbidden_types:
+            raise MemoryIsolationError(
+                f"Memory isolation violation: object of type '{type_name}' is forbidden from entering public research memory."
+            )
+
+        for attr in [
+            "true_sharpe",
+            "is_lucky",
+            "is_cliff",
+            "is_viable",
+            "true_returns",
+        ]:
+            if hasattr(observation, attr):
+                raise MemoryIsolationError(
+                    f"Memory isolation violation: attribute '{attr}' is forbidden from entering public research memory."
+                )
+
+        if isinstance(observation, PublicObservationDTO):
+            obs = observation
+        elif isinstance(observation, dict):
+            for key in [
+                "true_sharpe",
+                "is_lucky",
+                "is_cliff",
+                "is_viable",
+                "true_returns",
+            ]:
+                if key in observation:
+                    raise MemoryIsolationError(
+                        f"Memory isolation violation: key '{key}' is forbidden from entering public research memory."
+                    )
+            obs = PublicObservationDTO.model_validate(observation)
+        else:
+            raise MemoryIsolationError(
+                f"Invalid memory input type '{type_name}'. Expected PublicObservationDTO or dict."
+            )
+
+        # Primitive serialization & deep-copy to guarantee no object references are retained
+        obs_dump = obs.model_dump()
+        metrics_prim = {str(k): float(v) for k, v in obs_dump["metrics"].items()}
+        rejection_reasons_prim = [str(r) for r in obs_dump["rejection_reasons"]]
+
+        cand = AlphaCandidate(
+            candidate_id=str(obs_dump["candidate_id"]),
+            expression=str(obs_dump["expression"]),
+            fingerprint=f"fp-{obs_dump['candidate_id']}",
+        )
+        exp = Experiment(
+            candidate=cand,
+            hypothesis_id="hyp-public-obs",
+            metrics=metrics_prim,
+            rejection_reasons=rejection_reasons_prim,
+        )
+        self.add_experiment(exp)
 
     def add_finding(self, finding: ResearchFinding | dict[str, object]) -> None:
         """Record or update a structured research finding."""

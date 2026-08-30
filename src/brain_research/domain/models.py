@@ -20,6 +20,7 @@ DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
     "region": "USA",
     "universe": "TOP3000",
     "delay": "1",
+    "decay": "10",
     "instrumentType": "EQUITY",
 }
 
@@ -411,6 +412,7 @@ class ExperimentType(StrEnum):
 class ExperimentDecision(StrEnum):
     CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
     MODIFY_HYPOTHESIS = "MODIFY_HYPOTHESIS"
+    MUTATE_CANDIDATE = "MUTATE_CANDIDATE"
     NEW_HYPOTHESIS = "NEW_HYPOTHESIS"
     ROBUSTNESS_TEST = "ROBUSTNESS_TEST"
     PORTFOLIO_TEST = "PORTFOLIO_TEST"
