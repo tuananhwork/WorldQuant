@@ -163,9 +163,7 @@ class DeflatedSharpeCalculator:
             + ((active_policy.kurtosis - 1.0) / 4.0) * (observed_sharpe**2)
         )
         denom_term = max(0.01, denom_term)
-        se_sharpe = math.sqrt(
-            denom_term / max(10, active_policy.sample_length - 1)
-        )
+        se_sharpe = math.sqrt(denom_term / max(10, active_policy.sample_length - 1))
 
         if se_sharpe <= 0:
             dsr = 0.5
@@ -310,10 +308,16 @@ class RobustnessAnalyzer:
 
         for exp in experiments:
             metrics = exp.metrics if hasattr(exp, "metrics") else {}
-            passed = exp.evaluation.passed if (hasattr(exp, "evaluation") and exp.evaluation) else False
+            passed = (
+                exp.evaluation.passed
+                if (hasattr(exp, "evaluation") and exp.evaluation)
+                else False
+            )
             if passed:
                 passed_count += 1
-            rej_reasons = list(exp.rejection_reasons) if hasattr(exp, "rejection_reasons") else []
+            rej_reasons = (
+                list(exp.rejection_reasons) if hasattr(exp, "rejection_reasons") else []
+            )
             for r in rej_reasons:
                 if r not in all_failures:
                     all_failures.append(r)
@@ -329,7 +333,11 @@ class RobustnessAnalyzer:
             cfg_name = cfg_dict.get(
                 "configuration_name", f"variant-{len(evidences) + 1}"
             )
-            expr_str = exp.candidate.expression if hasattr(exp, "candidate") else getattr(exp, "expression", base_expression)
+            expr_str = (
+                exp.candidate.expression
+                if hasattr(exp, "candidate")
+                else getattr(exp, "expression", base_expression)
+            )
             evidences.append(
                 RobustnessEvidence(
                     configuration_name=str(cfg_name),
@@ -384,12 +392,18 @@ class RobustnessAnalyzer:
                         event_type=LedgerEventType.SIMULATION_COMPLETED
                         if s is not None
                         else LedgerEventType.SIMULATION_FAILED,
-                        candidate_id=exp.candidate.candidate_id if hasattr(exp, "candidate") else candidate_id,
+                        candidate_id=exp.candidate.candidate_id
+                        if hasattr(exp, "candidate")
+                        else candidate_id,
                         expression=getattr(exp, "expression", base_expression),
                         metrics=dict(m),
                         rejection_reasons=list(getattr(exp, "rejection_reasons", [])),
                         status="PASSED"
-                        if (hasattr(exp, "evaluation") and exp.evaluation and exp.evaluation.passed)
+                        if (
+                            hasattr(exp, "evaluation")
+                            and exp.evaluation
+                            and exp.evaluation.passed
+                        )
                         else "FAILED",
                     )
                 )

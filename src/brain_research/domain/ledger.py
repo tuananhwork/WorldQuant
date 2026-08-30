@@ -214,10 +214,14 @@ class GlobalExperimentLedger(StrictModel):
         method = active_policy.method
         if method == TrialAccountingMethod.RAW_ATTEMPTS:
             n_eff = max(1, n_raw)
-            assumptions.append("Treating all raw attempts as statistically independent.")
+            assumptions.append(
+                "Treating all raw attempts as statistically independent."
+            )
         elif method == TrialAccountingMethod.UNIQUE_CANDIDATES:
             n_eff = max(1, n_unique)
-            assumptions.append("Treating all unique deduplicated candidates as independent.")
+            assumptions.append(
+                "Treating all unique deduplicated candidates as independent."
+            )
         elif method == TrialAccountingMethod.SIMULATED_TRIALS:
             n_eff = max(1, n_sim)
             assumptions.append("Counting only completed simulation trials.")
@@ -251,9 +255,7 @@ class GlobalExperimentLedger(StrictModel):
                     f"Applied adaptive LLM search exploitation penalty multiplier x{mult:.2f}."
                 )
 
-            n_eff = max(
-                active_policy.min_effective_trials, int(math.ceil(n_eff_float))
-            )
+            n_eff = max(active_policy.min_effective_trials, int(math.ceil(n_eff_float)))
             assumptions.append(
                 f"Factored intra-family correlation (rho={rho:.2f}) across {len(family_counts)} factor themes."
             )
@@ -276,9 +278,7 @@ class GlobalExperimentLedger(StrictModel):
             assumptions=assumptions,
         )
 
-    def compute_diagnostics(
-        self, scope_run_id: str | None = None
-    ) -> LedgerDiagnostics:
+    def compute_diagnostics(self, scope_run_id: str | None = None) -> LedgerDiagnostics:
         """Calculate search process diagnostics and stage conversion rates."""
         target = (
             [e for e in self.entries if e.run_id == scope_run_id]
@@ -292,9 +292,10 @@ class GlobalExperimentLedger(StrictModel):
         for e in target:
             counts[e.event_type.value] += 1
 
-        n_raw = counts[LedgerEventType.CANDIDATE_GENERATED.value] + counts[
-            LedgerEventType.PARAMETER_VARIATION_GENERATED.value
-        ]
+        n_raw = (
+            counts[LedgerEventType.CANDIDATE_GENERATED.value]
+            + counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
+        )
         n_compiled = counts[LedgerEventType.CANDIDATE_COMPILED.value]
         n_dup = counts[LedgerEventType.CANDIDATE_DUPLICATE.value]
         n_sim_attempt = counts[LedgerEventType.SIMULATION_ATTEMPTED.value]
@@ -328,9 +329,7 @@ class GlobalExperimentLedger(StrictModel):
             ),
         }
 
-        hyp_conversion = (
-            round(n_promoted / n_hyp_gen, 4) if n_hyp_gen > 0 else 0.0
-        )
+        hyp_conversion = round(n_promoted / n_hyp_gen, 4) if n_hyp_gen > 0 else 0.0
         duplicate_rate = (
             round(n_dup / (n_compiled + n_dup), 4) if (n_compiled + n_dup) > 0 else 0.0
         )
@@ -343,12 +342,14 @@ class GlobalExperimentLedger(StrictModel):
         # Explore vs Exploit ratio:
         # Explore = new hypothesis generation, new factor family
         # Exploit = parameter variation, mutation, sweep
-        n_explore = counts[LedgerEventType.HYPOTHESIS_GENERATED.value] + counts[
-            LedgerEventType.FACTOR_FAMILY_EXPLORED.value
-        ]
-        n_exploit = counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value] + counts[
-            LedgerEventType.ROBUSTNESS_VARIANT_TESTED.value
-        ]
+        n_explore = (
+            counts[LedgerEventType.HYPOTHESIS_GENERATED.value]
+            + counts[LedgerEventType.FACTOR_FAMILY_EXPLORED.value]
+        )
+        n_exploit = (
+            counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
+            + counts[LedgerEventType.ROBUSTNESS_VARIANT_TESTED.value]
+        )
         ratio = round(n_explore / max(1, n_exploit), 3)
 
         # Factor family saturation
@@ -377,7 +378,9 @@ class GlobalExperimentLedger(StrictModel):
             factor_family_saturation=dict(family_counts),
             budget_consumption={
                 "events_recorded": float(len(target)),
-                "unique_expressions": float(len({e.expression for e in target if e.expression})),
+                "unique_expressions": float(
+                    len({e.expression for e in target if e.expression})
+                ),
             },
         )
 

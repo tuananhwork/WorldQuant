@@ -54,7 +54,10 @@ class TransformationLibrary:
             inner_a = core if core.startswith("rank(") else f"rank({core})"
             inner_b = (
                 second_factor
-                if (second_factor.startswith("rank(") or second_factor.startswith("ts_rank("))
+                if (
+                    second_factor.startswith("rank(")
+                    or second_factor.startswith("ts_rank(")
+                )
                 else f"rank({second_factor})"
             )
             transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, {inner_b}), {decay}), {group})"
@@ -62,7 +65,9 @@ class TransformationLibrary:
             if v.valid:
                 return v.normalized_expression
 
-        inner_a = expression if expression.startswith("rank(") else f"rank({expression})"
+        inner_a = (
+            expression if expression.startswith("rank(") else f"rank({expression})"
+        )
         transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, rank({second_factor})), 5), subindustry)"
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
@@ -161,7 +166,9 @@ class TransformationLibrary:
         # 2. Promising candidate with Fitness deficit (Sharpe >= 1.25, Fitness < 1.0) -> Double Rank or Volume Weighting or Decay Reduction
         if (sharpe >= 1.25 and fitness < 1.0) or "LOW_FITNESS" in failure_modes:
             # 2a. Double rank transformation
-            t_double = self.apply_double_rank(expression, second_factor="ts_rank(volume, 5)")
+            t_double = self.apply_double_rank(
+                expression, second_factor="ts_rank(volume, 5)"
+            )
             if t_double != expression:
                 results.append(
                     TransformationResult(
@@ -175,7 +182,9 @@ class TransformationLibrary:
 
             # 2b. Decay reduction if turnover allows (turnover < 0.40)
             if turnover < 0.40 and turnover > 0.0:
-                curr_decay_match = re.search(r"ts_decay_linear([^,]+,s*(d+))", expression)
+                curr_decay_match = re.search(
+                    r"ts_decay_linear([^,]+,s*(d+))", expression
+                )
                 curr_decay = int(curr_decay_match.group(1)) if curr_decay_match else 8
                 if curr_decay > 4:
                     new_decay = max(4, curr_decay - 2)
@@ -205,7 +214,10 @@ class TransformationLibrary:
                 )
 
         # 3. Correlation / Satiation failure -> Neutralization or Volume weighting
-        if "SELF_CORRELATION" in failure_modes or "FACTOR_THEME_SATURATED" in failure_modes:
+        if (
+            "SELF_CORRELATION" in failure_modes
+            or "FACTOR_THEME_SATURATED" in failure_modes
+        ):
             t_vol_weight = self.apply_volume_weighting(expression, window=10)
             if t_vol_weight != expression:
                 results.append(

@@ -48,47 +48,51 @@ class BrainCatalog(StrictModel):
 
 
 # Fields that are event-type and cannot be used inside time-series operators
-EVENT_TYPE_FIELDS: frozenset[str] = frozenset({
-    "previous_close_price",
-    "current_to_average_volume_ratio",
-    "pre_market_price",
-    "post_market_price",
-    "auction_imbalance",
-    "auction_volume",
-    "bid_ask_spread",
-})
+EVENT_TYPE_FIELDS: frozenset[str] = frozenset(
+    {
+        "previous_close_price",
+        "current_to_average_volume_ratio",
+        "pre_market_price",
+        "post_market_price",
+        "auction_imbalance",
+        "auction_volume",
+        "bid_ask_spread",
+    }
+)
 
 # Time-series operators that require matrix (not event) inputs
-TS_OPERATORS: frozenset[str] = frozenset({
-    "ts_delay",
-    "ts_rank",
-    "ts_decay_linear",
-    "ts_mean",
-    "ts_delta",
-    "ts_std_dev",
-    "ts_sum",
-    "ts_min",
-    "ts_max",
-    "ts_zscore",
-    "ts_regression",
-    "ts_corr",
-    "ts_covariance",
-    "ts_skewness",
-    "ts_kurtosis",
-    "ts_arg_max",
-    "ts_arg_min",
-    "ts_product",
-    "ts_moment",
-    "ts_count_nans",
-    "ts_entropy",
-    "ts_ir",
-    "ts_returns",
-    "ts_av_diff",
-    "ts_hump",
-    "ts_percentile",
-    "ts_quantile_indicator",
-    "ts_steps",
-})
+TS_OPERATORS: frozenset[str] = frozenset(
+    {
+        "ts_delay",
+        "ts_rank",
+        "ts_decay_linear",
+        "ts_mean",
+        "ts_delta",
+        "ts_std_dev",
+        "ts_sum",
+        "ts_min",
+        "ts_max",
+        "ts_zscore",
+        "ts_regression",
+        "ts_corr",
+        "ts_covariance",
+        "ts_skewness",
+        "ts_kurtosis",
+        "ts_arg_max",
+        "ts_arg_min",
+        "ts_product",
+        "ts_moment",
+        "ts_count_nans",
+        "ts_entropy",
+        "ts_ir",
+        "ts_returns",
+        "ts_av_diff",
+        "ts_hump",
+        "ts_percentile",
+        "ts_quantile_indicator",
+        "ts_steps",
+    }
+)
 
 
 class ExpressionValidation(StrictModel):
@@ -126,8 +130,7 @@ def _validate_cached(
     max_observed_depth = 0
     rank_nesting_count = 0
     operator_map = {
-        op_name: (min_a, max_a)
-        for op_name, min_a, max_a in operators_frozen
+        op_name: (min_a, max_a) for op_name, min_a, max_a in operators_frozen
     }
     try:
         tokens = ExpressionCompiler._tokenize(normalized)
@@ -178,9 +181,7 @@ def _validate_cached(
                     position += 1
                 else:
                     while True:
-                        arguments.append(
-                            parse_value(new_depth, child_inside_ts)
-                        )
+                        arguments.append(parse_value(new_depth, child_inside_ts))
                         count += 1
                         if position >= len(tokens):
                             raise ValueError("unclosed operator call")
@@ -237,9 +238,7 @@ def _validate_cached(
         if position != len(tokens):
             raise ValueError(f"unexpected token {tokens[position].value!r}")
         if not fields and not operators:
-            raise ValueError(
-                "expression must reference a catalog field or operator"
-            )
+            raise ValueError("expression must reference a catalog field or operator")
     except ValueError as exc:
         errors.append(str(exc))
     return ExpressionValidation(
@@ -349,32 +348,71 @@ def default_catalog() -> BrainCatalog:
     """Conservative local catalog used before the live catalog is observed."""
 
     price_fields = [
-        "close", "open", "high", "low", "volume", "returns", "vwap",
-        "adv20", "turnover",
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "returns",
+        "vwap",
+        "adv20",
+        "turnover",
     ]
     group_fields = [
-        "subindustry", "sector", "industry", "market",
+        "subindustry",
+        "sector",
+        "industry",
+        "market",
     ]
     fundamental_fields = [
-        "pe", "pb", "ps", "ebitda", "roe", "roic", "roa", "eps",
-        "gross_margin", "gross_profit", "operating_income", "net_income",
-        "ebit", "sales", "assets", "liabilities", "equity", "debt",
-        "cash", "free_cash_flow", "fcf", "bookvalue", "book_value", "cap", "sharesout",
-        "interest_expense", "inventory", "dividend", "split",
+        "pe",
+        "pb",
+        "ps",
+        "ebitda",
+        "roe",
+        "roic",
+        "roa",
+        "eps",
+        "gross_margin",
+        "gross_profit",
+        "operating_income",
+        "net_income",
+        "ebit",
+        "sales",
+        "assets",
+        "liabilities",
+        "equity",
+        "debt",
+        "cash",
+        "free_cash_flow",
+        "fcf",
+        "bookvalue",
+        "book_value",
+        "cap",
+        "sharesout",
+        "interest_expense",
+        "inventory",
+        "dividend",
+        "split",
     ]
-    all_fields = [
-        CatalogField(name=name, category="price", description="BRAIN price field")
-        for name in price_fields
-    ] + [
-        CatalogField(name=name, category="group", description="BRAIN group field")
-        for name in group_fields
-    ] + [
-        CatalogField(
-            name=name, category="fundamental",
-            description="BRAIN fundamental field",
-        )
-        for name in fundamental_fields
-    ]
+    all_fields = (
+        [
+            CatalogField(name=name, category="price", description="BRAIN price field")
+            for name in price_fields
+        ]
+        + [
+            CatalogField(name=name, category="group", description="BRAIN group field")
+            for name in group_fields
+        ]
+        + [
+            CatalogField(
+                name=name,
+                category="fundamental",
+                description="BRAIN fundamental field",
+            )
+            for name in fundamental_fields
+        ]
+    )
 
     return BrainCatalog(
         catalog_version="local-baseline-v2",

@@ -188,9 +188,7 @@ def evaluate_simulation(
         )
 
     orig_sharpe = finite_metrics.get("sharpe")
-    threshold_to_invert = (
-        policy.min_sharpe if policy.min_sharpe is not None else 1.0
-    )
+    threshold_to_invert = policy.min_sharpe if policy.min_sharpe is not None else 1.0
     is_negative_sharpe = orig_sharpe is not None and (
         orig_sharpe <= -1.0
         or orig_sharpe <= -1.25
@@ -271,6 +269,7 @@ def evaluate_simulation(
         rejection_reasons=sorted(set(orig_reasons)),
         can_invert=False,
     )
+
 
 def evaluate_submission_qualification(
     *,

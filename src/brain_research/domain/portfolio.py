@@ -375,24 +375,21 @@ class CorrelationEngine:
 class CorrelationProvider(Protocol):
     """Interface contract for alpha return correlation providers."""
 
-    def get_capability_status(self) -> CapabilityStatus:
-        ...
+    def get_capability_status(self) -> CapabilityStatus: ...
 
     def compute_pairwise(
         self,
         series_a: AlphaReturnSeries,
         series_b: AlphaReturnSeries,
         similarity_score: float = 0.0,
-    ) -> PairwiseCorrelation:
-        ...
+    ) -> PairwiseCorrelation: ...
 
     def compute_matrix(
         self,
         candidate: AlphaReturnSeries,
         portfolio: dict[str, AlphaReturnSeries],
         similarity_map: dict[str, float] | None = None,
-    ) -> PortfolioCorrelationMatrix:
-        ...
+    ) -> PortfolioCorrelationMatrix: ...
 
 
 class LocalCorrelationEngine:
@@ -1222,7 +1219,9 @@ class LocalPortfolioNoveltyHook:
             policy_outcome = PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
         elif is_saturated:
             if candidate_sharpe < 1.4:
-                policy_outcome = PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+                policy_outcome = (
+                    PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+                )
                 if not any("FACTOR_THEME_SATURATED" in r for r in rejection_reasons):
                     rejection_reasons.append(f"FACTOR_THEME_SATURATED:{primary_theme}")
             else:
@@ -1245,7 +1244,9 @@ class LocalPortfolioNoveltyHook:
         elif candidate_sharpe < 1.0:
             policy_outcome = PortfolioPolicyOutcome.REJECTED_WEAK
             if existing_expressions and marginal_gain < 0.0:
-                if not any("NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in rejection_reasons):
+                if not any(
+                    "NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in rejection_reasons
+                ):
                     rejection_reasons.append(
                         f"NEGATIVE_MARGINAL_SHARPE_GAIN:{marginal_gain:.3f}<0.0"
                     )

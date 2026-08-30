@@ -96,13 +96,9 @@ class FactorCartography(StrictModel):
         fields_used: list[str] | None = None,
     ) -> None:
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        self.theme_experiment_counts[key] = (
-            self.theme_experiment_counts.get(key, 0) + 1
-        )
+        self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
         if passed:
-            self.theme_success_counts[key] = (
-                self.theme_success_counts.get(key, 0) + 1
-            )
+            self.theme_success_counts[key] = self.theme_success_counts.get(key, 0) + 1
         if rejection_reasons:
             existing = self.theme_failure_patterns.get(key, [])
             for reason in rejection_reasons:
@@ -132,9 +128,7 @@ class FactorCartography(StrictModel):
     ) -> None:
         """Record an alpha successfully promoted into the portfolio."""
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
-        self.theme_portfolio_counts[key] = (
-            self.theme_portfolio_counts.get(key, 0) + 1
-        )
+        self.theme_portfolio_counts[key] = self.theme_portfolio_counts.get(key, 0) + 1
         if expression:
             exprs = self.theme_promoted_expressions.get(key, [])
             if expression not in exprs:
@@ -182,17 +176,14 @@ class FactorCartography(StrictModel):
         if any(kw in tokens for kw in ["pe", "pb", "ps", "pcf", "book_value"]):
             return "valuation_ratios"
         elif any(
-            kw in tokens
-            for kw in ["roe", "roa", "roic", "gross_margin", "net_margin"]
+            kw in tokens for kw in ["roe", "roa", "roic", "gross_margin", "net_margin"]
         ):
             return "quality_profitability"
         elif any(kw in tokens for kw in ["volume", "turnover", "adv20"]):
             return "volume_liquidity"
         elif any(kw in tokens for kw in ["volatility", "atr", "iv_skew"]):
             return "volatility_risk"
-        elif any(
-            kw in tokens for kw in ["target_price", "eps_est", "recommendation"]
-        ):
+        elif any(kw in tokens for kw in ["target_price", "eps_est", "recommendation"]):
             return "analyst_sentiment"
         elif any(kw in tokens for kw in ["close", "returns", "open", "vwap"]):
             if "ts_delta" in low or "ts_decay" in low:

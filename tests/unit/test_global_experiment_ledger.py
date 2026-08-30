@@ -139,7 +139,7 @@ def test_hierarchical_trial_accounting_methods() -> None:
                 run_id="run-1",
                 event_type=LedgerEventType.CANDIDATE_GENERATED,
                 candidate_id=f"cand_mom_{i}",
-                expression=f"ts_rank(close, {10+i})",
+                expression=f"ts_rank(close, {10 + i})",
                 fingerprint=f"fp_mom_{i}",
                 factor_family="MOMENTUM",
             )
@@ -151,7 +151,7 @@ def test_hierarchical_trial_accounting_methods() -> None:
                 run_id="run-1",
                 event_type=LedgerEventType.CANDIDATE_GENERATED,
                 candidate_id=f"cand_rev_{i}",
-                expression=f"ts_zscore(returns, {5+i})",
+                expression=f"ts_zscore(returns, {5 + i})",
                 fingerprint=f"fp_rev_{i}",
                 factor_family="REVERSION",
             )

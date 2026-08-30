@@ -93,9 +93,14 @@ def test_inverse_alpha_correlation_is_flagged_as_redundant() -> None:
 
     assert assessment.max_absolute_correlation == 1.0
     assert assessment.diversification_ratio == 0.0  # Orthogonality = 1.0 - |r| = 0.0
-    assert assessment.policy_outcome == PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+    assert (
+        assessment.policy_outcome
+        == PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+    )
     assert assessment.is_portfolio_ready is False
-    assert any("PORTFOLIO_CORRELATION_TOO_HIGH" in r for r in assessment.rejection_reasons)
+    assert any(
+        "PORTFOLIO_CORRELATION_TOO_HIGH" in r for r in assessment.rejection_reasons
+    )
 
 
 def test_unstable_rolling_correlation_detected() -> None:
@@ -179,7 +184,10 @@ def test_portfolio_saturation_detection() -> None:
 
     assert assessment.diversification_assessment is not None
     assert assessment.diversification_assessment.is_theme_saturated is True
-    assert assessment.policy_outcome == PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+    assert (
+        assessment.policy_outcome
+        == PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+    )
     assert any("FACTOR_THEME_SATURATED" in r for r in assessment.rejection_reasons)
 
 
@@ -201,7 +209,9 @@ def test_diversification_scoring_uncorrelated_candidate() -> None:
     )
 
     assert assessment.diversification_ratio > 0.50
-    assert assessment.policy_outcome == PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
+    assert (
+        assessment.policy_outcome == PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
+    )
     assert assessment.is_portfolio_ready is True
     assert len(assessment.rejection_reasons) == 0
 
@@ -264,9 +274,15 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
     planner = ExperimentPlanner(catalog)
     cartography = FactorCartography()
 
-    cartography.record_promoted_alpha(FactorTheme.PRICE_MOMENTUM_REVERSAL, "rank(close)")
-    cartography.record_promoted_alpha(FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_rank(close, 5)")
-    cartography.record_promoted_alpha(FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_decay_linear(rank(close), 5)")
+    cartography.record_promoted_alpha(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, "rank(close)"
+    )
+    cartography.record_promoted_alpha(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_rank(close, 5)"
+    )
+    cartography.record_promoted_alpha(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_decay_linear(rank(close), 5)"
+    )
 
     hyp = ResearchHypothesis(
         hypothesis_id="h1",
@@ -280,7 +296,10 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
         experiment_id="exp1",
         hypothesis_id="h1",
         candidate=cand_exp,
-        rejection_reasons=["PORTFOLIO_CORRELATION_TOO_HIGH:0.75>0.50", "FACTOR_THEME_SATURATED:PRICE_MOMENTUM_REVERSAL"],
+        rejection_reasons=[
+            "PORTFOLIO_CORRELATION_TOO_HIGH:0.75>0.50",
+            "FACTOR_THEME_SATURATED:PRICE_MOMENTUM_REVERSAL",
+        ],
         metrics={"sharpe": 1.20, "turnover": 0.40},
     )
 
@@ -291,8 +310,14 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
     )
 
     assert plan.parameters.get("portfolio_feedback_applied") is True
-    assert "group_neutralize" in plan.proposed_expression or "multiply" in plan.proposed_expression
-    assert "redundancy" in plan.rationale.lower() or "diversifying" in plan.objective.lower()
+    assert (
+        "group_neutralize" in plan.proposed_expression
+        or "multiply" in plan.proposed_expression
+    )
+    assert (
+        "redundancy" in plan.rationale.lower()
+        or "diversifying" in plan.objective.lower()
+    )
 
 
 def test_capability_boundary_honesty() -> None:

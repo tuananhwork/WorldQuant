@@ -201,10 +201,13 @@ class ResearchMemory(StrictModel):
     ) -> tuple[bool, float | None, str | None]:
         """Return (True, max_corr, correlated_id) if expression matches a known high-correlation record."""
         from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+
         compiler = ExpressionCompiler(default_catalog())
         val = compiler.validate(expression)
         target_norm = val.normalized_expression if val.valid else expression
-        target_fp = compiler.fingerprint(expression=target_norm, catalog_version=compiler.catalog.catalog_version)
+        target_fp = compiler.fingerprint(
+            expression=target_norm, catalog_version=compiler.catalog.catalog_version
+        )
 
         for record in self.known_correlations:
             rec_fp = record.get("fingerprint")
@@ -217,7 +220,11 @@ class ResearchMemory(StrictModel):
                     return True, max_corr, corr_id
                 if rec_expr:
                     rec_val = compiler.validate(str(rec_expr))
-                    rec_norm = rec_val.normalized_expression if rec_val.valid else str(rec_expr)
+                    rec_norm = (
+                        rec_val.normalized_expression
+                        if rec_val.valid
+                        else str(rec_expr)
+                    )
                     if rec_norm == target_norm:
                         return True, max_corr, corr_id
         return False, None, None

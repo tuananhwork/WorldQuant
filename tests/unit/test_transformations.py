@@ -24,7 +24,9 @@ def test_suggest_transformations_low_fitness():
     lib = TransformationLibrary(default_catalog())
     expr = "group_neutralize(ts_decay_linear(divide(subtract(open, close), subtract(high, low)), 8), subindustry)"
     metrics = {"sharpe": 1.5, "fitness": 0.85, "turnover": 0.28}
-    suggestions = lib.suggest_transformations(expr, metrics=metrics, failure_modes=["LOW_FITNESS"])
+    suggestions = lib.suggest_transformations(
+        expr, metrics=metrics, failure_modes=["LOW_FITNESS"]
+    )
     assert len(suggestions) > 0
     names = [s.transformation_name for s in suggestions]
     assert "DOUBLE_RANK_VOLUME" in names or "DECAY_SMOOTHING_REDUCTION" in names
