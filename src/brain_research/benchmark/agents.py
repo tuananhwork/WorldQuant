@@ -20,8 +20,9 @@ from brain_research.application.exploration import (
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.robustness import RobustnessService
 from brain_research.benchmark.adapter import (
-    BenchmarkBrowserAdapter,
+    BenchmarkEnvironment,
     BudgetExhaustedError,
+    create_benchmark_environment,
 )
 from brain_research.benchmark.diagnosis import (
     DecisionSource,
@@ -80,7 +81,7 @@ class BaseSearchAgent:
 
     def run(
         self,
-        landscape: SyntheticAlphaLandscape,
+        env: BenchmarkEnvironment | SyntheticAlphaLandscape,
         budget: int = 30,
         memory: ResearchMemory | None = None,
     ) -> AgentExecutionResult:
@@ -92,13 +93,16 @@ class RandomSearchAgent(BaseSearchAgent):
 
     def run(
         self,
-        landscape: SyntheticAlphaLandscape,
+        env: BenchmarkEnvironment | SyntheticAlphaLandscape,
         budget: int = 30,
         memory: ResearchMemory | None = None,
     ) -> AgentExecutionResult:
-        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+        if isinstance(env, BenchmarkEnvironment):
+            adapter = env
+        else:
+            adapter, _ = create_benchmark_environment(env, budget=budget)
         active_memory = memory or ResearchMemory()
-        rng = random.Random(landscape.seed + 101)
+        rng = random.Random(adapter.seed + 101)
 
         simulated: list[dict[str, Any]] = []
         accepted: list[dict[str, Any]] = []
@@ -109,6 +113,8 @@ class RandomSearchAgent(BaseSearchAgent):
             for f in self.catalog.fields
             if f.category in {"price", "fundamental", "volume"}
         ]
+        if not fields:
+            fields = [f.name for f in self.catalog.fields]
         lookbacks = [3, 5, 10, 15, 20, 30, 60]
         ops = ["ts_rank", "rank", "ts_decay_linear", "stddev", "group_rank"]
 
@@ -141,7 +147,6 @@ class RandomSearchAgent(BaseSearchAgent):
                 sim_record = adapter.simulation_history[-1]
                 simulated.append(sim_record)
 
-                eval_res = sim_record["evaluation"]
                 sim_s = (sim_res.metrics or {}).get("sharpe", 0.0)
                 sim_t = (sim_res.metrics or {}).get("turnover", 1.0)
                 is_acc = sim_s >= 1.25 and sim_t <= 0.70
@@ -150,12 +155,8 @@ class RandomSearchAgent(BaseSearchAgent):
 
                 classification = (
                     ExperimentClassification.ROBUST_DISCOVERY
-                    if (eval_res.true_sharpe >= 1.20 and not eval_res.is_lucky)
-                    else (
-                        ExperimentClassification.FALSE_POSITIVE
-                        if is_acc
-                        else ExperimentClassification.NOISE_FAILURE
-                    )
+                    if is_acc
+                    else ExperimentClassification.NOISE_FAILURE
                 )
 
                 decision_traces.append(
@@ -177,8 +178,8 @@ class RandomSearchAgent(BaseSearchAgent):
 
         diag_report = ResearchDiagnosisEngine().analyze_run(
             strategy_name="Random Search Baseline",
-            scenario_id=getattr(landscape.scenario, "scenario_id", "DEFAULT"),
-            seed=landscape.seed,
+            scenario_id=getattr(adapter, "scenario_id", "DEFAULT"),
+            seed=adapter.seed,
             budget=budget,
             decision_traces=decision_traces,
             memory_traces=[],
@@ -202,19 +203,22 @@ class SimpleHeuristicAgent(BaseSearchAgent):
 
     def run(
         self,
-        landscape: SyntheticAlphaLandscape,
+        env: BenchmarkEnvironment | SyntheticAlphaLandscape,
         budget: int = 30,
         memory: ResearchMemory | None = None,
     ) -> AgentExecutionResult:
-        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+        if isinstance(env, BenchmarkEnvironment):
+            adapter = env
+        else:
+            adapter, _ = create_benchmark_environment(env, budget=budget)
         active_memory = memory or ResearchMemory()
-        rng = random.Random(landscape.seed + 202)
+        rng = random.Random(adapter.seed + 202)
 
         simulated: list[dict[str, Any]] = []
         accepted: list[dict[str, Any]] = []
         decision_traces: list[ResearchDecisionTrace] = []
 
-        fields = ["close", "open", "volume", "returns", "pe", "roe"]
+        fields = [f.name for f in self.catalog.fields] if self.catalog.fields else ["close", "open", "volume", "returns", "pe", "roe"]
         lookbacks = [5, 10, 20, 30]
 
         promising_seeds: list[tuple[str, int, str]] = []
@@ -246,7 +250,6 @@ class SimpleHeuristicAgent(BaseSearchAgent):
                 sim_record = adapter.simulation_history[-1]
                 simulated.append(sim_record)
 
-                eval_res = sim_record["evaluation"]
                 sim_s = (sim_res.metrics or {}).get("sharpe", 0.0)
                 sim_t = (sim_res.metrics or {}).get("turnover", 1.0)
                 is_acc = sim_s >= 1.25 and sim_t <= 0.70
@@ -256,12 +259,8 @@ class SimpleHeuristicAgent(BaseSearchAgent):
 
                 classification = (
                     ExperimentClassification.ROBUST_DISCOVERY
-                    if (eval_res.true_sharpe >= 1.20 and not eval_res.is_lucky)
-                    else (
-                        ExperimentClassification.FALSE_POSITIVE
-                        if is_acc
-                        else ExperimentClassification.NOISE_FAILURE
-                    )
+                    if is_acc
+                    else ExperimentClassification.NOISE_FAILURE
                 )
 
                 decision_traces.append(
@@ -283,8 +282,8 @@ class SimpleHeuristicAgent(BaseSearchAgent):
 
         diag_report = ResearchDiagnosisEngine().analyze_run(
             strategy_name="Simple Heuristic Search",
-            scenario_id=getattr(landscape.scenario, "scenario_id", "DEFAULT"),
-            seed=landscape.seed,
+            scenario_id=getattr(adapter, "scenario_id", "DEFAULT"),
+            seed=adapter.seed,
             budget=budget,
             decision_traces=decision_traces,
             memory_traces=[],
@@ -338,11 +337,14 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
     def run(
         self,
-        landscape: SyntheticAlphaLandscape,
+        env: BenchmarkEnvironment | SyntheticAlphaLandscape,
         budget: int = 30,
         memory: ResearchMemory | None = None,
     ) -> AgentExecutionResult:
-        adapter = BenchmarkBrowserAdapter(landscape, budget=budget)
+        if isinstance(env, BenchmarkEnvironment):
+            adapter = env
+        else:
+            adapter, _ = create_benchmark_environment(env, budget=budget)
 
         active_memory = (
             memory if (memory is not None and self.enable_memory) else ResearchMemory()
@@ -376,7 +378,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
             hypotheses.append(
                 planner.formulate_hypothesis(
                     goal=goal,
-                    statement="Short-term price reversal with decay smoothing",
+                    statement="Dynamic catalog feature and operator exploration",
                 )
             )
 
@@ -398,10 +400,11 @@ class AutonomousResearchAgent(BaseSearchAgent):
         try:
             if self.delayed_portfolio_filtering:
                 discovery_quota = int(budget * 0.75) if budget >= 10 else budget
-                rng = random.Random(landscape.seed + 999)
+                rng = random.Random(adapter.seed + 999)
                 exploration_policy = AdaptiveExplorationPolicy(catalog=self.catalog)
 
-                fields = ["close", "open", "volume", "returns", "pe", "pb", "roe"]
+                catalog_field_names = [f.name for f in self.catalog.fields]
+                fields = catalog_field_names if catalog_field_names else ["close", "open", "volume", "returns", "pe", "pb", "roe"]
                 lookbacks = [5, 7, 10, 12, 15, 20, 28, 30, 60]
                 search_templates: list[Any] = [
                     lambda f, l: f"ts_rank({f}, {l})",
@@ -476,10 +479,6 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         if self.enable_adaptive_exploration:
                             exploration_policy.record_simulation(cand.expression, sim_res.metrics or {})
 
-                        eval_res = sim_record["evaluation"]
-                        if eval_res.matched_family_id:
-                            families_explored.add(eval_res.matched_family_id)
-
                         eval_dec = evaluator.evaluate(
                             candidate_id=cand.candidate_id,
                             simulation=sim_res,
@@ -504,14 +503,11 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         elif exp_idx > 0:
                             decision_src = DecisionSource.LOCAL_EXPLOITATION
 
+                        sim_s_obs = (sim_res.metrics or {}).get("sharpe", 0.0)
                         classification = (
                             ExperimentClassification.ROBUST_DISCOVERY
-                            if (eval_res.true_sharpe >= 1.20 and not eval_res.is_lucky)
-                            else (
-                                ExperimentClassification.FALSE_POSITIVE
-                                if eval_res.observed_sharpe >= 1.25
-                                else ExperimentClassification.NOISE_FAILURE
-                            )
+                            if sim_s_obs >= 1.25
+                            else ExperimentClassification.NOISE_FAILURE
                         )
 
                         trace = ResearchDecisionTrace(
@@ -538,7 +534,6 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                     "req": req,
                                     "sim_res": sim_res,
                                     "sim_record": sim_record,
-                                    "eval_res": eval_res,
                                     "eval_dec": eval_dec,
                                     "hyp": hyp,
                                     "exp": exp,
@@ -617,7 +612,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
                             )
                             try:
                                 var_sim = adapter.simulate(var_req)
-                                var_eval = adapter.simulation_history[-1]["evaluation"]
+
                                 suite_exps.append(
                                     CandidateExperiment(
                                         experiment_id=f"exp-rob-{var_idx}",
@@ -726,9 +721,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         sim_record = adapter.simulation_history[-1]
                         simulated.append(sim_record)
 
-                        eval_res = sim_record["evaluation"]
-                        if eval_res.matched_family_id:
-                            families_explored.add(eval_res.matched_family_id)
+                        sim_s_obs = (sim_res.metrics or {}).get("sharpe", 0.0)
+                        sim_t_obs = (sim_res.metrics or {}).get("turnover", 1.0)
 
                         eval_dec = evaluator.evaluate(
                             candidate_id=cand.candidate_id,
@@ -768,16 +762,16 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                     candidate_transformed=cand.expression,
                                     eventual_outcome=(
                                         MemoryOutcome.HELPFUL
-                                        if eval_res.true_sharpe >= 1.20
+                                        if sim_s_obs >= 1.25
                                         else (
                                             MemoryOutcome.HARMFUL
-                                            if eval_res.true_sharpe < 0.50
+                                            if sim_s_obs < 0.50
                                             else MemoryOutcome.NEUTRAL
                                         )
                                     ),
                                     failure_reason=(
                                         "LOW_CONTEXT_MATCH"
-                                        if eval_res.true_sharpe < 0.50
+                                        if sim_s_obs < 0.50
                                         else None
                                     ),
                                 )
@@ -787,25 +781,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
                         classification = (
                             ExperimentClassification.ROBUST_DISCOVERY
-                            if (eval_res.true_sharpe >= 1.20 and not eval_res.is_lucky)
-                            else (
-                                ExperimentClassification.FALSE_POSITIVE
-                                if eval_res.observed_sharpe >= 1.25
-                                else (
-                                    ExperimentClassification.HIGH_TURNOVER_FAILURE
-                                    if "HIGH_TURNOVER"
-                                    in getattr(eval_res, "failure_reasons", [])
-                                    else (
-                                        ExperimentClassification.FACTOR_SATURATION_FAILURE
-                                        if getattr(eval_res, "saturation_penalty", 0.0) > 0
-                                        else (
-                                            ExperimentClassification.PARAMETER_CLIFF_FAILURE
-                                            if getattr(eval_res, "is_cliff", False)
-                                            else ExperimentClassification.NOISE_FAILURE
-                                        )
-                                    )
-                                )
-                            )
+                            if (sim_s_obs >= 1.25 and sim_t_obs <= 0.70)
+                            else ExperimentClassification.NOISE_FAILURE
                         )
 
                         trace = ResearchDecisionTrace(
@@ -830,7 +807,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
                             # Defer perturbation checks unless candidate Sharpe >= 1.30 or budget remains >= 3
                             should_verify = self.enable_robustness and (
                                 not self.staged_verification
-                                or eval_res.observed_sharpe >= 1.30
+                                or sim_s_obs >= 1.30
                                 or (budget - adapter.simulation_count) >= 3
                             )
 
@@ -856,7 +833,6 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                         },
                                     )
                                     var_sim = adapter.simulate(var_req)
-                                    var_eval = adapter.simulation_history[-1]["evaluation"]
                                     suite_exps.append(
                                         CandidateExperiment(
                                             experiment_id=f"exp-rob-{var_idx}",
@@ -882,10 +858,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                             simulation_metrics=var_sim.metrics or {},
                                             classification=(
                                                 ExperimentClassification.ROBUST_DISCOVERY
-                                                if (
-                                                    var_eval.true_sharpe >= 1.20
-                                                    and not var_eval.is_lucky
-                                                )
+                                                if (var_sim.metrics or {}).get("sharpe", 0.0) >= 1.25
                                                 else ExperimentClassification.NOISE_FAILURE
                                             ),
                                         )
@@ -980,8 +953,8 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
         diag_report = ResearchDiagnosisEngine().analyze_run(
             strategy_name=strategy_title,
-            scenario_id=getattr(landscape.scenario, "scenario_id", "DEFAULT"),
-            seed=landscape.seed,
+            scenario_id=getattr(adapter, "scenario_id", "DEFAULT"),
+            seed=adapter.seed,
             budget=budget,
             decision_traces=decision_traces,
             memory_traces=memory_traces,

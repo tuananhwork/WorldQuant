@@ -32,6 +32,10 @@ from brain_research.benchmark.landscape import (
     LatentFactorFamily,
     SyntheticAlphaLandscape,
 )
+from brain_research.benchmark.memory_protocol import (
+    MemoryExperimentProtocol,
+    MemoryOrderSequence,
+)
 from brain_research.benchmark.metrics import (
     AbandonmentMetrics,
     BenchmarkMetricsCalculator,
@@ -48,6 +52,13 @@ from brain_research.benchmark.metrics import (
     calculate_top_k_coverage,
     compute_generalization_gap,
 )
+from brain_research.benchmark.orchestrator import (
+    ExperimentMatrix,
+    ExperimentOrchestrator,
+    ExperimentRun,
+    ExperimentSpec,
+    RunStatus,
+)
 from brain_research.benchmark.protocol import (
     PRE_REGISTERED_PROTOCOL,
     PreRegisteredProtocol,
@@ -55,9 +66,9 @@ from brain_research.benchmark.protocol import (
 from brain_research.benchmark.report import (
     BenchmarkComparisonReport,
     BenchmarkReport,
-    HoldoutValidationReport,
+    Phase5AblationReport,
+    ScientificBenchmarkReport,
     ScientificVerdict,
-    evaluate_scientific_verdict,
 )
 from brain_research.benchmark.runner import (
     BenchmarkRunner,
@@ -88,6 +99,12 @@ from brain_research.benchmark.scenarios import (
     get_holdout_scenarios,
     get_scenario,
 )
+from brain_research.benchmark.verdict import (
+    MetricPairedResult,
+    MultipleComparisonAdjuster,
+    PairedStatisticalComparison,
+    ScientificVerdictEngine,
+)
 
 __all__ = [
     "FROZEN_STRATEGY_FINGERPRINT",
@@ -112,6 +129,8 @@ __all__ = [
     "LandscapeCandidateEvaluation",
     "LatentFactorFamily",
     "SyntheticAlphaLandscape",
+    "MemoryExperimentProtocol",
+    "MemoryOrderSequence",
     "AbandonmentMetrics",
     "BenchmarkMetricsCalculator",
     "DiversityMetrics",
@@ -126,13 +145,23 @@ __all__ = [
     "TopKOpportunityCoverage",
     "calculate_top_k_coverage",
     "compute_generalization_gap",
+    "ExperimentSpec",
+    "ExperimentRun",
+    "ExperimentMatrix",
+    "ExperimentOrchestrator",
+    "RunStatus",
     "PRE_REGISTERED_PROTOCOL",
     "PreRegisteredProtocol",
     "BenchmarkComparisonReport",
     "BenchmarkReport",
     "HoldoutValidationReport",
+    "ScientificBenchmarkReport",
     "ScientificVerdict",
     "evaluate_scientific_verdict",
+    "MetricPairedResult",
+    "MultipleComparisonAdjuster",
+    "PairedStatisticalComparison",
+    "ScientificVerdictEngine",
     "BenchmarkRunner",
     "BenchmarkSuite",
     "BenchmarkPartition",

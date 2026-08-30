@@ -30,7 +30,7 @@ def test_benchmark_suite_partition_enforcement() -> None:
     assert all(s.partition == BenchmarkPartition.DEVELOPMENT for s in dev_suite.scenarios)
 
     hold_suite = BenchmarkSuite(partition=BenchmarkPartition.HOLDOUT)
-    assert len(hold_suite.scenarios) == 8
+    assert len(hold_suite.scenarios) == 9
     assert all(s.partition == BenchmarkPartition.HOLDOUT for s in hold_suite.scenarios)
 
     # Attempting to add a holdout scenario into a development suite raises ValueError
@@ -40,9 +40,9 @@ def test_benchmark_suite_partition_enforcement() -> None:
 
 
 def test_structurally_distinct_holdout_scenarios_metadata() -> None:
-    """All 8 holdout scenarios populate required structural metadata fields."""
+    """All 9 holdout scenarios populate required structural metadata fields."""
     hold_scenarios = get_holdout_scenarios(seed=42)
-    assert len(hold_scenarios) == 8
+    assert len(hold_scenarios) == 9
 
     for scen in hold_scenarios:
         assert scen.partition == BenchmarkPartition.HOLDOUT
@@ -86,7 +86,7 @@ def test_pre_registered_protocol_freeze() -> None:
     assert len(PRE_REGISTERED_PROTOCOL.seeds) == 10
     assert PRE_REGISTERED_PROTOCOL.budgets == [10, 15, 30, 50, 100]
     assert len(PRE_REGISTERED_PROTOCOL.development_scenarios) == 8
-    assert len(PRE_REGISTERED_PROTOCOL.holdout_scenarios) == 8
+    assert len(PRE_REGISTERED_PROTOCOL.holdout_scenarios) == 9
 
 
 def test_top_k_opportunity_coverage() -> None:

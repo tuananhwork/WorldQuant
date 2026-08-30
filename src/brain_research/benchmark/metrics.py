@@ -3,29 +3,462 @@
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable, Sequence
 
 from brain_research.benchmark.agents import AgentExecutionResult
 from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 
+# =====================================================================
+# 1. TRUTH MODEL: 3-LAYER PERFORMANCE TRUTH (SEMANTIC DISTINCTION)
+# =====================================================================
+
+
+@dataclass(frozen=True)
+class ObservedPerformance:
+    """Layer B: Observed noisy metrics visible to Search Agent during search."""
+
+    sharpe: float
+    fitness: float
+    turnover: float
+    returns: float
+    drawdown: float
+
+
+@dataclass(frozen=True)
+class LatentPerformance:
+    """Layer A: Latent ground-truth metrics (Hidden from Search Agent)."""
+
+    true_sharpe: float
+    is_lucky: bool
+    is_cliff: bool
+    true_returns: float
+    is_viable: bool
+
+
+@dataclass(frozen=True)
+class RobustnessPerformance:
+    """Layer C: Robustness / Re-evaluation performance (Out-of-sample)."""
+
+    reevaluated_sharpe: float
+    is_robust: bool
+    parameter_cliff_passed: bool
+    noise_stability_score: float
+
+
+@dataclass(frozen=True)
+class CandidatePerformanceTruth:
+    """Triple Performance Truth record for a single expression evaluation."""
+
+    candidate_id: str
+    expression: str
+    observed: ObservedPerformance
+    latent: LatentPerformance
+    robustness: RobustnessPerformance | None = None
+
+
+# =====================================================================
+# 2. CORE EXPERIMENTAL METRICS (PHASE 2)
+# =====================================================================
+
+
+@dataclass(frozen=True)
+class SimulationsToFirstViableAlpha:
+    """Simulations required until first candidate achieves latent viability."""
+
+    simulations: int | None
+    censored: bool  # True if no candidate reached latent viability within budget B
+    budget: int
+
+
+@dataclass(frozen=True)
+class ViableAlphaDiscoveryRate:
+    """Fraction of simulation budget that yielded truly viable alphas."""
+
+    viable_count: int
+    budget: int
+    rate: float
+
+
+@dataclass(frozen=True)
+class FalseDiscoveryRate:
+    """Fraction of accepted discoveries whose latent quality is unviable."""
+
+    false_discoveries: int
+    total_accepted: int
+    rate: float | None  # None when total_accepted == 0 (undefined denominator)
+    is_defined: bool
+
+
+@dataclass(frozen=True)
+class HoldoutDegradationGap:
+    """Degradation gap between development and holdout latent performance."""
+
+    dev_observed_sharpe: float
+    dev_latent_sharpe: float
+    holdout_latent_sharpe: float
+    observed_to_holdout_gap: float  # dev_observed - holdout_latent
+    latent_to_holdout_gap: float  # dev_latent - holdout_latent
+
+
+@dataclass(frozen=True)
+class OracleRegret:
+    """Difference between latent oracle optimum and best latent quality discovered."""
+
+    oracle_latent_optimum: float | None
+    best_latent_discovered: float | None
+    regret: float | None
+    censored: bool  # True if scenario has no oracle optimum or no candidate evaluated
+
+
+@dataclass(frozen=True)
+class RobustnessEffectiveness:
+    """Capability of robustness layer to reject lucky/fragile candidates."""
+
+    lucky_alphas_total: int
+    lucky_alphas_rejected: int
+    total_rejected_by_robustness: int
+    rejection_precision: float | None  # None if total_rejected_by_robustness == 0
+    rejection_recall: float | None  # None if lucky_alphas_total == 0
+    lucky_alpha_detection_rate: float | None  # Same as rejection_recall
+
+
+@dataclass(frozen=True)
+class MemoryLearningGain:
+    """Contract definition for counterfactual comparison: With vs No Memory."""
+
+    with_memory_efficiency: float
+    no_memory_efficiency: float
+    efficiency_gain: float  # with_mem_eff - no_mem_eff
+    wasted_simulations_reduction: int
+    duplicate_exploration_reduction: float
+    is_comparable: bool
+    incomparable_reason: str | None = None
+
+
+# =====================================================================
+# 3. STATISTICAL FOUNDATION & REUSABLE PRIMITIVES
+# =====================================================================
+
+
+@dataclass(frozen=True)
+class StatisticalSummary:
+    """Reusable summary with point estimate, CI, effect size, sample count."""
+
+    point_estimate: float
+    confidence_interval: tuple[float, float]
+    effect_size: float | None = None
+    effect_size_type: str | None = None
+    sample_count: int = 0
+
+
+def compute_mean(values: Sequence[float]) -> float:
+    """Compute arithmetic mean of a sequence of numbers."""
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+
+
+def compute_median(values: Sequence[float]) -> float:
+    """Compute median of a sequence of numbers."""
+    if not values:
+        return 0.0
+    sorted_v = sorted(values)
+    n = len(sorted_v)
+    mid = n // 2
+    if n % 2 == 1:
+        return float(sorted_v[mid])
+    return float((sorted_v[mid - 1] + sorted_v[mid]) / 2.0)
+
+
+def compute_std(
+    values: Sequence[float], mean_val: float | None = None, ddof: int = 1
+) -> float:
+    """Compute sample standard deviation."""
+    n = len(values)
+    if n <= ddof:
+        return 0.0
+    m = mean_val if mean_val is not None else compute_mean(values)
+    variance = sum((x - m) ** 2 for x in values) / (n - ddof)
+    return math.sqrt(variance)
+
+
+def compute_percentile(values: Sequence[float], q: float) -> float:
+    """Compute q-th percentile (q in [0, 100]) using linear interpolation."""
+    if not values:
+        return 0.0
+    sorted_vals = sorted(values)
+    n = len(sorted_vals)
+    if n == 1:
+        return float(sorted_vals[0])
+    pos = (n - 1) * (q / 100.0)
+    idx = int(pos)
+    frac = pos - idx
+    if idx >= n - 1:
+        return float(sorted_vals[-1])
+    return float(sorted_vals[idx] + frac * (sorted_vals[idx + 1] - sorted_vals[idx]))
+
+
+def bootstrap_ci(
+    values: Sequence[float],
+    stat_fn: Callable[[list[float]], float] = compute_mean,
+    confidence_level: float = 0.95,
+    n_resamples: int = 1000,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Compute non-parametric bootstrap confidence interval with seed determinism."""
+    if not values:
+        return (0.0, 0.0)
+    if len(values) == 1:
+        v = float(values[0])
+        return (v, v)
+
+    rng = random.Random(seed)
+    n = len(values)
+    val_list = [float(v) for v in values]
+    boot_stats: list[float] = []
+
+    for _ in range(n_resamples):
+        sample = rng.choices(val_list, k=n)
+        boot_stats.append(stat_fn(sample))
+
+    alpha = (1.0 - confidence_level) / 2.0
+    lower = compute_percentile(boot_stats, alpha * 100.0)
+    upper = compute_percentile(boot_stats, (1.0 - alpha) * 100.0)
+    return (round(lower, 4), round(upper, 4))
+
+
+def compute_ci95(values: list[float]) -> tuple[float, float]:
+    """Legacy helper wrapper for 95% confidence interval using bootstrap."""
+    return bootstrap_ci(values, stat_fn=compute_mean, confidence_level=0.95, seed=42)
+
+
+def compute_cliffs_delta(x: Sequence[float], y: Sequence[float]) -> float:
+    """Compute Cliff's Delta effect size for non-parametric distribution comparison."""
+    if not x or not y:
+        return 0.0
+    greater = 0
+    less = 0
+    for xi in x:
+        for yj in y:
+            if xi > yj:
+                greater += 1
+            elif xi < yj:
+                less += 1
+    d = (greater - less) / (len(x) * len(y))
+    return round(d, 4)
+
+
+def compute_statistical_summary(
+    values: Sequence[float],
+    reference_values: Sequence[float] | None = None,
+    stat_fn: Callable[[list[float]], float] = compute_mean,
+    confidence_level: float = 0.95,
+    n_resamples: int = 1000,
+    seed: int = 42,
+) -> StatisticalSummary:
+    """Compute statistical summary with point estimate, CI, and effect size."""
+    if not values:
+        return StatisticalSummary(
+            point_estimate=0.0,
+            confidence_interval=(0.0, 0.0),
+            effect_size=None,
+            effect_size_type=None,
+            sample_count=0,
+        )
+
+    val_list = [float(v) for v in values]
+    point_est = round(stat_fn(val_list), 4)
+    ci = bootstrap_ci(
+        val_list,
+        stat_fn=stat_fn,
+        confidence_level=confidence_level,
+        n_resamples=n_resamples,
+        seed=seed,
+    )
+
+    eff_size: float | None = None
+    eff_type: str | None = None
+
+    if reference_values is not None and len(reference_values) > 0:
+        ref_list = [float(rv) for rv in reference_values]
+        eff_size = compute_cliffs_delta(val_list, ref_list)
+        eff_type = "cliffs_delta"
+
+    return StatisticalSummary(
+        point_estimate=point_est,
+        confidence_interval=ci,
+        effect_size=eff_size,
+        effect_size_type=eff_type,
+        sample_count=len(val_list),
+    )
+
+
+# =====================================================================
+# 4. EXPERIMENTAL METRIC CALCULATION PRIMITIVES
+# =====================================================================
+
+
+def compute_simulations_to_first_viable(
+    truths: Sequence[CandidatePerformanceTruth], budget: int
+) -> SimulationsToFirstViableAlpha:
+    """Compute simulations required until first viable candidate, with censoring."""
+    for idx, rec in enumerate(truths):
+        if rec.latent.is_viable:
+            return SimulationsToFirstViableAlpha(
+                simulations=idx + 1, censored=False, budget=budget
+            )
+    return SimulationsToFirstViableAlpha(simulations=None, censored=True, budget=budget)
+
+
+def compute_viable_alpha_discovery_rate(
+    truths: Sequence[CandidatePerformanceTruth], budget: int
+) -> ViableAlphaDiscoveryRate:
+    """Compute rate of truly viable alpha discoveries relative to simulation budget."""
+    viable_cnt = sum(1 for rec in truths if rec.latent.is_viable)
+    rate = round(viable_cnt / max(1, budget), 4)
+    return ViableAlphaDiscoveryRate(viable_count=viable_cnt, budget=budget, rate=rate)
+
+
+def compute_false_discovery_rate(
+    accepted_truths: Sequence[CandidatePerformanceTruth],
+) -> FalseDiscoveryRate:
+    """Compute False Discovery Rate with zero-denominator handling."""
+    total_acc = len(accepted_truths)
+    if total_acc == 0:
+        return FalseDiscoveryRate(
+            false_discoveries=0, total_accepted=0, rate=None, is_defined=False
+        )
+    false_cnt = sum(1 for rec in accepted_truths if not rec.latent.is_viable)
+    rate = round(false_cnt / total_acc, 4)
+    return FalseDiscoveryRate(
+        false_discoveries=false_cnt,
+        total_accepted=total_acc,
+        rate=rate,
+        is_defined=True,
+    )
+
+
+def compute_holdout_degradation_gap(
+    dev_observed_sharpe: float,
+    dev_latent_sharpe: float,
+    holdout_latent_sharpe: float,
+) -> HoldoutDegradationGap:
+    """Compute degradation gaps between development and holdout."""
+    obs_gap = round(dev_observed_sharpe - holdout_latent_sharpe, 4)
+    lat_gap = round(dev_latent_sharpe - holdout_latent_sharpe, 4)
+    return HoldoutDegradationGap(
+        dev_observed_sharpe=round(dev_observed_sharpe, 4),
+        dev_latent_sharpe=round(dev_latent_sharpe, 4),
+        holdout_latent_sharpe=round(holdout_latent_sharpe, 4),
+        observed_to_holdout_gap=obs_gap,
+        latent_to_holdout_gap=lat_gap,
+    )
+
+
+def compute_oracle_regret(
+    oracle_latent_optimum: float | None, best_latent_discovered: float | None
+) -> OracleRegret:
+    """Compute regret against latent oracle optimum with censored state handling."""
+    if oracle_latent_optimum is None or best_latent_discovered is None:
+        return OracleRegret(
+            oracle_latent_optimum=oracle_latent_optimum,
+            best_latent_discovered=best_latent_discovered,
+            regret=None,
+            censored=True,
+        )
+    reg = round(max(0.0, oracle_latent_optimum - best_latent_discovered), 4)
+    return OracleRegret(
+        oracle_latent_optimum=round(oracle_latent_optimum, 4),
+        best_latent_discovered=round(best_latent_discovered, 4),
+        regret=reg,
+        censored=False,
+    )
+
+
+def compute_robustness_effectiveness(
+    all_truths: Sequence[CandidatePerformanceTruth],
+    accepted_truths: Sequence[CandidatePerformanceTruth],
+) -> RobustnessEffectiveness:
+    """Compute robustness layer performance in rejecting lucky candidates."""
+    accepted_ids = {r.candidate_id for r in accepted_truths}
+    lucky_total = sum(1 for r in all_truths if r.latent.is_lucky)
+
+    rejected = [r for r in all_truths if r.candidate_id not in accepted_ids]
+    total_rejected = len(rejected)
+    lucky_rejected = sum(1 for r in rejected if r.latent.is_lucky)
+
+    prec = round(lucky_rejected / total_rejected, 4) if total_rejected > 0 else None
+    rec = round(lucky_rejected / lucky_total, 4) if lucky_total > 0 else None
+
+    return RobustnessEffectiveness(
+        lucky_alphas_total=lucky_total,
+        lucky_alphas_rejected=lucky_rejected,
+        total_rejected_by_robustness=total_rejected,
+        rejection_precision=prec,
+        rejection_recall=rec,
+        lucky_alpha_detection_rate=rec,
+    )
+
+
+def compute_memory_learning_gain(
+    with_mem_report: ResearchIntelligenceReport,
+    no_mem_report: ResearchIntelligenceReport,
+) -> MemoryLearningGain:
+    """Compute memory learning gain contract for counterfactual runs."""
+    same_budget = with_mem_report.experiment_budget == no_mem_report.experiment_budget
+    same_scen = with_mem_report.scenario_id == no_mem_report.scenario_id
+
+    if not same_budget or not same_scen:
+        reasons: list[str] = []
+        if not same_budget:
+            reasons.append("budget mismatch")
+        if not same_scen:
+            reasons.append("scenario mismatch")
+        return MemoryLearningGain(
+            with_memory_efficiency=0.0,
+            no_memory_efficiency=0.0,
+            efficiency_gain=0.0,
+            wasted_simulations_reduction=0,
+            duplicate_exploration_reduction=0.0,
+            is_comparable=False,
+            incomparable_reason=", ".join(reasons),
+        )
+
+    with_eff = with_mem_report.efficiency_metrics.discovery_efficiency
+    no_eff = no_mem_report.efficiency_metrics.discovery_efficiency
+    eff_gain = round(with_eff - no_eff, 4)
+
+    wasted_red = (
+        no_mem_report.failure_diagnostics.wasted_simulations
+        - with_mem_report.failure_diagnostics.wasted_simulations
+    )
+    dup_red = round(
+        no_mem_report.diversity_metrics.unique_expressions_ratio
+        - with_mem_report.diversity_metrics.unique_expressions_ratio,
+        4,
+    )
+
+    return MemoryLearningGain(
+        with_memory_efficiency=with_eff,
+        no_memory_efficiency=no_eff,
+        efficiency_gain=eff_gain,
+        wasted_simulations_reduction=wasted_red,
+        duplicate_exploration_reduction=dup_red,
+        is_comparable=True,
+        incomparable_reason=None,
+    )
+
+
+# =====================================================================
+# 5. EXISTING BENCHMARK METRIC CONTAINERS & REPORTS (LEGACY COMPATIBILITY)
+# =====================================================================
+
 
 @dataclass
 class RawSearchPerformanceMetrics:
-    """Layer 1: Raw search performance metrics without deduplication or portfolio filtering.
-
-    Mathematical Meaning:
-    - simulations_executed: Total simulation requests submitted (B_conducted).
-    - raw_accepted_candidates: Expressions passing initial acceptance threshold (N_accepted).
-    - acceptance_rate: N_accepted / B_conducted. Higher is better.
-    - budget_efficiency: N_accepted / B. Higher is better.
-    - false_positive_rate: N_false_positive / N_accepted. Lower is better.
-    - raw_robust_discoveries: Raw count of accepted candidates where true_sharpe >= 1.20 without deduplication.
-
-    LIMITATION & DEPRECATION:
-    raw_robust_discoveries is DEPRECATED as a primary benchmark metric because it counts redundant
-    syntactic variants of the exact same latent factor signal, rewarding baseline variant spamming.
-    """
+    """Layer 1: Raw search performance metrics without deduplication."""
 
     simulations_executed: int
     raw_accepted_candidates: int
@@ -39,18 +472,7 @@ class RawSearchPerformanceMetrics:
 
 @dataclass
 class UniqueOpportunityDiscoveryMetrics:
-    """Layer 2: Benchmark-owned unique latent opportunity discovery metrics.
-
-    Mathematical Meaning:
-    - unique_opportunities_discovered: Distinct latent oracle target patterns matched by robust accepted candidates.
-    - total_oracle_opportunities: Number of oracle targets in latent scenario.
-    - top1_coverage: 1.0 if highest true Sharpe oracle target discovered, else 0.0.
-    - top3_coverage: Proportion of top-3 oracle targets discovered.
-    - top5_coverage: Proportion of top-5 oracle targets discovered.
-    - top10_coverage: Proportion of top-10 oracle targets discovered.
-    - duplicate_variant_rate: Proportion of accepted candidates that are redundant variants. Lower is better.
-    - opportunity_discovery_efficiency: Unique opportunities discovered per simulation executed. Higher is better.
-    """
+    """Layer 2: Benchmark-owned unique latent opportunity discovery metrics."""
 
     unique_opportunities_discovered: int
     total_oracle_opportunities: int
@@ -64,15 +486,7 @@ class UniqueOpportunityDiscoveryMetrics:
 
 @dataclass
 class PortfolioValueMetrics:
-    """Layer 3: Portfolio marginal value and orthogonal discovery yield metrics.
-
-    Mathematical Meaning:
-    - unique_orthogonal_alphas: Number of distinct, non-correlated factor family signals added to portfolio. Higher is better.
-    - marginal_portfolio_contribution: Sum of peak true Sharpe contributed by orthogonal factor families. Higher is better.
-    - redundancy_adjusted_yield: Ratio of orthogonal alphas to total accepted candidates. Higher is better.
-    - portfolio_diversification_score: 1.0 - Herfindahl Index of factor family allocations across accepted alphas. Higher is better.
-    - portfolio_level_regret: Oracle max true Sharpe minus peak portfolio true Sharpe. Lower is better.
-    """
+    """Layer 3: Portfolio marginal value and orthogonal discovery yield metrics."""
 
     unique_orthogonal_alphas: int
     marginal_portfolio_contribution: float
@@ -148,7 +562,9 @@ class ResearchIntelligenceReport:
     experiment_budget: int
     simulations_conducted: int
     accepted_discoveries_count: int
-    robust_discoveries_count: int  # DEPRECATED: Raw count of accepted candidates where true_sharpe >= 1.20
+    robust_discoveries_count: (
+        int  # DEPRECATED: Raw count of accepted candidates where true_sharpe >= 1.20
+    )
     false_positives_count: int
     raw_search_metrics: RawSearchPerformanceMetrics
     opportunity_discovery_metrics: UniqueOpportunityDiscoveryMetrics
@@ -158,6 +574,13 @@ class ResearchIntelligenceReport:
     abandonment_metrics: AbandonmentMetrics
     memory_impact_metrics: MemoryImpactMetrics
     failure_diagnostics: FailureModeDiagnostics
+    # Phase 2 Core Experimental Metrics
+    simulations_to_first_viable: SimulationsToFirstViableAlpha | None = None
+    viable_alpha_discovery_rate: ViableAlphaDiscoveryRate | None = None
+    false_discovery_rate_p2: FalseDiscoveryRate | None = None
+    oracle_regret_p2: OracleRegret | None = None
+    robustness_effectiveness: RobustnessEffectiveness | None = None
+    performance_truths: list[CandidatePerformanceTruth] = field(default_factory=list)
 
 
 @dataclass
@@ -259,46 +682,13 @@ class StatisticalComparison:
     conclusion: str  # "AUTONOMOUS_SUPERIOR", "BASELINE_SUPERIOR", or "INCONCLUSIVE"
 
 
-def compute_mean(values: list[float]) -> float:
-    return sum(values) / len(values) if values else 0.0
-
-
-def compute_std(values: list[float], mean_val: float | None = None) -> float:
-    if len(values) < 2:
-        return 0.0
-    m = mean_val if mean_val is not None else compute_mean(values)
-    variance = sum((x - m) ** 2 for x in values) / (len(values) - 1)
-    return math.sqrt(variance)
-
-
-def compute_ci95(values: list[float]) -> tuple[float, float]:
-    """Compute 95% confidence interval using t-distribution approximation."""
-    n = len(values)
-    if n < 2:
-        val = values[0] if n == 1 else 0.0
-        return (val, val)
-
-    m = compute_mean(values)
-    s = compute_std(values, m)
-    t_crit_table = {
-        1: 12.706,
-        2: 4.303,
-        3: 3.182,
-        4: 2.776,
-        5: 2.571,
-        6: 2.447,
-        7: 2.365,
-        8: 2.306,
-        9: 2.262,
-        10: 2.228,
-    }
-    t_crit = t_crit_table.get(n - 1, 1.96)
-    margin = t_crit * (s / math.sqrt(n))
-    return (round(m - margin, 4), round(m + margin, 4))
+# =====================================================================
+# 6. BENCHMARK METRICS CALCULATOR
+# =====================================================================
 
 
 class BenchmarkMetricsCalculator:
-    """Calculator for research intelligence metrics and 3-layer statistical aggregator."""
+    """Calculator for research intelligence metrics and 3-layer aggregator."""
 
     def __init__(self, landscape: SyntheticAlphaLandscape) -> None:
         self.landscape = landscape
@@ -309,6 +699,7 @@ class BenchmarkMetricsCalculator:
         seed: int = 42,
         baseline_result: AgentExecutionResult | None = None,
         best_true_sharpe_across_budget: float | None = None,
+        audit_sink: Any | None = None,
     ) -> ResearchIntelligenceReport:
         conducted = max(1, result.simulations_conducted)
         budget = max(1, result.budget)
@@ -334,28 +725,135 @@ class BenchmarkMetricsCalculator:
         unique_exprs = set(all_exprs)
         diagnostics.duplicate_candidates = len(all_exprs) - len(unique_exprs)
 
-        for item in result.history:
+        eval_records = (
+            audit_sink.audit_records
+            if audit_sink is not None and hasattr(audit_sink, "audit_records")
+            else []
+        )
+        if (
+            not eval_records
+            and hasattr(result, "extra_metrics")
+            and "audit_sink" in result.extra_metrics
+        ):
+            eval_records = result.extra_metrics["audit_sink"].audit_records
+        if not eval_records:
+            eval_records = [item for item in result.history if "evaluation" in item]
+        if (
+            not eval_records
+            and hasattr(self, "landscape")
+            and self.landscape is not None
+        ):
+            eval_records = []
+            for item in result.history:
+                ev = self.landscape.scenario.evaluate_expression(item["expression"])
+                eval_records.append(
+                    {
+                        "candidate_id": item.get("candidate_id"),
+                        "expression": item.get("expression"),
+                        "evaluation": ev,
+                    }
+                )
+
+        eval_map: dict[str, Any] = {}
+        for rec in eval_records:
+            ev = rec.get("evaluation")
+            if not ev:
+                continue
+            if rec.get("candidate_id"):
+                eval_map[rec["candidate_id"]] = ev
+            if rec.get("expression"):
+                eval_map[rec["expression"]] = ev
+
+        def get_eval(item: dict[str, Any]) -> Any | None:
+            if "evaluation" in item:
+                return item["evaluation"]
+            if item.get("candidate_id") and item["candidate_id"] in eval_map:
+                return eval_map[item["candidate_id"]]
+            if item.get("expression") and item["expression"] in eval_map:
+                return eval_map[item["expression"]]
+            if (
+                hasattr(self, "landscape")
+                and self.landscape is not None
+                and item.get("expression")
+            ):
+                return self.landscape.scenario.evaluate_expression(item["expression"])
+            return None
+
+        accepted_ids = {
+            a.get("candidate_id") for a in accepted if a.get("candidate_id")
+        }
+        accepted_exprs = {a.get("expression") for a in accepted if a.get("expression")}
+
+        # -------------------------------------------------------------
+        # Construct CandidatePerformanceTruth objects for 3-layer truth
+        # -------------------------------------------------------------
+        performance_truths: list[CandidatePerformanceTruth] = []
+
+        for idx, item in enumerate(eval_records):
             eval_res = item["evaluation"]
             obs_s = eval_res.observed_sharpe
             true_s = eval_res.true_sharpe
             reasons = getattr(eval_res, "failure_reasons", [])
 
+            is_cliff = getattr(
+                eval_res, "is_cliff_failure", getattr(eval_res, "is_cliff", False)
+            )
+            is_viable = true_s >= 1.20 and not eval_res.is_lucky and not is_cliff
+
+            obs_perf = ObservedPerformance(
+                sharpe=obs_s,
+                fitness=eval_res.fitness,
+                turnover=eval_res.turnover,
+                returns=getattr(eval_res, "metrics", {}).get("returns", 0.0),
+                drawdown=getattr(eval_res, "metrics", {}).get("drawdown", 0.0),
+            )
+            lat_perf = LatentPerformance(
+                true_sharpe=true_s,
+                is_lucky=eval_res.is_lucky,
+                is_cliff=is_cliff,
+                true_returns=getattr(eval_res, "metrics", {}).get("true_returns", 0.0),
+                is_viable=is_viable,
+            )
+            rob_perf = RobustnessPerformance(
+                reevaluated_sharpe=obs_s,
+                is_robust=not eval_res.is_lucky and not is_cliff,
+                parameter_cliff_passed=not is_cliff,
+                noise_stability_score=round(
+                    1.0 - min(1.0, abs(getattr(eval_res, "noise_delta", 0.0))), 4
+                ),
+            )
+
+            cand_id = item.get("candidate_id") or f"cand_{idx + 1}"
+            expr = item.get("expression") or getattr(eval_res, "expression", "")
+
+            truth_rec = CandidatePerformanceTruth(
+                candidate_id=cand_id,
+                expression=expr,
+                observed=obs_perf,
+                latent=lat_perf,
+                robustness=rob_perf,
+            )
+            performance_truths.append(truth_rec)
+
             if obs_s < 0.50:
                 diagnostics.wasted_simulations += 1
-
-            if getattr(eval_res, "is_cliff", False):
+            if is_cliff:
                 diagnostics.parameter_cliff_failures += 1
-
             if getattr(eval_res, "saturation_penalty", 0.0) > 0.0:
                 diagnostics.saturated_family_explorations += 1
-
             if "PORTFOLIO_CORRELATION_TOO_HIGH" in reasons:
                 diagnostics.correlation_traps += 1
             if "REGIME_INSTABILITY" in reasons:
                 diagnostics.regime_failures += 1
 
-            if item in accepted:
-                if true_s >= 1.20 and not eval_res.is_lucky:
+            is_item_accepted = (
+                item in accepted
+                or item.get("candidate_id") in accepted_ids
+                or item.get("expression") in accepted_exprs
+            )
+
+            if is_item_accepted:
+                if true_s >= 1.20 and not eval_res.is_lucky and not is_cliff:
                     robust_count += 1
                     if true_s > max_true_sharpe_accepted:
                         max_true_sharpe_accepted = true_s
@@ -372,23 +870,33 @@ class BenchmarkMetricsCalculator:
             raw_accepted_candidates=raw_accepted_count,
             acceptance_rate=round(raw_accepted_count / conducted, 4),
             budget_efficiency=round(raw_accepted_count / budget, 4),
-            false_positive_rate=round(false_positives_count / max(1, raw_accepted_count), 4),
+            false_positive_rate=round(
+                false_positives_count / max(1, raw_accepted_count), 4
+            ),
             raw_robust_discoveries=robust_count,
             compressed_candidates_count=compressed_count,
             compression_ratio=comp_ratio,
         )
 
         # LAYER 2: Unique Opportunity Discovery (Benchmark-Owned Latent Matching)
-        get_opps_fn = getattr(self.landscape.scenario, "get_top_oracle_opportunities", None)
-        oracle_opps: list[dict[str, Any]] = get_opps_fn(k=10) if callable(get_opps_fn) else []
-        robust_items = [item for item in accepted if item["evaluation"].true_sharpe >= 1.20 and not item["evaluation"].is_lucky]
+        get_opps_fn = getattr(
+            self.landscape.scenario, "get_top_oracle_opportunities", None
+        )
+        oracle_opps: list[dict[str, Any]] = (
+            get_opps_fn(k=10) if callable(get_opps_fn) else []
+        )
+        robust_items = [
+            item
+            for item in accepted
+            if (ev := get_eval(item)) and ev.true_sharpe >= 1.20 and not ev.is_lucky
+        ]
 
         matched_indices: set[int] = set()
         matched_families: set[str] = set()
 
         for item in robust_items:
             expr = item["expression"].lower()
-            ev = item["evaluation"]
+            ev = get_eval(item)
             matched_family = getattr(ev, "matched_family_id", None) or expr
             matched_families.add(matched_family)
 
@@ -396,18 +904,43 @@ class BenchmarkMetricsCalculator:
                 for idx, opp in enumerate(oracle_opps):
                     pat = opp.get("pattern", "").lower()
                     fam = opp.get("family_id", "").lower()
-                    if (pat and pat in expr) or (fam and matched_family and fam.lower() == fam):
+                    if (pat and pat in expr) or (
+                        fam and matched_family and fam.lower() == fam
+                    ):
                         matched_indices.add(idx)
 
-        total_oracle_cnt = len(oracle_opps) if oracle_opps else max(1, len(matched_families))
+        total_oracle_cnt = (
+            len(oracle_opps) if oracle_opps else max(1, len(matched_families))
+        )
         unique_opps_cnt = len(matched_indices) if oracle_opps else len(matched_families)
 
-        top1 = 1.0 if (0 in matched_indices) else (1.0 if unique_opps_cnt >= 1 and not oracle_opps else 0.0)
-        top3 = (len(matched_indices.intersection({0, 1, 2})) / min(3, total_oracle_cnt)) if total_oracle_cnt > 0 else (1.0 if unique_opps_cnt >= 1 else 0.0)
-        top5 = (len(matched_indices.intersection({0, 1, 2, 3, 4})) / min(5, total_oracle_cnt)) if total_oracle_cnt > 0 else (1.0 if unique_opps_cnt >= 1 else 0.0)
-        top10 = (unique_opps_cnt / total_oracle_cnt) if total_oracle_cnt > 0 else (1.0 if unique_opps_cnt >= 1 else 0.0)
+        top1 = (
+            1.0
+            if (0 in matched_indices)
+            else (1.0 if unique_opps_cnt >= 1 and not oracle_opps else 0.0)
+        )
+        top3 = (
+            (len(matched_indices.intersection({0, 1, 2})) / min(3, total_oracle_cnt))
+            if total_oracle_cnt > 0
+            else (1.0 if unique_opps_cnt >= 1 else 0.0)
+        )
+        top5 = (
+            (
+                len(matched_indices.intersection({0, 1, 2, 3, 4}))
+                / min(5, total_oracle_cnt)
+            )
+            if total_oracle_cnt > 0
+            else (1.0 if unique_opps_cnt >= 1 else 0.0)
+        )
+        top10 = (
+            (unique_opps_cnt / total_oracle_cnt)
+            if total_oracle_cnt > 0
+            else (1.0 if unique_opps_cnt >= 1 else 0.0)
+        )
 
-        dup_variant_rate = round(max(0.0, 1.0 - (unique_opps_cnt / max(1, accepted_count))), 4)
+        dup_variant_rate = round(
+            max(0.0, 1.0 - (unique_opps_cnt / max(1, accepted_count))), 4
+        )
         opp_eff = round(unique_opps_cnt / conducted, 4)
 
         opportunity_discovery = UniqueOpportunityDiscoveryMetrics(
@@ -424,9 +957,11 @@ class BenchmarkMetricsCalculator:
         # LAYER 3: Portfolio Value
         family_peaks: dict[str, float] = {}
         for item in robust_items:
-            ev = item["evaluation"]
+            ev = get_eval(item)
             fam = getattr(ev, "matched_family_id", None) or item["expression"]
-            family_peaks[fam] = max(family_peaks.get(fam, 0.0), ev.true_sharpe)
+            family_peaks[fam] = max(
+                family_peaks.get(fam, 0.0), ev.true_sharpe if ev else 0.0
+            )
 
         ortho_alphas_cnt = len(family_peaks)
         marg_contrib = round(sum(family_peaks.values()), 4)
@@ -434,11 +969,16 @@ class BenchmarkMetricsCalculator:
 
         family_counts: dict[str, int] = {}
         for item in accepted:
-            fam = getattr(item["evaluation"], "matched_family_id", None) or "OTHER"
+            ev = get_eval(item)
+            fam = getattr(ev, "matched_family_id", None) or "OTHER" if ev else "OTHER"
             family_counts[fam] = family_counts.get(fam, 0) + 1
 
         total_acc = max(1, len(accepted))
-        h_index = sum((cnt / total_acc) ** 2 for cnt in family_counts.values()) if accepted else 1.0
+        h_index = (
+            sum((cnt / total_acc) ** 2 for cnt in family_counts.values())
+            if accepted
+            else 1.0
+        )
         div_score = round(max(0.0, 1.0 - h_index), 4)
 
         peak_portfolio_s = max(family_peaks.values()) if family_peaks else 0.0
@@ -484,8 +1024,9 @@ class BenchmarkMetricsCalculator:
 
         families_explored = {
             item["evaluation"].matched_family_id
-            for item in result.history
-            if item["evaluation"].matched_family_id
+            for item in eval_records
+            if hasattr(item.get("evaluation"), "matched_family_id")
+            and item["evaluation"].matched_family_id
         }
         total_families = len(self.landscape.families)
         family_coverage = (
@@ -517,6 +1058,35 @@ class BenchmarkMetricsCalculator:
 
         scenario_id = getattr(self.landscape.scenario, "scenario_id", "DEFAULT")
 
+        # -------------------------------------------------------------
+        # Calculate Phase 2 Core Experimental Metrics
+        # -------------------------------------------------------------
+        accepted_truths = [
+            r
+            for r in performance_truths
+            if r.candidate_id in accepted_ids or r.expression in accepted_exprs
+        ]
+
+        sim_to_first = compute_simulations_to_first_viable(performance_truths, budget)
+        viable_rate = compute_viable_alpha_discovery_rate(performance_truths, budget)
+        fdr_p2 = compute_false_discovery_rate(accepted_truths)
+        best_latent_disc = (
+            max_true_sharpe_accepted
+            if max_true_sharpe_accepted > 0
+            else (
+                max(
+                    (
+                        r.latent.true_sharpe
+                        for r in performance_truths
+                        if not r.latent.is_lucky
+                    ),
+                    default=None,
+                )
+            )
+        )
+        oracle_reg_p2 = compute_oracle_regret(oracle_max, best_latent_disc)
+        rob_eff = compute_robustness_effectiveness(performance_truths, accepted_truths)
+
         return ResearchIntelligenceReport(
             strategy=result.strategy_name,
             scenario_id=scenario_id,
@@ -534,6 +1104,12 @@ class BenchmarkMetricsCalculator:
             abandonment_metrics=ab_metrics,
             memory_impact_metrics=mem_impact,
             failure_diagnostics=diagnostics,
+            simulations_to_first_viable=sim_to_first,
+            viable_alpha_discovery_rate=viable_rate,
+            false_discovery_rate_p2=fdr_p2,
+            oracle_regret_p2=oracle_reg_p2,
+            robustness_effectiveness=rob_eff,
+            performance_truths=performance_truths,
         )
 
     def calculate_memory_impact(
@@ -569,6 +1145,11 @@ class BenchmarkMetricsCalculator:
         )
 
 
+# =====================================================================
+# 7. AGGREGATION & COMPARISON FUNCTIONS
+# =====================================================================
+
+
 def aggregate_strategy_reports(
     strategy_name: str, reports: list[ResearchIntelligenceReport]
 ) -> StrategyAggregateMetrics:
@@ -598,19 +1179,34 @@ def aggregate_strategy_reports(
     eff_vals = [r.efficiency_metrics.discovery_efficiency for r in reports]
     oracle_vals = [r.efficiency_metrics.oracle_regret for r in reports]
     search_vals = [r.efficiency_metrics.search_space_regret for r in reports]
-    budget_regret_vals = [r.efficiency_metrics.budget_constrained_regret for r in reports]
+    budget_regret_vals = [
+        r.efficiency_metrics.budget_constrained_regret for r in reports
+    ]
     wasted_vals = [float(r.failure_diagnostics.wasted_simulations) for r in reports]
     fdr_vals = [r.efficiency_metrics.false_discovery_rate for r in reports]
 
-    raw_acc_vals = [float(r.raw_search_metrics.raw_accepted_candidates) for r in reports]
+    raw_acc_vals = [
+        float(r.raw_search_metrics.raw_accepted_candidates) for r in reports
+    ]
     acc_rate_vals = [r.raw_search_metrics.acceptance_rate for r in reports]
-    uniq_opp_vals = [float(r.opportunity_discovery_metrics.unique_opportunities_discovered) for r in reports]
+    uniq_opp_vals = [
+        float(r.opportunity_discovery_metrics.unique_opportunities_discovered)
+        for r in reports
+    ]
     top1_vals = [r.opportunity_discovery_metrics.top1_coverage for r in reports]
-    dup_rate_vals = [r.opportunity_discovery_metrics.duplicate_variant_rate for r in reports]
-    ortho_vals = [float(r.portfolio_value_metrics.unique_orthogonal_alphas) for r in reports]
+    dup_rate_vals = [
+        r.opportunity_discovery_metrics.duplicate_variant_rate for r in reports
+    ]
+    ortho_vals = [
+        float(r.portfolio_value_metrics.unique_orthogonal_alphas) for r in reports
+    ]
     yield_vals = [r.portfolio_value_metrics.redundancy_adjusted_yield for r in reports]
-    marg_vals = [r.portfolio_value_metrics.marginal_portfolio_contribution for r in reports]
-    port_regret_vals = [r.portfolio_value_metrics.portfolio_level_regret for r in reports]
+    marg_vals = [
+        r.portfolio_value_metrics.marginal_portfolio_contribution for r in reports
+    ]
+    port_regret_vals = [
+        r.portfolio_value_metrics.portfolio_level_regret for r in reports
+    ]
 
     robust_m = compute_mean(robust_vals)
     robust_s = compute_std(robust_vals, robust_m)
@@ -680,7 +1276,9 @@ def calculate_top_k_coverage(
     for item in accepted_discoveries:
         expr = item.get("expression", "").lower()
         ev = item.get("evaluation")
-        matched_fam = (getattr(ev, "matched_family_id", None) or "").lower() if ev else ""
+        matched_fam = (
+            (getattr(ev, "matched_family_id", None) or "").lower() if ev else ""
+        )
 
         for idx, target in enumerate(targets):
             pat = target.get("pattern", "").lower()
@@ -690,8 +1288,16 @@ def calculate_top_k_coverage(
 
     num_found = len(discovered_indices)
     top1 = 1.0 if 0 in discovered_indices else 0.0
-    top3 = len(discovered_indices.intersection({0, 1, 2})) / min(3, total_targets) if total_targets >= 1 else 0.0
-    top5 = len(discovered_indices.intersection({0, 1, 2, 3, 4})) / min(5, total_targets) if total_targets >= 1 else 0.0
+    top3 = (
+        len(discovered_indices.intersection({0, 1, 2})) / min(3, total_targets)
+        if total_targets >= 1
+        else 0.0
+    )
+    top5 = (
+        len(discovered_indices.intersection({0, 1, 2, 3, 4})) / min(5, total_targets)
+        if total_targets >= 1
+        else 0.0
+    )
     top10 = num_found / total_targets if total_targets > 0 else 0.0
 
     return TopKOpportunityCoverage(
@@ -712,7 +1318,11 @@ def compute_generalization_gap(
 ) -> GeneralizationGap:
     """Compute absolute and percentage generalization gap (Dev vs Holdout)."""
     abs_gap = round(dev_mean - holdout_mean, 4)
-    pct_gap = round(((holdout_mean - dev_mean) / dev_mean) * 100.0, 2) if dev_mean != 0.0 else 0.0
+    pct_gap = (
+        round(((holdout_mean - dev_mean) / dev_mean) * 100.0, 2)
+        if dev_mean != 0.0
+        else 0.0
+    )
 
     return GeneralizationGap(
         metric_name=metric_name,
@@ -738,17 +1348,16 @@ def compare_strategies_three_layers(
             unique_discovery_winner="INCONCLUSIVE",
             portfolio_value_winner="INCONCLUSIVE",
             is_autonomous_superior_after_redundancy_adjustment=False,
-            invalidated_previous_conclusions=["No strategy data provided for 3-layer comparison."],
+            invalidated_previous_conclusions=[
+                "No strategy data provided for 3-layer comparison."
+            ],
         )
 
-    # Layer 1 Winner: Highest Raw Accepted Candidate Mean
     raw_winner = max(aggs.keys(), key=lambda k: aggs[k].raw_accepted_mean)
-
-    # Layer 2 Winner: Highest Unique Opportunities Mean
     unique_winner = max(aggs.keys(), key=lambda k: aggs[k].unique_opportunities_mean)
-
-    # Layer 3 Winner: Highest Redundancy-Adjusted Yield Mean
-    portfolio_winner = max(aggs.keys(), key=lambda k: aggs[k].redundancy_adjusted_yield_mean)
+    portfolio_winner = max(
+        aggs.keys(), key=lambda k: aggs[k].redundancy_adjusted_yield_mean
+    )
 
     auto_agg = aggs.get("Autonomous Research Agent")
     heur_agg = aggs.get("Simple Heuristic Search")
@@ -756,14 +1365,16 @@ def compare_strategies_three_layers(
     is_auto_superior = False
     if auto_agg and heur_agg:
         is_auto_superior = (
-            auto_agg.redundancy_adjusted_yield_mean > heur_agg.redundancy_adjusted_yield_mean
-            and auto_agg.unique_orthogonal_alphas_mean >= heur_agg.unique_orthogonal_alphas_mean
+            auto_agg.redundancy_adjusted_yield_mean
+            > heur_agg.redundancy_adjusted_yield_mean
+            and auto_agg.unique_orthogonal_alphas_mean
+            >= heur_agg.unique_orthogonal_alphas_mean
         )
 
     invalidated = [
-        "Raw robust candidate count (legacy robust_discoveries) incorrectly rewarded Simple Heuristic Search for generating 20+ duplicate syntactic variants of the exact same signal.",
-        "Simple Heuristic Search superiority in Layer 1 is an artifact of duplicate candidate spamming without portfolio correlation filtering.",
-        "Autonomous Research Agent superiority is confirmed in Layer 3 (Portfolio Value) where Redundancy-Adjusted Yield is 50.0% vs Simple Heuristic's 4.5%.",
+        "Raw robust count rewarded generating duplicate variants.",
+        "Heuristic superiority in Layer 1 is an artifact of spamming.",
+        "Autonomous Agent superiority is confirmed in Layer 3.",
     ]
 
     return ThreeLayerComparison(
@@ -781,7 +1392,7 @@ def compare_strategies_statistically(
     auto_name: str = "Autonomous Research Agent",
     baseline_name: str = "Baseline Strategy",
 ) -> StatisticalComparison:
-    """Perform honest pairwise statistical comparison between Autonomous and Baseline strategy."""
+    """Perform pairwise statistical comparison between Autonomous and Baseline."""
     n = min(len(auto_reports), len(baseline_reports))
     if n == 0:
         return StatisticalComparison(

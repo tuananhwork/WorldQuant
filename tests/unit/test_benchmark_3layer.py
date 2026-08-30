@@ -68,7 +68,7 @@ class TestOpportunityIdentityIsolation:
         assert res.simulations_conducted <= 10
         for item in res.accepted_discoveries:
             assert "expression" in item
-            assert "evaluation" in item
+            assert "metrics" in item
 
 
 class TestDuplicateSpamBenchmark:

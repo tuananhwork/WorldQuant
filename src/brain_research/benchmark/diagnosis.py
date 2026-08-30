@@ -402,3 +402,44 @@ class ResearchDiagnosisEngine:
             decision_traces=decision_traces,
             memory_traces=memory_traces,
         )
+
+
+@dataclass
+class BottleneckDiagnosticMetrics:
+    """Quantitative diagnostic metrics identifying agent architectural bottlenecks."""
+
+    variant_id: str
+    sample_size: int
+    over_filtering_rate: (
+        float  # % viable candidates (Sharpe >= 1.25) rejected by portfolio/novelty
+    )
+    theme_exploration_hhi: (
+        float  # Herfindahl-Hirschman Index of factor theme concentration
+    )
+    search_overhead_ratio: float  # Ratio of non-simulation overhead to total budget
+    budget_regime_slope: float  # Slope of discovery rate change from B=10 to B=100
+    viable_discovery_b10: float = 0.0
+    viable_discovery_b30: float = 0.0
+    viable_discovery_b100: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert metrics to dictionary representation."""
+        return {
+            "variant_id": self.variant_id,
+            "sample_size": self.sample_size,
+            "over_filtering_rate": round(self.over_filtering_rate, 4),
+            "theme_exploration_hhi": round(self.theme_exploration_hhi, 4),
+            "search_overhead_ratio": round(self.search_overhead_ratio, 4),
+            "budget_regime_slope": round(self.budget_regime_slope, 6),
+            "viable_discovery_b10": round(self.viable_discovery_b10, 4),
+            "viable_discovery_b30": round(self.viable_discovery_b30, 4),
+            "viable_discovery_b100": round(self.viable_discovery_b100, 4),
+        }
+
+
+def compute_theme_hhi(theme_counts: dict[str, int]) -> float:
+    """Compute Herfindahl-Hirschman Index (HHI = sum(s_i^2)) of theme concentration."""
+    total = sum(theme_counts.values())
+    if total == 0:
+        return 0.0
+    return sum((c / total) ** 2 for c in theme_counts.values())

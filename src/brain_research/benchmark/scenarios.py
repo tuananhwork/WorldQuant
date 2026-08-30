@@ -121,6 +121,24 @@ class BenchmarkScenario(ABC):
             "raw": expression,
         }
 
+    def _extract_ast_semantics(self, expression: str) -> dict[str, Any]:
+        val = self.compiler.validate(expression)
+        raw_tokens = [
+            t.lower() for t in re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+", expression)
+        ]
+        numbers: list[int] = [int(tok) for tok in raw_tokens if tok.isdigit()]
+        return {
+            "valid": val.valid,
+            "normalized": val.normalized_expression if val.valid else expression,
+            "raw": expression,
+            "referenced_fields": [f.lower() for f in val.referenced_fields],
+            "referenced_operators": [op.lower() for op in val.referenced_operators],
+            "operator_depth": val.operator_depth,
+            "rank_nesting_count": val.rank_nesting_count,
+            "tokens": set(raw_tokens),
+            "numbers": numbers,
+        }
+
 
 # =============================================================================
 # DEVELOPMENT SCENARIOS
@@ -2050,7 +2068,222 @@ DEVELOPMENT_SCENARIO_CLASSES: dict[str, type[Any]] = {
     "SATURATED_FAMILY": SaturatedFactorFamilyScenario,
 }
 
+class DynamicRandomizedScenario(BenchmarkScenario):
+    """Hidden synthetic scenario with seed-derived dynamic landscape parameters.
+
+    Randomizes field identity mapping, operator relevance, parameter optimal ranges,
+    regime sensitivities, interaction structures, and parameter cliffs per seed.
+    Strictly encapsulates ground truth parameters to prevent strategy leakage.
+    """
+
+    def __init__(
+        self,
+        catalog: BrainCatalog | None = None,
+        seed: int = 42,
+        scenario_id: str = "DYNAMIC_RANDOMIZED_HOLDOUT",
+        name: str = "Dynamic Randomized Holdout Scenario",
+        description: str = "Hidden holdout landscape with randomized signal, parameters, and noise.",
+    ) -> None:
+        super().__init__(
+            scenario_id=scenario_id,
+            name=name,
+            description=description,
+            catalog=catalog,
+            seed=seed,
+            partition=BenchmarkPartition.HOLDOUT,
+            structural_challenge="Discover dynamic latent alpha signal under randomized field mapping and operator constraints.",
+            latent_evaluation_logic="Dynamic AST evaluation based on seed-derived target field, operator, and lookback bounds.",
+            observable_outputs="Returns, Sharpe, turnover, drawdown metrics.",
+            hidden_logic="Encapsulated latent evaluation function with per-seed randomized parameters.",
+            difference_from_development="Fully randomized field identity, operator rules, and parameter cliffs.",
+        )
+        self._init_randomized_landscape()
+
+    def _init_randomized_landscape(self) -> None:
+        """Initialize encapsulated latent parameters deterministically using self.seed."""
+        rng = random.Random(self.seed + 777)
+        fields = [f.name for f in self.catalog.fields]
+        if not fields:
+            fields = ["close", "open", "volume", "returns", "pe"]
+
+        available_fields = list(fields)
+        rng.shuffle(available_fields)
+        self._primary_field = available_fields[0].lower()
+        self._secondary_field = (
+            available_fields[1].lower() if len(available_fields) > 1 else self._primary_field
+        )
+        self._distractor_fields = [f.lower() for f in available_fields[2:]]
+
+        op_candidates = [
+            "ts_rank",
+            "ts_decay_linear",
+            "group_rank",
+            "rank",
+            "ts_mean",
+            "ts_delta",
+            "stddev",
+        ]
+        rng.shuffle(op_candidates)
+        self._primary_op = op_candidates[0]
+        self._secondary_op = op_candidates[1]
+
+        lb_min = rng.randint(3, 12)
+        lb_max = lb_min + rng.randint(5, 25)
+        self._optimal_lookback_range = (lb_min, lb_max)
+
+        self._cliff_lookback = lb_max + rng.randint(10, 30)
+
+        self._oracle_sharpe_val = round(rng.uniform(1.70, 2.10), 2)
+        self._search_space_sharpe_val = round(rng.uniform(1.50, 1.85), 2)
+        self._base_noise_std = round(rng.uniform(0.06, 0.15), 4)
+        self._luck_probability = round(rng.uniform(0.05, 0.12), 4)
+
+        self._interaction_type = rng.choice(
+            ["SINGLE_FACTOR", "DUAL_ADDITIVE", "GROUP_NORMALIZED"]
+        )
+
+    @property
+    def oracle_max_sharpe(self) -> float:
+        return self._oracle_sharpe_val
+
+    @property
+    def search_space_max_sharpe(self) -> float:
+        return self._search_space_sharpe_val
+
+    def get_top_oracle_opportunities(self, k: int = 10) -> list[dict[str, Any]]:
+        """Return abstract oracle target representations without exposing internal evaluation state."""
+        return [
+            {
+                "opportunity_id": f"opp-dyn-{i+1}",
+                "family_id": f"DYNAMIC_FAMILY_{i+1}",
+                "description": f"Dynamic oracle signal archetype {i+1}",
+                "true_sharpe": round(self._search_space_sharpe_val - i * 0.10, 2),
+            }
+            for i in range(min(k, 5))
+        ]
+
+    def evaluate_expression(
+        self,
+        expression: str,
+        regime: str = "BULL",
+        is_robustness_check: bool = False,
+        exploration_history: list[str] | None = None,
+    ) -> ScenarioEvaluation:
+        ast_sem = self._extract_ast_semantics(expression)
+        if not ast_sem["valid"]:
+            return self._invalid_evaluation(expression)
+
+        ref_fields = ast_sem["referenced_fields"]
+        ref_ops = ast_sem["referenced_operators"]
+        nums = ast_sem["numbers"]
+        failures: list[str] = []
+
+        has_primary_field = self._primary_field in ref_fields
+        has_secondary_field = self._secondary_field in ref_fields
+        has_primary_op = self._primary_op in ref_ops
+        has_secondary_op = self._secondary_op in ref_ops
+
+        lookback_match = False
+        cliff_triggered = False
+        for num in nums:
+            if self._optimal_lookback_range[0] <= num <= self._optimal_lookback_range[1]:
+                lookback_match = True
+            if num >= self._cliff_lookback:
+                cliff_triggered = True
+
+        true_s = 0.25
+        family_id = "DYNAMIC_UNMATCHED"
+
+        if self._interaction_type == "SINGLE_FACTOR":
+            if has_primary_field and (has_primary_op or has_secondary_op):
+                family_id = "DYNAMIC_PRIMARY_FACTOR"
+                true_s = 1.20
+                if lookback_match:
+                    true_s += 0.45
+                if has_primary_op:
+                    true_s += 0.15
+        elif self._interaction_type == "DUAL_ADDITIVE":
+            if (has_primary_field or has_secondary_field) and (has_primary_op or has_secondary_op):
+                family_id = "DYNAMIC_DUAL_FACTOR"
+                true_s = 1.10
+                if has_primary_field and has_secondary_field:
+                    true_s += 0.35
+                if lookback_match:
+                    true_s += 0.25
+        else:  # GROUP_NORMALIZED
+            has_group = "group_rank" in ref_ops or "group_neutralize" in ref_ops
+            if has_primary_field and has_group:
+                family_id = "DYNAMIC_GROUP_FACTOR"
+                true_s = 1.30
+                if lookback_match:
+                    true_s += 0.40
+
+        if cliff_triggered:
+            true_s = max(0.10, true_s - 0.70)
+            failures.append("PARAMETER_CLIFF_EXCEEDED")
+
+        true_s = round(min(self._search_space_sharpe_val, true_s), 4)
+
+        import hashlib
+        stable_hash = int(hashlib.md5(expression.encode("utf-8")).hexdigest()[:8], 16)
+        rng_eval = random.Random(self.seed + stable_hash % 100000)
+        is_lucky = (not is_robustness_check) and (
+            rng_eval.random() < self._luck_probability
+        )
+        if is_lucky:
+            obs_s = true_s + rng_eval.uniform(0.50, 0.90)
+        else:
+            obs_s = true_s + rng_eval.gauss(0, self._base_noise_std)
+
+        obs_s = round(max(-0.50, obs_s), 4)
+        turnover = round(0.40 if cliff_triggered else 0.20, 4)
+        fitness = round(max(0.0, obs_s / math.sqrt(turnover)), 4)
+
+        return ScenarioEvaluation(
+            expression=expression,
+            true_sharpe=true_s,
+            observed_sharpe=obs_s,
+            turnover=turnover,
+            fitness=fitness,
+            is_lucky=is_lucky,
+            is_cliff_failure=cliff_triggered,
+            saturation_penalty=0.0,
+            noise_delta=round(obs_s - true_s, 4),
+            metrics={
+                "sharpe": obs_s,
+                "turnover": turnover,
+                "fitness": fitness,
+                "returns": round(obs_s * 0.08, 4),
+                "drawdown": round(max(0.05, 0.25 - obs_s * 0.05), 4),
+            },
+            matched_family_id=family_id,
+            failure_reasons=failures,
+        )
+
+    def _invalid_evaluation(self, expression: str) -> ScenarioEvaluation:
+        return ScenarioEvaluation(
+            expression=expression,
+            true_sharpe=0.0,
+            observed_sharpe=0.0,
+            turnover=1.0,
+            fitness=0.0,
+            is_lucky=False,
+            is_cliff_failure=False,
+            saturation_penalty=0.0,
+            noise_delta=0.0,
+            metrics={
+                "sharpe": 0.0,
+                "turnover": 1.0,
+                "fitness": 0.0,
+                "returns": 0.0,
+                "drawdown": 0.50,
+            },
+            failure_reasons=["INVALID_SYNTAX"],
+        )
+
+
 HOLDOUT_SCENARIO_CLASSES: dict[str, type[Any]] = {
+    "DYNAMIC_RANDOMIZED_HOLDOUT": DynamicRandomizedScenario,
     "DELAYED_SIGNAL_EMERGENCE": DelayedSignalEmergenceScenario,
     "CHANGING_OPTIMAL_HORIZON": ChangingOptimalHorizonScenario,
     "FALSE_DIVERSIFICATION": FalseDiversificationScenario,
