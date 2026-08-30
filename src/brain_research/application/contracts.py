@@ -46,6 +46,11 @@ class BrowserAdapter(Protocol):
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         """Run/read/reconcile a simulation without submitting an alpha."""
 
+    def simulate_batch(
+        self, requests: Sequence[SimulationRequest]
+    ) -> list[SimulationResult]:
+        """Run/read/reconcile multiple simulations concurrently or sequentially."""
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         """Submit only after the graph has completed policy preflight."""
 

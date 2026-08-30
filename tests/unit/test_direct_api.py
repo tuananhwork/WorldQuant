@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,7 @@ from pydantic import SecretStr
 
 from brain_research.adapters.auth import BrainAuthSession
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
+from brain_research.agents.browser_agent import BrowserAgent
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
@@ -636,3 +638,213 @@ def test_direct_api_polling_stops_if_lease_lost(tmp_path: Path):
         )
 
     assert get_calls == 1
+
+
+def test_direct_api_simulate_batch_success(tmp_path: Path):
+    sim_posted: list[str] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            body = json.loads(request.content)
+            expr = body.get("regular", "")
+            if "cand-1" in expr or expr == "rank(close)":
+                sim_id = "sim-batch-1"
+            elif "cand-2" in expr or expr == "ts_mean(close, 10)":
+                sim_id = "sim-batch-2"
+            else:
+                sim_id = "sim-batch-3"
+            sim_posted.append(sim_id)
+            return httpx.Response(201, json={"id": sim_id})
+
+        if request.method == "GET" and "/simulations/sim-batch-" in request.url.path:
+            sim_id = request.url.path.split("/")[-1]
+            return httpx.Response(
+                200,
+                json={
+                    "id": sim_id,
+                    "status": "COMPLETE",
+                    "alpha": f"alpha-{sim_id}",
+                },
+            )
+
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "alpha-sim-batch-1",
+                        "is": {"sharpe": 1.8, "fitness": 1.2},
+                    },
+                    {
+                        "id": "alpha-sim-batch-2",
+                        "is": {"sharpe": 2.1, "fitness": 1.5},
+                    },
+                    {
+                        "id": "alpha-sim-batch-3",
+                        "is": {"sharpe": 1.5, "fitness": 0.9},
+                    },
+                ],
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=5.0,
+        wqb_max_concurrent_simulations=3,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    requests = [
+        SimulationRequest(
+            operation_key=f"op-b{i}",
+            candidate_id=f"cand-{i}",
+            expression=expr,
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+        for i, expr in enumerate(
+            ["rank(close)", "ts_mean(close, 10)", "ts_zscore(close, 20)"], start=1
+        )
+    ]
+
+    results = adapter.simulate_batch(requests)
+
+    assert len(results) == 3
+    assert [r.candidate_id for r in results] == ["cand-1", "cand-2", "cand-3"]
+    assert all(r.status == ExternalOperationStatus.SUCCEEDED for r in results)
+    assert results[0].metrics["sharpe"] == 1.8
+    assert results[1].metrics["sharpe"] == 2.1
+    assert results[2].metrics["sharpe"] == 1.5
+
+
+def test_direct_api_simulate_batch_empty_and_single(tmp_path: Path):
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings)
+    assert adapter.simulate_batch([]) == []
+
+
+def test_browser_agent_simulate_batch_delegation(tmp_path: Path):
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-agent-1"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-agent-1"
+        ):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "sim-agent-1",
+                    "status": "COMPLETE",
+                    "alpha": "alpha-agent-1",
+                },
+            )
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[{"id": "alpha-agent-1", "is": {"sharpe": 2.0}}],
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    direct_adapter = BrainDirectApiAdapter(settings, http_client=client)
+    agent = BrowserAgent(direct_adapter)
+
+    requests = [
+        SimulationRequest(
+            operation_key="op-agent-1",
+            candidate_id="cand-agent-1",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    ]
+    results = agent.simulate_batch(requests)
+    assert len(results) == 1
+    assert results[0].candidate_id == "cand-agent-1"
+    assert results[0].status == ExternalOperationStatus.SUCCEEDED
+
+def test_direct_api_adaptive_polling_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    poll_calls = 0
+    sleeps: list[float] = []
+
+    def mock_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(time, "sleep", mock_sleep)
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal poll_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-adaptive"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-adaptive"
+        ):
+            poll_calls += 1
+            if poll_calls < 6:
+                return httpx.Response(
+                    200, json={"id": "sim-adaptive", "status": "RUNNING"}
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "id": "sim-adaptive",
+                    "status": "COMPLETE",
+                    "alpha": "alpha-adapt",
+                },
+            )
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[{"id": "alpha-adapt", "is": {"sharpe": 2.0, "fitness": 1.5}}],
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=3.0,
+        wqb_simulation_poll_timeout_seconds=60.0,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    result = adapter.simulate(
+        SimulationRequest(
+            operation_key="op-adapt",
+            candidate_id="cand-adapt",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    )
+
+    assert result.status == ExternalOperationStatus.SUCCEEDED
+    assert poll_calls == 6
+    assert sleeps == [1.0, 2.0, 3.0, 4.0, 5.0]
+

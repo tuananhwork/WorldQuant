@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 
@@ -217,6 +218,11 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
                 "observed_at": datetime.now(timezone.utc),
             }
         )
+
+    def simulate_batch(
+        self, requests: Sequence[SimulationRequest]
+    ) -> list[SimulationResult]:
+        return [self.simulate(req) for req in requests]
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         if not request.alpha_id:

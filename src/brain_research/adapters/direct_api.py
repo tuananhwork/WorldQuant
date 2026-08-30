@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
 
@@ -241,50 +243,67 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
     def _api_get(self, client: httpx.Client, path: str) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
-        try:
-            resp = client.get(url, headers=self._headers(client))
-        except httpx.RequestError as exc:
-            raise BrowserContractError(
-                f"HTTP GET {path} network failure: {exc}"
-            ) from exc
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                resp = client.get(url, headers=self._headers(client))
+            except httpx.RequestError as exc:
+                if attempt == max_retries - 1:
+                    raise BrowserContractError(
+                        f"HTTP GET {path} network failure: {exc}"
+                    ) from exc
+                time.sleep(1.5 * (attempt + 1))
+                continue
 
-        if resp.status_code in {401, 403}:
-            if (
-                self.settings.wqb_email
-                and self.settings.wqb_password
-                and self.settings.wqb_email.get_secret_value().strip()
-                and self.settings.wqb_password.get_secret_value().strip()
-            ):
+            if resp.status_code in {500, 502, 503, 504} and attempt < max_retries - 1:
                 logger.warning(
-                    "WorldQuant BRAIN session expired (HTTP %s). "
-                    "Attempting automatic cookie renewal...",
+                    "Transient HTTP %s on GET %s; retrying (attempt %d/%d)...",
                     resp.status_code,
+                    path,
+                    attempt + 1,
+                    max_retries,
                 )
-                try:
-                    self.auth_session.get_cookie_header(
-                        force_refresh=True, client=client
+                time.sleep(2.0 * (attempt + 1))
+                continue
+
+            if resp.status_code in {401, 403}:
+                if (
+                    self.settings.wqb_email
+                    and self.settings.wqb_password
+                    and self.settings.wqb_email.get_secret_value().strip()
+                    and self.settings.wqb_password.get_secret_value().strip()
+                ):
+                    logger.warning(
+                        "WorldQuant BRAIN session expired (HTTP %s). "
+                        "Attempting automatic cookie renewal...",
+                        resp.status_code,
                     )
-                    resp = client.get(url, headers=self._headers(client))
-                except Exception as renew_exc:
-                    logger.error("Automatic cookie renewal failed: %s", renew_exc)
+                    try:
+                        self.auth_session.get_cookie_header(
+                            force_refresh=True, client=client
+                        )
+                        resp = client.get(url, headers=self._headers(client))
+                    except Exception as renew_exc:
+                        logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
-        if resp.status_code in {401, 403}:
-            raise BrowserAuthenticationRequiredError(
-                f"Authentication failed on GET {path}: {resp.status_code}"
-            )
-        if resp.status_code == 429:
-            raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
-        if resp.status_code not in {200, 201}:
-            raise BrowserContractError(
-                f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"
-            )
+            if resp.status_code in {401, 403}:
+                raise BrowserAuthenticationRequiredError(
+                    f"Authentication failed on GET {path}: {resp.status_code}"
+                )
+            if resp.status_code == 429:
+                raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
+            if resp.status_code not in {200, 201}:
+                raise BrowserContractError(
+                    f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"
+                )
 
-        try:
-            return resp.json()
-        except Exception as exc:
-            raise BrowserContractError(
-                f"Invalid JSON returned from GET {path}"
-            ) from exc
+            try:
+                return resp.json()
+            except Exception as exc:
+                raise BrowserContractError(
+                    f"Invalid JSON returned from GET {path}"
+                ) from exc
+        raise BrowserContractError(f"HTTP GET {path} failed after retries")
 
     def _api_post(
         self, client: httpx.Client, path: str, json_data: dict[str, Any]
@@ -497,8 +516,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     "Simulation submission succeeded but no simulation ID was returned"
                 )
 
-            # Polling loop
-            poll_interval = self.settings.wqb_simulation_poll_interval_seconds
+            # Adaptive polling loop
+            base_interval = self.settings.wqb_simulation_poll_interval_seconds
+            if base_interval >= 1.0:
+                current_interval = 1.0
+                step = 1.0
+                max_interval = 5.0
+            else:
+                current_interval = base_interval
+                step = base_interval
+                max_interval = min(5.0, base_interval * 5.0)
+
             timeout = self.settings.wqb_simulation_poll_timeout_seconds
             deadline = time.monotonic() + timeout
 
@@ -510,7 +538,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
                 poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
                 if not isinstance(poll_data, dict):
-                    time.sleep(poll_interval)
+                    time.sleep(current_interval)
+                    current_interval = min(max_interval, current_interval + step)
                     continue
 
                 status = str(poll_data.get("status", "")).upper()
@@ -600,13 +629,55 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         self.simulation_store.complete_simulation(failed_res)
                     return failed_res
 
-                time.sleep(poll_interval)
+                time.sleep(current_interval)
+                current_interval = min(max_interval, current_interval + step)
 
             raise BrowserOperationTimeoutError(request.operation_key)
 
         finally:
             if self._http_client is None:
                 client_ctx.close()
+
+    def simulate_batch(
+        self,
+        requests: Sequence[SimulationRequest],
+        *,
+        max_workers: int | None = None,
+    ) -> list[SimulationResult]:
+        """Run candidate simulation requests concurrently using ThreadPoolExecutor."""
+        if not requests:
+            return []
+
+        concurrency = (
+            max_workers
+            if max_workers is not None
+            else getattr(self.settings, "wqb_max_concurrent_simulations", 5)
+        )
+        concurrency = max(1, min(concurrency, len(requests)))
+
+        if len(requests) == 1 or concurrency == 1:
+            return [self.simulate(req) for req in requests]
+
+        results: list[SimulationResult | None] = [None] * len(requests)
+        first_exception: Exception | None = None
+
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            future_to_idx = {
+                executor.submit(self.simulate, req): idx
+                for idx, req in enumerate(requests)
+            }
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                try:
+                    results[idx] = future.result()
+                except Exception as exc:
+                    if first_exception is None:
+                        first_exception = exc
+
+        if first_exception is not None:
+            raise first_exception
+
+        return [r for r in results if r is not None]
 
     def _reconcile_existing_simulation(
         self, existing: SimulationResult, *, settings: dict[str, str]

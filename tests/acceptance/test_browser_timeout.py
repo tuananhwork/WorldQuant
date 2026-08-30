@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
-from brain_research.domain.models import SimulationRequest
+from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS, SimulationRequest
 from brain_research.graph.state import initial_state
 from brain_research.graph.workflow import (
     _simulation_operation_key,
@@ -30,12 +30,7 @@ def test_browser_timeout_becomes_unknown_and_requires_review(sqlite_saver):
         ),
         candidate_id="candidate-fixture",
         expression="rank(close)",
-        settings={
-            "region": "USA",
-            "universe": "TOP3000",
-            "delay": "1",
-            "instrumentType": "EQUITY",
-        },
+        settings=dict(DEFAULT_SIMULATION_SETTINGS),
     )
     assert result["last_external_operation"]["request_hash"] == (
         _simulation_request_hash(expected_request)

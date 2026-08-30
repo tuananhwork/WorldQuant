@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from threading import RLock
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import urlopen
@@ -86,6 +87,7 @@ class BrainAuthSession:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._cached_cookie: str | None = None
+        self._lock = RLock()
 
     def login_with_credentials(self, client: httpx.Client | None = None) -> str:
         """Authenticate with WQB API using email + password
@@ -163,8 +165,9 @@ class BrainAuthSession:
         self, *, force_refresh: bool = False, client: httpx.Client | None = None
     ) -> str:
         """Resolve the Cookie header from configured sources."""
-        if self._cached_cookie and not force_refresh:
-            return self._cached_cookie
+        with self._lock:
+            if self._cached_cookie and not force_refresh:
+                return self._cached_cookie
 
         cookie_str = ""
         has_credentials = bool(
@@ -219,7 +222,8 @@ class BrainAuthSession:
                 "(set WQB_EMAIL/WQB_PASSWORD or WQB_COOKIE_STRING)"
             )
 
-        self._cached_cookie = cookie_str
+        with self._lock:
+            self._cached_cookie = cookie_str
         return cookie_str
 
     def validate_session(self, client: httpx.Client | None = None) -> dict[str, Any]:

@@ -60,6 +60,11 @@ class FixtureBrowserAdapter(BrowserAdapter):
             metrics={"sharpe": 0.0},
         )
 
+    def simulate_batch(
+        self, requests: Sequence[SimulationRequest]
+    ) -> list[SimulationResult]:
+        return [self.simulate(req) for req in requests]
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         self.submit_calls += 1
         if self.submit_timeout:
