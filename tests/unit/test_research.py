@@ -243,4 +243,3 @@ def test_default_sources_fallback_for_custom_allowed_hosts():
 
     sources = _default_sources(["custom-source.org"])
     assert sources == ["https://custom-source.org"]
-

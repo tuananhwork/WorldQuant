@@ -1758,7 +1758,7 @@ def _route_after_research_decision(
 
 def _route_after_persist(
     state: GraphState,
-) -> Literal["static_validate", "hypothesis_agent", "expression_agent", "__end__"]:
+) -> str:
     current = GraphStateModel.from_state(state)
     terminal_statuses = {
         RunStatus.PAUSED.value,
@@ -1771,7 +1771,7 @@ def _route_after_persist(
         RunStatus.COMPLETED.value,
     }
     if current.status in terminal_statuses:
-        return cast(Any, END)
+        return END
 
     exps_count = len(current.experiments)
     if current.research_budget and current.research_budget.max_total_experiments > 0:
@@ -1782,30 +1782,28 @@ def _route_after_persist(
         max_exps = max(current.policy.limits.max_iterations * 4, 4)
 
     if exps_count >= max_exps:
-        return cast(Any, END)
+        return END
 
     if _run_budget_expired(current):
-        return cast(Any, END)
+        return END
 
     has_queued = bool(current.next_candidate_queued) or bool(current.candidate_queue)
-    decision_continuation = current.research_decision in {
-        ExperimentDecision.MUTATE_CANDIDATE,
-        ExperimentDecision.NEW_HYPOTHESIS,
-        ExperimentDecision.CONTINUE_HYPOTHESIS,
-        ExperimentDecision.MODIFY_HYPOTHESIS,
-        ExperimentDecision.MUTATE_CANDIDATE.value,
-        ExperimentDecision.NEW_HYPOTHESIS.value,
-        ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-        ExperimentDecision.MODIFY_HYPOTHESIS.value,
+    decision_val = (
+        current.research_decision.value
+        if isinstance(current.research_decision, ExperimentDecision)
+        else current.research_decision
+    )
+    decision_continuation = decision_val in {
+        "MUTATE_CANDIDATE",
+        "NEW_HYPOTHESIS",
+        "CONTINUE_HYPOTHESIS",
+        "MODIFY_HYPOTHESIS",
     }
 
     if not (has_queued or decision_continuation):
-        return cast(Any, END)
+        return END
 
-    if (
-        current.research_decision == ExperimentDecision.NEW_HYPOTHESIS
-        or current.research_decision == ExperimentDecision.NEW_HYPOTHESIS.value
-    ):
+    if decision_val == "NEW_HYPOTHESIS":
         return "hypothesis_agent"
 
     if current.next_candidate_queued or (

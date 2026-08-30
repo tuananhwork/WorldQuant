@@ -153,9 +153,7 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
             bounded["experiments"], MAX_STATE_EXPERIMENTS
         )
     if "hypotheses" in bounded and isinstance(bounded["hypotheses"], list):
-        bounded["hypotheses"] = bound_list(
-            bounded["hypotheses"], MAX_STATE_HYPOTHESES
-        )
+        bounded["hypotheses"] = bound_list(bounded["hypotheses"], MAX_STATE_HYPOTHESES)
     if "findings" in bounded and isinstance(bounded["findings"], list):
         bounded["findings"] = bound_list(bounded["findings"], MAX_STATE_FINDINGS)
     if "errors" in bounded and isinstance(bounded["errors"], list):

@@ -36,8 +36,7 @@ def extract_fields(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
     known_fields = [f.name for f in cat.fields]
     low = expr.lower()
     found = [
-        f for f in known_fields
-        if re.search(r"\b" + re.escape(f.lower()) + r"\b", low)
+        f for f in known_fields if re.search(r"\b" + re.escape(f.lower()) + r"\b", low)
     ]
     return found if found else ["close"]
 
@@ -229,8 +228,7 @@ class AdaptiveExplorationPolicy:
         prior_mean = 0.0
         if fields:
             sum_sharpe = sum(
-                self.field_sharpe_sum.get(f, 0.0)
-                / max(1, self.field_counts.get(f, 0))
+                self.field_sharpe_sum.get(f, 0.0) / max(1, self.field_counts.get(f, 0))
                 for f in fields
             )
             prior_mean = sum_sharpe / len(fields)
@@ -305,12 +303,7 @@ class AdaptiveExplorationPolicy:
             uncertainty = self.calculate_uncertainty(expr)
             cov_bonus, sat_penalty = self.calculate_coverage_and_saturation(expr)
 
-            score = (
-                0.40 * uncertainty
-                + 0.40 * novelty
-                + 0.20 * cov_bonus
-                - sat_penalty
-            )
+            score = 0.40 * uncertainty + 0.40 * novelty + 0.20 * cov_bonus - sat_penalty
             score += rng.uniform(0.0, 0.01)
 
             if score > best_score:

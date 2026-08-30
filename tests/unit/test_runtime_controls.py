@@ -57,6 +57,7 @@ def test_run_lease_prevents_other_owner_until_release():
     assert leases.acquire(run_id="run", owner_id="worker-b")
     engine.dispose()
 
+
 def test_run_lease_renew_returns_true_for_owner_and_false_if_lost():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -67,7 +68,6 @@ def test_run_lease_renew_returns_true_for_owner_and_false_if_lost():
     assert not leases.renew(run_id="run-renew", owner_id="worker-b")
     assert not leases.renew(run_id="non-existent-run", owner_id="worker-a")
     engine.dispose()
-
 
 
 def test_emergency_stop_blocks_external_work(tmp_path):

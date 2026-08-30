@@ -762,8 +762,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
 
                 margins = []
-                for _, sim, m in top_pairs:
-                    m = sim.metrics or {}
+                for _, sim, _m in top_pairs:
+                    m = (
+                        sim.metrics
+                        if sim is not None and sim.metrics is not None
+                        else {}
+                    )
                     mg = m.get("margin")
                     if mg is not None and isinstance(mg, (int, float)):
                         margins.append(float(mg))
@@ -1233,7 +1237,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         run_id = request.run_id or f"run-{uuid.uuid4()}"
 
-        def _execute_run_background():
+        def _execute_run_background() -> None:
             service = AutonomousRunService(runtime_settings)
             try:
                 if request.loop:

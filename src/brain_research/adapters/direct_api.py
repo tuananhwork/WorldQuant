@@ -782,9 +782,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             is_http_ok = resp.status_code in {200, 201, 204}
 
             # Two-step verification: query GET /alphas/{alpha_id} to reconcile state
-            reconciled_details = self._fetch_alpha_details(
-                client_ctx, request.alpha_id
-            )
+            reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
             date_submitted = (reconciled_details or {}).get("dateSubmitted")
             alpha_status = (reconciled_details or {}).get("status")
             alpha_stage = (reconciled_details or {}).get("stage")

@@ -100,9 +100,7 @@ class AutonomousRunService:
                 owner_id=owner_id,
                 ttl_seconds=lease_ttl,
             ):
-                raise BrowserContractError(
-                    f"run lease lost for run {run_identifier}"
-                )
+                raise BrowserContractError(f"run lease lost for run {run_identifier}")
 
         try:
             with LangfuseTracer.trace_run(

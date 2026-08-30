@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from brain_research.application.generation import GenerationResult
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler

@@ -116,7 +116,7 @@ def _select_prompt_fields(
     catalog: BrainCatalog | Any, packet: ResearchPacket
 ) -> list[str]:
     """Select a focused subset of catalog fields to minimize prompt tokens."""
-    raw_field_names = getattr(catalog, "field_names", set())
+    raw_field_names: Any = getattr(catalog, "field_names", set())
     if callable(raw_field_names):
         available = set(raw_field_names())
     elif isinstance(raw_field_names, (set, list, tuple, frozenset)):

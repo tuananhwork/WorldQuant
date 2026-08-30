@@ -784,6 +784,7 @@ def test_browser_agent_simulate_batch_delegation(tmp_path: Path):
     assert results[0].candidate_id == "cand-agent-1"
     assert results[0].status == ExternalOperationStatus.SUCCEEDED
 
+
 def test_direct_api_adaptive_polling_backoff(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -847,4 +848,3 @@ def test_direct_api_adaptive_polling_backoff(
     assert result.status == ExternalOperationStatus.SUCCEEDED
     assert poll_calls == 6
     assert sleeps == [1.0, 2.0, 3.0, 4.0, 5.0]
-

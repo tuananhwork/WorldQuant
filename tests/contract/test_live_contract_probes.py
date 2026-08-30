@@ -159,8 +159,7 @@ def test_probe_timeout_and_reconciliation_mock(tmp_path: Path) -> None:
     assert result.status == "PASS"
     assert result.details["reconcile_status"] == "SUCCESS"
     assert (
-        result.details["reconciled_details"]["metric_sets"]["train"]["sharpe"]
-        == 2.10
+        result.details["reconciled_details"]["metric_sets"]["train"]["sharpe"] == 2.10
     )
 
 
@@ -238,6 +237,7 @@ def test_probe_submit_preflight_safety_gates(tmp_path: Path) -> None:
 @pytest.mark.contract
 def test_probe_run_all_probes_summary(tmp_path: Path) -> None:
     """Verify run_all_probes aggregates all probe checks into a clean summary."""
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/authentication"):
             return httpx.Response(200, json={"user": {"id": "usr-all"}})

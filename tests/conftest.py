@@ -31,10 +31,8 @@ def pytest_collection_modifyitems(
     """Skip tests marked with 'live' by default unless explicitly enabled."""
     live_enabled = (
         config.getoption("--live", False)
-        or os.environ.get("WQB_LIVE_TESTS_ENABLED", "").lower()
-        in ("true", "1", "yes")
-        or os.environ.get("RUN_LIVE_CONTRACT_TESTS", "").lower()
-        in ("true", "1", "yes")
+        or os.environ.get("WQB_LIVE_TESTS_ENABLED", "").lower() in ("true", "1", "yes")
+        or os.environ.get("RUN_LIVE_CONTRACT_TESTS", "").lower() in ("true", "1", "yes")
     )
     if not live_enabled:
         skip_live = pytest.mark.skip(

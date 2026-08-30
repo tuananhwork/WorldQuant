@@ -290,9 +290,7 @@ class LedgerRecord(Base):
     rejection_reasons: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
-    lineage: Mapped[list[str]] = mapped_column(
-        JSON, nullable=False, default=list
-    )
+    lineage: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict
     )

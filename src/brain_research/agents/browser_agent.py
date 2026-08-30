@@ -32,9 +32,11 @@ class BrowserAgent(BrowserAdapter):
             return []
         if hasattr(self.adapter, "simulate_batch"):
             try:
-                res = self.adapter.simulate_batch(requests, max_workers=max_workers)
+                res = getattr(self.adapter, "simulate_batch")(
+                    requests, max_workers=max_workers
+                )
             except TypeError:
-                res = self.adapter.simulate_batch(requests)
+                res = getattr(self.adapter, "simulate_batch")(requests)
             if res is not None:
                 return list(res)
         return [self.adapter.simulate(req) for req in requests]

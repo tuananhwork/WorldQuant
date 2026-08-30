@@ -7,6 +7,7 @@ interfaces, and incremental portfolio value scoring.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.portfolio import (
@@ -69,3 +70,59 @@ class PortfolioIntelligence:
             rejection_reasons=[] if novelty.is_novel else [novelty.reason],
             assessment_summary=novelty.reason,
         )
+
+    def select_portfolio_subset(
+        self,
+        discovered_pool: Sequence[dict[str, Any]],
+        existing_portfolio: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Phase 6 Decoupled Portfolio Selection Mode.
+
+        Takes a pool of DISCOVERED single alphas, performs correlation/novelty analysis,
+        and selects an optimal orthogonal subset for portfolio allocation.
+
+        CRITICAL GUARANTEE: Does NOT retroactively mark non-selected discovered alphas as REJECTED.
+        All candidates in pool transition to PORTFOLIO_ANALYZED, while selected subset
+        transitions to PORTFOLIO_SELECTED.
+        """
+        from brain_research.domain.models import CandidateStatus
+
+        selected_portfolio: list[dict[str, Any]] = []
+        active_portfolio_exprs: list[str] = list(existing_portfolio or [])
+
+        for item in discovered_pool:
+            cand = item.get("cand")
+            expr = item.get("expression") or (cand.expression if cand else "")
+            cand_obj = (
+                cand
+                if isinstance(cand, AlphaCandidate)
+                else AlphaCandidate(
+                    candidate_id=item.get("candidate_id", "cand-p6"),
+                    hypothesis_id="hyp-p6",
+                    expression=expr,
+                    fingerprint=f"fp-{expr}",
+                )
+            )
+
+            # Analyze portfolio fit against active portfolio expressions
+            assessment = self.assess_candidate(
+                candidate=cand_obj,
+                existing_portfolio=active_portfolio_exprs,
+                candidate_sharpe=item.get("sharpe", 0.0),
+            )
+
+            # Mark item as PORTFOLIO_ANALYZED
+            item["portfolio_assessment"] = assessment
+            if hasattr(cand_obj, "status"):
+                cand_obj.status = CandidateStatus.PORTFOLIO_ANALYZED
+            item["status"] = CandidateStatus.PORTFOLIO_ANALYZED
+
+            # Check if candidate meets portfolio selection criteria (orthogonal/novel & viable)
+            if assessment.is_portfolio_ready or assessment.is_structurally_novel:
+                if hasattr(cand_obj, "status"):
+                    cand_obj.status = CandidateStatus.PORTFOLIO_SELECTED
+                item["status"] = CandidateStatus.PORTFOLIO_SELECTED
+                selected_portfolio.append(item)
+                active_portfolio_exprs.append(expr)
+
+        return selected_portfolio

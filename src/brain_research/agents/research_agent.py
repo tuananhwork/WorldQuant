@@ -78,9 +78,7 @@ class ResearchAgent:
             try:
                 return self.packet_builder.build(artifacts, hypothesis=hypothesis)
             except Exception as exc:
-                logger.warning(
-                    "Failed to build packet from fetched artifacts: %s", exc
-                )
+                logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 
         fallback_text = (
             "Fallback synthetic research content for cross-sectional "

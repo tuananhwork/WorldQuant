@@ -45,7 +45,9 @@ def trace_context_for_state(observation: Any) -> dict[str, str] | None:
         }
     return {
         "trace_id": str(getattr(context, "trace_id", "")),
-        "parent_span_id": str(getattr(context, "parent_span_id", getattr(context, "id", ""))),
+        "parent_span_id": str(
+            getattr(context, "parent_span_id", getattr(context, "id", ""))
+        ),
     }
 
 

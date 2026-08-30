@@ -305,9 +305,7 @@ def _submit_preflight(state: GraphState) -> GraphState:
         result["status"] = RunStatus.BLOCKED.value
         return result
     eff_policy = (
-        current.evaluation_policy
-        if hasattr(current, "evaluation_policy")
-        else None
+        current.evaluation_policy if hasattr(current, "evaluation_policy") else None
     )
     qual_reasons = evaluate_submission_qualification(
         simulation=current.simulation,

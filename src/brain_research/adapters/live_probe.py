@@ -95,9 +95,7 @@ class LiveContractProbe:
         }
 
         try:
-            cookie_header = self.auth_session.get_cookie_header(
-                client=self.http_client
-            )
+            cookie_header = self.auth_session.get_cookie_header(client=self.http_client)
             details["cookie_header_resolved"] = True
             details["cookie_header_length"] = len(cookie_header)
         except BrowserAuthenticationRequiredError as exc:
@@ -260,9 +258,7 @@ class LiveContractProbe:
                 details=details,
             )
 
-    def probe_timeout_reconciliation(
-        self, alpha_id: str | None = None
-    ) -> ProbeResult:
+    def probe_timeout_reconciliation(self, alpha_id: str | None = None) -> ProbeResult:
         """Probe timeout handling and alpha detail reconciliation contract."""
         details: dict[str, Any] = {"probe_alpha_id": alpha_id}
 
@@ -322,8 +318,7 @@ class LiveContractProbe:
     def probe_submit_preflight(
         self, request: SubmissionRequest | None = None
     ) -> ProbeResult:
-        """Probe submission preflight gates and safety checks without executing write.
-        """
+        """Probe submission preflight gates and safety checks without executing write."""
         details: dict[str, Any] = {
             "autonomous_submit_enabled": self.settings.wqb_autonomous_submit_enabled,
             "submit_contract_verified": self.settings.wqb_submit_contract_verified,
@@ -334,18 +329,14 @@ class LiveContractProbe:
         if not self.settings.wqb_autonomous_submit_enabled:
             details["preflight_gate"] = "BLOCKED_POLICY_DISABLED"
             details["gate_reason"] = (
-                (
                 "Autonomous submission is disabled by default "
                 "(wqb_autonomous_submit_enabled=False)"
-            )
             )
         elif not self.settings.wqb_submit_contract_verified:
             details["preflight_gate"] = "BLOCKED_CONTRACT_UNVERIFIED"
             details["gate_reason"] = (
-                (
                 "Submit write contract is unverified "
                 "(wqb_submit_contract_verified=False)"
-            )
             )
         else:
             details["preflight_gate"] = "READY_FOR_SUBMISSION"
@@ -366,8 +357,8 @@ class LiveContractProbe:
             probe_name="submit_preflight",
             status="PASS",
             message=(
-            f"Submit preflight probe completed: gate={details['preflight_gate']}"
-        ),
+                f"Submit preflight probe completed: gate={details['preflight_gate']}"
+            ),
             details=details,
         )
 

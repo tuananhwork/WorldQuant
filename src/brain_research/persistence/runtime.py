@@ -201,7 +201,7 @@ class QuotaGuard:
                         row.updated_at = current_time
                     session.commit()
                     return new_used
-            except (IntegrityError, OperationalError):
+            except IntegrityError, OperationalError:
                 if attempt == max_retries - 1:
                     raise
                 time.sleep(0.01 * (attempt + 1))
