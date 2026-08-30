@@ -21,6 +21,8 @@ node_modules/
 !.env.example
 *.db
 .local/
+artifacts/
+reports/
 
 # IDE
 .idea/
