@@ -134,11 +134,26 @@ def _load_policy(state: GraphState) -> GraphState:
     result = _with_event(
         current, "load_policy", "POLICY_LOADED", policy_version=policy.version
     )
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+    }
+    status = (
+        current.status.value
+        if current.status.value in terminal_statuses
+        else RunStatus.RUNNING.value
+    )
     result.update(
         {
             "policy": policy.model_dump(mode="json"),
             "policy_version": policy.version,
-            "status": RunStatus.RUNNING.value,
+            "status": status,
         }
     )
     return result

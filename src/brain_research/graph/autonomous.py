@@ -50,6 +50,7 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
+    AuditEvent,
     CandidateExperiment,
     CandidateStatus,
     ExecutionMode,
@@ -312,7 +313,7 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
                 if len(current.research_packet.claims) > 1
                 else f"Orthogonal volume pivot for '{current.research_topic}'"
             )
-            hyp_id = f"hyp-{hashlib.sha256(claim_text.encode()).hexdigest()[:12]}"
+            hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
             next_hyp = ResearchHypothesis(
                 hypothesis_id=hyp_id,
                 goal_id=goal.goal_id,
@@ -561,13 +562,16 @@ def _expression_agent(
             prompt_hash=prompt_hash,
             prompt_model_version=prompt_model,
         )
+        queue_payload = (
+            [c.model_dump(mode="json") for c in candidates[1:]]
+            if (alpha_agent is not None or generator is not None) and current.research_packet is not None
+            else [c.model_dump(mode="json") for c in current.candidate_queue]
+        )
         output.update(
             {
                 "candidate": candidates[0].model_dump(mode="json"),
                 "candidate_id": candidates[0].candidate_id,
-                "candidate_queue": [
-                    candidate.model_dump(mode="json") for candidate in candidates[1:]
-                ],
+                "candidate_queue": queue_payload,
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,
             }
@@ -592,11 +596,11 @@ def _static_validate(state: GraphState) -> GraphState:
             "STATIC_VALIDATION_FAILED",
             errors=validation.errors,
         )
-        output["status"] = RunStatus.BLOCKED.value
         output["candidate"] = current.candidate.model_copy(
             update={"status": CandidateStatus.BLOCKED}
         ).model_dump(mode="json")
         output["errors"] = bound_errors([*current.errors, *validation.errors])
+        output["next_candidate_queued"] = False
         return output
     candidate = current.candidate.model_copy(
         update={
@@ -606,20 +610,53 @@ def _static_validate(state: GraphState) -> GraphState:
     )
     output = _with_event(current, "static_validate", "STATIC_VALIDATION_PASSED")
     output["candidate"] = candidate.model_dump(mode="json")
+    output["next_candidate_queued"] = False
     return output
 
 
 def _dedupe(
     duplicate_check: DuplicateCheck | None,
 ) -> Callable[[GraphState], GraphState]:
+    """Deduplicate candidate expressions.
+
+    Deduplication scopes:
+    1. Within-run dedupe:
+       - Process-local `seen` set for fast intra-process lookup.
+       - Completed `experiments` in current run state.
+       - Typed `AuditEvent` records (`CANDIDATE_UNIQUE` or `CANDIDATE_DUPLICATE`)
+         in `current.audit_events` (persisted across graph restarts/rebuilds).
+    2. Cross-run research dedupe:
+       - External `duplicate_check` callback inspecting persistent DB repository / memory.
+    3. Submission idempotency:
+       - Managed downstream at preflight/submission stage via `submission_request`
+         and DB submission idempotency keys.
+    """
     seen: set[tuple[str, str]] = set()
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         key = (current.run_id, current.candidate.fingerprint)
-        duplicate = key in seen or (
-            duplicate_check is not None
-            and duplicate_check(current.run_id, current.candidate.fingerprint)
+
+        in_audit = False
+        for e in current.audit_events:
+            ev_type = e.event_type if isinstance(e, AuditEvent) else (e.get("event_type") if isinstance(e, dict) else None)
+            if ev_type in ("CANDIDATE_UNIQUE", "CANDIDATE_DUPLICATE"):
+                payload = e.payload if isinstance(e, AuditEvent) else (e.get("payload") if isinstance(e, dict) else None)
+                if isinstance(payload, dict) and payload.get("fingerprint") == current.candidate.fingerprint:
+                    in_audit = True
+                    break
+
+        duplicate = (
+            key in seen
+            or any(
+                exp.candidate.fingerprint == current.candidate.fingerprint
+                for exp in current.experiments
+            )
+            or in_audit
+            or (
+                duplicate_check is not None
+                and duplicate_check(current.run_id, current.candidate.fingerprint)
+            )
         )
         if duplicate:
             output = _with_event(
@@ -628,7 +665,6 @@ def _dedupe(
                 "CANDIDATE_DUPLICATE",
                 fingerprint=current.candidate.fingerprint,
             )
-            output["status"] = RunStatus.BLOCKED.value
             output["candidate"] = current.candidate.model_copy(
                 update={"status": CandidateStatus.DUPLICATE}
             ).model_dump(mode="json")
@@ -777,7 +813,7 @@ def _browser_simulate(
                 "last_external_operation": operation.model_dump(mode="json"),
                 "status": (
                     RunStatus.RUNNING.value
-                    if result.status == ExternalOperationStatus.SUCCEEDED
+                    if result.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
                     else RunStatus.FAILED.value
                 ),
             }
@@ -1204,10 +1240,14 @@ def _research_decision(
                 return output
 
     # 4. Fallback to candidate mutation if planner produced no variant
-    if alpha_agent is not None and current.evaluation is not None:
+    decision_is_mutate = (
+        current.research_decision in {ExperimentDecision.MUTATE_CANDIDATE, ExperimentDecision.MUTATE_CANDIDATE.value}
+    )
+    if alpha_agent is not None and (current.evaluation is not None or decision_is_mutate):
+        reasons = current.evaluation.rejection_reasons if current.evaluation else []
         mutations = alpha_agent.mutate(
             current.candidate,
-            rejection_reasons=current.evaluation.rejection_reasons,
+            rejection_reasons=reasons,
         )
         if mutations:
             next_candidate = mutations[0]
@@ -1215,14 +1255,14 @@ def _research_decision(
                 current,
                 "research_decision",
                 "DECISION_MADE",
-                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                decision=ExperimentDecision.MUTATE_CANDIDATE.value,
                 reason="CANDIDATE_MUTATIONS_QUEUED",
                 candidate_count=len(mutations),
-                rejection_reasons=current.evaluation.rejection_reasons,
+                rejection_reasons=reasons,
             )
             output.update(
                 {
-                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
                     "candidate": next_candidate.model_dump(mode="json"),
                     "candidate_id": next_candidate.candidate_id,
                     "candidate_queue": [
@@ -1236,6 +1276,16 @@ def _research_decision(
                 }
             )
             return output
+
+    if decision_is_mutate or (alpha_agent is not None and current.evaluation is not None):
+        output_empty = _with_event(
+            current,
+            "research_decision",
+            "MUTATION_EMPTY",
+            reason="MUTATION_PRODUCED_NO_CANDIDATE",
+            candidate_id=current.candidate.candidate_id,
+        )
+        current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
 
     # 5. Check if we should formulate a NEW_HYPOTHESIS or ABANDON
     max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
@@ -1699,19 +1749,43 @@ def _route_after_expression(
 def _route_after_static_validate(
     state: GraphState,
 ) -> Literal["dedupe", "persist_memory"]:
-    return (
-        "dedupe" if state.get("status") != RunStatus.BLOCKED.value else "persist_memory"
-    )
+    current = GraphStateModel.from_state(state)
+    if current.candidate.status == CandidateStatus.BLOCKED:
+        return "persist_memory"
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+    }
+    if current.status in terminal_statuses:
+        return "persist_memory"
+    return "dedupe"
 
 
 def _route_after_dedupe(
     state: GraphState,
 ) -> Literal["browser_simulate", "persist_memory"]:
-    return (
-        "browser_simulate"
-        if state.get("status") != RunStatus.BLOCKED.value
-        else "persist_memory"
-    )
+    current = GraphStateModel.from_state(state)
+    if current.candidate.status == CandidateStatus.DUPLICATE:
+        return "persist_memory"
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+    }
+    if current.status in terminal_statuses:
+        return "persist_memory"
+    return "browser_simulate"
 
 
 def _route_after_simulation(
@@ -1787,31 +1861,45 @@ def _route_after_persist(
     if _run_budget_expired(current):
         return END
 
-    has_queued = bool(current.next_candidate_queued) or bool(current.candidate_queue)
+    if current.next_candidate_queued:
+        return "static_validate"
+
     decision_val = (
         current.research_decision.value
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
-    decision_continuation = decision_val in {
-        "MUTATE_CANDIDATE",
-        "NEW_HYPOTHESIS",
-        "CONTINUE_HYPOTHESIS",
-        "MODIFY_HYPOTHESIS",
-    }
 
-    if not (has_queued or decision_continuation):
-        return END
-
-    if decision_val == "NEW_HYPOTHESIS":
+    if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
         return "hypothesis_agent"
 
-    if current.next_candidate_queued or (
-        current.candidate and current.candidate.expression
-    ):
-        return "static_validate"
+    if decision_val in {
+        ExperimentDecision.PROMOTE.value,
+        ExperimentDecision.PORTFOLIO_TEST.value,
+        ExperimentDecision.ABANDON.value,
+    }:
+        return END
 
-    return "expression_agent"
+    cand_status = current.candidate.status if current.candidate else None
+    sim_status = current.simulation.status if current.simulation else None
+    is_cand_done = (
+        cand_status in {CandidateStatus.BLOCKED, CandidateStatus.DUPLICATE, CandidateStatus.EVALUATED}
+        or sim_status == ExternalOperationStatus.FAILED
+    )
+
+    if is_cand_done and not current.candidate_queue and decision_val is None:
+        return "research_decision"
+
+    if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
+        return "hypothesis_agent"
+
+    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
+
+    if decision_val == ExperimentDecision.MUTATE_CANDIDATE.value:
+        return "research_decision"
+
+    return END
 
 
 def _route_after_robustness(
@@ -1891,11 +1979,47 @@ def _persist_memory(
                         fingerprint=c_fp,
                     )
 
+        cand_status = current.candidate.status if current.candidate else None
+        sim_status = current.simulation.status if current.simulation else None
+        is_cand_done = (
+            cand_status in {CandidateStatus.BLOCKED, CandidateStatus.DUPLICATE, CandidateStatus.EVALUATED}
+            or sim_status == ExternalOperationStatus.FAILED
+        )
+
         output = _with_event(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value
         )
         output["status"] = status.value
         output["research_memory"] = memory.model_dump(mode="json")
+
+        terminal_statuses = {
+            RunStatus.PAUSED.value,
+            RunStatus.BLOCKED.value,
+            RunStatus.NEEDS_REVIEW.value,
+            RunStatus.FAILED.value,
+            RunStatus.RATE_LIMITED.value,
+            RunStatus.AUTH_REQUIRED.value,
+            RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+            RunStatus.COMPLETED.value,
+        }
+
+        if is_cand_done and not current.next_candidate_queued and current.candidate_queue and status.value not in terminal_statuses:
+            next_cand = current.candidate_queue[0]
+            remaining_queue = current.candidate_queue[1:]
+            output.update(
+                {
+                    "candidate": next_cand.model_dump(mode="json"),
+                    "candidate_id": next_cand.candidate_id,
+                    "candidate_queue": [
+                        c.model_dump(mode="json") for c in remaining_queue
+                    ],
+                    "next_candidate_queued": True,
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                }
+            )
+
         if persist is not None:
             persisted_state = current.to_state()
             persisted_state.update(output)
@@ -2191,6 +2315,7 @@ def build_autonomous_workflow(
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
             "expression_agent": "expression_agent",
+            "research_decision": "research_decision",
             END: END,
         },
     )
