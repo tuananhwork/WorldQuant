@@ -8,10 +8,7 @@ and that non-selected discovered alphas are never retroactively demoted to REJEC
 from __future__ import annotations
 
 from brain_research.application.portfolio import PortfolioIntelligence
-from brain_research.benchmark.agents import (
-    AutonomousResearchAgent,
-    SimpleHeuristicAgent,
-)
+from brain_research.benchmark.agents import AutonomousResearchAgent
 from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 from brain_research.benchmark.metrics import BenchmarkMetricsCalculator
 from brain_research.benchmark.scenarios import get_scenario
