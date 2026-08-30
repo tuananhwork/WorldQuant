@@ -22,6 +22,9 @@ class AlphaGenerationPort(Protocol):
         packet: ResearchPacket,
         *,
         prior_experiments: list[CandidateExperiment] | None = None,
+        cartography: Any | None = None,
+        known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
+        memory: Any | None = None,
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
 
@@ -43,8 +46,17 @@ class AlphaAgent:
         packet: ResearchPacket,
         *,
         prior_experiments: list[CandidateExperiment] | None = None,
+        cartography: Any | None = None,
+        known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
+        memory: Any | None = None,
     ) -> GenerationResult:
-        return self.generator.generate(packet, prior_experiments=prior_experiments)
+        return self.generator.generate(
+            packet,
+            prior_experiments=prior_experiments,
+            cartography=cartography,
+            known_correlations=known_correlations,
+            memory=memory,
+        )
 
     def compile_plan(
         self,
@@ -79,6 +91,12 @@ class AlphaAgent:
     ) -> list[str]:
         """Generate candidate expression strings tailored to evaluation failure
         modes."""
+
+        if self.compiler is not None:
+            val = self.compiler.validate(expression)
+            if not val.valid:
+                return []
+            expression = val.normalized_expression
 
         rejection_reasons = rejection_reasons or []
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"

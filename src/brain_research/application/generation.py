@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from datetime import datetime, timezone
+from typing import Any
 
 from pydantic import Field
 
@@ -53,6 +54,14 @@ def estimate_turnover_risk(expression: str) -> str:
         return "MEDIUM"  # Expected turnover 0.30-0.60
     return "MEDIUM"  # Short decay windows still help
 
+
+FIELD_MAPPINGS: dict[str, str] = {
+    "free_cash_flow": "fcf",
+    "fcf": "free_cash_flow",
+    "book_value": "bookvalue",
+    "bookvalue": "book_value",
+}
+
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
     # Price & Volume (essential)
     "close",
@@ -93,7 +102,7 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
     "equity",
     "debt",
     "cash",
-    "free_cash_flow",
+    "fcf",
     "interest_expense",
     "inventory",
     # Other
@@ -103,35 +112,177 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
 )
 
 
-def _select_prompt_fields(catalog: BrainCatalog, packet: ResearchPacket) -> list[str]:
+def _select_prompt_fields(
+    catalog: BrainCatalog | Any, packet: ResearchPacket
+) -> list[str]:
     """Select a focused subset of catalog fields to minimize prompt tokens."""
-    available = set(catalog.field_names)
+    raw_field_names = getattr(catalog, "field_names", set())
+    if callable(raw_field_names):
+        available = set(raw_field_names())
+    elif isinstance(raw_field_names, (set, list, tuple, frozenset)):
+        available = set(raw_field_names)
+    else:
+        available = set()
+
     selected: set[str] = set()
 
     for field in CORE_PROMPT_FIELDS:
         if field in available:
             selected.add(field)
+        else:
+            mapped = FIELD_MAPPINGS.get(field)
+            if mapped and mapped in available:
+                selected.add(mapped)
 
     claims_text = " ".join(c.text for c in packet.claims)
     pats_text = " ".join(packet.formula_patterns)
     packet_text = f"{packet.hypothesis} {pats_text} {claims_text}"
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", packet_text)
     for token in tokens:
-        if token.lower() in available:
-            selected.add(token.lower())
+        token_lower = token.lower()
+        mapped = FIELD_MAPPINGS.get(token_lower, token_lower)
+        if token_lower in available:
+            selected.add(token_lower)
+        elif mapped in available:
+            selected.add(mapped)
         elif token in available:
             selected.add(token)
 
     if not selected:
-        return sorted(catalog.field_names)[:60]
+        return sorted(available)[:60]
 
     return sorted(selected)[:64]
 
 
-def _build_prior_feedback(
-    prior_experiments: list[CandidateExperiment] | None,
+def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
+    """Extract expression, simulation, evaluation, and rejection reasons safely."""
+    if isinstance(exp, dict):
+        cand = exp.get("candidate", {})
+        if isinstance(cand, dict):
+            expr = cand.get("expression", "")
+        else:
+            expr = getattr(cand, "expression", str(exp.get("expression", "")))
+        sim = exp.get("simulation")
+        eval_dec = exp.get("evaluation")
+        reasons = list(exp.get("rejection_reasons", []))
+    else:
+        cand = getattr(exp, "candidate", None) or getattr(exp, "alpha", None)
+        if cand is not None:
+            expr = getattr(cand, "expression", str(cand))
+        else:
+            expr = getattr(exp, "expression", str(exp))
+        sim = getattr(exp, "simulation", None) or getattr(
+            exp, "simulation_result", None
+        )
+        eval_dec = getattr(exp, "evaluation", None)
+        reasons = list(getattr(exp, "rejection_reasons", []) or [])
+
+    if not reasons and eval_dec is not None:
+        reasons = list(getattr(eval_dec, "rejection_reasons", []) or [])
+
+    return expr, sim, eval_dec, reasons
+
+
+def _build_correlation_feedback(
+    known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
 ) -> str:
-    """Format recent simulation results and metrics into actionable prompt feedback."""
+    """Format known self-correlated alpha expressions from ResearchMemory (or list of dicts) into prompt warnings."""
+    if known_correlations is None:
+        return ""
+    if isinstance(known_correlations, list):
+        known_corrs = known_correlations
+    else:
+        known_corrs = getattr(known_correlations, "known_correlations", [])
+
+    if not known_corrs:
+        return ""
+
+    lines: list[str] = [
+        "Known High Self-Correlation Directives (Server Feedback):",
+        "The following expressions/alphas exhibited high self-correlation on the WQB server:",
+    ]
+    for rec in known_corrs:
+        if isinstance(rec, dict):
+            expr = rec.get("expression")
+            corr_id = rec.get("correlated_alpha_id")
+            max_corr = rec.get("max_correlation")
+        else:
+            expr = getattr(rec, "expression", str(rec))
+            corr_id = getattr(rec, "correlated_alpha_id", None)
+            max_corr = getattr(rec, "max_correlation", None)
+
+        if expr:
+            corr_str = (
+                f" (correlated with {corr_id or 'WQB Alpha'}, r={float(max_corr):.4f})"
+                if max_corr is not None
+                else ""
+            )
+            lines.append(
+                f"- AVOID expressions structurally similar to: '{expr}'{corr_str}"
+            )
+
+    lines.append(
+        "CRITICAL DIRECTIVE: DO NOT generate expressions with identical or near-identical "
+        "signal structures to the high self-correlation alphas listed above."
+    )
+    return "\n".join(lines)
+
+
+def _build_cartography_feedback(
+    cartography: Any | None,
+    known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
+) -> str:
+    """Build diversity guidelines from factor space cartography and known correlations."""
+    if cartography is None and not known_correlations:
+        return ""
+
+    lines: list[str] = []
+    if cartography is not None:
+        lines.append("Cartography & Diversity Directives:")
+        theme_counts = getattr(cartography, "theme_experiment_counts", {})
+        if isinstance(theme_counts, dict) and theme_counts:
+            high_fail_themes = []
+            for theme, count in theme_counts.items():
+                fail_rate = (
+                    cartography.get_failure_rate(theme)
+                    if hasattr(cartography, "get_failure_rate")
+                    else 0.0
+                )
+                if fail_rate >= 0.60 and count >= 2:
+                    high_fail_themes.append(str(theme))
+            if high_fail_themes:
+                lines.append(
+                    f"- Highly saturated themes with high failure rates (AVOID over-using): "
+                    f"{', '.join(high_fail_themes)}"
+                )
+        explored_fields = getattr(cartography, "explored_field_tokens", [])
+        if isinstance(explored_fields, list) and explored_fields:
+            lines.append(
+                f"- Explored fields so far: {', '.join([str(f) for f in explored_fields[:8]])}"
+            )
+        lines.append(
+            "- Prioritize orthogonal signals combining fundamental multiples, volume dynamics, "
+            "or volatility normalization."
+        )
+
+    corr_data = known_correlations
+    if corr_data is None and hasattr(cartography, "known_correlations"):
+        corr_data = getattr(cartography, "known_correlations", None)
+    if corr_data is None and hasattr(cartography, "memory"):
+        corr_data = getattr(getattr(cartography, "memory"), "known_correlations", None)
+
+    if corr_data:
+        corr_feedback = _build_correlation_feedback(corr_data)
+        if corr_feedback:
+            lines.append(corr_feedback)
+
+    return "\n".join(lines)
+
+
+def _build_prior_feedback(
+    prior_experiments: list[CandidateExperiment] | list[Any] | None,
+) -> str:
+    """Format recent simulation results into concise, actionable feedback."""
     if not prior_experiments:
         return ""
 
@@ -140,26 +291,35 @@ def _build_prior_feedback(
     for exp in reversed(prior_experiments):
         if count >= 4:
             break
-        expr = exp.candidate.expression
-        sim = exp.simulation
-        eval_dec = exp.evaluation
 
-        if sim is None:
+        expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
+        if not expr:
             continue
 
         count += 1
-        if sim.status.value == "FAILED":
-            reason = sim.error_code or "Simulation error on backend"
+        sim_status = None
+        if sim is not None:
+            status_val = getattr(sim, "status", None)
+            sim_status = (
+                getattr(status_val, "value", str(status_val))
+                if status_val is not None
+                else None
+            )
+
+        if sim_status == "FAILED":
+            error_code = getattr(sim, "error_code", None)
+            reason = error_code or (
+                reasons[0] if reasons else "Simulation error on backend"
+            )
             lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
             lines.append(
                 "  => Lesson: Avoid invalid operator usage or event-type arguments."
             )
-        elif sim.status.value == "SUCCEEDED":
-            metrics = sim.metrics
+        elif sim_status == "SUCCEEDED":
+            metrics = getattr(sim, "metrics", {}) or {}
             sharpe = metrics.get("sharpe", 0.0)
             turnover = metrics.get("turnover", 0.0)
             fitness = metrics.get("fitness", 0.0)
-            reasons = eval_dec.rejection_reasons if eval_dec else []
             reasons_str = ", ".join(reasons) or "None"
 
             lines.append(
@@ -179,7 +339,7 @@ def _build_prior_feedback(
                 lines.append(
                     "  => Low Fitness despite good Sharpe: Signal is likely "
                     "overcrowded (close-open pattern). Switch to FUNDAMENTALS "
-                    "(ebitda, roe, eps, free_cash_flow, debt/equity) or "
+                    "(ebitda, roe, eps, fcf, debt/equity) or "
                     "use volatility normalization: "
                     "divide(signal, ts_std_dev(returns, 20)). "
                     "Also try group_neutralize instead of group_rank."
@@ -194,6 +354,16 @@ def _build_prior_feedback(
                 )
             else:
                 lines.append("  => Positive Pattern: Keep this structural pattern.")
+        elif reasons:
+            reason = reasons[0]
+            lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
+            lines.append("  => Lesson: Check syntax and valid field/operator usage.")
+        else:
+            lines.append(
+                f"- Alpha: '{expr}' | Status: FAILED | "
+                "Reason: Experiment unverified or failed static validation"
+            )
+            lines.append("  => Lesson: Check syntax and valid field/operator usage.")
 
     if count == 0:
         return ""
@@ -246,6 +416,9 @@ class AlphaGenerator:
         packet: ResearchPacket,
         *,
         prior_experiments: list[CandidateExperiment] | None = None,
+        cartography: Any | None = None,
+        known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
+        memory: Any | None = None,
     ) -> GenerationResult:
         context = "\n".join(
             f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
@@ -253,6 +426,21 @@ class AlphaGenerator:
         )
         prompt_fields = _select_prompt_fields(self.compiler.catalog, packet)
         feedback_section = _build_prior_feedback(prior_experiments)
+
+        corr_data = known_correlations
+        if corr_data is None and memory is not None:
+            corr_data = getattr(memory, "known_correlations", None)
+        if corr_data is None and hasattr(cartography, "known_correlations"):
+            corr_data = getattr(cartography, "known_correlations", None)
+        if corr_data is None and hasattr(cartography, "memory"):
+            corr_data = getattr(
+                getattr(cartography, "memory"), "known_correlations", None
+            )
+
+        cartography_section = _build_cartography_feedback(
+            cartography, known_correlations=corr_data
+        )
+        correlation_section = _build_correlation_feedback(corr_data)
 
         system_prompt = (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
@@ -287,12 +475,14 @@ class AlphaGenerator:
             "SIGNAL DIVERSITY REQUIREMENT:\n"
             "Each batch MUST include expressions using DIFFERENT primary data:\n"
             "  1. At least 1 expression using fundamental data "
-            "(ebitda, roe, eps, pe, pb, debt/equity, free_cash_flow)\n"
+            "(ebitda, roe, eps, pe, pb, debt/equity, fcf)\n"
             "  2. At least 1 expression using volatility normalization "
             "(divide by ts_std_dev(returns, N))\n"
             "  3. At least 1 expression using volume dynamics "
             "(ts_rank(volume, N), divide(volume, adv20))\n"
         )
+        if correlation_section:
+            system_prompt += f"\n\n{correlation_section}"
 
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
@@ -310,6 +500,8 @@ class AlphaGenerator:
         ]
         if feedback_section:
             user_prompt_parts.append(feedback_section)
+        if cartography_section:
+            user_prompt_parts.append(cartography_section)
 
         user_prompt_parts.append(
             f"Produce a concise hypothesis and 1 to {self.max_candidates} "
@@ -333,7 +525,7 @@ class AlphaGenerator:
             "   ts_decay_linear(group_rank(divide(ebitda,assets),"
             "subindustry),20)\n"
             "3. Cash flow momentum:\n"
-            "   ts_decay_linear(group_neutralize(divide(free_cash_flow,cap),"
+            "   ts_decay_linear(group_neutralize(divide(fcf,cap),"
             "subindustry),15)\n"
             "4. Multi-timeframe momentum with vol weighting:\n"
             "   ts_decay_linear(group_neutralize(divide(ts_delta(close,20),"
@@ -407,10 +599,28 @@ class AlphaGenerator:
                 score += 3
             # Bonus for fundamental data diversity
             fundamental_fields = {
-                "ebitda", "roe", "roa", "roic", "eps", "pe", "pb", "ps",
-                "debt", "equity", "assets", "liabilities", "free_cash_flow",
-                "gross_profit", "net_income", "ebit", "sales", "bookvalue",
-                "cap", "operating_income", "gross_margin",
+                "ebitda",
+                "roe",
+                "roa",
+                "roic",
+                "eps",
+                "pe",
+                "pb",
+                "ps",
+                "debt",
+                "equity",
+                "assets",
+                "liabilities",
+                "fcf",
+                "free_cash_flow",
+                "gross_profit",
+                "net_income",
+                "ebit",
+                "sales",
+                "bookvalue",
+                "cap",
+                "operating_income",
+                "gross_margin",
             }
             if any(f in low for f in fundamental_fields):
                 score += 10
@@ -461,8 +671,7 @@ class AlphaGenerator:
                 "ts_decay_linear(group_neutralize(divide(free_cash_flow,cap),"
                 "subindustry),15)",
                 # Category 6: Volatility - Low Vol Factor
-                "ts_decay_linear(-group_rank(ts_std_dev(returns,60),"
-                "subindustry),20)",
+                "ts_decay_linear(-group_rank(ts_std_dev(returns,60),subindustry),20)",
                 # Category 7: Volume-Price Divergence
                 "ts_decay_linear(group_neutralize(divide(ts_rank(volume,20),"
                 "ts_rank(returns,20)),subindustry),8)",
@@ -472,20 +681,17 @@ class AlphaGenerator:
                 # Category 9: Fundamental - Valuation (Price-to-Book)
                 "ts_decay_linear(group_rank(divide(1,pb),subindustry),15)",
                 # Category 10: Earnings Momentum
-                "ts_decay_linear(group_rank(ts_delta(ebitda,60),"
-                "subindustry),15)",
+                "ts_decay_linear(group_rank(ts_delta(ebitda,60),subindustry),15)",
                 # Category 11: Profitability Quality
                 "ts_decay_linear(group_neutralize(divide(gross_profit,assets),"
                 "subindustry),20)",
                 # Category 12: Volume Dynamics
-                "ts_decay_linear(group_rank(divide(volume,adv20),"
-                "subindustry),5)",
+                "ts_decay_linear(group_rank(divide(volume,adv20),subindustry),5)",
                 # Category 13: Liquidity-Adjusted Reversal
                 "ts_decay_linear(-group_rank(divide(subtract(close,vwap),"
                 "vwap),subindustry),5)",
                 # Category 14: Debt Quality
-                "ts_decay_linear(-group_rank(divide(debt,ebitda),"
-                "subindustry),20)",
+                "ts_decay_linear(-group_rank(divide(debt,ebitda),subindustry),20)",
             ]
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:

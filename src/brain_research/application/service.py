@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from brain_research.adapters.browser_use import BrowserUseSubprocessAdapter
@@ -104,7 +105,9 @@ class AutonomousRunService:
                 )
 
         try:
-            with LangfuseTracer.trace_run(run_id=run_identifier, settings=self.settings):
+            with LangfuseTracer.trace_run(
+                run_id=run_identifier, settings=self.settings
+            ):
                 return self._run_once(
                     source_uris=source_uris,
                     run_id=run_identifier,
@@ -126,7 +129,9 @@ class AutonomousRunService:
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
     ) -> GraphStateModel:
-        packet = self._build_research_packet(source_uris or _default_sources())
+        packet = self._build_research_packet(
+            source_uris or _default_sources(self.settings.research_allowed_hosts)
+        )
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
             autonomous_submit_enabled=(
@@ -156,7 +161,7 @@ class AutonomousRunService:
             generator = AlphaGenerator(
                 client=llm_client,
                 catalog=selected_catalog,
-                max_candidates=2,
+                max_candidates=self.settings.research_max_candidates,
             )
             evaluation_policy = EvaluationPolicy(
                 version="evaluation-adaptive-v3",
@@ -214,11 +219,15 @@ class AutonomousRunService:
                     workflow_mode="autonomous",
                     started_at=started_at or datetime.now(timezone.utc),
                     simulation_settings=(
-                        dict(simulation_settings)
+                        {**DEFAULT_SIMULATION_SETTINGS, **simulation_settings}
                         if simulation_settings is not None
-                        else dict(self.settings.wqb_simulation_matrix[0])
+                        else {
+                            **DEFAULT_SIMULATION_SETTINGS,
+                            **self.settings.wqb_simulation_matrix[0],
+                        }
                     ),
                 )
+                state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 with LangfuseTracer.trace_iteration(
                     run_id=run_id,
@@ -479,5 +488,61 @@ class AutonomousRunService:
             )
 
 
-def _default_sources() -> list[str]:
-    return ["https://www.sec.gov"]
+CURATED_DEFAULT_SOURCES: tuple[str, ...] = (
+    "https://arxiv.org",
+    "https://www.sec.gov",
+    "https://fred.stlouisfed.org",
+    "https://www.nber.org",
+    "https://worldbank.org",
+    "https://data.oecd.org",
+)
+
+PROBLEMATIC_DEFAULT_HOSTS: set[str] = {
+    "ssrn.com",
+    "papers.ssrn.com",
+    "quantpedia.com",
+    "www.quantpedia.com",
+    "quantconnect.com",
+    "www.quantconnect.com",
+    "alpha-architect.com",
+    "www.alpha-architect.com",
+}
+
+
+def _default_sources(
+    allowed_hosts: Sequence[str] | Iterable[str] | None = None,
+) -> list[str]:
+    """Return dynamic multi-category default source URLs filtered by allowed hosts."""
+    if allowed_hosts is None:
+        return list(CURATED_DEFAULT_SOURCES)
+
+    normalized_allowed = {
+        host.lower().rstrip(".")
+        for host in allowed_hosts
+        if isinstance(host, str) and host.strip()
+    }
+    if not normalized_allowed:
+        return list(CURATED_DEFAULT_SOURCES)
+
+    sources: list[str] = []
+    for uri in CURATED_DEFAULT_SOURCES:
+        hostname = (urlparse(uri).hostname or "").lower().rstrip(".")
+        if (
+            hostname in normalized_allowed
+            and hostname not in PROBLEMATIC_DEFAULT_HOSTS
+            and uri not in sources
+        ):
+            sources.append(uri)
+
+    if sources:
+        return sources
+
+    fallback_sources: list[str] = []
+    for host in allowed_hosts:
+        if isinstance(host, str):
+            h = host.lower().rstrip(".")
+            if h and h not in PROBLEMATIC_DEFAULT_HOSTS:
+                url = f"https://{h}"
+                if url not in fallback_sources:
+                    fallback_sources.append(url)
+    return fallback_sources or list(CURATED_DEFAULT_SOURCES)

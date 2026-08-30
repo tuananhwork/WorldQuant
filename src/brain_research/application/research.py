@@ -63,7 +63,7 @@ class SourceCollector:
                 response = client.get(source.uri)
                 response.raise_for_status()
                 content = response.content
-        except httpx.HTTPError as exc:
+        except Exception as exc:
             raise SourcePolicyError(
                 f"failed to fetch source {source.uri}: {exc}"
             ) from exc

@@ -400,3 +400,12 @@ def test_submit_verification_two_step_and_failed_status():
 
     record_403 = adapter.submit(req)
     assert record_403.status == SubmissionStatus.FAILED
+
+
+def test_issue_4_research_max_candidates_setting():
+    """Verify research_max_candidates setting default and validation bounds."""
+    s_default = Settings()
+    assert s_default.research_max_candidates == 4
+
+    s_custom = Settings(research_max_candidates=6)
+    assert s_custom.research_max_candidates == 6

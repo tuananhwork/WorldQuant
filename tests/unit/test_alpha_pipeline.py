@@ -16,6 +16,26 @@ from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulati
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
 
+def test_expression_compiler_caches_validation_and_tokens():
+    ExpressionCompiler.clear_cache()
+    compiler = ExpressionCompiler(default_catalog())
+    expr = "rank(ts_mean(close - open, 10))"
+
+    val1 = compiler.validate(expr)
+    assert val1.valid
+    assert val1.referenced_fields == ["close", "open"]
+
+    # Repeated validation of identical expression hits the cache
+    val2 = compiler.validate(expr)
+    assert val2.valid
+    assert val1 == val2
+
+    # Clear cache and re-validate
+    ExpressionCompiler.clear_cache()
+    val3 = compiler.validate(expr)
+    assert val3.valid
+
+
 def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
     compiler = ExpressionCompiler(default_catalog())
 
@@ -284,6 +304,77 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
     client.close()
 
 
+def test_alpha_generator_summarizes_failed_prior_experiments_concisely(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+    captured_user_prompt: list[str] = []
+
+    def fake_complete_json(*, user: str, **_: object) -> GeneratedAlphaBatch:
+        captured_user_prompt.append(user)
+        return GeneratedAlphaBatch(
+            hypothesis="Momentum signal with decay",
+            expressions=["ts_decay_linear(rank(close), 5)"],
+        )
+
+    monkeypatch.setattr(client, "complete_json", fake_complete_json)
+    packet = ResearchPacket(
+        packet_id="packet-failed-exp",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Momentum claim referencing volume and close",
+                source_ids=["src-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Momentum with decay",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        CandidateExperiment,
+        ExecutionMode,
+        ExternalOperationStatus,
+        SimulationResult,
+    )
+
+    failed_cand = AlphaCandidate(
+        candidate_id="cand-fail",
+        expression="rank(unknown_field)",
+        fingerprint="fp-fail",
+    )
+    failed_sim = SimulationResult(
+        operation_key="op-fail",
+        candidate_id="cand-fail",
+        status=ExternalOperationStatus.FAILED,
+        execution_mode=ExecutionMode.REAL,
+        error_code="INVALID_OPERATOR_ARGUMENT",
+    )
+    failed_exp = CandidateExperiment(
+        candidate=failed_cand,
+        simulation=failed_sim,
+        rejection_reasons=["INVALID_OPERATOR_ARGUMENT"],
+    )
+
+    generator = AlphaGenerator(client=client, catalog=default_catalog())
+    result = generator.generate(packet, prior_experiments=[failed_exp])
+
+    assert len(captured_user_prompt) == 1
+    prompt_text = captured_user_prompt[0]
+    expected_bullet = (
+        "- Alpha: 'rank(unknown_field)' | Status: FAILED | "
+        "Reason: INVALID_OPERATOR_ARGUMENT"
+    )
+    assert expected_bullet in prompt_text
+    assert len(result.candidates) == 1
+    client.close()
+
+
 def test_alpha_agent_dynamic_mutations_for_high_turnover_and_concentrated_weight():
     compiler = ExpressionCompiler(default_catalog())
     candidate = compiler.compile(
@@ -450,3 +541,27 @@ def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
         "ts_decay_linear" in expr and ("volume" in expr or "ts_std_dev" in expr)
         for expr in combined_exprs
     )
+
+
+def test_alpha_agent_mutate_expression_rejects_invalid_expression():
+    agent = AlphaAgent(
+        generator=AlphaGenerator(
+            client=OpenAICompatibleClient(Settings(llm_api_key="k")),
+            catalog=default_catalog(),
+        ),
+        catalog=default_catalog(),
+    )
+
+    # 1. Invalid field name is rejected before generating mutations
+    invalid_field_exprs = agent.mutate_expression(
+        "unknown_field_xyz",
+        rejection_reasons=["HIGH_TURNOVER"],
+    )
+    assert invalid_field_exprs == []
+
+    # 2. Syntax error expression is rejected before generating mutations
+    syntax_error_exprs = agent.mutate_expression(
+        "rank(close, open)",
+        rejection_reasons=["LOW_FITNESS"],
+    )
+    assert syntax_error_exprs == []

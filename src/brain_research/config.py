@@ -53,24 +53,28 @@ class Settings(BaseSettings):
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
+    wqb_max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
     wqb_simulation_matrix: list[dict[str, str]] = Field(
         default_factory=lambda: [
             {
                 "region": "USA",
                 "universe": "TOP3000",
                 "delay": "1",
+                "decay": "10",
                 "instrumentType": "EQUITY",
             },
             {
                 "region": "USA",
                 "universe": "TOP500",
                 "delay": "1",
+                "decay": "10",
                 "instrumentType": "EQUITY",
             },
         ]
     )
     research_loop_enabled: bool = False
     research_max_iterations: int = Field(default=1, ge=1, le=10_000)
+    research_max_candidates: int = Field(default=4, ge=1, le=10)
     research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
     research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
     research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
@@ -97,6 +101,23 @@ class Settings(BaseSettings):
             "api.worldbank.org",
             "oecd.org",
             "data.oecd.org",
+            "quantconnect.com",
+            "www.quantconnect.com",
+            "alpha-architect.com",
+            "www.alpha-architect.com",
+            "quantpedia.com",
+            "www.quantpedia.com",
+            "eia.gov",
+            "www.eia.gov",
+            "api.eia.gov",
+            "usda.gov",
+            "www.usda.gov",
+            "ecb.europa.eu",
+            "www.ecb.europa.eu",
+            "bankofengland.co.uk",
+            "www.bankofengland.co.uk",
+            "finance.yahoo.com",
+            "financialmodelingprep.com",
         ]
     )
     evaluation_min_sharpe: float | None = 1.25

@@ -77,6 +77,41 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
     ]
 
 
+def test_service_default_simulation_settings_includes_decay(tmp_path, monkeypatch):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'loop.db'}")
+    )
+    captured_state = {}
+
+    def fake_build_autonomous_workflow(*args, **kwargs):
+        class FakeGraph:
+            def invoke(self, state, config):
+                captured_state.update(state)
+                return {
+                    "run_id": state.get("run_id"),
+                    "status": RunStatus.COMPLETED,
+                    "current_node": "done",
+                }
+
+        return FakeGraph()
+
+    monkeypatch.setattr(
+        "brain_research.application.service.build_autonomous_workflow",
+        fake_build_autonomous_workflow,
+    )
+    monkeypatch.setattr(
+        AutonomousRunService,
+        "_build_research_packet",
+        lambda self, uris: None,
+    )
+    try:
+        service.run_once(run_id="test-decay-run")
+    finally:
+        service.close()
+
+    assert captured_state.get("simulation_settings", {}).get("decay") == "10"
+
+
 def test_run_loop_requires_explicit_policy(tmp_path):
     service = AutonomousRunService(
         Settings(
@@ -89,3 +124,89 @@ def test_run_loop_requires_explicit_policy(tmp_path):
             service.run_loop()
     finally:
         service.close()
+
+
+def test_default_sources_prioritizes_reliable_hosts_and_excludes_problematic_hosts():
+    from brain_research.application.service import _default_sources
+
+    # 1. Default with no allowed_hosts specified
+    defaults = _default_sources()
+    assert "https://arxiv.org" in defaults
+    assert "https://www.sec.gov" in defaults
+    assert "https://fred.stlouisfed.org" in defaults
+    assert "https://papers.ssrn.com" not in defaults
+    assert "https://quantpedia.com" not in defaults
+
+    # 2. Filtering allowed_hosts excluding problematic ones
+    allowed = [
+        "arxiv.org",
+        "sec.gov",
+        "www.sec.gov",
+        "ssrn.com",
+        "papers.ssrn.com",
+        "quantpedia.com",
+    ]
+    sources = _default_sources(allowed)
+    assert "https://arxiv.org" in sources
+    assert "https://www.sec.gov" in sources
+    assert "https://papers.ssrn.com" not in sources
+
+
+def test_service_run_once_sets_workflow_mode_autonomous(tmp_path, monkeypatch):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'loop.db'}")
+    )
+    captured_state = {}
+
+    def fake_build_autonomous_workflow(*args, **kwargs):
+        class FakeGraph:
+            def invoke(self, state, config):
+                captured_state.update(state)
+                return {
+                    "run_id": state.get("run_id"),
+                    "status": RunStatus.COMPLETED,
+                    "current_node": "done",
+                }
+
+        return FakeGraph()
+
+    monkeypatch.setattr(
+        "brain_research.application.service.build_autonomous_workflow",
+        fake_build_autonomous_workflow,
+    )
+    monkeypatch.setattr(
+        AutonomousRunService,
+        "_build_research_packet",
+        lambda self, uris: None,
+    )
+    try:
+        service.run_once(run_id="test-mode-run")
+    finally:
+        service.close()
+
+    assert captured_state.get("workflow_mode") == "autonomous"
+
+
+def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):
+    from brain_research.agents.research_agent import ResearchAgent
+    from brain_research.application.research import SourcePolicyError
+
+    settings = Settings()
+    agent = ResearchAgent(
+        settings=settings, allowed_hosts={"ssrn.com", "papers.ssrn.com"}
+    )
+
+    def failing_fetch(spec):
+        raise SourcePolicyError(f"Simulated network/SSL error for {spec.uri}")
+
+    monkeypatch.setattr(agent.collector, "fetch", failing_fetch)
+
+    packet = agent.build_packet(
+        ["https://papers.ssrn.com/sol3/papers.cfm?abstract_id=12345"],
+        hypothesis="Testing tolerant fallback packet",
+    )
+
+    assert packet is not None
+    assert packet.hypothesis == "Testing tolerant fallback packet"
+    assert len(packet.claims) > 0
+    assert "Fallback synthetic research content" in packet.claims[0].text

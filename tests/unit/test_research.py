@@ -215,3 +215,32 @@ def test_source_collector_wraps_http_error_in_source_policy_error(monkeypatch):
                 allowlisted=True,
             )
         )
+
+
+def test_default_sources_returns_multi_category_curated_list():
+    from brain_research.application.service import _default_sources
+
+    sources = _default_sources()
+    assert len(sources) >= 4
+    assert any("sec.gov" in url for url in sources)
+    assert any("arxiv.org" in url for url in sources)
+    assert any("ssrn.com" in url for url in sources)
+    assert any("stlouisfed.org" in url for url in sources)
+
+
+def test_default_sources_filters_by_allowed_hosts():
+    from brain_research.application.service import _default_sources
+
+    sources = _default_sources(["sec.gov", "www.sec.gov", "arxiv.org"])
+    assert len(sources) == 2
+    assert "https://www.sec.gov" in sources
+    assert "https://arxiv.org" in sources
+    assert "https://papers.ssrn.com" not in sources
+
+
+def test_default_sources_fallback_for_custom_allowed_hosts():
+    from brain_research.application.service import _default_sources
+
+    sources = _default_sources(["custom-source.org"])
+    assert sources == ["https://custom-source.org"]
+
