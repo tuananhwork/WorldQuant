@@ -402,7 +402,10 @@ class AutonomousResearchAgent(BaseSearchAgent):
         rng = random.Random(adapter.seed + 999)
         exploration_policy = AdaptiveExplorationPolicy(catalog=self.catalog)
 
-        catalog_field_names = [f.name for f in self.catalog.fields]
+        catalog_field_names = [
+            f.name for f in self.catalog.fields
+            if f.category in {"price", "fundamental"}
+        ]
         fields = (
             catalog_field_names
             if catalog_field_names

@@ -377,6 +377,11 @@ def apply_metric_remediation(
         or "SHARPE" in reasons_str
         or "FITNESS" in reasons_str
     )
+    has_self_correlation = (
+        "SELF_CORRELATION" in reasons_str
+        or "CORRELATION" in reasons_str
+        or "FACTOR_THEME_SATURATED" in reasons_str
+    )
 
     target_group = "subindustry"
     for grp in ("subindustry", "industry", "sector", "market"):
@@ -407,6 +412,18 @@ def apply_metric_remediation(
             f"add({clean_expr}, ts_zscore(returns, 10))",
             f"multiply({clean_expr}, ts_zscore(returns, 10))",
         ])
+
+    if has_self_correlation:
+        lib = TransformationLibrary(cat)
+        decay_var = lib.apply_decay_tuning(clean_expr, 5 if "10" in clean_expr else 8)
+        if decay_var != clean_expr:
+            candidates_raw.append(decay_var)
+        vol_var = lib.apply_volume_weighting(clean_expr, window=10)
+        if vol_var != clean_expr:
+            candidates_raw.append(vol_var)
+        diff_expr_sales = "group_neutralize(ts_decay_linear(add(group_rank(subtract(divide(sales, equity), divide(liabilities, assets)), subindustry), group_rank(divide(subtract(open, close), add(subtract(high, low), 0.001)), subindustry)), 5), subindustry)"
+        diff_expr_cf = "group_neutralize(ts_decay_linear(add(group_rank(subtract(divide(cashflow_op, equity), divide(liabilities, assets)), subindustry), group_rank(divide(subtract(open, close), add(subtract(high, low), 0.001)), subindustry)), 5), subindustry)"
+        candidates_raw.extend([diff_expr_sales, diff_expr_cf])
 
     if not candidates_raw and failure_reasons:
         candidates_raw.extend([

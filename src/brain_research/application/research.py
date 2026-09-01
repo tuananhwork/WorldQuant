@@ -56,7 +56,7 @@ class SourceCollector:
             raise SourcePolicyError(f"source resolves to a private address: {host}")
         try:
             with httpx.Client(
-                timeout=self.settings.source_timeout_seconds,
+                timeout=min(3.0, self.settings.source_timeout_seconds),
                 follow_redirects=True,
                 headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
             ) as client:

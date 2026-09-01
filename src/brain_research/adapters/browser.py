@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from threading import RLock
+from typing import Any
 
 from brain_research.application.contracts import (
     BrowserAdapter,
@@ -108,6 +109,7 @@ class InMemorySubmissionStore(SubmissionStore):
         status: SubmissionStatus,
         external_id: str | None = None,
         evidence_refs: Sequence[str] = (),
+        **kwargs: Any,
     ) -> SubmissionRecord:
         with self._lock:
             record = self._records[operation_key]
