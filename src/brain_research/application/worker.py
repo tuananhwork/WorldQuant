@@ -7,6 +7,7 @@ from time import sleep
 from typing import Protocol
 from uuid import uuid4
 
+from brain_research.application.notifications import NotificationManager
 from brain_research.config import Settings
 from brain_research.domain.models import RunStatus
 from brain_research.graph.state import GraphStateModel
@@ -20,7 +21,7 @@ class RunService(Protocol):
         """Return the worker settings."""
 
     @property
-    def stop(self) -> "StopSwitch":
+    def stop(self) -> StopSwitch:
         """Return the emergency-stop switch."""
 
     def run_loop(
@@ -60,9 +61,11 @@ class AutonomousWorker:
         service: RunService,
         *,
         sleep_fn: Callable[[float], None] = sleep,
+        notification_manager: NotificationManager | None = None,
     ) -> None:
         self.service = service
         self.sleep_fn = sleep_fn
+        self.notification_manager = notification_manager
 
     def run_forever(
         self,
@@ -76,7 +79,6 @@ class AutonomousWorker:
         normal worker mode it is left unset; every individual batch is still
         bounded by the configured iteration, duration, quota, and LLM budgets.
         """
-
         if not self.service.settings.research_loop_enabled:
             raise RuntimeError("research loop is disabled by policy")
         if max_cycles is not None and max_cycles < 1:
@@ -133,7 +135,6 @@ class AutonomousWorker:
 
     def _sleep_bounded(self, seconds: int) -> None:
         """Sleep in short chunks so emergency stop remains responsive."""
-
         remaining = max(0, seconds)
         while remaining and not self.service.stop.is_set():
             chunk = min(remaining, 60)

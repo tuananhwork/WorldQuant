@@ -65,6 +65,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="explicitly approve the current local policy for autonomous submit",
     )
     approve.set_defaults(handler=_approve_policy)
+    approve_sub = subparsers.add_parser("approve-submit")
+    approve_sub.add_argument("alpha_id_pos", nargs="?", default=None, help="Alpha ID to submit")
+    approve_sub.add_argument("--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to submit")
+    approve_sub.set_defaults(handler=_approve_submit)
     probe = subparsers.add_parser("probe")
     probe.add_argument(
         "--live",
@@ -191,6 +195,53 @@ def _approve_policy(args: argparse.Namespace) -> int:
     PolicyApproval(settings.policy_approval_path).approve()
     print("autonomous submit policy approved locally")
     return 0
+
+
+def _approve_submit(args: argparse.Namespace) -> int:
+    alpha_id = args.alpha_id_opt or args.alpha_id_pos
+    if not alpha_id:
+        print(json.dumps({"error": "alpha_id is required", "status": "FAILED"}))
+        return 1
+
+    settings = load_settings()
+    service = AutonomousRunService(settings)
+    try:
+        from brain_research.application.submission import SubmissionService
+        from brain_research.domain.models import SubmissionRequest
+        from brain_research.persistence.runtime import QuotaGuard
+        from brain_research.persistence.submissions import SqlAlchemySubmissionStore
+
+        store = SqlAlchemySubmissionStore(service.engine)
+        quota = QuotaGuard(service.engine)
+        browser = service._create_browser_adapter(quota)
+        sub_service = SubmissionService(store, browser)
+
+        request = SubmissionRequest(
+            operation_key=f"manual-approve-{alpha_id}",
+            candidate_id=alpha_id,
+            candidate_fingerprint=f"fp-{alpha_id}",
+            policy_version="manual-approval",
+            evidence_refs=[alpha_id],
+            autonomous_submit_enabled=True,
+            alpha_id=alpha_id,
+        )
+        record = sub_service.submit(request)
+        print(
+            json.dumps(
+                {
+                    "alpha_id": alpha_id,
+                    "status": record.status.value,
+                    "operation_key": record.operation_key,
+                },
+                sort_keys=True,
+            )
+        )
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "alpha_id": alpha_id, "status": "FAILED"}))
+        return 1
+    finally:
+        service.close()
 
 
 def _probe(args: argparse.Namespace) -> int:
