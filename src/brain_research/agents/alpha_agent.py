@@ -301,6 +301,12 @@ class AlphaAgent:
         reason_upper = reason.upper()
         expr_pool: list[str] = []
 
+        target_group = "subindustry"
+        for grp in ("subindustry", "industry", "sector", "market"):
+            if f", {grp})" in expression or f",{grp})" in expression:
+                target_group = grp
+                break
+
         has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
         has_turnover = "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper
         has_fitness = "LOW_FITNESS" in reason_upper or "LOW_SHARPE" in reason_upper
@@ -318,11 +324,11 @@ class AlphaAgent:
                     f"ts_decay_linear(multiply(rank({expression}), "
                     f"ts_rank(volume, 10)), 10)",
                     f"ts_decay_linear(multiply(group_rank({expression}, "
-                    f"subindustry), ts_rank(volume, 10)), 15)",
+                    f"{target_group}), ts_rank(volume, 10)), 15)",
                     f"ts_decay_linear(divide({expression}, "
                     f"ts_std_dev(returns, 20)), 10)",
                     f"ts_decay_linear(group_neutralize(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), subindustry), 15)",
+                    f"ts_std_dev(returns, 20)), {target_group}), 15)",
                     f"ts_decay_linear(divide({expression}, vwap), 20)",
                     f"ts_decay_linear(multiply(rank({expression}), "
                     f"ts_rank(volume, 20)), 20)",
@@ -340,7 +346,7 @@ class AlphaAgent:
                     f"ts_mean({expression}, 10)",
                     f"ts_mean({expression}, 20)",
                     f"rank(ts_decay_linear({expression}, 10))",
-                    f"ts_decay_linear(group_neutralize({expression}, subindustry), 15)",
+                    f"ts_decay_linear(group_neutralize({expression}, {target_group}), 15)",
                     f"ts_decay_linear({expression}, 5)",
                 ]
             )
@@ -356,11 +362,11 @@ class AlphaAgent:
                     f"ts_std_dev(returns, 20)), 15)",
                     f"divide({expression}, ts_std_dev(returns, 20))",
                     f"group_neutralize(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), subindustry)",
-                    f"multiply(group_rank({expression}, subindustry), "
+                    f"ts_std_dev(returns, 20)), {target_group})",
+                    f"multiply(group_rank({expression}, {target_group}), "
                     f"ts_rank(volume, 20))",
                     f"divide({expression}, vwap)",
-                    f"group_rank({expression}, subindustry)",
+                    f"group_rank({expression}, {target_group})",
                     f"ts_rank({expression}, 22)",
                     f"rank({expression})",
                 ]
@@ -370,10 +376,10 @@ class AlphaAgent:
         elif has_weight:
             expr_pool.extend(
                 [
-                    f"group_rank({expression}, subindustry)",
-                    f"group_zscore({expression}, subindustry)",
-                    f"group_neutralize(rank({expression}), subindustry)",
-                    f"ts_decay_linear(group_neutralize({expression}, subindustry), 10)",
+                    f"group_rank({expression}, {target_group})",
+                    f"group_zscore({expression}, {target_group})",
+                    f"group_neutralize(rank({expression}), {target_group})",
+                    f"ts_decay_linear(group_neutralize({expression}, {target_group}), 10)",
                 ]
             )
 

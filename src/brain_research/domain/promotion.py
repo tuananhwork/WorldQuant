@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import Field
 
+from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
@@ -65,6 +67,19 @@ class AlphaPromotionPolicy(StrictModel):
     min_structural_novelty: float = 0.50
     min_marginal_sharpe_gain: float = 0.0
     allow_diversifying_promotion: bool = True
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> AlphaPromotionPolicy:
+        kwargs: dict[str, Any] = {}
+        if settings.evaluation_min_sharpe is not None:
+            kwargs["min_sharpe"] = settings.evaluation_min_sharpe
+        if settings.evaluation_min_fitness is not None:
+            kwargs["min_fitness"] = settings.evaluation_min_fitness
+        if settings.evaluation_max_turnover is not None:
+            kwargs["max_turnover"] = settings.evaluation_max_turnover
+        if hasattr(settings, "evaluation_max_correlation"):
+            kwargs["max_portfolio_correlation"] = settings.evaluation_max_correlation
+        return cls(**kwargs)
 
     def evaluate_promotion(
         self,

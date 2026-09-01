@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from brain_research.config import Settings
 from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
 
 
@@ -293,11 +294,19 @@ class LocalCorrelationProxy:
         return max_corr
 
     def check_candidate_correlation(
-        self, candidate_pnl: list[float], threshold: float = 0.70
+        self,
+        candidate_pnl: list[float],
+        threshold: float | None = None,
+        settings: Settings | None = None,
     ) -> tuple[bool, float, str | None]:
-        """Flag any candidate with correlation > threshold (default 0.70) against submitted alphas.
+        """Flag any candidate with correlation > threshold against submitted alphas.
         Returns tuple of (is_pass, max_correlation, correlated_alpha_id).
         """
+        eff_threshold = (
+            threshold
+            if threshold is not None
+            else (settings.evaluation_max_correlation if settings is not None else 0.70)
+        )
         if not candidate_pnl or not self.os_pnl:
             return True, 0.0, None
 
@@ -309,23 +318,34 @@ class LocalCorrelationProxy:
                 max_corr = corr
                 correlated_id = os_id
 
-        is_passed = max_corr <= threshold
+        is_passed = max_corr <= eff_threshold
         return is_passed, max_corr, (correlated_id if not is_passed else None)
 
-    def is_decorrelated(self, candidate_pnl: list[float], threshold: float = 0.70) -> bool:
-        return self.compute_max_correlation(candidate_pnl) <= threshold
+    def is_decorrelated(
+        self,
+        candidate_pnl: list[float],
+        threshold: float | None = None,
+        settings: Settings | None = None,
+    ) -> bool:
+        eff_threshold = (
+            threshold
+            if threshold is not None
+            else (settings.evaluation_max_correlation if settings is not None else 0.70)
+        )
+        return self.compute_max_correlation(candidate_pnl) <= eff_threshold
 
 
 def evaluate_cross_correlation_guard(
     candidate_pnl: list[float],
     os_alpha_pnl_history: dict[str, list[float]] | list[Any] | Any = None,
-    threshold: float = 0.70,
+    threshold: float | None = None,
+    settings: Settings | None = None,
 ) -> tuple[bool, float, str | None]:
-    """Helper / policy rule that flags any candidate with correlation > 0.70 against existing submitted alphas."""
+    """Helper / policy rule that flags any candidate with correlation > threshold against existing submitted alphas."""
     proxy = LocalCorrelationProxy()
     if isinstance(os_alpha_pnl_history, dict):
         proxy.os_pnl = os_alpha_pnl_history
     elif os_alpha_pnl_history is not None:
         proxy.load_os_pnl_from_records(os_alpha_pnl_history)
 
-    return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold)
+    return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold, settings=settings)

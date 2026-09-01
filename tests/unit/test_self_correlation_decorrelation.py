@@ -292,3 +292,35 @@ def test_robustness_analyzer_decorrelation_check() -> None:
     assert max_corr == pytest.approx(1.0)
     assert corr_id == "OS_ALPHA_17"
     assert any("SELF_CORRELATION_EXCEEDED" in r for r in reasons)
+
+
+
+def test_configurable_evaluation_thresholds_and_decorrelation() -> None:
+    from brain_research.application.evaluator import LocalCorrelationProxy
+    from brain_research.config import Settings
+    from brain_research.domain.promotion import AlphaPromotionPolicy
+
+    settings = Settings(
+        evaluation_max_correlation=0.60,
+        evaluation_min_sharpe=1.50,
+        evaluation_min_fitness=0.80,
+        evaluation_max_turnover=0.40,
+    )
+
+    policy = AlphaPromotionPolicy.from_settings(settings)
+    assert policy.min_sharpe == 1.50
+    assert policy.min_fitness == 0.80
+    assert policy.max_turnover == 0.40
+    assert policy.max_portfolio_correlation == 0.60
+
+    proxy = LocalCorrelationProxy()
+    proxy.os_pnl = {"OS_1": [1.0, 2.0, 3.0, 4.0, 5.0]}
+    # pnl with ~0.69 correlation (passes < 0.70, fails < 0.60)
+    cand_pnl = [1.0, 3.0, 2.0, 4.0, 3.0]
+    # Default without settings passes under 0.70 threshold
+    pass_default, corr_def, _ = proxy.check_candidate_correlation(cand_pnl, threshold=0.70)
+    assert pass_default is True
+    # Fails under custom settings threshold of 0.60
+    pass_custom, corr_cust, _ = proxy.check_candidate_correlation(cand_pnl, settings=settings)
+    assert pass_custom is False
+

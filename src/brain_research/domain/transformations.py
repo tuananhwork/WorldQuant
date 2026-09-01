@@ -70,7 +70,10 @@ class TransformationLibrary:
         self.compiler = ExpressionCompiler(self.catalog)
 
     def apply_double_rank(
-        self, expression: str, second_factor: str = "ts_rank(volume, 5)"
+        self,
+        expression: str,
+        second_factor: str = "ts_rank(volume, 5)",
+        group: str = "subindustry",
     ) -> str:
         """Combine signal with a second factor using rank multiplication.
 
@@ -134,7 +137,9 @@ class TransformationLibrary:
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
-    def apply_volume_weighting(self, expression: str, window: int = 5) -> str:
+    def apply_volume_weighting(
+        self, expression: str, window: int = 5, group: str = "subindustry"
+    ) -> str:
         """Multiply signal by time-series volume rank weighting."""
         val = self.compiler.validate(expression)
         if not val.valid:
@@ -166,11 +171,13 @@ class TransformationLibrary:
             if v.valid:
                 return v.normalized_expression
 
-        transformed = f"group_neutralize(ts_decay_linear(multiply({expression}, ts_rank(volume, {window})), 5), subindustry)"
+        transformed = f"group_neutralize(ts_decay_linear(multiply({expression}, ts_rank(volume, {window})), 5), {group})"
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
-    def apply_volatility_normalization(self, expression: str, window: int = 20) -> str:
+    def apply_volatility_normalization(
+        self, expression: str, window: int = 20, group: str = "subindustry"
+    ) -> str:
         """Divide signal by return volatility to stabilize risk exposure."""
         val = self.compiler.validate(expression)
         if not val.valid:
@@ -202,7 +209,7 @@ class TransformationLibrary:
             if v.valid:
                 return v.normalized_expression
 
-        transformed = f"group_neutralize(ts_decay_linear(divide({expression}, ts_std_dev(returns, {window})), 5), subindustry)"
+        transformed = f"group_neutralize(ts_decay_linear(divide({expression}, ts_std_dev(returns, {window})), 5), {group})"
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 

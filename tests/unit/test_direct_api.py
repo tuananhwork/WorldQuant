@@ -1002,3 +1002,40 @@ def test_normalize_settings_preserves_explicit_region_and_universe():
     assert asi_res["region"] == "ASI"
     assert asi_res["universe"] == "TOP1000"
     assert asi_res["instrumentType"] == "EQUITY"
+
+def test_normalize_settings_with_custom_app_settings():
+    from brain_research.adapters.direct_api import _normalize_settings
+    from brain_research.config import Settings
+
+    custom_settings = Settings(
+        wqb_default_truncation=0.05,
+        wqb_default_pasteurization="OFF",
+        wqb_default_unit_handling="NONE",
+        wqb_default_nan_handling="ON",
+        wqb_default_max_trade="ON",
+        wqb_default_max_position="ON",
+    )
+    res = _normalize_settings(None, app_settings=custom_settings)
+    assert res["truncation"] == 0.05
+    assert res["pasteurization"] == "OFF"
+    assert res["unitHandling"] == "NONE"
+    assert res["nanHandling"] == "ON"
+    assert res["maxTrade"] == "ON"
+    assert res["maxPosition"] == "ON"
+
+
+def test_adapter_uses_custom_settings_defaults(tmp_path):
+    from brain_research.adapters.direct_api import BrainDirectApiAdapter
+    from brain_research.config import Settings
+
+    settings = Settings(
+        wqb_submit_delay_seconds=15.0,
+        wqb_reconciliation_max_pages=5,
+        wqb_reconciliation_page_size=20,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings)
+    assert adapter.submit_delay_seconds == 15.0
+

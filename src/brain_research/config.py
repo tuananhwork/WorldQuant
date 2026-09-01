@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
     wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
     wqb_default_decay: int = Field(default=6, ge=0, le=20)
+    wqb_default_truncation: float = Field(default=0.08, ge=0.0, le=1.0)
+    wqb_default_pasteurization: str = Field(default="ON")
+    wqb_default_unit_handling: str = Field(default="VERIFY")
+    wqb_default_nan_handling: str = Field(default="OFF")
+    wqb_default_max_trade: str = Field(default="OFF")
+    wqb_default_max_position: str = Field(default="OFF")
+    wqb_submit_delay_seconds: float = Field(default=30.0, ge=0.0, le=300.0)
+    wqb_reconciliation_max_pages: int = Field(default=10, ge=1, le=100)
+    wqb_reconciliation_page_size: int = Field(default=50, ge=1, le=100)
     wqb_max_expression_depth: int = Field(default=6, ge=2, le=20)
     wqb_max_rank_nesting: int = Field(default=2, ge=1, le=5)
     wqb_autonomous_submit_enabled: bool = False
@@ -134,9 +143,10 @@ class Settings(BaseSettings):
             "financialmodelingprep.com",
         ]
     )
-    evaluation_min_sharpe: float | None = 1.25
-    evaluation_min_fitness: float | None = 0.7
-    evaluation_max_turnover: float | None = 0.70
+    evaluation_min_sharpe: float | None = Field(default=1.25, ge=0.0, le=10.0)
+    evaluation_min_fitness: float | None = Field(default=0.70, ge=0.0, le=10.0)
+    evaluation_max_turnover: float | None = Field(default=0.70, ge=0.0, le=1.0)
+    evaluation_max_correlation: float = Field(default=0.70, ge=0.0, le=1.0)
     evaluation_max_train_test_sharpe_gap: float | None = Field(
         default=1.5, ge=0.0, le=100.0
     )

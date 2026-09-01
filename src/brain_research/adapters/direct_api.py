@@ -66,8 +66,30 @@ DEFAULT_WQB_SETTINGS: dict[str, Any] = {
 }
 
 
-def _normalize_settings(settings: dict[str, Any] | None) -> dict[str, Any]:
-    merged = dict(DEFAULT_WQB_SETTINGS)
+def _normalize_settings(
+    settings: dict[str, Any] | None,
+    app_settings: Settings | None = None,
+) -> dict[str, Any]:
+    if app_settings is not None:
+        defaults = {
+            "instrumentType": "EQUITY",
+            "region": "USA",
+            "universe": "TOP3000",
+            "delay": 1,
+            "decay": app_settings.wqb_default_decay,
+            "neutralization": "SUBINDUSTRY",
+            "truncation": app_settings.wqb_default_truncation,
+            "pasteurization": app_settings.wqb_default_pasteurization,
+            "unitHandling": app_settings.wqb_default_unit_handling,
+            "nanHandling": app_settings.wqb_default_nan_handling,
+            "maxTrade": app_settings.wqb_default_max_trade,
+            "maxPosition": app_settings.wqb_default_max_position,
+            "language": "FASTEXPR",
+            "visualization": False,
+        }
+    else:
+        defaults = DEFAULT_WQB_SETTINGS
+    merged = dict(defaults)
     if not settings:
         return merged
     for key, value in settings.items():
@@ -205,7 +227,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         auth_session: BrainAuthSession | None = None,
         http_client: httpx.Client | None = None,
         lease_renewer: LeaseRenewer | None = None,
-        submit_delay_seconds: float = 30.0,
+        submit_delay_seconds: float | None = None,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
@@ -219,7 +241,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self.auth_session = auth_session or BrainAuthSession(settings)
         self._http_client = http_client
         self.lease_renewer = lease_renewer
-        self.submit_delay_seconds = submit_delay_seconds
+        self.submit_delay_seconds = (
+            submit_delay_seconds
+            if submit_delay_seconds is not None
+            else settings.wqb_submit_delay_seconds
+        )
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
     def _client(self) -> httpx.Client:
@@ -381,9 +407,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
             raise
         except BrowserContractError:
             item = None
-            limit = 50
+            limit = self.settings.wqb_reconciliation_page_size
             offset = 0
-            max_pages = 10
+            max_pages = self.settings.wqb_reconciliation_max_pages
             page = 0
 
             while page < max_pages:
@@ -469,9 +495,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         """Fetch known submitted OS stage alphas from WorldQuant direct API reconciliation endpoint."""
         client_ctx = self._client()
         try:
-            limit = 50
+            limit = self.settings.wqb_reconciliation_page_size
             offset = 0
-            max_pages = 10
+            max_pages = self.settings.wqb_reconciliation_max_pages
             page = 0
             submitted: list[dict[str, Any]] = []
 
@@ -533,15 +559,20 @@ class BrainDirectApiAdapter(BrowserAdapter):
         return submitted_records
 
     def check_candidate_decorrelation(
-        self, candidate_pnl: list[float], threshold: float = 0.70
+        self, candidate_pnl: list[float], threshold: float | None = None
     ) -> tuple[bool, float, str | None]:
         """Check candidate correlation against the set of known submitted alphas.
-        Flags any candidate with correlation > 0.70 (or threshold).
+        Flags any candidate with correlation > threshold against submitted alphas.
         """
+        eff_threshold = (
+            threshold if threshold is not None else self.settings.evaluation_max_correlation
+        )
         known_submitted = self.get_known_submitted_alphas()
         proxy = LocalCorrelationProxy()
         proxy.load_os_pnl_from_records(known_submitted)
-        return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold)
+        return proxy.check_candidate_correlation(
+            candidate_pnl, threshold=eff_threshold, settings=self.settings
+        )
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         if self.simulation_store is not None:
@@ -603,7 +634,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         client_ctx = self._client()
         try:
-            normalized_settings = _normalize_settings(request.settings)
+            normalized_settings = _normalize_settings(
+                request.settings, app_settings=self.settings
+            )
             payload = {
                 "type": "REGULAR",
                 "settings": normalized_settings,

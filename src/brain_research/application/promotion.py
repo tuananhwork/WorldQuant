@@ -6,6 +6,7 @@ meet all quality, robustness, and portfolio criteria before promotion.
 
 from __future__ import annotations
 
+from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
@@ -22,8 +23,17 @@ from brain_research.domain.robustness import RobustnessReport
 class PromotionService:
     """Service evaluating alpha candidates through sequential promotion gates."""
 
-    def __init__(self, policy: AlphaPromotionPolicy | None = None) -> None:
-        self.policy = policy or AlphaPromotionPolicy()
+    def __init__(
+        self,
+        policy: AlphaPromotionPolicy | None = None,
+        settings: Settings | None = None,
+    ) -> None:
+        if policy is not None:
+            self.policy = policy
+        elif settings is not None:
+            self.policy = AlphaPromotionPolicy.from_settings(settings)
+        else:
+            self.policy = AlphaPromotionPolicy()
 
     def certify_candidate(
         self,
