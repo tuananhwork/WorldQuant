@@ -985,71 +985,105 @@ class BrainDirectApiAdapter(BrowserAdapter):
         try:
             # Step 1: Initial submit request POST /alphas/{alpha_id}/submit
             resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
-            if resp1.status_code in {400, 422}:
-                logger.warning("Step 1 submit returned HTTP %s for alpha %s", resp1.status_code, request.alpha_id)
-
-            # Server computes SELF_CORRELATION (wait 30s)
-            delay = getattr(self, "submit_delay_seconds", 30.0)
-            if delay > 0:
-                time.sleep(delay)
-
-            # Re-open / refresh auth client context before POST step 2 if not using static http_client
-            if self._http_client is None:
-                client_ctx.close()
-                client_ctx = self._client()
-
-            # Step 2: Second submit POST to confirm transfer to OS
-            try:
-                resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
-            except BrowserAuthenticationRequiredError:
-                if (
-                    self.settings.wqb_email
-                    and self.settings.wqb_password
-                    and self.settings.wqb_email.get_secret_value().strip()
-                    and self.settings.wqb_password.get_secret_value().strip()
-                ):
-                    self.auth_session.get_cookie_header(force_refresh=True, client=client_ctx)
-                    resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
-                else:
-                    raise
-
-            resp = resp2
-            is_http_ok = resp.status_code in {200, 201, 204}
-
-            # Reconcile state via GET /alphas/{alpha_id}
-            reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
-            date_submitted = (reconciled_details or {}).get("dateSubmitted")
-            alpha_status = (reconciled_details or {}).get("status")
-            alpha_stage = (reconciled_details or {}).get("stage")
-
-            is_truly_submitted = (
-                date_submitted is not None
-                or alpha_status == "ACTIVE"
-                or alpha_stage == "OS"
-            )
-
-            if is_truly_submitted:
-                status = SubmissionStatus.SUCCEEDED
-            elif resp.status_code in {400, 403, 422} or (
-                is_http_ok and not is_truly_submitted
-            ):
+            if resp1.status_code in {400, 403, 422}:
+                logger.warning("Step 1 submit rejected with HTTP %s for alpha %s", resp1.status_code, request.alpha_id)
+                if hasattr(resp1, "text") and ("selfCorrelated" in resp1.text or resp1.status_code == 403):
+                    try:
+                        resp1_json = resp1.json() if callable(getattr(resp1, "json", None)) else {}
+                        if isinstance(resp1_json, dict):
+                            CorrelationFeedbackParser.parse_submit_response(
+                                alpha_id=request.alpha_id,
+                                status_code=resp1.status_code,
+                                response_json=resp1_json,
+                                expression=request.expression or "",
+                            )
+                    except Exception:
+                        pass
+                resp = resp1
+                reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
+                date_submitted = (reconciled_details or {}).get("dateSubmitted")
+                alpha_status = (reconciled_details or {}).get("status")
+                alpha_stage = (reconciled_details or {}).get("stage")
+                is_truly_submitted = False
                 status = SubmissionStatus.FAILED
             else:
-                status = SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+                logger.info(
+                    "Step 1 submit returned HTTP %s (queued correlation check) for alpha %s. Waiting %ss for Step 2 OS transfer confirmation...",
+                    resp1.status_code,
+                    request.alpha_id,
+                    getattr(self, "submit_delay_seconds", 30.0),
+                )
 
-            # Parse self-correlation feedback if present in response
-            if hasattr(resp, "text") and ("selfCorrelated" in resp.text or resp.status_code == 403):
+                # Server computes SELF_CORRELATION (wait 30s)
+                delay = getattr(self, "submit_delay_seconds", 30.0)
+                if delay > 0:
+                    time.sleep(delay)
+
+                # Re-open / refresh auth client context before POST step 2 if not using static http_client
+                if self._http_client is None:
+                    client_ctx.close()
+                    client_ctx = self._client()
+
+                # Step 2: Second submit POST to confirm transfer to OS
                 try:
-                    resp_json = resp.json() if callable(getattr(resp, "json", None)) else {}
-                    if isinstance(resp_json, dict):
-                        CorrelationFeedbackParser.parse_submit_response(
-                            alpha_id=request.alpha_id,
-                            status_code=resp.status_code,
-                            response_json=resp_json,
-                            expression=request.expression or "",
-                        )
-                except Exception:
-                    pass
+                    resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+                except BrowserAuthenticationRequiredError:
+                    if (
+                        self.settings.wqb_email
+                        and self.settings.wqb_password
+                        and self.settings.wqb_email.get_secret_value().strip()
+                        and self.settings.wqb_password.get_secret_value().strip()
+                    ):
+                        self.auth_session.get_cookie_header(force_refresh=True, client=client_ctx)
+                        resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+                    else:
+                        raise
+
+                resp = resp2
+                is_http_ok = resp.status_code in {200, 201, 204}
+
+                # Reconcile state via GET /alphas/{alpha_id}
+                reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
+                date_submitted = (reconciled_details or {}).get("dateSubmitted")
+                alpha_status = (reconciled_details or {}).get("status")
+                alpha_stage = (reconciled_details or {}).get("stage")
+
+                is_truly_submitted = (
+                    date_submitted is not None
+                    or alpha_status == "ACTIVE"
+                    or alpha_stage == "OS"
+                ) and alpha_stage != "IS"
+
+                if is_truly_submitted:
+                    status = SubmissionStatus.SUCCEEDED
+                elif resp.status_code in {400, 403, 422} or (
+                    is_http_ok and not is_truly_submitted
+                ):
+                    status = SubmissionStatus.FAILED
+                    logger.warning(
+                        "Step 2 submission rejected for alpha %s: Step 1 returned HTTP %s (queued correlation check), but Step 2 returned HTTP %s (stage=%s, status=%s)",
+                        request.alpha_id,
+                        resp1.status_code,
+                        resp.status_code,
+                        alpha_stage,
+                        alpha_status,
+                    )
+                else:
+                    status = SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+
+                # Parse self-correlation feedback if present in Step 2 response
+                if hasattr(resp, "text") and ("selfCorrelated" in resp.text or resp.status_code == 403):
+                    try:
+                        resp_json = resp.json() if callable(getattr(resp, "json", None)) else {}
+                        if isinstance(resp_json, dict):
+                            CorrelationFeedbackParser.parse_submit_response(
+                                alpha_id=request.alpha_id,
+                                status_code=resp.status_code,
+                                response_json=resp_json,
+                                expression=request.expression or "",
+                            )
+                    except Exception:
+                        pass
 
             is_metrics = (
                 (reconciled_details or {}).get("metrics")
