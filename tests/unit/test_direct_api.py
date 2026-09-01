@@ -976,7 +976,7 @@ def test_direct_api_adaptive_polling_backoff(
 
     assert result.status == ExternalOperationStatus.SUCCEEDED
     assert poll_calls == 6
-    assert sleeps == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert sleeps == [1.0, 1.5, 2.25, 3.375, 5.0]
 
 
 def test_normalize_settings_preserves_explicit_region_and_universe():

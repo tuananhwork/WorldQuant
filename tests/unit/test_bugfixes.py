@@ -34,7 +34,11 @@ class DummyLLMClient:
 
     def __init__(self) -> None:
         self.current_model_name = "mock-model"
-        self.last_usage = {"prompt_tokens": 10, "completion_tokens": 10}
+        self._last_usage = {"prompt_tokens": 10.0, "completion_tokens": 10.0}
+
+    @property
+    def last_usage(self) -> dict[str, float]:
+        return dict(self._last_usage)
 
     def complete_json(
         self, system: str, user: str, response_model: type, temperature: float = 0.2
@@ -366,12 +370,14 @@ def test_submit_verification_two_step_and_failed_status():
 
     settings = Settings(wqb_browser_automation_enabled=True)
     adapter = BrainDirectApiAdapter(settings=settings)
+    adapter.submit_delay_seconds = 0
 
     # Case 1: HTTP 201 returned, but GET /alphas/{id} shows UNSUBMITTED
     mock_post_resp = MagicMock()
     mock_post_resp.status_code = 201
     mock_post_resp.text = '{"status": "UNSUBMITTED"}'
 
+    adapter._headers = MagicMock(return_value={"Cookie": "fake"})
     adapter._api_post = MagicMock(return_value=mock_post_resp)
     adapter._fetch_alpha_details = MagicMock(
         return_value={"status": "UNSUBMITTED", "dateSubmitted": None}

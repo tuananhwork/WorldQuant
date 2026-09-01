@@ -113,6 +113,12 @@ class SimulationRecord(Base):
     observed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    ast_fingerprint: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, index=True
+    )
+    settings_hash: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, index=True
+    )
 
 
 class EvaluationRecord(Base):

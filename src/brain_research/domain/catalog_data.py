@@ -791,6 +791,47 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
         "category": "Classification",
         "description": "Target investment universe region",
     },
+    # Additional Fundamental & Ratio Fields
+    {
+        "name": "assets",
+        "category": "Balance Sheet",
+        "description": "Total assets",
+    },
+    {
+        "name": "liabilities",
+        "category": "Balance Sheet",
+        "description": "Total liabilities",
+    },
+    {
+        "name": "equity",
+        "category": "Balance Sheet",
+        "description": "Total shareholders equity",
+    },
+    {
+        "name": "cashflow_op",
+        "category": "Cash Flow",
+        "description": "Operating cash flow",
+    },
+    {
+        "name": "sales",
+        "category": "Profitability",
+        "description": "Total sales revenue",
+    },
+    {
+        "name": "capex",
+        "category": "Cash Flow",
+        "description": "Capital expenditures",
+    },
+    {
+        "name": "retained_earnings",
+        "category": "Balance Sheet",
+        "description": "Retained earnings",
+    },
+    {
+        "name": "working_capital",
+        "category": "Balance Sheet",
+        "description": "Working capital",
+    },
     # Analyst & Sentiment Signals
     {
         "name": "sentiment_score",
@@ -808,6 +849,26 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
         "description": "Consensus 12m target price",
     },
     {
+        "name": "target_price",
+        "category": "Analyst Estimates",
+        "description": "Target price",
+    },
+    {
+        "name": "eps_estimate",
+        "category": "Analyst Estimates",
+        "description": "EPS estimate",
+    },
+    {
+        "name": "recommendation_mean",
+        "category": "Analyst Estimates",
+        "description": "Mean analyst recommendation",
+    },
+    {
+        "name": "eps_revisions",
+        "category": "Analyst Estimates",
+        "description": "EPS revisions count",
+    },
+    {
         "name": "rating_upgrade_ratio",
         "category": "Analyst Estimates",
         "description": "Analyst upgrade ratio",
@@ -817,11 +878,63 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
         "category": "Analyst Estimates",
         "description": "30-day EPS revision",
     },
+    # Macro & Market
+    {
+        "name": "market_cap",
+        "category": "Macro & Market",
+        "description": "Market capitalization",
+    },
+    {
+        "name": "beta",
+        "category": "Macro & Market",
+        "description": "Market beta",
+    },
 ]
 
 
 def get_all_catalog_operators() -> list[dict[str, Any]]:
     return BRAIN_OPERATORS_CATALOG
+
+
+TOPIC_CLUSTERS: dict[str, list[str]] = {
+    "price_volume": ["close", "open", "high", "low", "volume", "vwap", "returns"],
+    "fundamental_ratios": [
+        "assets",
+        "liabilities",
+        "equity",
+        "cashflow_op",
+        "ebitda",
+        "sales",
+        "capex",
+        "retained_earnings",
+        "working_capital",
+    ],
+    "analyst_sentiment": [
+        "target_price",
+        "eps_estimate",
+        "recommendation_mean",
+        "eps_revisions",
+    ],
+    "macro_market": ["market_cap", "sector", "industry", "subindustry", "beta"],
+}
+
+
+def get_catalog_subset(topic: str | None = None, limit: int = 50) -> list[str]:
+    """Return a reduced subset of catalog fields filtered by topic cluster or defaults up to limit."""
+    if topic:
+        topic_key = topic.lower().strip()
+        if topic_key in TOPIC_CLUSTERS:
+            return TOPIC_CLUSTERS[topic_key][:limit]
+        for key, fields in TOPIC_CLUSTERS.items():
+            if topic_key in key or key in topic_key:
+                return fields[:limit]
+
+    combined: list[str] = []
+    for fields in TOPIC_CLUSTERS.values():
+        for f in fields:
+            if f not in combined:
+                combined.append(f)
+    return combined[:limit]
 
 
 def get_all_catalog_fields() -> list[dict[str, Any]]:

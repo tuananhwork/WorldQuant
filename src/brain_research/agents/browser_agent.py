@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from brain_research.application.contracts import BrowserAdapter
 from brain_research.domain.models import (
@@ -18,6 +19,11 @@ class BrowserAgent(BrowserAdapter):
 
     def __init__(self, adapter: BrowserAdapter) -> None:
         self.adapter = adapter
+
+    @property
+    def simulation_cache(self) -> Any | None:
+        """Expose simulation cache if provided by the adapter."""
+        return getattr(self.adapter, "simulation_cache", None)
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         return self.adapter.simulate(request)
