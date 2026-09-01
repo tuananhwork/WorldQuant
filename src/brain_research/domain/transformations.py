@@ -322,3 +322,108 @@ class TransformationLibrary:
                 )
 
         return [r for r in results if r.valid]
+
+    def apply_metric_remediation(
+        self, expression: str, failure_reasons: list[str]
+    ) -> list[str]:
+        """Generate remediation candidate expressions targeting metric failure reasons."""
+        return apply_metric_remediation(
+            expression, failure_reasons, catalog=self.catalog
+        )
+
+
+def apply_metric_remediation(
+    expression: str,
+    failure_reasons: list[str],
+    catalog: BrainCatalog | None = None,
+) -> list[str]:
+    """Generate metric-driven remediation candidate expressions targeting specific failure reasons:
+
+    1. HIGH_TURNOVER (> 0.70):
+       - ts_decay_linear(expr, 5)
+       - ts_mean(expr, 10)
+       - ts_delay(expr, 1)
+    2. CONCENTRATED_WEIGHT / High Variance:
+       - group_rank(expr, subindustry)
+       - group_neutralize(expr, subindustry)
+    3. LOW_SHARPE (< 1.25):
+       - add(expr, ts_rank(close, 20))
+       - multiply(expr, ts_rank(close, 20))
+       - add(expr, ts_zscore(returns, 10))
+       - multiply(expr, ts_zscore(returns, 10))
+    """
+    if not expression:
+        return []
+
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+
+    base_val = compiler.validate(expression)
+    clean_expr = base_val.normalized_expression if base_val.valid else expression
+
+    reasons_upper = [r.upper() for r in failure_reasons]
+    reasons_str = " ".join(reasons_upper)
+
+    has_turnover = "HIGH_TURNOVER" in reasons_str or "TURNOVER" in reasons_str
+    has_weight = (
+        "CONCENTRATED_WEIGHT" in reasons_str
+        or "CONCENTRATED" in reasons_str
+        or "HIGH_VARIANCE" in reasons_str
+        or "SUB_UNIVERSE" in reasons_str
+    )
+    has_low_sharpe = (
+        "LOW_SHARPE" in reasons_str
+        or "LOW_FITNESS" in reasons_str
+        or "SHARPE" in reasons_str
+        or "FITNESS" in reasons_str
+    )
+
+    target_group = "subindustry"
+    for grp in ("subindustry", "industry", "sector", "market"):
+        if f", {grp})" in clean_expr or f",{grp})" in clean_expr:
+            target_group = grp
+            break
+
+    candidates_raw: list[str] = []
+
+    if has_turnover:
+        candidates_raw.extend([
+            f"ts_decay_linear({clean_expr}, 10)",
+            f"ts_decay_linear({clean_expr}, 5)",
+            f"ts_mean({clean_expr}, 10)",
+            f"ts_delay({clean_expr}, 1)",
+        ])
+
+    if has_weight:
+        candidates_raw.extend([
+            f"group_rank({clean_expr}, {target_group})",
+            f"group_neutralize({clean_expr}, {target_group})",
+        ])
+
+    if has_low_sharpe:
+        candidates_raw.extend([
+            f"add({clean_expr}, ts_rank(close, 20))",
+            f"multiply({clean_expr}, ts_rank(close, 20))",
+            f"add({clean_expr}, ts_zscore(returns, 10))",
+            f"multiply({clean_expr}, ts_zscore(returns, 10))",
+        ])
+
+    if not candidates_raw and failure_reasons:
+        candidates_raw.extend([
+            f"ts_decay_linear({clean_expr}, 5)",
+            f"group_neutralize({clean_expr}, {target_group})",
+            f"group_rank({clean_expr}, {target_group})",
+        ])
+
+    results: list[str] = []
+    seen: set[str] = {clean_expr, expression}
+
+    for raw in candidates_raw:
+        val = compiler.validate(raw)
+        if val.valid:
+            norm = val.normalized_expression
+            if norm not in seen:
+                seen.add(norm)
+                results.append(norm)
+
+    return results

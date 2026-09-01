@@ -13,6 +13,7 @@ from brain_research.domain.models import (
     ExperimentPlan,
     ResearchPacket,
 )
+from brain_research.domain.transformations import apply_metric_remediation
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
@@ -300,6 +301,14 @@ class AlphaAgent:
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
         reason_upper = reason.upper()
         expr_pool: list[str] = []
+
+        if rejection_reasons:
+            remediation = apply_metric_remediation(
+                expression,
+                rejection_reasons,
+                catalog=self.compiler.catalog if self.compiler else None,
+            )
+            expr_pool.extend(remediation)
 
         target_group = "subindustry"
         for grp in ("subindustry", "industry", "sector", "market"):

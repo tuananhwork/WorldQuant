@@ -153,9 +153,11 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
 
 
 def _select_prompt_fields(
-    catalog: BrainCatalog | Any, packet: ResearchPacket
+    catalog: BrainCatalog | Any,
+    packet: ResearchPacket,
+    topic: str | None = None,
 ) -> list[str]:
-    """Select a focused subset of catalog fields to minimize prompt tokens."""
+    """Select a focused subset of catalog fields to minimize prompt tokens using topic clustering."""
     raw_field_names: Any = getattr(catalog, "field_names", set())
     if callable(raw_field_names):
         available = set(raw_field_names())
@@ -165,6 +167,54 @@ def _select_prompt_fields(
         available = set()
 
     selected: set[str] = set()
+
+    candidate_topic = topic or getattr(packet, "topic", None)
+    if not candidate_topic:
+        text = f"{packet.hypothesis} {' '.join(c.text for c in packet.claims)}".lower()
+        if any(k in text for k in ["price", "volume", "vwap", "returns"]):
+            candidate_topic = "price_volume"
+        elif any(
+            k in text
+            for k in [
+                "fundamental",
+                "ratio",
+                "asset",
+                "liability",
+                "equity",
+                "cash",
+                "ebitda",
+                "sales",
+                "capex",
+                "earning",
+                "profit",
+            ]
+        ):
+            candidate_topic = "fundamental_ratios"
+        elif any(
+            k in text
+            for k in [
+                "sentiment",
+                "analyst",
+                "target",
+                "estimate",
+                "recommendation",
+                "revision",
+            ]
+        ):
+            candidate_topic = "analyst_sentiment"
+        elif any(k in text for k in ["macro", "market", "sector", "industry", "beta"]):
+            candidate_topic = "macro_market"
+
+    from brain_research.domain.catalog_data import get_catalog_subset
+
+    cluster_fields = get_catalog_subset(topic=candidate_topic, limit=50)
+    for field in cluster_fields:
+        if not available or field in available or topic is not None:
+            selected.add(field)
+        else:
+            mapped = FIELD_MAPPINGS.get(field)
+            if mapped and (not available or mapped in available):
+                selected.add(mapped)
 
     for field in CORE_PROMPT_FIELDS:
         if field in available:
@@ -382,35 +432,56 @@ def _build_prior_feedback(
             fitness = metrics.get("fitness", 0.0)
             reasons_str = ", ".join(reasons) or "None"
 
+            checks = getattr(sim, "checks", []) or []
+            failed_checks = [
+                str(c.get("name"))
+                for c in checks
+                if isinstance(c, dict) and c.get("result") == "FAIL" and c.get("name") is not None
+            ]
+            checks_str = (
+                f" | Failed Checks: {', '.join(failed_checks)}"
+                if failed_checks
+                else ""
+            )
+
             lines.append(
                 f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
                 f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                f"Rejections: {reasons_str}"
+                f"Rejections: {reasons_str}{checks_str}"
             )
 
-            if turnover > 0.70:
+            reasons_upper = [r.upper() for r in reasons] + [
+                str(fc).upper() for fc in failed_checks
+            ]
+            reasons_combined = " ".join(reasons_upper)
+
+            if (
+                turnover > 0.70
+                or "HIGH_TURNOVER" in reasons_combined
+                or "TURNOVER" in reasons_combined
+            ):
                 lines.append(
-                    "  => CRITICAL: High Turnover (> 0.70). MUST apply "
-                    "ts_decay_linear(expr, d) with d >= 10 to reduce turnover "
-                    "below 0.40. DO NOT use raw signals without decay wrapper. "
-                    "Consider d=15 or d=20 for fundamental signals."
+                    f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
+                    "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
                 )
-            elif fitness < 1.0 and sharpe >= 1.25:
+            elif (
+                "CONCENTRATED_WEIGHT" in reasons_combined
+                or "SUB_UNIVERSE" in reasons_combined
+                or "VARIANCE" in reasons_combined
+            ):
                 lines.append(
-                    "  => Low Fitness despite good Sharpe: Signal is likely "
-                    "overcrowded (close-open pattern). Switch to FUNDAMENTALS "
-                    "(ebitda, roe, eps, fcf, debt/equity) or "
-                    "use volatility normalization: "
-                    "divide(signal, ts_std_dev(returns, 20)). "
-                    "Also try group_neutralize instead of group_rank."
+                    f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
+                    "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
                 )
-            elif sharpe < 1.25:
+            elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
                 lines.append(
-                    "  => Low Sharpe: Avoid deep rank() nesting. Use simpler "
-                    "expressions with 3-5 operators max. Combine price signals "
-                    "with volume confirmation: ts_rank(volume, 10). "
-                    "Consider fundamental ratios (pe, pb, roe) for uncorrelated "
-                    "alpha sources."
+                    f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
+                    "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+                )
+            elif fitness < 1.0:
+                lines.append(
+                    "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
+                    "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
                 )
             else:
                 lines.append("  => Positive Pattern: Keep this structural pattern.")
@@ -479,12 +550,15 @@ class AlphaGenerator:
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
         memory: Any | None = None,
+        topic: str | None = None,
     ) -> GenerationResult:
         context = "\n".join(
             f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
             for claim in packet.claims
         )
-        prompt_fields = _select_prompt_fields(self.compiler.catalog, packet)
+        prompt_fields = _select_prompt_fields(
+            self.compiler.catalog, packet, topic=topic
+        )
         feedback_section = _build_prior_feedback(prior_experiments)
 
         corr_data = known_correlations
@@ -784,6 +858,11 @@ class AlphaGenerator:
                     seen.add(candidate.fingerprint)
                     candidates.append(candidate)
 
+        usage_data = dict(self.client.last_usage)
+        total_prompt_str = f"{system_prompt}\n\n{user_prompt}"
+        usage_data["prompt_tokens_est"] = float(len(total_prompt_str.split()) * 1.3)
+        usage_data["prompt_fields_count"] = float(len(prompt_fields))
+
         return GenerationResult(
             prompt_version=self.prompt_version,
             prompt_hash=prompt_hash,
@@ -791,5 +870,5 @@ class AlphaGenerator:
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,
             rejected_expressions=rejected,
-            usage=self.client.last_usage,
+            usage=usage_data,
         )
