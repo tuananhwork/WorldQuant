@@ -16,16 +16,25 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
+import numpy as np
 from pydantic import Field
 
 from brain_research.domain.cartography import (
     FactorCartography,
     FactorTheme,
 )
-from brain_research.domain.models import AlphaCandidate, StrictModel, utc_now
+from brain_research.domain.models import (
+    AlphaCandidate,
+    ASTPrefilterResult,
+    DecorrelationCheckResult,
+    StrictModel,
+    utc_now,
+)
 
 __all__ = [
     "ASTDistanceCalculator",
+    "ASTPrefilterResult",
+    "DecorrelationCheckResult",
     "AlphaReturnSeries",
     "CapabilityStatus",
     "CorrelationEngine",
@@ -725,6 +734,274 @@ class ASTDistanceCalculator:
             ),
             4,
         )
+
+
+def compute_ast_similarity(expr1: str, expr2: str) -> float:
+    """Compute Jaccard similarity of AST token/subtrees between two expressions in [0.0, 1.0]."""
+    return ASTDistanceCalculator.compute_similarity(expr1, expr2)
+
+
+class PortfolioManager:
+    """Manages portfolio decorrelation checks with AST Pre-filtering (Fast Pass)
+    and vectorized time-series correlation analysis (Detailed Pass).
+    """
+
+    def __init__(
+        self,
+        max_ast_similarity: float = 0.85,
+        max_correlation_threshold: float = 0.70,
+        min_observations: int = 10,
+    ) -> None:
+        self.max_ast_similarity = max_ast_similarity
+        self.max_correlation_threshold = max_correlation_threshold
+        self.min_observations = min_observations
+        self._returns_cache: dict[str, np.ndarray[Any, Any]] = {}
+
+    def cache_returns(
+        self, key_or_id: str, returns: Sequence[float]
+    ) -> np.ndarray[Any, Any]:
+        """Cache float returns as a 1D NumPy array."""
+        arr = np.array(
+            [np.nan if x is None or math.isnan(float(x)) else float(x) for x in returns],
+            dtype=np.float64,
+        )
+        self._returns_cache[key_or_id] = arr
+        return arr
+
+    def get_cached_returns(self, key_or_id: str) -> np.ndarray[Any, Any] | None:
+        """Retrieve cached return array if present."""
+        return self._returns_cache.get(key_or_id)
+
+    @staticmethod
+    def compute_vectorized_pearson(
+        series_a: Sequence[float] | np.ndarray[Any, Any],
+        series_b: Sequence[float] | np.ndarray[Any, Any],
+        min_obs: int = 10,
+    ) -> tuple[float | None, int, str]:
+        """Compute Pearson correlation coefficient using NumPy vectorization."""
+        a = (
+            series_a
+            if isinstance(series_a, np.ndarray)
+            else np.array(
+                [np.nan if x is None or math.isnan(float(x)) else float(x) for x in series_a],
+                dtype=np.float64,
+            )
+        )
+        b = (
+            series_b
+            if isinstance(series_b, np.ndarray)
+            else np.array(
+                [np.nan if x is None or math.isnan(float(x)) else float(x) for x in series_b],
+                dtype=np.float64,
+            )
+        )
+
+        n = min(len(a), len(b))
+        if n < min_obs:
+            return None, n, f"INSUFFICIENT_OBSERVATIONS:{n}<{min_obs}"
+
+        a_slice = a[:n]
+        b_slice = b[:n]
+
+        valid_mask = ~np.isnan(a_slice) & ~np.isnan(b_slice)
+        n_valid = int(np.sum(valid_mask))
+        if n_valid < min_obs:
+            return None, n_valid, f"INSUFFICIENT_OBSERVATIONS:{n_valid}<{min_obs}"
+
+        a_v = a_slice[valid_mask]
+        b_v = b_slice[valid_mask]
+
+        a_mean = float(np.mean(a_v))
+        b_mean = float(np.mean(b_v))
+        a_centered = a_v - a_mean
+        b_centered = b_v - b_mean
+
+        var_a = float(np.sum(a_centered**2))
+        var_b = float(np.sum(b_centered**2))
+
+        if var_a == 0.0 or var_b == 0.0:
+            return 0.0, n_valid, "DEGENERATE_CONSTANT_SERIES"
+
+        r = float(np.dot(a_centered, b_centered) / math.sqrt(var_a * var_b))
+        r_clamped = max(-1.0, min(1.0, r))
+        return round(r_clamped, 4), n_valid, "OK"
+
+    def prefilter_ast(
+        self,
+        candidate_expr: str,
+        portfolio_exprs: Sequence[str] | dict[str, str],
+        max_ast_similarity: float | None = None,
+        candidate_id: str = "candidate",
+    ) -> ASTPrefilterResult:
+        """Step 1 (Fast Pass): Evaluate AST similarity against portfolio expressions."""
+        eff_threshold = (
+            max_ast_similarity
+            if max_ast_similarity is not None
+            else self.max_ast_similarity
+        )
+        max_sim = 0.0
+        matched_id: str | None = None
+
+        items: list[tuple[str, str]]
+        if isinstance(portfolio_exprs, dict):
+            items = [(k, v) for k, v in portfolio_exprs.items()]
+        else:
+            items = [(f"port_alpha_{i}", e) for i, e in enumerate(portfolio_exprs)]
+
+        for aid, expr in items:
+            sim = compute_ast_similarity(candidate_expr, expr)
+            if sim > max_sim:
+                max_sim = sim
+                matched_id = aid
+            if sim > eff_threshold:
+                return ASTPrefilterResult(
+                    candidate_id=candidate_id,
+                    passed_fast_pass=False,
+                    max_ast_similarity=round(sim, 4),
+                    matched_alpha_id=aid,
+                    reason=f"FAST_PASS_AST_SIMILARITY_EXCEEDS_THRESHOLD:sim={sim:.4f}>{eff_threshold:.4f}",
+                )
+
+        return ASTPrefilterResult(
+            candidate_id=candidate_id,
+            passed_fast_pass=True,
+            max_ast_similarity=round(max_sim, 4),
+            matched_alpha_id=matched_id,
+            reason="PASSED_FAST_PASS",
+        )
+
+    def check_decorrelation(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+    ) -> DecorrelationCheckResult:
+        """Run 2-stage decorrelation check: Fast Pass (AST) -> Detailed Pass (Time-series)."""
+        cand_id = getattr(candidate, "candidate_id", "candidate") if not isinstance(candidate, str) else "candidate"
+        cand_expr = candidate.expression if hasattr(candidate, "expression") else str(candidate)
+
+        eff_ast_thresh = max_ast_similarity if max_ast_similarity is not None else self.max_ast_similarity
+        eff_corr_thresh = max_correlation_threshold if max_correlation_threshold is not None else self.max_correlation_threshold
+
+        port_items: list[tuple[str, str, Any]] = []
+        if isinstance(portfolio, dict):
+            for k, v in portfolio.items():
+                port_items.append((k, k, v))
+        else:
+            for i, item in enumerate(portfolio):
+                if isinstance(item, str):
+                    aid = f"port_alpha_{i}"
+                    expr = item
+                    rets = (existing_returns_map.get(expr) or self._returns_cache.get(expr)) if existing_returns_map else self._returns_cache.get(expr)
+                elif hasattr(item, "expression"):
+                    aid = getattr(item, "candidate_id", f"port_alpha_{i}")
+                    expr = getattr(item, "expression")
+                    rets = getattr(item, "returns", None) or (existing_returns_map.get(expr) or existing_returns_map.get(aid) if existing_returns_map else self._returns_cache.get(aid) or self._returns_cache.get(expr))
+                elif isinstance(item, dict):
+                    aid = str(item.get("candidate_id", f"port_alpha_{i}"))
+                    expr = str(item.get("expression", ""))
+                    rets = item.get("returns") or (existing_returns_map.get(expr) or existing_returns_map.get(aid) if existing_returns_map else self._returns_cache.get(aid) or self._returns_cache.get(expr))
+                else:
+                    aid = f"port_alpha_{i}"
+                    expr = str(item)
+                    rets = None
+                port_items.append((aid, expr, rets))
+
+        # --- Step 1 (Fast Pass) ---
+        max_ast_sim = 0.0
+        fast_pass_matched_id: str | None = None
+        for aid, expr, _ in port_items:
+            sim = compute_ast_similarity(cand_expr, expr)
+            if sim > max_ast_sim:
+                max_ast_sim = sim
+                fast_pass_matched_id = aid
+            if sim > eff_ast_thresh:
+                return DecorrelationCheckResult(
+                    candidate_id=cand_id,
+                    is_decorrelated=False,
+                    fast_pass_rejected=True,
+                    max_ast_similarity=round(sim, 4),
+                    correlated_alpha_id=aid,
+                    reason=f"FAST_PASS_AST_SIMILARITY_EXCEEDS_THRESHOLD:sim={sim:.4f}>{eff_ast_thresh:.4f}",
+                )
+
+        # --- Step 2 (Detailed Pass) ---
+        cand_rets: Any = candidate_returns
+        if cand_rets is None and hasattr(candidate, "returns"):
+            cand_rets = getattr(candidate, "returns")
+        if cand_rets is None:
+            cand_rets = self._returns_cache.get(cand_id) or self._returns_cache.get(cand_expr)
+
+        max_corr: float | None = None
+        corr_alpha_id: str | None = None
+
+        if cand_rets is not None:
+            cand_arr = (
+                cand_rets
+                if isinstance(cand_rets, np.ndarray)
+                else np.array(
+                    [np.nan if x is None or math.isnan(float(x)) else float(x) for x in cand_rets],
+                    dtype=np.float64,
+                )
+            )
+
+            for aid, expr, rets in port_items:
+                p_rets: Any = rets
+                if p_rets is None and existing_returns_map:
+                    p_rets = existing_returns_map.get(expr) or existing_returns_map.get(aid)
+                if p_rets is None:
+                    p_rets = self._returns_cache.get(aid) or self._returns_cache.get(expr)
+
+                if p_rets is not None:
+                    r, _, _ = self.compute_vectorized_pearson(cand_arr, p_rets, min_obs=self.min_observations)
+                    if r is not None:
+                        if max_corr is None or r > max_corr:
+                            max_corr = r
+                            corr_alpha_id = aid
+
+        if max_corr is not None and max_corr > eff_corr_thresh:
+            return DecorrelationCheckResult(
+                candidate_id=cand_id,
+                is_decorrelated=False,
+                fast_pass_rejected=False,
+                max_ast_similarity=round(max_ast_sim, 4),
+                max_correlation=max_corr,
+                correlated_alpha_id=corr_alpha_id,
+                reason=f"DETAILED_CORRELATION_EXCEEDS_THRESHOLD:corr={max_corr:.4f}>{eff_corr_thresh:.4f}",
+            )
+
+        return DecorrelationCheckResult(
+            candidate_id=cand_id,
+            is_decorrelated=True,
+            fast_pass_rejected=False,
+            max_ast_similarity=round(max_ast_sim, 4),
+            max_correlation=max_corr,
+            correlated_alpha_id=corr_alpha_id if max_corr is not None else fast_pass_matched_id,
+            reason="DECORRELATED",
+        )
+
+    def is_decorrelated(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+    ) -> bool:
+        """Return True if candidate passes both Fast Pass and Detailed Pass decorrelation checks."""
+        res = self.check_decorrelation(
+            candidate=candidate,
+            portfolio=portfolio,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+        )
+        return res.is_decorrelated
 
 
 class FactorVectorExtractor:

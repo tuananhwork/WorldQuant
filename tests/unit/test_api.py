@@ -15,6 +15,7 @@ def test_api_health_readiness_and_emergency_stop(tmp_path):
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'api.db'}",
         emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
     )
     client = TestClient(create_app(settings))
 

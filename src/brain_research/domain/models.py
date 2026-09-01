@@ -604,3 +604,23 @@ class CorrelationFeedback:
                 "correlated_records",
                 [CorrelationRecord(target_alpha_id=tid, correlation=self.max_correlation) for tid in self.correlated_alpha_ids],
             )
+
+@dataclass(frozen=True)
+class ASTPrefilterResult:
+    candidate_id: str
+    passed_fast_pass: bool
+    max_ast_similarity: float
+    matched_alpha_id: str | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class DecorrelationCheckResult:
+    candidate_id: str
+    is_decorrelated: bool
+    fast_pass_rejected: bool
+    max_ast_similarity: float
+    max_correlation: float | None = None
+    correlated_alpha_id: str | None = None
+    reason: str = ""
+

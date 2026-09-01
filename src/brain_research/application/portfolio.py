@@ -9,14 +9,30 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from brain_research.domain.models import AlphaCandidate
+import numpy as np
+
+from brain_research.domain.models import (
+    AlphaCandidate,
+    ASTPrefilterResult,
+    DecorrelationCheckResult,
+)
 from brain_research.domain.portfolio import (
     CapabilityStatus,
     LocalPortfolioNoveltyHook,
     PortfolioAssessment,
     PortfolioEvaluator,
+    PortfolioManager,
     PortfolioNoveltyCheck,
+    compute_ast_similarity,
 )
+
+__all__ = [
+    "ASTPrefilterResult",
+    "DecorrelationCheckResult",
+    "PortfolioIntelligence",
+    "PortfolioManager",
+    "compute_ast_similarity",
+]
 
 
 class PortfolioIntelligence:
@@ -27,14 +43,63 @@ class PortfolioIntelligence:
     engine is not connected.
     """
 
-    def __init__(self, evaluator: PortfolioEvaluator | None = None) -> None:
+    def __init__(
+        self,
+        evaluator: PortfolioEvaluator | None = None,
+        portfolio_manager: PortfolioManager | None = None,
+    ) -> None:
         self.evaluator = evaluator or LocalPortfolioNoveltyHook()
+        self.portfolio_manager = portfolio_manager or PortfolioManager()
 
     def check_novelty(
         self, candidate: AlphaCandidate, existing_portfolio: Sequence[str]
     ) -> PortfolioNoveltyCheck:
         """Perform token/structural novelty comparison."""
         return self.evaluator.check_novelty(candidate, existing_portfolio)
+
+    def is_decorrelated(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+    ) -> bool:
+        """Check if candidate is decorrelated using 2-stage Fast Pass & Detailed Pass."""
+        return self.portfolio_manager.is_decorrelated(
+            candidate=candidate,
+            portfolio=portfolio,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+        )
+
+    def check_decorrelation(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+    ) -> DecorrelationCheckResult:
+        """Detailed 2-stage decorrelation assessment."""
+        return self.portfolio_manager.check_decorrelation(
+            candidate=candidate,
+            portfolio=portfolio,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+        )
+
+    def cache_returns(
+        self, key_or_id: str, returns: Sequence[float]
+    ) -> np.ndarray[Any, Any]:
+        """Cache vector returns for an approved Alpha."""
+        return self.portfolio_manager.cache_returns(key_or_id, returns)
 
     def assess_candidate(
         self,

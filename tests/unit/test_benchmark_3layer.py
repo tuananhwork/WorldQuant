@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from brain_research.benchmark.adapter import BenchmarkBrowserAdapter
 from brain_research.benchmark.agents import (
     AutonomousResearchAgent,
@@ -95,6 +97,7 @@ class TestDuplicateSpamBenchmark:
         # Layer 3: Redundancy-adjusted yield is low because raw accepted includes dupes
         assert rep_heur.portfolio_value_metrics.redundancy_adjusted_yield < 0.50
 
+    @pytest.mark.slow
     def test_autonomous_portfolio_filtering_layers(self) -> None:
         """Verify AutonomousAgent portfolio deduplication lowers Layer 1 but lifts Layer 3."""
         scen = SaturatedFactorFamilyScenario(seed=42)
@@ -159,6 +162,7 @@ class TestAggregationConsistency:
         assert 0.0 <= agg.redundancy_adjusted_yield_mean <= 1.0
         assert 0.0 <= agg.duplicate_variant_rate_mean <= 1.0
 
+    @pytest.mark.slow
     def test_three_layer_comparison_verdicts(self) -> None:
         """Verify three-layer comparison assigns correct category winners."""
         runner = BenchmarkRunner()

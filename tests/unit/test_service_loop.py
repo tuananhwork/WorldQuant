@@ -9,6 +9,8 @@ from brain_research.config import Settings
 from brain_research.domain.models import RunStatus
 from brain_research.graph.state import GraphStateModel
 
+pytestmark = pytest.mark.slow
+
 
 def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
     service = AutonomousRunService(

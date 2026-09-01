@@ -93,6 +93,7 @@ def test_metrics_calculator_and_report_generation() -> None:
     assert 0.0 <= report.diversity_metrics.family_coverage_ratio <= 1.0
 
 
+@pytest.mark.slow
 def test_runner_benchmark_suite_execution() -> None:
     """BenchmarkRunner runs comparison suite and generates markdown report."""
     runner = BenchmarkRunner()
@@ -229,6 +230,7 @@ def test_contextual_pattern_applicability_scope() -> None:
     assert "HIGH_TURNOVER" in applicable_price
 
 
+@pytest.mark.slow
 def test_ablation_suite_execution() -> None:
     """Runner executes ablation suite comparing 5 autonomous configurations."""
     runner = BenchmarkRunner()

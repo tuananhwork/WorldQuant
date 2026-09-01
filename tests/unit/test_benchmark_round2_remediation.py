@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import tempfile
 
+import pytest
+
 from brain_research.benchmark.adapter import create_benchmark_environment
 from brain_research.benchmark.agents import (
     AutonomousResearchAgent,
@@ -27,6 +29,8 @@ from brain_research.domain.alpha import BrainCatalog, CatalogField, default_cata
 from brain_research.domain.models import (
     CandidateStatus,
 )
+
+pytestmark = pytest.mark.slow
 
 
 class TestRound2BenchmarkRemediation:

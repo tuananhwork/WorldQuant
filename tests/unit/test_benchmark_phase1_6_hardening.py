@@ -7,6 +7,8 @@ import json
 import subprocess
 import sys
 
+import pytest
+
 from brain_research.benchmark.adapter import (
     create_benchmark_environment,
 )
@@ -15,6 +17,8 @@ from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 from brain_research.benchmark.metrics import BenchmarkMetricsCalculator
 from brain_research.benchmark.scenarios import DynamicRandomizedScenario
 from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS, SimulationRequest
+
+pytestmark = pytest.mark.slow
 
 
 class TestPhase16Hardening:

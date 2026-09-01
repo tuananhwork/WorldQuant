@@ -46,6 +46,14 @@ class BrainCatalog(StrictModel):
     def operator_map(self) -> dict[str, CatalogOperator]:
         return {operator.name: operator for operator in self.operators}
 
+    def get_subset(self, topic: str | None = None, limit: int = 50) -> list[str]:
+        """Return subset of available field names matching topic cluster up to limit."""
+        from brain_research.domain.catalog_data import get_catalog_subset
+
+        subset = get_catalog_subset(topic=topic, limit=limit)
+        available = self.field_names
+        return [f for f in subset if f in available]
+
 
 # Fields that are event-type and cannot be used inside time-series operators
 EVENT_TYPE_FIELDS: frozenset[str] = frozenset(
@@ -344,8 +352,8 @@ class ExpressionCompiler:
         _validate_cached.cache_clear()
 
 
-def default_catalog() -> BrainCatalog:
-    """Conservative local catalog used before the live catalog is observed."""
+@lru_cache(maxsize=1)
+def _default_catalog_base() -> BrainCatalog:
 
     price_fields = [
         "close",
@@ -395,6 +403,16 @@ def default_catalog() -> BrainCatalog:
         "dividend",
         "split",
     ]
+    analyst_fields = [
+        "target_price",
+        "eps_estimate",
+        "recommendation_mean",
+        "eps_revisions",
+    ]
+    macro_fields = [
+        "market_cap",
+        "beta",
+    ]
     all_fields = (
         [
             CatalogField(name=name, category="price", description="BRAIN price field")
@@ -411,6 +429,22 @@ def default_catalog() -> BrainCatalog:
                 description="BRAIN fundamental field",
             )
             for name in fundamental_fields
+        ]
+        + [
+            CatalogField(
+                name=name,
+                category="analyst",
+                description="BRAIN analyst field",
+            )
+            for name in analyst_fields
+        ]
+        + [
+            CatalogField(
+                name=name,
+                category="macro",
+                description="BRAIN macro field",
+            )
+            for name in macro_fields
         ]
     )
 
@@ -447,3 +481,8 @@ def default_catalog() -> BrainCatalog:
         ],
         settings={"language": "FASTEXPR"},
     )
+
+
+def default_catalog() -> BrainCatalog:
+    """Conservative local catalog used before the live catalog is observed."""
+    return _default_catalog_base().model_copy(deep=True)

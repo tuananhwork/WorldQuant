@@ -118,6 +118,7 @@ def test_generalization_gap_calculation() -> None:
     assert gap.percentage_gap == -5.77
 
 
+@pytest.mark.slow
 def test_memory_counterfactual_evaluation_3_branches() -> None:
     """Counterfactual memory evaluation executes Branch A, B, and C cleanly."""
     runner = BenchmarkRunner()

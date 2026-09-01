@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from brain_research.benchmark.agents import (
     AutonomousResearchAgent,
     SimpleHeuristicAgent,
@@ -11,6 +13,7 @@ from brain_research.benchmark.metrics import BenchmarkMetricsCalculator
 from brain_research.benchmark.runner import BenchmarkRunner
 
 
+@pytest.mark.slow
 def test_benchmark_suite_comparison_all_strategies() -> None:
     """Benchmark suite compares Autonomous Agent against baselines."""
     runner = BenchmarkRunner()
@@ -30,6 +33,7 @@ def test_benchmark_suite_comparison_all_strategies() -> None:
         assert isinstance(rep.efficiency_metrics.oracle_regret, float)
 
 
+@pytest.mark.slow
 def test_organic_cross_run_memory_impact_benchmark() -> None:
     """Benchmark quantifies organic closed-loop memory impact without manual knowledge injection."""
     runner = BenchmarkRunner()
@@ -45,6 +49,7 @@ def test_organic_cross_run_memory_impact_benchmark() -> None:
     assert isinstance(mem_impact.discovery_efficiency_gain, float)
 
 
+@pytest.mark.slow
 def test_empirical_evaluation_no_faked_superiority() -> None:
     """Benchmark provides empirical evaluation and can honestly show Autonomous Agent losing or tying."""
     budget = 10
@@ -72,6 +77,7 @@ def test_empirical_evaluation_no_faked_superiority() -> None:
     assert isinstance(rep_auto.robust_discoveries_count, int)
 
 
+@pytest.mark.slow
 def test_multi_seed_reproducibility() -> None:
     """Multi-seed benchmark run is deterministic and reproducible under fixed seed list."""
     runner1 = BenchmarkRunner()

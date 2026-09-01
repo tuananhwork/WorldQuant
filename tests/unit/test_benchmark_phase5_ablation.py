@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import tempfile
 
+import pytest
+
 from brain_research.benchmark.diagnosis import (
     BottleneckDiagnosticMetrics,
     compute_theme_hhi,
@@ -22,6 +24,8 @@ from brain_research.benchmark.runner import (
     BenchmarkRunner,
     run_full_phase5_ablation_pipeline,
 )
+
+pytestmark = pytest.mark.slow
 
 
 class TestPhase5AblationBenchmark:

@@ -45,6 +45,11 @@ from brain_research.persistence.runtime import (
     QuotaExceededError,
     QuotaGuard,
 )
+from brain_research.persistence.simulation_cache import (
+    SimulationCache,
+    compute_ast_fingerprint,
+    compute_settings_hash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -228,6 +233,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         http_client: httpx.Client | None = None,
         lease_renewer: LeaseRenewer | None = None,
         submit_delay_seconds: float | None = None,
+        simulation_cache: SimulationCache | None = None,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
@@ -247,6 +253,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
             else settings.wqb_submit_delay_seconds
         )
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
+        self.simulation_cache = simulation_cache or SimulationCache(
+            engine=getattr(simulation_store, "engine", None)
+        )
 
     def _client(self) -> httpx.Client:
         if self._http_client is not None:
@@ -609,6 +618,41 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     }
                 )
 
+        # Check AST fingerprint cache before reserving quota or calling API
+        ast_fp = compute_ast_fingerprint(request.expression)
+        set_hash = compute_settings_hash(request.settings, app_settings=self.settings)
+
+        if ast_fp:
+            cached_res = self.simulation_cache.get(
+                ast_fp, set_hash, max_age_days=30.0
+            )
+            if (
+                cached_res is not None
+                and cached_res.status == ExternalOperationStatus.SUCCEEDED
+            ):
+                logger.info(
+                    "Simulation cache hit for AST fingerprint %s (candidate %s)",
+                    ast_fp[:12],
+                    request.candidate_id,
+                )
+                evidence = [
+                    f"cache://ast_fingerprint/{ast_fp}",
+                    *cached_res.evidence_refs,
+                ]
+                reused_res = cached_res.model_copy(
+                    update={
+                        "operation_key": request.operation_key,
+                        "candidate_id": request.candidate_id,
+                        "expression": request.expression or cached_res.expression,
+                        "settings": request.settings or cached_res.settings,
+                        "evidence_refs": evidence,
+                        "observed_at": datetime.now(timezone.utc),
+                    }
+                )
+                if self.simulation_store is not None:
+                    self.simulation_store.complete_simulation(reused_res)
+                return reused_res
+
         self._before_external("simulation", self.settings.wqb_daily_simulation_limit)
         reservation_created = False
         if self.simulation_store is not None:
@@ -662,21 +706,25 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     "Simulation submission succeeded but no simulation ID was returned"
                 )
 
-            # Adaptive polling loop
-            base_interval = self.settings.wqb_simulation_poll_interval_seconds
-            if base_interval >= 1.0:
-                current_interval = 1.0
-                step = 1.0
-                max_interval = 5.0
-            else:
-                current_interval = base_interval
-                step = base_interval
-                max_interval = min(5.0, base_interval * 5.0)
+            # Exponential Backoff Async Polling Loop
+            poll_interval = getattr(
+                self.settings, "wqb_simulation_poll_interval_seconds", 1.0
+            )
+            if poll_interval <= 0:
+                poll_interval = 1.0
+            current_interval = min(1.0, poll_interval)
+            backoff_factor = 1.5
+            max_interval = 5.0
 
-            timeout = self.settings.wqb_simulation_poll_timeout_seconds
+            timeout = getattr(
+                self.settings, "wqb_simulation_poll_timeout_seconds", 120.0
+            ) or 120.0
             deadline = time.monotonic() + timeout
 
-            while time.monotonic() < deadline:
+            while True:
+                if time.monotonic() >= deadline:
+                    raise BrowserOperationTimeoutError(request.operation_key)
+
                 self.emergency_stop.assert_clear()
                 self.pause_control.assert_clear()
                 if self.lease_renewer is not None:
@@ -685,7 +733,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
                 if not isinstance(poll_data, dict):
                     time.sleep(current_interval)
-                    current_interval = min(max_interval, current_interval + step)
+                    current_interval = min(
+                        max_interval, current_interval * backoff_factor
+                    )
                     continue
 
                 status = str(poll_data.get("status", "")).upper()
@@ -695,7 +745,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     or poll_data.get("alphaId")
                 )
 
-                if status == "COMPLETE" or alpha_id is not None:
+                if (
+                    status in {"COMPLETE", "COMPLETED", "FINISHED", "SUCCESS", "SUCCEEDED"}
+                    or alpha_id is not None
+                ):
                     metrics: dict[str, float] = {}
                     metric_sets: dict[str, dict[str, float]] = {}
                     quality_grade: str | None = None
@@ -734,6 +787,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         execution_mode=ExecutionMode.REAL,
                         external_id=sim_id or alpha_id,
                         alpha_id=alpha_id,
+                        expression=request.expression,
                         settings=request.settings,
                         metrics=metrics,
                         metric_sets=metric_sets,
@@ -745,6 +799,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     )
                     if self.simulation_store is not None and reservation_created:
                         self.simulation_store.complete_simulation(simulation_res)
+
+                    if ast_fp:
+                        self.simulation_cache.put(ast_fp, set_hash, simulation_res)
+
                     return simulation_res
 
                 if status in {"ERROR", "FAILED", "CANCELLED"}:
@@ -766,6 +824,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         status=ExternalOperationStatus.FAILED,
                         execution_mode=ExecutionMode.REAL,
                         external_id=sim_id,
+                        expression=request.expression,
                         settings=request.settings,
                         error_code=f"SIMULATION_{status}: {reason}",
                         evidence_refs=evidence,
@@ -776,9 +835,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     return failed_res
 
                 time.sleep(current_interval)
-                current_interval = min(max_interval, current_interval + step)
-
-            raise BrowserOperationTimeoutError(request.operation_key)
+                current_interval = min(
+                    max_interval, current_interval * backoff_factor
+                )
 
         finally:
             if self._http_client is None:

@@ -21,7 +21,13 @@ uv sync --frozen --extra dev
 uv run python --version
 uv run python main.py
 
-# Run the full test suite
+# Run fast unit tests (excluding slow)
+uv run pytest tests/unit -m "not slow" -q
+
+# Run the full test suite in parallel
+uv run pytest -n auto -q
+
+# Run the full test suite sequentially
 uv run pytest -q
 
 # Run one test file, one class, or one test function

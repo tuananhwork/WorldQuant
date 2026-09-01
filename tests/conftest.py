@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.models import SimulationResult, SubmissionRecord
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 
@@ -58,14 +59,20 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
+def default_brain_catalog() -> BrainCatalog:
+    """Session-scoped default catalog fixture to avoid repeated instantiation."""
+    return default_catalog()
+
+
+@pytest.fixture(scope="session")
 def successful_simulation() -> SimulationResult:
     return SimulationResult.model_validate(
         _load_json(FIXTURES / "browser" / "simulation_success.json")
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def successful_submission() -> SubmissionRecord:
     return SubmissionRecord.model_validate(
         _load_json(FIXTURES / "submission" / "success.json")

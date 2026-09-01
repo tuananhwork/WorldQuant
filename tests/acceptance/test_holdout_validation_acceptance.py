@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from brain_research.benchmark.agents import FROZEN_STRATEGY_FINGERPRINT
 from brain_research.benchmark.protocol import PreRegisteredProtocol
 from brain_research.benchmark.report import (
@@ -11,6 +13,7 @@ from brain_research.benchmark.report import (
 from brain_research.benchmark.runner import BenchmarkRunner
 
 
+@pytest.mark.slow
 def test_holdout_validation_suite_acceptance() -> None:
     """Benchmark runner executes pre-registered holdout validation suite and generates full report."""
     runner = BenchmarkRunner()
