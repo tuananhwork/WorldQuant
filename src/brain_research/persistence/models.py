@@ -147,6 +147,16 @@ class SubmissionOperationRecord(Base):
     status: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     external_id: Mapped[str | None] = mapped_column(String(256))
     evidence_refs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    alpha_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    stage: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    date_submitted: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sharpe: Mapped[float | None] = mapped_column(nullable=True)
+    fitness: Mapped[float | None] = mapped_column(nullable=True)
+    turnover: Mapped[float | None] = mapped_column(nullable=True)
+    returns: Mapped[float | None] = mapped_column(nullable=True)
+    expression: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

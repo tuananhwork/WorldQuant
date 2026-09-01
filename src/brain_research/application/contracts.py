@@ -7,7 +7,7 @@ therefore remain testable without a live browser, LLM, or database server.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from brain_research.domain.models import (
     SimulationRequest,
@@ -90,5 +90,9 @@ class SubmissionStore(Protocol):
         status: SubmissionStatus,
         external_id: str | None = None,
         evidence_refs: Sequence[str] = (),
+        **kwargs: Any,
     ) -> SubmissionRecord:
         """Update the durable operation state."""
+
+    def list_submitted(self) -> list[SubmissionRecord]:
+        """Return all known submitted alpha operations."""

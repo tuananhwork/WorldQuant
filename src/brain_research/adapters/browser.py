@@ -121,3 +121,15 @@ class InMemorySubmissionStore(SubmissionStore):
             )
             self._records[operation_key] = updated
             return updated
+
+    def list_submitted(self) -> list[SubmissionRecord]:
+        with self._lock:
+            return [
+                rec for rec in self._records.values()
+                if rec.status == SubmissionStatus.SUCCEEDED
+                or rec.stage == "OS"
+                or rec.date_submitted is not None
+            ]
+
+    def get_submitted_alphas(self) -> list[SubmissionRecord]:
+        return self.list_submitted()
