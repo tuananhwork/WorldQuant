@@ -977,3 +977,28 @@ def test_direct_api_adaptive_polling_backoff(
     assert result.status == ExternalOperationStatus.SUCCEEDED
     assert poll_calls == 6
     assert sleeps == [1.0, 2.0, 3.0, 4.0, 5.0]
+
+
+def test_normalize_settings_preserves_explicit_region_and_universe():
+    from brain_research.adapters.direct_api import (
+        DEFAULT_WQB_SETTINGS,
+        _normalize_settings,
+    )
+
+    # Default settings when input is None
+    default_res = _normalize_settings(None)
+    assert default_res["region"] == DEFAULT_WQB_SETTINGS["region"]
+    assert default_res["universe"] == DEFAULT_WQB_SETTINGS["universe"]
+
+    # Preserves explicit EUR and TOP1200
+    eur_res = _normalize_settings({"region": "EUR", "universe": "TOP1200", "delay": "1", "decay": "10"})
+    assert eur_res["region"] == "EUR"
+    assert eur_res["universe"] == "TOP1200"
+    assert eur_res["delay"] == 1
+    assert eur_res["decay"] == 10
+
+    # Preserves explicit ASI and TOP1000
+    asi_res = _normalize_settings({"region": "ASI", "universe": "TOP1000"})
+    assert asi_res["region"] == "ASI"
+    assert asi_res["universe"] == "TOP1000"
+    assert asi_res["instrumentType"] == "EQUITY"

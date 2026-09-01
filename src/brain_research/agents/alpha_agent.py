@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Protocol
 
 from brain_research.application.generation import GenerationResult
@@ -12,6 +13,199 @@ from brain_research.domain.models import (
     ExperimentPlan,
     ResearchPacket,
 )
+
+FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
+    "leverage_assets": [
+        "divide(liabilities, assets)",
+        "divide(working_capital, assets)",
+        "divide(retained_earnings, assets)",
+    ],
+    "cashflow_profit": [
+        "divide(capex, equity)",
+        "divide(cashflow_op, assets)",
+        "divide(ebitda, assets)",
+        "divide(gross_profit, assets)",
+    ],
+    "efficiency_turnover": [
+        "divide(inventory, equity)",
+        "divide(sales, assets)",
+        "divide(sales, liabilities)",
+    ],
+}
+
+
+def generate_taxonomy_expressions() -> list[str]:
+    """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
+    leverage_assets, cashflow_profit, efficiency_turnover.
+    Combines taxonomy ratios with short-term price dispersion signals:
+    divide(subtract(open, close), add(subtract(high, low), 0.001))
+    """
+    price_signal = "divide(subtract(open, close), add(subtract(high, low), 0.001))"
+    exprs: list[str] = []
+    groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
+    max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
+
+    for i in range(max_len):
+        for g in groups:
+            ratios = FUNDAMENTAL_TAXONOMY[g]
+            if i < len(ratios):
+                ratio = ratios[i]
+                expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {price_signal}), subindustry), 10)"
+                exprs.append(expr)
+    return exprs
+
+
+class ASTDecorrelator:
+    @staticmethod
+    def _find_call_args(
+        expr: str, func_name: str
+    ) -> list[tuple[int, int, str, list[str]]]:
+        """Find function calls like `func_name(...)` handling balanced parentheses.
+        Returns list of (start_idx, end_idx, full_matched_substring, [arg_strings]).
+        """
+        results: list[tuple[int, int, str, list[str]]] = []
+        pattern = re.compile(rf"\b{re.escape(func_name)}\s*\(", re.IGNORECASE)
+        for match in pattern.finditer(expr):
+            start_idx = match.start()
+            open_paren_idx = match.end() - 1
+
+            depth = 0
+            current_arg: list[str] = []
+            args: list[str] = []
+            i = open_paren_idx
+            while i < len(expr):
+                ch = expr[i]
+                if ch == "(":
+                    if depth > 0:
+                        current_arg.append(ch)
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        args.append("".join(current_arg).strip())
+                        end_idx = i + 1
+                        full_match = expr[start_idx:end_idx]
+                        results.append((start_idx, end_idx, full_match, args))
+                        break
+                    else:
+                        current_arg.append(ch)
+                elif ch == "," and depth == 1:
+                    args.append("".join(current_arg).strip())
+                    current_arg = []
+                else:
+                    if depth > 0:
+                        current_arg.append(ch)
+                i += 1
+        return results
+
+    @staticmethod
+    def decorrelate_expression(
+        expression: str,
+        toxic_denominators: list[str] | None = None,
+        target_denominators: list[str] | None = None,
+    ) -> list[str]:
+        """Generate a list of decorrelated candidate expressions with balanced parentheses parsing:
+        1. Replace divide(X, cap) -> divide(X, equity), divide(X, assets), divide(X, liabilities)
+        2. Replace multiply(rank(A), rank(B)) -> add(group_rank(A, industry), group_rank(B, industry))
+        3. Shift time window parameters (ts_std_dev 20 -> 15/25, ts_decay_linear 5 -> 7/8, ts_rank 5 -> 20/30)
+        """
+        if not expression:
+            return []
+
+        tox_denoms = toxic_denominators if toxic_denominators is not None else ["cap"]
+        tgt_denoms = (
+            target_denominators
+            if target_denominators is not None
+            else ["equity", "assets", "liabilities"]
+        )
+
+        results: list[str] = []
+
+        def _add(expr: str) -> None:
+            if expr and expr != expression and expr not in results:
+                results.append(expr)
+
+        # 1. Denominator Swapping using balanced paren parser
+        div_calls = ASTDecorrelator._find_call_args(expression, "divide")
+        for start_i, end_i, _full_match, args in div_calls:
+            if len(args) == 2 and args[1].strip() in tox_denoms:
+                num = args[0]
+                for target in tgt_denoms:
+                    replaced = f"divide({num}, {target})"
+                    new_expr = (
+                        expression[:start_i] + replaced + expression[end_i:]
+                    )
+                    _add(new_expr)
+
+        # Fallback slash division: X / cap
+        for td in tox_denoms:
+            slash_pattern = re.compile(rf"/\s*{re.escape(td)}\b", re.IGNORECASE)
+            if slash_pattern.search(expression):
+                for target in tgt_denoms:
+                    new_expr = slash_pattern.sub(f"/ {target}", expression)
+                    _add(new_expr)
+
+        # 2. Operator Swapping: multiply -> add with balanced parens
+        mult_calls = ASTDecorrelator._find_call_args(expression, "multiply")
+        for start_i, end_i, _full_match, args in mult_calls:
+            if len(args) == 2:
+                arg0, arg1 = args[0], args[1]
+
+                rank0_calls = ASTDecorrelator._find_call_args(arg0, "rank")
+                rank1_calls = ASTDecorrelator._find_call_args(arg1, "rank")
+
+                if (
+                    len(rank0_calls) == 1
+                    and rank0_calls[0][0] == 0
+                    and rank0_calls[0][1] == len(arg0)
+                    and len(rank1_calls) == 1
+                    and rank1_calls[0][0] == 0
+                    and rank1_calls[0][1] == len(arg1)
+                ):
+                    inner0 = rank0_calls[0][3][0]
+                    inner1 = rank1_calls[0][3][0]
+
+                    group_rank_variant = f"add(group_rank({inner0}, industry), group_rank({inner1}, industry))"
+                    _add(
+                        expression[:start_i]
+                        + group_rank_variant
+                        + expression[end_i:]
+                    )
+
+                    rank_variant = f"add(rank({inner0}), rank({inner1}))"
+                    _add(
+                        expression[:start_i]
+                        + rank_variant
+                        + expression[end_i:]
+                    )
+
+                gen_variant = f"add({arg0}, {arg1})"
+                _add(expression[:start_i] + gen_variant + expression[end_i:])
+
+        if "*" in expression and "/*" not in expression:
+            parts = expression.split("*")
+            if len(parts) == 2:
+                _add(f"{parts[0].strip()} + {parts[1].strip()}")
+
+        # 3. Window Rescaling with balanced parens
+        window_configs = [
+            ("ts_std_dev", "20", ["15", "25"]),
+            ("ts_rank", "5", ["20", "30"]),
+            ("ts_decay_linear", "5", ["7", "8"]),
+        ]
+        for func_name, target_win, rescaled_wins in window_configs:
+            fn_calls = ASTDecorrelator._find_call_args(expression, func_name)
+            for start_i, end_i, _full_match, args in fn_calls:
+                if len(args) == 2 and args[1].strip() == target_win:
+                    inner_var = args[0]
+                    for rw in rescaled_wins:
+                        replaced = f"{func_name}({inner_var}, {rw})"
+                        new_expr = (
+                            expression[:start_i] + replaced + expression[end_i:]
+                        )
+                        _add(new_expr)
+
+        return results
 
 
 class AlphaGenerationPort(Protocol):
@@ -82,6 +276,10 @@ class AlphaAgent:
             lineage=lineage,
         )
 
+    def mutate_decorrelate(self, expression: str) -> list[str]:
+        """Generate decorrelated expression variants for expressions that triggered self-correlation."""
+        return ASTDecorrelator.decorrelate_expression(expression)
+
     def mutate_expression(
         self,
         expression: str,
@@ -103,11 +301,15 @@ class AlphaAgent:
         reason_upper = reason.upper()
         expr_pool: list[str] = []
 
+        has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
         has_turnover = "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper
         has_fitness = "LOW_FITNESS" in reason_upper or "LOW_SHARPE" in reason_upper
         has_weight = (
             "CONCENTRATED_WEIGHT" in reason_upper or "SUB_UNIVERSE" in reason_upper
         )
+
+        if has_self_corr:
+            expr_pool.extend(self.mutate_decorrelate(expression))
 
         # 1. Combined failure: both HIGH_TURNOVER and LOW_FITNESS
         if has_turnover and has_fitness:

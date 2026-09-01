@@ -70,6 +70,20 @@ class Settings(BaseSettings):
                 "decay": "10",
                 "instrumentType": "EQUITY",
             },
+            {
+                "region": "EUR",
+                "universe": "TOP1200",
+                "delay": "1",
+                "decay": "10",
+                "instrumentType": "EQUITY",
+            },
+            {
+                "region": "ASI",
+                "universe": "TOP1000",
+                "delay": "1",
+                "decay": "10",
+                "instrumentType": "EQUITY",
+            },
         ]
     )
     research_loop_enabled: bool = False

@@ -10,10 +10,14 @@ import re
 import uuid
 from typing import Any
 
+from pydantic import Field
+
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    CandidateGenerationRequest,
     Experiment,
     ExperimentDecision,
     ExperimentPlan,
@@ -22,6 +26,7 @@ from brain_research.domain.models import (
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
+    StrictModel,
     utc_now,
 )
 
@@ -79,6 +84,91 @@ def _select_decay_window(
     return curr_w or 10
 
 
+class PlannerConfig(StrictModel):
+    """Configuration for dynamic target region and universe selection."""
+
+    target_regions: list[str] = Field(
+        default_factory=lambda: ["USA", "EUR", "ASI"]
+    )
+    target_universes: list[str] = Field(
+        default_factory=lambda: ["TOP3000", "TOP500", "TOP1200", "TOP1000"]
+    )
+    default_region: str = Field(default="USA")
+    default_universe: str = Field(default="TOP3000")
+    matrix_profiles: list[dict[str, Any]] | None = Field(default=None)
+    cycle_index: int = Field(default=0, ge=0)
+
+    def select_region_universe(
+        self,
+        hypothesis: ResearchHypothesis | None = None,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
+    ) -> tuple[str, str]:
+        """Dynamically select or cycle target_region and target_universe."""
+        profile = matrix_profile
+        if profile is None and self.matrix_profiles and len(self.matrix_profiles) > 0:
+            idx = (step_index if step_index is not None else self.cycle_index) % len(
+                self.matrix_profiles
+            )
+            profile = self.matrix_profiles[idx]
+
+        if profile and isinstance(profile, dict):
+            reg = profile.get("region") or profile.get("target_region")
+            univ = profile.get("universe") or profile.get("target_universe")
+            if reg or univ:
+                return (
+                    str(reg) if reg else self.default_region,
+                    str(univ) if univ else self.default_universe,
+                )
+
+        if hypothesis is not None:
+            text = (
+                f"{hypothesis.statement} {hypothesis.title} {hypothesis.rationale} "
+                f"{' '.join(hypothesis.tags)}"
+            ).upper()
+
+            found_region = None
+            found_universe = None
+
+            for key, val in [
+                ("EUR", "EUR"),
+                ("EUROPE", "EUR"),
+                ("ASI", "ASI"),
+                ("ASIA", "ASI"),
+                ("USA", "USA"),
+                ("US", "USA"),
+            ]:
+                if re.search(rf"\b{key}\b", text):
+                    found_region = val
+                    break
+
+            for u in ["TOP3000", "TOP1200", "TOP1000", "TOP500"]:
+                if u in text:
+                    found_universe = u
+                    break
+
+            if found_region or found_universe:
+                return (
+                    found_region or self.default_region,
+                    found_universe or self.default_universe,
+                )
+
+        if step_index is not None:
+            reg = (
+                self.target_regions[step_index % len(self.target_regions)]
+                if self.target_regions
+                else self.default_region
+            )
+            univ = (
+                self.target_universes[step_index % len(self.target_universes)]
+                if self.target_universes
+                else self.default_universe
+            )
+            return reg, univ
+
+        return self.default_region, self.default_universe
+
+
 class ResearchPlanner:
     """Manages high-level research direction and hypothesis formation."""
 
@@ -94,16 +184,32 @@ class ResearchPlanner:
         target_region: str = "USA",
         max_hypotheses: int = 5,
         max_experiments_per_hypothesis: int = 4,
+        planner_config: PlannerConfig | None = None,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
     ) -> ResearchGoal:
         """Create a validated ResearchGoal."""
+        reg = target_region
+        univ = target_universe
+        if planner_config or matrix_profile or step_index is not None:
+            config = planner_config or PlannerConfig()
+            dyn_reg, dyn_univ = config.select_region_universe(
+                matrix_profile=matrix_profile,
+                step_index=step_index,
+            )
+            if target_region == "USA":
+                reg = dyn_reg
+            if target_universe == "TOP3000":
+                univ = dyn_univ
+
         return ResearchGoal(
             goal_id=goal_id or f"goal-{uuid.uuid4().hex[:8]}",
             description=(
                 f"Discover robust, high-Sharpe (>1.25), low-turnover (<0.70) "
                 f"alpha signals for {topic}"
             ),
-            target_universe=target_universe,
-            target_region=target_region,
+            target_universe=univ,
+            target_region=reg,
             max_hypotheses=max_hypotheses,
             max_experiments_per_hypothesis=max_experiments_per_hypothesis,
         )
@@ -184,10 +290,12 @@ class ExperimentPlanner:
         self,
         catalog: BrainCatalog,
         memory: ResearchMemory | None = None,
+        config: PlannerConfig | None = None,
     ) -> None:
         self.catalog = catalog
         self.compiler = ExpressionCompiler(catalog)
         self.memory = memory or ResearchMemory()
+        self.config = config or PlannerConfig()
 
     def select_best_branch(
         self,
@@ -223,8 +331,48 @@ class ExperimentPlanner:
         decision: ExperimentDecision = ExperimentDecision.CONTINUE_HYPOTHESIS,
         base_expression: str | None = None,
         cartography: Any | None = None,
+        planner_config: PlannerConfig | None = None,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
+        target_region: str | None = None,
+        target_universe: str | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
+        cfg = planner_config or self.config
+        if target_region is None or target_universe is None:
+            dyn_reg, dyn_univ = cfg.select_region_universe(
+                hypothesis=hypothesis,
+                matrix_profile=matrix_profile,
+                step_index=step_index,
+            )
+            reg = target_region or dyn_reg
+            univ = target_universe or dyn_univ
+        else:
+            reg = target_region
+            univ = target_universe
+
+        sim_settings = {
+            **DEFAULT_SIMULATION_SETTINGS,
+            "region": reg,
+            "universe": univ,
+        }
+
+        def _finalize(p: ExperimentPlan) -> ExperimentPlan:
+            object.__setattr__(p, "target_region", reg)
+            object.__setattr__(p, "target_universe", univ)
+            merged = {
+                **sim_settings,
+                **getattr(p, "settings", {}),
+                "region": reg,
+                "universe": univ,
+            }
+            object.__setattr__(p, "settings", merged)
+            if isinstance(p.parameters, dict):
+                p.parameters["target_region"] = reg
+                p.parameters["target_universe"] = univ
+                p.parameters["settings"] = merged
+            return p
+
         hyp_exps = [
             e for e in prior_experiments if e.hypothesis_id == hypothesis.hypothesis_id
         ]
@@ -260,45 +408,49 @@ class ExperimentPlanner:
                     smoothed_expr = f"ts_decay_linear({target_expr}, 5)"
                     val = self.compiler.validate(smoothed_expr)
                     prop = val.normalized_expression if val.valid else smoothed_expr
-                    return ExperimentPlan(
-                        plan_id=plan_id,
-                        hypothesis_id=hypothesis.hypothesis_id,
-                        objective=(
-                            "Cross-run learned intervention: apply time-series decay "
-                            "smoothing to avoid known high-turnover failure"
-                        ),
-                        experiment_type=ExperimentType.SMOOTHING,
-                        proposed_expression=prop,
-                        parameters={
-                            "operator": "ts_decay_linear",
-                            "window": 5,
-                            "source": "cross_run_memory",
-                        },
-                        rationale=(
-                            "Cross-run memory indicates raw formulation suffers "
-                            "from excessive turnover. Proactively smoothed."
-                        ),
-                        expected_information_gain=0.85,
-                        expected_cost=1.0,
-                        priority=1,
+                    return _finalize(
+                        ExperimentPlan(
+                            plan_id=plan_id,
+                            hypothesis_id=hypothesis.hypothesis_id,
+                            objective=(
+                                "Cross-run learned intervention: apply time-series decay "
+                                "smoothing to avoid known high-turnover failure"
+                            ),
+                            experiment_type=ExperimentType.SMOOTHING,
+                            proposed_expression=prop,
+                            parameters={
+                                "operator": "ts_decay_linear",
+                                "window": 5,
+                                "source": "cross_run_memory",
+                            },
+                            rationale=(
+                                "Cross-run memory indicates raw formulation suffers "
+                                "from excessive turnover. Proactively smoothed."
+                            ),
+                            expected_information_gain=0.85,
+                            expected_cost=1.0,
+                            priority=1,
+                        )
                     )
 
-            return ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=(
-                    f"Test initial baseline expression for hypothesis: "
-                    f"'{hypothesis.statement[:60]}'"
-                ),
-                experiment_type=ExperimentType.INITIAL_ALPHA,
-                proposed_expression=None,
-                rationale=(
-                    "Establish quantitative baseline signal strength "
-                    "and execution profile."
-                ),
-                expected_information_gain=0.9,
-                expected_cost=1.0,
-                priority=1,
+            return _finalize(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=(
+                        f"Test initial baseline expression for hypothesis: "
+                        f"'{hypothesis.statement[:60]}'"
+                    ),
+                    experiment_type=ExperimentType.INITIAL_ALPHA,
+                    proposed_expression=None,
+                    rationale=(
+                        "Establish quantitative baseline signal strength "
+                        "and execution profile."
+                    ),
+                    expected_information_gain=0.9,
+                    expected_cost=1.0,
+                    priority=1,
+                )
             )
 
         if target_expr is None and latest_exp is not None:
@@ -309,13 +461,17 @@ class ExperimentPlanner:
         failure_str = " ".join(failures).upper()
 
         if decision == ExperimentDecision.ROBUSTNESS_TEST:
-            return self._plan_robustness_test(
-                plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+            return _finalize(
+                self._plan_robustness_test(
+                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+                )
             )
 
         if decision == ExperimentDecision.PORTFOLIO_TEST:
-            return self._plan_portfolio_test(
-                plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+            return _finalize(
+                self._plan_portfolio_test(
+                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+                )
             )
 
         # Portfolio redundancy & factor theme saturation feedback loop
@@ -341,28 +497,30 @@ class ExperimentPlanner:
                 prop_expr = f"multiply({base_exp}, rank(volume))"
             val = self.compiler.validate(prop_expr)
             prop_expr = val.normalized_expression if val.valid else prop_expr
-            return ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=(
-                    "Apply portfolio feedback: transform alpha to eliminate redundancy "
-                    "and create a diversifying formulation"
-                ),
-                experiment_type=ExperimentType.NEUTRALIZATION,
-                proposed_expression=prop_expr,
-                parameters={
-                    "portfolio_feedback_applied": True,
-                    "source": "portfolio_cartography",
-                },
-                rationale=(
-                    "Prior experiment indicated high correlation redundancy "
-                    "or factor saturation. "
-                    "Refactoring for orthogonal alpha discovery."
-                ),
-                expected_information_gain=0.85,
-                expected_cost=1.0,
-                priority=1,
-                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+            return _finalize(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=(
+                        "Apply portfolio feedback: transform alpha to eliminate redundancy "
+                        "and create a diversifying formulation"
+                    ),
+                    experiment_type=ExperimentType.NEUTRALIZATION,
+                    proposed_expression=prop_expr,
+                    parameters={
+                        "portfolio_feedback_applied": True,
+                        "source": "portfolio_cartography",
+                    },
+                    rationale=(
+                        "Prior experiment indicated high correlation redundancy "
+                        "or factor saturation. "
+                        "Refactoring for orthogonal alpha discovery."
+                    ),
+                    expected_information_gain=0.85,
+                    expected_cost=1.0,
+                    priority=1,
+                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                )
             )
 
         # 3. Targeted adjustments for specific failure modes
@@ -376,24 +534,26 @@ class ExperimentPlanner:
                 else f"ts_decay_linear(rank({target_expr}), 10)"
             )
             p_turnover = latest_exp.metrics.get("turnover", 0.0) if latest_exp else 0.0
-            return ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=(
-                    "Mitigate excessive turnover (< 0.70) "
-                    "via time-series linear decay smoothing"
-                ),
-                experiment_type=ExperimentType.SMOOTHING,
-                proposed_expression=prop,
-                parameters={"operator": "ts_decay_linear", "window": decay_window},
-                rationale=(
-                    f"Prior turnover {p_turnover:.2f} exceeded threshold 0.70. "
-                    "Decay smoothing reduces position churn."
-                ),
-                expected_information_gain=0.75,
-                expected_cost=1.0,
-                priority=2,
-                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+            return _finalize(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=(
+                        "Mitigate excessive turnover (< 0.70) "
+                        "via time-series linear decay smoothing"
+                    ),
+                    experiment_type=ExperimentType.SMOOTHING,
+                    proposed_expression=prop,
+                    parameters={"operator": "ts_decay_linear", "window": decay_window},
+                    rationale=(
+                        f"Prior turnover {p_turnover:.2f} exceeded threshold 0.70. "
+                        "Decay smoothing reduces position churn."
+                    ),
+                    expected_information_gain=0.75,
+                    expected_cost=1.0,
+                    priority=2,
+                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                )
             )
 
         if "CONCENTRATED_WEIGHT" in failure_str or "SUB_UNIVERSE" in failure_str:
@@ -404,24 +564,26 @@ class ExperimentPlanner:
                 if val.valid
                 else f"group_neutralize(rank({target_expr}), subindustry)"
             )
-            return ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=(
-                    "Eliminate sub-universe concentration risk "
-                    "via cross-sectional group ranking"
-                ),
-                experiment_type=ExperimentType.NEUTRALIZATION,
-                proposed_expression=prop,
-                parameters={"operator": "group_rank", "group": "subindustry"},
-                rationale=(
-                    "Concentrated weight failed. Normalizing signal cross-sectionally "
-                    "distributes portfolio weights safely."
-                ),
-                expected_information_gain=0.70,
-                expected_cost=1.0,
-                priority=2,
-                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+            return _finalize(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=(
+                        "Eliminate sub-universe concentration risk "
+                        "via cross-sectional group ranking"
+                    ),
+                    experiment_type=ExperimentType.NEUTRALIZATION,
+                    proposed_expression=prop,
+                    parameters={"operator": "group_rank", "group": "subindustry"},
+                    rationale=(
+                        "Concentrated weight failed. Normalizing signal cross-sectionally "
+                        "distributes portfolio weights safely."
+                    ),
+                    expected_information_gain=0.70,
+                    expected_cost=1.0,
+                    priority=2,
+                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                )
             )
 
         if (
@@ -447,24 +609,26 @@ class ExperimentPlanner:
                     else f"group_rank({target_expr}, subindustry)"
                 )
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
-            return ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=(
-                    "Enhance signal-to-noise ratio and Sharpe ratio "
-                    "via liquidity/volume weighting"
-                ),
-                experiment_type=ExperimentType.MUTATION,
-                proposed_expression=prop,
-                parameters={"interaction": "volume_weighting"},
-                rationale=(
-                    f"Prior Sharpe {p_sharpe:.2f} was weak. "
-                    "Volume weighting amplifies conviction on liquid names."
-                ),
-                expected_information_gain=0.65,
-                expected_cost=1.0,
-                priority=3,
-                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+            return _finalize(
+                ExperimentPlan(
+                    plan_id=plan_id,
+                    hypothesis_id=hypothesis.hypothesis_id,
+                    objective=(
+                        "Enhance signal-to-noise ratio and Sharpe ratio "
+                        "via liquidity/volume weighting"
+                    ),
+                    experiment_type=ExperimentType.MUTATION,
+                    proposed_expression=prop,
+                    parameters={"interaction": "volume_weighting"},
+                    rationale=(
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. "
+                        "Volume weighting amplifies conviction on liquid names."
+                    ),
+                    expected_information_gain=0.65,
+                    expected_cost=1.0,
+                    priority=3,
+                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                )
             )
 
         # Fallback structural variant
@@ -473,20 +637,22 @@ class ExperimentPlanner:
             if not (target_expr or "").startswith("rank")
             else f"zscore({target_expr})"
         )
-        return ExperimentPlan(
-            plan_id=plan_id,
-            hypothesis_id=hypothesis.hypothesis_id,
-            objective="Explore normalized structural variation of alpha expression",
-            experiment_type=ExperimentType.MUTATION,
-            proposed_expression=fallback,
-            parameters={"operator": "normalization"},
-            rationale=(
-                "Testing structural variation to improve overall fitness and stability."
-            ),
-            expected_information_gain=0.50,
-            expected_cost=1.0,
-            priority=4,
-            parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+        return _finalize(
+            ExperimentPlan(
+                plan_id=plan_id,
+                hypothesis_id=hypothesis.hypothesis_id,
+                objective="Explore normalized structural variation of alpha expression",
+                experiment_type=ExperimentType.MUTATION,
+                proposed_expression=fallback,
+                parameters={"operator": "normalization"},
+                rationale=(
+                    "Testing structural variation to improve overall fitness and stability."
+                ),
+                expected_information_gain=0.50,
+                expected_cost=1.0,
+                priority=4,
+                parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+            )
         )
 
     def _plan_robustness_test(
@@ -539,36 +705,267 @@ class ExperimentPlanner:
         hypothesis: ResearchHypothesis,
         target_expression: str,
         windows: list[int] | None = None,
+        planner_config: PlannerConfig | None = None,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
+        target_region: str | None = None,
+        target_universe: str | None = None,
     ) -> list[ExperimentPlan]:
         """Sweep decay lookback windows d in {3, 5, 8, 10, 15, 20}."""
+        cfg = planner_config or self.config
+        if target_region is None or target_universe is None:
+            dyn_reg, dyn_univ = cfg.select_region_universe(
+                hypothesis=hypothesis,
+                matrix_profile=matrix_profile,
+                step_index=step_index,
+            )
+            reg = target_region or dyn_reg
+            univ = target_universe or dyn_univ
+        else:
+            reg = target_region
+            univ = target_universe
+
+        sim_settings = {
+            **DEFAULT_SIMULATION_SETTINGS,
+            "region": reg,
+            "universe": univ,
+        }
+
         sweep_windows = windows or [3, 5, 8, 10, 15, 20]
         plans: list[ExperimentPlan] = []
         for w in sweep_windows:
             plan_id = f"plan-{uuid.uuid4().hex[:8]}"
             if "ts_decay_linear" in target_expression:
                 expr_w = re.sub(
-                    r"ts_decay_linear\((.+),\s*\d+\)",
-                    f"ts_decay_linear(\\1, {w})",
+                    r"ts_decay_linear((.+),s*d+)",
+                    f"ts_decay_linear(\1, {w})",
                     target_expression,
                 )
             else:
                 expr_w = f"ts_decay_linear({target_expression}, {w})"
             val = self.compiler.validate(expr_w)
             prop = val.normalized_expression if val.valid else expr_w
-            plans.append(
-                ExperimentPlan(
-                    plan_id=plan_id,
-                    hypothesis_id=hypothesis.hypothesis_id,
-                    objective=f"Decay window parameter sweep for w={w}",
-                    experiment_type=ExperimentType.ROBUSTNESS_TEST,
-                    proposed_expression=prop,
-                    parameters={"operator": "ts_decay_linear", "window": w},
-                    rationale=(
-                        f"Evaluating alpha stability across decay window d={w}."
-                    ),
-                    expected_information_gain=0.80,
-                    expected_cost=1.0,
-                    priority=1,
-                )
+            p = ExperimentPlan(
+                plan_id=plan_id,
+                hypothesis_id=hypothesis.hypothesis_id,
+                objective=f"Decay window parameter sweep for w={w}",
+                experiment_type=ExperimentType.ROBUSTNESS_TEST,
+                proposed_expression=prop,
+                target_region=reg,
+                target_universe=univ,
+                settings=sim_settings,
+                parameters={
+                    "operator": "ts_decay_linear",
+                    "window": w,
+                    "target_region": reg,
+                    "target_universe": univ,
+                    "settings": sim_settings,
+                },
+                rationale=(
+                    f"Evaluating alpha stability across decay window d={w}."
+                ),
+                expected_information_gain=0.80,
+                expected_cost=1.0,
+                priority=1,
             )
+            plans.append(p)
         return plans
+
+
+def create_research_plan(
+    hypothesis: ResearchHypothesis,
+    planner_config: PlannerConfig | None = None,
+    matrix_profile: dict[str, Any] | None = None,
+    step_index: int | None = None,
+    target_region: str | None = None,
+    target_universe: str | None = None,
+    prior_experiments: list[Experiment] | None = None,
+    decision: ExperimentDecision = ExperimentDecision.CONTINUE_HYPOTHESIS,
+    base_expression: str | None = None,
+    experiment_planner: ExperimentPlanner | None = None,
+    catalog: BrainCatalog | None = None,
+) -> ExperimentPlan:
+    """Create a research plan with dynamically selected target_region and target_universe."""
+    config = planner_config or PlannerConfig()
+
+    if target_region is None or target_universe is None:
+        dyn_region, dyn_universe = config.select_region_universe(
+            hypothesis=hypothesis,
+            matrix_profile=matrix_profile,
+            step_index=step_index,
+        )
+        resolved_region = target_region or dyn_region
+        resolved_universe = target_universe or dyn_universe
+    else:
+        resolved_region = target_region
+        resolved_universe = target_universe
+
+    exp_planner = experiment_planner
+    if exp_planner is None and catalog is not None:
+        exp_planner = ExperimentPlanner(catalog=catalog, config=config)
+
+    if exp_planner is not None:
+        plan = exp_planner.plan_next_experiment(
+            hypothesis=hypothesis,
+            prior_experiments=prior_experiments or [],
+            decision=decision,
+            base_expression=base_expression,
+            target_region=resolved_region,
+            target_universe=resolved_universe,
+            planner_config=config,
+            matrix_profile=matrix_profile,
+            step_index=step_index,
+        )
+    else:
+        plan_id = f"plan-{uuid.uuid4().hex[:8]}"
+        sim_settings = {
+            **DEFAULT_SIMULATION_SETTINGS,
+            "region": resolved_region,
+            "universe": resolved_universe,
+        }
+        plan = ExperimentPlan(
+            plan_id=plan_id,
+            hypothesis_id=hypothesis.hypothesis_id,
+            objective=f"Test initial baseline expression for hypothesis: '{hypothesis.statement[:60]}'",
+            experiment_type=ExperimentType.INITIAL_ALPHA,
+            proposed_expression=base_expression,
+            target_region=resolved_region,
+            target_universe=resolved_universe,
+            settings=sim_settings,
+            parameters={
+                "target_region": resolved_region,
+                "target_universe": resolved_universe,
+                "settings": sim_settings,
+            },
+            rationale="Establish quantitative baseline signal strength for selected region/universe.",
+        )
+
+    object.__setattr__(plan, "target_region", resolved_region)
+    object.__setattr__(plan, "target_universe", resolved_universe)
+    sim_settings = {
+        **DEFAULT_SIMULATION_SETTINGS,
+        **getattr(plan, "settings", {}),
+        "region": resolved_region,
+        "universe": resolved_universe,
+    }
+    object.__setattr__(plan, "settings", sim_settings)
+
+    if hasattr(plan, "parameters") and isinstance(plan.parameters, dict):
+        plan.parameters["target_region"] = resolved_region
+        plan.parameters["target_universe"] = resolved_universe
+        plan.parameters["settings"] = sim_settings
+
+    return plan
+
+
+def create_candidate_generation_request(
+    plan: ExperimentPlan,
+    hypothesis: ResearchHypothesis | None = None,
+    planner_config: PlannerConfig | None = None,
+    matrix_profile: dict[str, Any] | None = None,
+    step_index: int | None = None,
+    target_region: str | None = None,
+    target_universe: str | None = None,
+) -> CandidateGenerationRequest:
+    """Create a candidate generation request passing target_region and target_universe into settings."""
+    config = planner_config or PlannerConfig()
+
+    reg = target_region or getattr(plan, "target_region", None)
+    univ = target_universe or getattr(plan, "target_universe", None)
+
+    if reg is None or univ is None:
+        dyn_reg, dyn_univ = config.select_region_universe(
+            hypothesis=hypothesis,
+            matrix_profile=matrix_profile,
+            step_index=step_index,
+        )
+        reg = reg or dyn_reg
+        univ = univ or dyn_univ
+
+    settings = {
+        **DEFAULT_SIMULATION_SETTINGS,
+        "region": reg,
+        "universe": univ,
+    }
+    if hasattr(plan, "settings") and plan.settings:
+        settings.update(plan.settings)
+    settings["region"] = reg
+    settings["universe"] = univ
+
+    exp_type = (
+        plan.experiment_type.value
+        if hasattr(plan.experiment_type, "value")
+        else str(plan.experiment_type)
+    )
+
+    return CandidateGenerationRequest(
+        request_id=f"req-{uuid.uuid4().hex[:8]}",
+        hypothesis_id=plan.hypothesis_id,
+        plan_id=plan.plan_id,
+        target_region=reg,
+        target_universe=univ,
+        settings=settings,
+        base_expression=plan.proposed_expression,
+        experiment_type=exp_type,
+    )
+
+
+class PlannerAgent:
+    """Planner Agent managing dynamic target region/universe selection and experiment design."""
+
+    def __init__(
+        self,
+        config: PlannerConfig | None = None,
+        catalog: BrainCatalog | None = None,
+        memory: ResearchMemory | None = None,
+    ) -> None:
+        self.config = config or PlannerConfig()
+        self.research_planner = ResearchPlanner(memory=memory)
+        self.experiment_planner = (
+            ExperimentPlanner(catalog=catalog, memory=memory, config=self.config)
+            if catalog is not None
+            else None
+        )
+
+    def create_research_plan(
+        self,
+        hypothesis: ResearchHypothesis,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
+        target_region: str | None = None,
+        target_universe: str | None = None,
+        prior_experiments: list[Experiment] | None = None,
+        decision: ExperimentDecision = ExperimentDecision.CONTINUE_HYPOTHESIS,
+        base_expression: str | None = None,
+    ) -> ExperimentPlan:
+        return create_research_plan(
+            hypothesis=hypothesis,
+            planner_config=self.config,
+            matrix_profile=matrix_profile,
+            step_index=step_index,
+            target_region=target_region,
+            target_universe=target_universe,
+            prior_experiments=prior_experiments,
+            decision=decision,
+            base_expression=base_expression,
+            experiment_planner=self.experiment_planner,
+        )
+
+    def create_candidate_generation_request(
+        self,
+        plan: ExperimentPlan,
+        hypothesis: ResearchHypothesis | None = None,
+        matrix_profile: dict[str, Any] | None = None,
+        step_index: int | None = None,
+        target_region: str | None = None,
+        target_universe: str | None = None,
+    ) -> CandidateGenerationRequest:
+        return create_candidate_generation_request(
+            plan=plan,
+            hypothesis=hypothesis,
+            planner_config=self.config,
+            matrix_profile=matrix_profile,
+            step_index=step_index,
+            target_region=target_region,
+            target_universe=target_universe,
+        )

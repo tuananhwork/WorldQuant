@@ -384,6 +384,7 @@ def _planner_agent(
             decision=current.research_decision
             or ExperimentDecision.CONTINUE_HYPOTHESIS,
             base_expression=(current.candidate.expression if hyp_exps else None),
+            matrix_profile=current.simulation_settings,
         )
         output = _with_event(
             current,
@@ -394,6 +395,8 @@ def _planner_agent(
             objective=plan.objective,
         )
         output["experiment_plan"] = plan.model_dump(mode="json")
+        if getattr(plan, "settings", None):
+            output["simulation_settings"] = plan.settings
         return output
 
     return node

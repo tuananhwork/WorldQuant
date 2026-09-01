@@ -20,6 +20,11 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     LeaseRenewer,
     SimulationStore,
+    SubmissionStore,
+)
+from brain_research.application.evaluator import (
+    CorrelationFeedbackParser,
+    LocalCorrelationProxy,
 )
 from brain_research.application.submission import request_hash
 from brain_research.config import Settings
@@ -69,20 +74,26 @@ def _normalize_settings(settings: dict[str, Any] | None) -> dict[str, Any]:
         if key in ("delay", "decay"):
             try:
                 merged[key] = int(value)
-            except ValueError, TypeError:
+            except (ValueError, TypeError):
                 merged[key] = value
         elif key == "truncation":
             try:
                 merged[key] = float(value)
-            except ValueError, TypeError:
+            except (ValueError, TypeError):
                 merged[key] = value
         elif key == "visualization":
             if isinstance(value, str):
                 merged[key] = value.lower() in ("true", "1", "yes")
             else:
                 merged[key] = bool(value)
+        elif key in ("region", "universe"):
+            merged[key] = str(value) if value is not None else value
         else:
             merged[key] = value
+    if "region" in settings and settings["region"] is not None:
+        merged["region"] = str(settings["region"])
+    if "universe" in settings and settings["universe"] is not None:
+        merged["universe"] = str(settings["universe"])
     return merged
 
 
@@ -188,16 +199,19 @@ class BrainDirectApiAdapter(BrowserAdapter):
         artifact_store: FileArtifactStore | None = None,
         quota_guard: QuotaGuard | None = None,
         simulation_store: SimulationStore | None = None,
+        submission_store: SubmissionStore | None = None,
         emergency_stop: EmergencyStop | None = None,
         pause_control: PauseControl | None = None,
         auth_session: BrainAuthSession | None = None,
         http_client: httpx.Client | None = None,
         lease_renewer: LeaseRenewer | None = None,
+        submit_delay_seconds: float = 30.0,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
         self.quota_guard = quota_guard
         self.simulation_store = simulation_store
+        self.submission_store = submission_store
         self.emergency_stop = emergency_stop or EmergencyStop(
             settings.emergency_stop_path
         )
@@ -205,6 +219,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self.auth_session = auth_session or BrainAuthSession(settings)
         self._http_client = http_client
         self.lease_renewer = lease_renewer
+        self.submit_delay_seconds = submit_delay_seconds
         self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
 
     def _client(self) -> httpx.Client:
@@ -449,6 +464,84 @@ class BrainDirectApiAdapter(BrowserAdapter):
             "status": item.get("status"),
             "stage": item.get("stage"),
         }
+
+    def fetch_submitted_alphas(self) -> list[dict[str, Any]]:
+        """Fetch known submitted OS stage alphas from WorldQuant direct API reconciliation endpoint."""
+        client_ctx = self._client()
+        try:
+            limit = 50
+            offset = 0
+            max_pages = 10
+            page = 0
+            submitted: list[dict[str, Any]] = []
+
+            while page < max_pages:
+                payload = self._api_get(
+                    client_ctx, f"/users/self/alphas?limit={limit}&offset={offset}"
+                )
+                records: list[dict[str, Any]] = []
+                total_count: int | None = None
+
+                if isinstance(payload, list):
+                    records = [r for r in payload if isinstance(r, dict)]
+                elif isinstance(payload, dict):
+                    raw_recs = payload.get("results", [])
+                    if isinstance(raw_recs, list):
+                        records = [r for r in raw_recs if isinstance(r, dict)]
+                    raw_count = payload.get("count")
+                    if isinstance(raw_count, int):
+                        total_count = raw_count
+
+                for rec in records:
+                    date_sub = rec.get("dateSubmitted")
+                    st = rec.get("status")
+                    stg = rec.get("stage")
+                    if date_sub is not None or st == "ACTIVE" or stg == "OS":
+                        submitted.append(rec)
+
+                if not records:
+                    break
+
+                offset += len(records)
+                if total_count is not None and offset >= total_count:
+                    break
+
+                page += 1
+
+            return submitted
+        except Exception as exc:
+            logger.warning("Failed to fetch submitted alphas from API: %s", exc)
+            return []
+        finally:
+            if self._http_client is None:
+                client_ctx.close()
+
+    def get_known_submitted_alphas(self) -> list[Any]:
+        """Retrieve the set of known submitted alphas from submission_store or API reconciliation data."""
+        submitted_records: list[Any] = []
+        if self.submission_store is not None:
+            try:
+                if hasattr(self.submission_store, "list_submitted"):
+                    submitted_records.extend(self.submission_store.list_submitted())
+                elif hasattr(self.submission_store, "get_submitted_alphas"):
+                    submitted_records.extend(self.submission_store.get_submitted_alphas())
+            except Exception as exc:
+                logger.warning("Failed to load submitted alphas from submission store: %s", exc)
+
+        if not submitted_records:
+            submitted_records = self.fetch_submitted_alphas()
+        return submitted_records
+
+    def check_candidate_decorrelation(
+        self, candidate_pnl: list[float], threshold: float = 0.70
+    ) -> tuple[bool, float, str | None]:
+        """Check candidate correlation against the set of known submitted alphas.
+        Flags any candidate with correlation > 0.70 (or threshold).
+        """
+        known_submitted = self.get_known_submitted_alphas()
+        proxy = LocalCorrelationProxy()
+        proxy.load_os_pnl_from_records(known_submitted)
+        return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold)
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         if self.simulation_store is not None:
@@ -798,10 +891,40 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         client_ctx = self._client()
         try:
-            resp = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+            # Step 1: Initial submit request POST /alphas/{alpha_id}/submit
+            resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+            if resp1.status_code in {400, 422}:
+                logger.warning("Step 1 submit returned HTTP %s for alpha %s", resp1.status_code, request.alpha_id)
+
+            # Server computes SELF_CORRELATION (wait 30s)
+            delay = getattr(self, "submit_delay_seconds", 30.0)
+            if delay > 0:
+                time.sleep(delay)
+
+            # Re-open / refresh auth client context before POST step 2 if not using static http_client
+            if self._http_client is None:
+                client_ctx.close()
+                client_ctx = self._client()
+
+            # Step 2: Second submit POST to confirm transfer to OS
+            try:
+                resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+            except BrowserAuthenticationRequiredError:
+                if (
+                    self.settings.wqb_email
+                    and self.settings.wqb_password
+                    and self.settings.wqb_email.get_secret_value().strip()
+                    and self.settings.wqb_password.get_secret_value().strip()
+                ):
+                    self.auth_session.get_cookie_header(force_refresh=True, client=client_ctx)
+                    resp2 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+                else:
+                    raise
+
+            resp = resp2
             is_http_ok = resp.status_code in {200, 201, 204}
 
-            # Two-step verification: query GET /alphas/{alpha_id} to reconcile state
+            # Reconcile state via GET /alphas/{alpha_id}
             reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
             date_submitted = (reconciled_details or {}).get("dateSubmitted")
             alpha_status = (reconciled_details or {}).get("status")
@@ -822,6 +945,30 @@ class BrainDirectApiAdapter(BrowserAdapter):
             else:
                 status = SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
 
+            # Parse self-correlation feedback if present in response
+            if hasattr(resp, "text") and ("selfCorrelated" in resp.text or resp.status_code == 403):
+                try:
+                    resp_json = resp.json() if callable(getattr(resp, "json", None)) else {}
+                    if isinstance(resp_json, dict):
+                        CorrelationFeedbackParser.parse_submit_response(
+                            alpha_id=request.alpha_id,
+                            status_code=resp.status_code,
+                            response_json=resp_json,
+                            expression=request.expression or "",
+                        )
+                except Exception:
+                    pass
+
+            is_metrics = (
+                (reconciled_details or {}).get("metrics")
+                or (reconciled_details or {}).get("is")
+                or {}
+            )
+            sharpe_val = is_metrics.get("sharpe")
+            fitness_val = is_metrics.get("fitness")
+            turnover_val = is_metrics.get("turnover")
+            returns_val = is_metrics.get("returns")
+
             evidence = self._evidence(
                 {
                     "operation": "submit",
@@ -834,7 +981,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     "body_snippet": resp.text[:500] if hasattr(resp, "text") else None,
                 }
             )
-            return SubmissionRecord(
+
+            record = SubmissionRecord(
                 operation_key=request.operation_key,
                 candidate_id=request.candidate_id,
                 candidate_fingerprint=request.candidate_fingerprint,
@@ -842,7 +990,36 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 status=status,
                 external_id=request.alpha_id,
                 evidence_refs=evidence,
+                alpha_id=request.alpha_id,
+                stage=alpha_stage or ("OS" if is_truly_submitted else "IS"),
+                date_submitted=date_submitted,
+                sharpe=float(sharpe_val) if sharpe_val is not None else None,
+                fitness=float(fitness_val) if fitness_val is not None else None,
+                turnover=float(turnover_val) if turnover_val is not None else None,
+                returns=float(returns_val) if returns_val is not None else None,
+                expression=request.expression,
             )
+
+            if self.submission_store is not None:
+                try:
+                    self.submission_store.update(
+                        request.operation_key,
+                        status=status,
+                        external_id=request.alpha_id,
+                        evidence_refs=evidence,
+                        alpha_id=request.alpha_id,
+                        stage=record.stage,
+                        date_submitted=record.date_submitted,
+                        sharpe=record.sharpe,
+                        fitness=record.fitness,
+                        turnover=record.turnover,
+                        returns=record.returns,
+                        expression=record.expression,
+                    )
+                except Exception as store_exc:
+                    logger.warning("Failed to update submission store: %s", store_exc)
+
+            return record
         finally:
             if self._http_client is None:
                 client_ctx.close()

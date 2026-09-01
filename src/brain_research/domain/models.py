@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from math import isfinite
@@ -347,6 +348,14 @@ class SubmissionRecord(StrictModel):
     status: SubmissionStatus
     external_id: str | None = None
     evidence_refs: list[str] = Field(default_factory=list)
+    alpha_id: str | None = Field(default=None, max_length=256)
+    stage: str | None = Field(default=None, max_length=32)
+    date_submitted: datetime | str | None = None
+    sharpe: float | None = None
+    fitness: float | None = None
+    turnover: float | None = None
+    returns: float | None = None
+    expression: str | None = Field(default=None, max_length=16_384)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -447,6 +456,26 @@ class ExperimentPlan(StrictModel):
     expected_cost: float = Field(default=0.0, ge=0.0)
     priority: int = Field(default=1, ge=1, le=10)
     parent_experiment_id: str | None = None
+    target_region: str = "USA"
+    target_universe: str = "TOP3000"
+    settings: dict[str, str] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+ResearchPlan = ExperimentPlan
+
+
+class CandidateGenerationRequest(StrictModel):
+    """Request for generating candidate alphas for a specified region/universe."""
+
+    request_id: str = Field(min_length=1, max_length=128)
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    plan_id: str | None = None
+    target_region: str = "USA"
+    target_universe: str = "TOP3000"
+    settings: dict[str, str] = Field(default_factory=dict)
+    base_expression: str | None = None
+    experiment_type: str = "INITIAL_ALPHA"
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -541,3 +570,37 @@ class AuditEvent(StrictModel):
     event_type: str = Field(min_length=1, max_length=128)
     payload: dict[str, Any] = Field(default_factory=dict)
     occurred_at: datetime = Field(default_factory=utc_now)
+
+
+@dataclass(frozen=True)
+class CorrelationRecord:
+    target_alpha_id: str
+    correlation: float
+    sharpe: float | None = None
+    fitness: float | None = None
+
+
+@dataclass(frozen=True)
+class CorrelationFeedback:
+    alpha_id: str
+    failed_check: str = "SELF_CORRELATION"
+    max_correlation: float = 0.0
+    correlated_records: list[CorrelationRecord] = field(default_factory=list)
+    detected_toxic_denominators: list[str] = field(default_factory=list)
+    detected_toxic_operators: list[str] = field(default_factory=list)
+    correlated_alpha_ids: list[str] = field(default_factory=list)
+    raw_json: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.correlated_alpha_ids and self.correlated_records:
+            object.__setattr__(
+                self,
+                "correlated_alpha_ids",
+                [r.target_alpha_id for r in self.correlated_records if r.target_alpha_id],
+            )
+        elif self.correlated_alpha_ids and not self.correlated_records:
+            object.__setattr__(
+                self,
+                "correlated_records",
+                [CorrelationRecord(target_alpha_id=tid, correlation=self.max_correlation) for tid in self.correlated_alpha_ids],
+            )

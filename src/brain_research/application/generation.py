@@ -19,6 +19,46 @@ from brain_research.domain.models import (
     StrictModel,
 )
 
+FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
+    "leverage_assets": [
+        "divide(liabilities, assets)",
+        "divide(working_capital, assets)",
+        "divide(retained_earnings, assets)",
+    ],
+    "cashflow_profit": [
+        "divide(capex, equity)",
+        "divide(cashflow_op, assets)",
+        "divide(ebitda, assets)",
+        "divide(gross_profit, assets)",
+    ],
+    "efficiency_turnover": [
+        "divide(inventory, equity)",
+        "divide(sales, assets)",
+        "divide(sales, liabilities)",
+    ],
+}
+
+
+def generate_taxonomy_expressions() -> list[str]:
+    """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
+    leverage_assets, cashflow_profit, efficiency_turnover.
+    Combines taxonomy ratios with short-term price dispersion signals:
+    divide(subtract(open, close), add(subtract(high, low), 0.001))
+    """
+    price_signal = "divide(subtract(open, close), add(subtract(high, low), 0.001))"
+    exprs: list[str] = []
+    groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
+    max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
+
+    for i in range(max_len):
+        for g in groups:
+            ratios = FUNDAMENTAL_TAXONOMY[g]
+            if i < len(ratios):
+                ratio = ratios[i]
+                expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {price_signal}), subindustry), 10)"
+                exprs.append(expr)
+    return exprs
+
 
 def estimate_turnover_risk(expression: str) -> str:
     """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
@@ -186,7 +226,8 @@ def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
 def _build_correlation_feedback(
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
 ) -> str:
-    """Format known self-correlated alpha expressions from ResearchMemory (or list of dicts) into prompt warnings."""
+    """Format known self-correlated alpha expressions from ResearchMemory (or list of dicts) into prompt warnings
+    and inject negative constraints."""
     if known_correlations is None:
         return ""
     if isinstance(known_correlations, list):
@@ -194,7 +235,11 @@ def _build_correlation_feedback(
     else:
         known_corrs = getattr(known_correlations, "known_correlations", [])
 
-    if not known_corrs:
+    is_feedback_obj = hasattr(known_correlations, "detected_toxic_denominators") or hasattr(
+        known_correlations, "failed_check"
+    )
+
+    if not known_corrs and not is_feedback_obj:
         return ""
 
     lines: list[str] = [
@@ -203,13 +248,17 @@ def _build_correlation_feedback(
     ]
     for rec in known_corrs:
         if isinstance(rec, dict):
-            expr = rec.get("expression")
-            corr_id = rec.get("correlated_alpha_id")
-            max_corr = rec.get("max_correlation")
+            expr = rec.get("expression") or rec.get("alpha_id", "")
+            corr_id = rec.get("correlated_alpha_id") or rec.get("target_alpha_id")
+            max_corr = rec.get("max_correlation") or rec.get("correlation")
         else:
             expr = getattr(rec, "expression", str(rec))
-            corr_id = getattr(rec, "correlated_alpha_id", None)
-            max_corr = getattr(rec, "max_correlation", None)
+            corr_id = getattr(rec, "correlated_alpha_id", None) or getattr(
+                rec, "target_alpha_id", None
+            )
+            max_corr = getattr(rec, "max_correlation", None) or getattr(
+                rec, "correlation", None
+            )
 
         if expr:
             corr_str = (
@@ -224,6 +273,17 @@ def _build_correlation_feedback(
     lines.append(
         "CRITICAL DIRECTIVE: DO NOT generate expressions with identical or near-identical "
         "signal structures to the high self-correlation alphas listed above."
+    )
+    lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
+    lines.append(
+        "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap'). "
+        "Using 'cap' as denominator correlates strongly (>0.70) with active OS portfolio alphas (e.g. P07K2WdL)."
+    )
+    lines.append(
+        "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead."
+    )
+    lines.append(
+        "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'."
     )
     return "\n".join(lines)
 

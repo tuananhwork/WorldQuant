@@ -266,6 +266,35 @@ class RobustnessReport(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+def check_cross_correlation_decorrelation(
+    candidate_pnl: list[float],
+    submitted_alphas: dict[str, list[float]] | list[Any] | Any = None,
+    threshold: float = 0.70,
+) -> tuple[bool, float, str | None, list[str]]:
+    """Cross-Correlation Decorrelation Guard against Submitted Alphas.
+    Flags any candidate with correlation > 0.70 against existing submitted alphas.
+    Returns tuple of (is_pass, max_correlation, correlated_alpha_id, rejection_reasons).
+    """
+    from brain_research.application.evaluator import LocalCorrelationProxy
+
+    proxy = LocalCorrelationProxy()
+    if isinstance(submitted_alphas, dict):
+        proxy.os_pnl = submitted_alphas
+    elif submitted_alphas is not None:
+        if hasattr(submitted_alphas, "list_submitted"):
+            proxy.load_os_pnl_from_submission_store(submitted_alphas)
+        else:
+            proxy.load_os_pnl_from_records(submitted_alphas)
+
+    is_pass, max_corr, corr_id = proxy.check_candidate_correlation(candidate_pnl, threshold=threshold)
+    rejection_reasons: list[str] = []
+    if not is_pass:
+        rejection_reasons.append(
+            f"SELF_CORRELATION_EXCEEDED: correlation {max_corr:.3f} > {threshold:.2f} against submitted alpha {corr_id or 'UNKNOWN'}"
+        )
+    return is_pass, max_corr, corr_id, rejection_reasons
+
+
 class RobustnessAnalyzer:
     """Synthesizes evidence from multiple robustness test variants and computes DSR.
 
@@ -273,6 +302,19 @@ class RobustnessAnalyzer:
     Requires multi-evidence across configurations with pass rate >= 75%
     and DSR >= 0.85.
     """
+
+    def check_decorrelation(
+        self,
+        candidate_pnl: list[float],
+        submitted_alphas: dict[str, list[float]] | list[Any] | Any = None,
+        threshold: float = 0.70,
+    ) -> tuple[bool, float, str | None, list[str]]:
+        """Check correlation of candidate returns/signals against existing submitted alphas."""
+        return check_cross_correlation_decorrelation(
+            candidate_pnl=candidate_pnl,
+            submitted_alphas=submitted_alphas,
+            threshold=threshold,
+        )
 
     def analyze(
         self,

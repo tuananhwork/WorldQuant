@@ -300,7 +300,7 @@ def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_can
             return []
 
     class DummyPlanner:
-        def plan_next_experiment(self, hypothesis, prior_experiments, findings, decision, base_expression=None):
+        def plan_next_experiment(self, hypothesis, prior_experiments, findings, decision, base_expression=None, **kwargs):
             from brain_research.domain.models import ExperimentPlan, ExperimentType
             return ExperimentPlan(
                 plan_id="p1",

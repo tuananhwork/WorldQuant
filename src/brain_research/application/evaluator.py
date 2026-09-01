@@ -1,0 +1,331 @@
+"""Correlation feedback parser and local correlation proxy module."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
+
+
+class CorrelationFeedbackParser:
+    @staticmethod
+    def parse_submit_response(
+        alpha_id: str,
+        status_code: int,
+        response_json: dict[str, Any],
+        expression: str = "",
+    ) -> CorrelationFeedback | None:
+        """Parse JSON response from API /alphas/{id}/submit when encountering HTTP 403 Forbidden
+        or SELF_CORRELATION check failures. Extract selfCorrelated.records and analyze
+        expression syntax to detect toxic denominators (e.g., 'cap') and operators (e.g., 'multiply').
+        Supports dict records as well as array-of-arrays response formats:
+        e.g., [["P07K2WdL", null, "EQUITY", "USA", "TOP3000", 0.743, 1.92, ...]]
+        """
+        has_self_corr_failure = False
+        is_checks = response_json.get("is", {}).get("checks", [])
+        if not isinstance(is_checks, list):
+            is_checks = []
+        checks = response_json.get("checks", [])
+        if not isinstance(checks, list):
+            checks = []
+        all_checks = is_checks + checks
+        for c in all_checks:
+            if isinstance(c, dict):
+                c_name = c.get("name") or c.get("check")
+                c_res = c.get("result") or c.get("status")
+                if c_name == "SELF_CORRELATION" and c_res in ("FAIL", "FAILED"):
+                    has_self_corr_failure = True
+                    break
+
+        if status_code != 403 and not has_self_corr_failure and "selfCorrelated" not in response_json:
+            return None
+
+        correlated_records: list[CorrelationRecord] = []
+        self_corr_data = (
+            response_json.get("selfCorrelated")
+            or response_json.get("self_correlated")
+            or {}
+        )
+
+        def _parse_record(rec: Any) -> CorrelationRecord | None:
+            if isinstance(rec, dict):
+                target_id = (
+                    rec.get("id")
+                    or rec.get("target_alpha_id")
+                    or rec.get("alpha_id")
+                    or rec.get("alphaId")
+                    or "UNKNOWN"
+                )
+                c_val = rec.get("correlation") if "correlation" in rec else rec.get("value", 0.0)
+                corr_val = float(c_val) if c_val is not None else 0.0
+                sharpe = (
+                    float(rec["sharpe"])
+                    if "sharpe" in rec and rec["sharpe"] is not None
+                    else None
+                )
+                fitness = (
+                    float(rec["fitness"])
+                    if "fitness" in rec and rec["fitness"] is not None
+                    else None
+                )
+                return CorrelationRecord(
+                    target_alpha_id=str(target_id),
+                    correlation=corr_val,
+                    sharpe=sharpe,
+                    fitness=fitness,
+                )
+            elif isinstance(rec, (list, tuple)) and len(rec) >= 6:
+                target_id = str(rec[0])
+                c_val = rec[5]
+                corr_val = float(c_val) if c_val is not None else 0.0
+                sharpe = float(rec[6]) if len(rec) > 6 and rec[6] is not None else None
+                fitness = float(rec[7]) if len(rec) > 7 and rec[7] is not None else None
+                return CorrelationRecord(
+                    target_alpha_id=target_id,
+                    correlation=corr_val,
+                    sharpe=sharpe,
+                    fitness=fitness,
+                )
+            return None
+
+        if isinstance(self_corr_data, dict):
+            records = self_corr_data.get("records") or self_corr_data.get("record_list")
+            if isinstance(records, list):
+                for rec in records:
+                    parsed = _parse_record(rec)
+                    if parsed is not None:
+                        correlated_records.append(parsed)
+            elif isinstance(records, dict):
+                for target_id, c_val in records.items():
+                    correlated_records.append(
+                        CorrelationRecord(
+                            target_alpha_id=str(target_id),
+                            correlation=float(c_val) if c_val is not None else 0.0,
+                        )
+                    )
+            else:
+                for target_id, c_val in self_corr_data.items():
+                    if target_id not in ("records", "record_list") and isinstance(
+                        c_val, (int, float)
+                    ):
+                        correlated_records.append(
+                            CorrelationRecord(
+                                target_alpha_id=str(target_id),
+                                correlation=float(c_val),
+                            )
+                        )
+        elif isinstance(self_corr_data, list):
+            for rec in self_corr_data:
+                parsed = _parse_record(rec)
+                if parsed is not None:
+                    correlated_records.append(parsed)
+
+        if not correlated_records and "records" in response_json and isinstance(response_json["records"], list):
+            for rec in response_json["records"]:
+                parsed = _parse_record(rec)
+                if parsed is not None:
+                    correlated_records.append(parsed)
+
+        max_corr = max((rec.correlation for rec in correlated_records), default=0.0)
+        if "max_correlation" in response_json and isinstance(response_json["max_correlation"], (int, float)):
+            max_corr = max(max_corr, float(response_json["max_correlation"]))
+
+        toxic_denominators: list[str] = []
+        toxic_operators: list[str] = []
+
+        if expression:
+            expr_lower = expression.lower()
+            if "divide(" in expr_lower and "cap" in expr_lower:
+                toxic_denominators.append("cap")
+            elif "/ cap" in expr_lower or "/cap" in expr_lower or "cap" in expr_lower:
+                toxic_denominators.append("cap")
+
+            if "multiply" in expr_lower or "*" in expr_lower:
+                toxic_operators.append("multiply")
+
+        corr_ids = [r.target_alpha_id for r in correlated_records if r.target_alpha_id]
+        return CorrelationFeedback(
+            alpha_id=alpha_id,
+            failed_check="SELF_CORRELATION",
+            max_correlation=max_corr,
+            correlated_records=correlated_records,
+            detected_toxic_denominators=toxic_denominators,
+            detected_toxic_operators=toxic_operators,
+            correlated_alpha_ids=corr_ids,
+            raw_json=response_json,
+        )
+
+    @staticmethod
+    def suggest_adaptive_sweeps(
+        settings: dict[str, Any] | None = None,
+        sharpe: float | None = None,
+        fitness: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Suggest adaptive sweeping configurations (decay: 5 -> 15 -> 35, neutralization toggles)
+        when a candidate fails SELF_CORRELATION but passes IS standards (Sharpe >= 1.25, Fitness >= 1.0).
+        """
+        if sharpe is not None and sharpe < 1.25:
+            return []
+        if fitness is not None and fitness < 1.0:
+            return []
+
+        curr_decay = int((settings or {}).get("decay", 5))
+        curr_neut = str((settings or {}).get("neutralization", "SUBINDUSTRY")).upper()
+
+        next_decays = [15, 35] if curr_decay <= 5 else ([35] if curr_decay <= 15 else [curr_decay + 10])
+        next_neuts = ["INDUSTRY", "MARKET"] if curr_neut == "SUBINDUSTRY" else ["SUBINDUSTRY"]
+
+        configs: list[dict[str, Any]] = []
+        for decay in next_decays:
+            configs.append({"decay": decay, "neutralization": curr_neut})
+        for neut in next_neuts:
+            configs.append({"decay": curr_decay, "neutralization": neut})
+        return configs
+
+
+class LocalCorrelationProxy:
+    def __init__(self, os_alpha_pnl_history: dict[str, list[float]] | None = None) -> None:
+        self.os_pnl: dict[str, list[float]] = os_alpha_pnl_history or {}
+
+    @staticmethod
+    def _pearson_correlation(x: list[float], y: list[float]) -> float:
+        n = min(len(x), len(y))
+        if n < 2:
+            return 0.0
+        x_slice = [float(v) for v in x[:n]]
+        y_slice = [float(v) for v in y[:n]]
+        mean_x = sum(x_slice) / n
+        mean_y = sum(y_slice) / n
+        var_x = sum((val - mean_x) ** 2 for val in x_slice)
+        var_y = sum((val - mean_y) ** 2 for val in y_slice)
+        if var_x == 0.0 or var_y == 0.0:
+            return 0.0
+        cov = sum((x_slice[i] - mean_x) * (y_slice[i] - mean_y) for i in range(n))
+        return float(cov / ((var_x * var_y) ** 0.5))
+
+    def register_os_pnl(self, alpha_id: str, pnl_series: list[float]) -> None:
+        """Register or update an OS Alpha PnL series."""
+        if alpha_id and pnl_series:
+            self.os_pnl[alpha_id] = [float(v) for v in pnl_series]
+
+    def load_os_pnl_from_records(
+        self, records: list[dict[str, Any]] | list[Any] | Any
+    ) -> None:
+        """Automatically load OS Alpha PnL series from persistence records / DB state / SubmissionRecord objects."""
+        if not records:
+            return
+        items = records if isinstance(records, list) else [records]
+        for item in items:
+            if isinstance(item, dict):
+                alpha_id = (
+                    item.get("alpha_id")
+                    or item.get("id")
+                    or item.get("external_id")
+                    or item.get("candidate_id", "")
+                )
+                pnl = (
+                    item.get("pnl")
+                    or item.get("pnl_series")
+                    or item.get("returns_series")
+                    or (item.get("metrics", {}) or {}).get("pnl")
+                    or (item.get("metrics", {}) or {}).get("returns_series")
+                )
+                if alpha_id and pnl and isinstance(pnl, list):
+                    self.register_os_pnl(str(alpha_id), pnl)
+            else:
+                alpha_id = getattr(item, "alpha_id", None) or getattr(
+                    item, "external_id", None
+                ) or getattr(item, "candidate_id", None)
+                metrics = getattr(item, "metrics", None)
+                pnl = (
+                    getattr(item, "pnl", None)
+                    or getattr(item, "pnl_series", None)
+                    or (getattr(metrics, "pnl", None) if metrics else None)
+                    or (getattr(metrics, "returns_series", None) if metrics else None)
+                )
+                if alpha_id and pnl and isinstance(pnl, list):
+                    self.register_os_pnl(str(alpha_id), pnl)
+
+    def load_os_pnl_from_submission_store(self, submission_store: Any) -> None:
+        """Load OS Alpha PnL series from submission store records."""
+        if hasattr(submission_store, "list_submitted"):
+            recs = submission_store.list_submitted()
+            self.load_os_pnl_from_records(recs)
+        elif hasattr(submission_store, "get_submitted_alphas"):
+            recs = submission_store.get_submitted_alphas()
+            self.load_os_pnl_from_records(recs)
+
+    def load_os_pnl_from_direct_api(self, direct_api_adapter: Any) -> None:
+        """Load OS Alpha PnL series from direct API reconciliation data / submitted alphas."""
+        if hasattr(direct_api_adapter, "get_known_submitted_alphas"):
+            recs = direct_api_adapter.get_known_submitted_alphas()
+            self.load_os_pnl_from_records(recs)
+        elif hasattr(direct_api_adapter, "fetch_submitted_alphas"):
+            recs = direct_api_adapter.fetch_submitted_alphas()
+            self.load_os_pnl_from_records(recs)
+
+    @classmethod
+    def from_persistence(cls, records: list[dict[str, Any]] | list[Any] | Any) -> LocalCorrelationProxy:
+        """Factory method to instantiate proxy pre-populated with OS PnL history."""
+        proxy = cls()
+        proxy.load_os_pnl_from_records(records)
+        return proxy
+
+    @classmethod
+    def from_submission_store(cls, submission_store: Any) -> LocalCorrelationProxy:
+        """Factory method to instantiate proxy pre-populated from submission store."""
+        proxy = cls()
+        proxy.load_os_pnl_from_submission_store(submission_store)
+        return proxy
+
+    def compute_max_correlation(self, candidate_pnl: list[float]) -> float:
+        """Calculate maximum Pearson correlation between candidate_pnl and all OS PnL series.
+        Threshold (>0.70) indicates local SELF_CORRELATION failure against submitted alphas.
+        """
+        if not candidate_pnl or not self.os_pnl:
+            return 0.0
+
+        max_corr = 0.0
+        for _os_id, os_series in self.os_pnl.items():
+            corr = self._pearson_correlation(candidate_pnl, os_series)
+            if corr > max_corr:
+                max_corr = corr
+        return max_corr
+
+    def check_candidate_correlation(
+        self, candidate_pnl: list[float], threshold: float = 0.70
+    ) -> tuple[bool, float, str | None]:
+        """Flag any candidate with correlation > threshold (default 0.70) against submitted alphas.
+        Returns tuple of (is_pass, max_correlation, correlated_alpha_id).
+        """
+        if not candidate_pnl or not self.os_pnl:
+            return True, 0.0, None
+
+        max_corr = 0.0
+        correlated_id: str | None = None
+        for os_id, os_series in self.os_pnl.items():
+            corr = self._pearson_correlation(candidate_pnl, os_series)
+            if corr > max_corr:
+                max_corr = corr
+                correlated_id = os_id
+
+        is_passed = max_corr <= threshold
+        return is_passed, max_corr, (correlated_id if not is_passed else None)
+
+    def is_decorrelated(self, candidate_pnl: list[float], threshold: float = 0.70) -> bool:
+        return self.compute_max_correlation(candidate_pnl) <= threshold
+
+
+def evaluate_cross_correlation_guard(
+    candidate_pnl: list[float],
+    os_alpha_pnl_history: dict[str, list[float]] | list[Any] | Any = None,
+    threshold: float = 0.70,
+) -> tuple[bool, float, str | None]:
+    """Helper / policy rule that flags any candidate with correlation > 0.70 against existing submitted alphas."""
+    proxy = LocalCorrelationProxy()
+    if isinstance(os_alpha_pnl_history, dict):
+        proxy.os_pnl = os_alpha_pnl_history
+    elif os_alpha_pnl_history is not None:
+        proxy.load_os_pnl_from_records(os_alpha_pnl_history)
+
+    return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold)
