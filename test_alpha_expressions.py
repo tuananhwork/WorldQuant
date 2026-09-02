@@ -31,18 +31,14 @@ exprs = [
 ]
 
 for idx, expr in enumerate(exprs, 1):
+    profile = settings.wqb_simulation_matrix[(idx - 1) % len(settings.wqb_simulation_matrix)]
     print("--------------------------------------------------", flush=True)
-    print(f"Testing Candidate {idx}: {expr}", flush=True)
+    print(f"Testing Candidate {idx} ({profile.get('region')}/{profile.get('universe')}): {expr}", flush=True)
     req = SimulationRequest(
         operation_key=f"test-sim-key-{idx}-{int(time.time())}",
         candidate_id=f"test-cand-id-{idx}",
         expression=expr,
-        settings={
-            "region": "USA",
-            "universe": "TOP3000",
-            "delay": "1",
-            "instrumentType": "EQUITY",
-        },
+        settings=profile,
     )
     res = adapter.simulate(req)
     print(f"  Sim Status: {res.status}", flush=True)

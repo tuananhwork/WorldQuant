@@ -29,19 +29,25 @@ candidates = [
 
 submitted = []
 
-for cid, expr in candidates:
+for idx, (cid, expr) in enumerate(candidates):
+    matrix_profile = settings.wqb_simulation_matrix[idx % len(settings.wqb_simulation_matrix)]
+    region = matrix_profile.get("region", "USA")
+    universe = matrix_profile.get("universe", "TOP3000")
+    delay = int(matrix_profile.get("delay", 1))
+    decay = int(matrix_profile.get("decay", 6))
+    
     print(f"\n==========================================", flush=True)
-    print(f"Processing candidate [{cid}]: {expr}", flush=True)
+    print(f"Processing candidate [{cid}] (Matrix: region={region}, universe={universe}): {expr}", flush=True)
     
     # Post simulation
     payload = {
         "type": "REGULAR",
         "settings": {
-            "instrumentType": "EQUITY",
-            "region": "USA",
-            "universe": "TOP3000",
-            "delay": 1,
-            "decay": 6,
+            "instrumentType": matrix_profile.get("instrumentType", "EQUITY"),
+            "region": region,
+            "universe": universe,
+            "delay": delay,
+            "decay": decay,
             "neutralization": "SUBINDUSTRY",
             "truncation": 0.08,
             "pasteurization": "ON",
@@ -114,7 +120,7 @@ for cid, expr in candidates:
         candidate_id=cid,
         alpha_id=alpha_id,
         candidate_fingerprint=f"fp-{cid}",
-        settings={"region": "USA", "universe": "TOP3000", "delay": "1", "decay": "6", "neutralization": "SUBINDUSTRY"}
+        settings={"region": region, "universe": universe, "delay": str(delay), "decay": str(decay), "neutralization": "SUBINDUSTRY"}
     )
     sub_record = adapter.submit(sub_req)
     print(f"[{cid}] Submit status: {sub_record.status}, stage: {sub_record.stage}", flush=True)

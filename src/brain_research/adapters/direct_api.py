@@ -76,12 +76,17 @@ def _normalize_settings(
     app_settings: Settings | None = None,
 ) -> dict[str, Any]:
     if app_settings is not None:
+        matrix_profile = (
+            app_settings.wqb_simulation_matrix[0]
+            if app_settings.wqb_simulation_matrix
+            else {}
+        )
         defaults = {
-            "instrumentType": "EQUITY",
-            "region": "USA",
-            "universe": "TOP3000",
-            "delay": 1,
-            "decay": app_settings.wqb_default_decay,
+            "instrumentType": matrix_profile.get("instrumentType", "EQUITY"),
+            "region": matrix_profile.get("region", "USA"),
+            "universe": matrix_profile.get("universe", "TOP3000"),
+            "delay": int(matrix_profile.get("delay", 1)),
+            "decay": int(matrix_profile.get("decay", app_settings.wqb_default_decay)),
             "neutralization": "SUBINDUSTRY",
             "truncation": app_settings.wqb_default_truncation,
             "pasteurization": app_settings.wqb_default_pasteurization,
