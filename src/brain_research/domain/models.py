@@ -27,6 +27,21 @@ DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
     "instrumentType": "EQUITY",
 }
 
+SCREENING_SIMULATION_SETTINGS: dict[str, Any] = {
+    "universe": "TOP1000",
+    "delay": 1,
+    "decay": 4,
+    "neutralization": "SUBINDUSTRY",
+    "truncation": 0.08,
+    "lookback_years": 2,  # Rẻ hơn, nhanh hơn 60%
+}
+
+
+class FidelityStage(StrEnum):
+    SCREENING = "SCREENING"
+    STANDARD = "STANDARD"
+    ROBUSTNESS = "ROBUSTNESS"
+
 
 def utc_now() -> datetime:
     """Return a timezone-aware UTC timestamp."""
@@ -79,6 +94,7 @@ class CandidateStatus(StrEnum):
     PORTFOLIO_SELECTED = "PORTFOLIO_SELECTED"
     EVALUATED = "EVALUATED"
     NEEDS_STABILIZATION = "NEEDS_STABILIZATION"
+    REJECTED_EARLY = "REJECTED_EARLY"
     BLOCKED = "BLOCKED"
 
 
@@ -110,6 +126,7 @@ class PolicySnapshot(StrictModel):
     autonomous_submit_enabled: bool = False
     submit_contract_verified: bool = False
     browser_automation_enabled: bool = False
+    enable_screening: bool = False
     limits: RunLimits = Field(default_factory=RunLimits)
     allowed_hosts: list[str] = Field(
         default_factory=lambda: ["platform.worldquantbrain.com"]
@@ -167,7 +184,7 @@ class SimulationRequest(StrictModel):
     operation_key: str = Field(min_length=1, max_length=256)
     candidate_id: str = Field(min_length=1, max_length=128)
     expression: str = Field(min_length=1, max_length=16_384)
-    settings: dict[str, str] = Field(min_length=1)
+    settings: dict[str, Any] = Field(min_length=1)
 
 
 def normalize_metric_sets(
@@ -269,7 +286,7 @@ class SimulationResult(StrictModel):
     external_id: str | None = None
     alpha_id: str | None = None
     expression: str | None = None
-    settings: dict[str, str] = Field(default_factory=dict)
+    settings: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, float] = Field(default_factory=dict)
     metric_sets: dict[str, dict[str, float]] = Field(default_factory=dict)
     metrics_source: str = "unknown"
@@ -335,7 +352,7 @@ class SubmissionRequest(StrictModel):
     evidence_refs: list[str] = Field(min_length=1)
     autonomous_submit_enabled: bool = False
     expression: str | None = Field(default=None, max_length=16_384)
-    settings: dict[str, str] = Field(default_factory=dict)
+    settings: dict[str, Any] = Field(default_factory=dict)
     alpha_id: str | None = Field(default=None, max_length=256)
 
 
@@ -444,6 +461,8 @@ class ExperimentType(StrEnum):
     SUBUNIVERSE_TEST = "SUBUNIVERSE_TEST"
     ROBUSTNESS_TEST = "ROBUSTNESS_TEST"
     PORTFOLIO_TEST = "PORTFOLIO_TEST"
+    CROSSOVER = "CROSSOVER"
+    EXPLORATION_JUMP = "EXPLORATION_JUMP"
 
 
 class ExperimentDecision(StrEnum):
@@ -455,6 +474,8 @@ class ExperimentDecision(StrEnum):
     PORTFOLIO_TEST = "PORTFOLIO_TEST"
     ABANDON = "ABANDON"
     PROMOTE = "PROMOTE"
+    CROSSOVER = "CROSSOVER"
+    EXPLORATION_JUMP = "EXPLORATION_JUMP"
 
 
 class ExperimentPlan(StrictModel):

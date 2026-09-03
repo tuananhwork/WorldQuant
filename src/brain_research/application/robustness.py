@@ -6,11 +6,22 @@ multi-evidence synthesis for alpha candidate robustness testing.
 
 from __future__ import annotations
 
+from typing import Any
+
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.models import AlphaCandidate, Experiment
+from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
+    CandidateExperiment,
+    Experiment,
+    SimulationRequest,
+)
 from brain_research.domain.robustness import (
     RobustnessAnalyzer,
+    RobustnessEvidence,
     RobustnessReport,
+    RobustnessStatus,
     RobustnessSuite,
     RobustnessTestType,
 )
@@ -23,9 +34,31 @@ class RobustnessService:
         self,
         catalog: BrainCatalog,
         analyzer: RobustnessAnalyzer | None = None,
+        early_stop_on_first_failure: bool = True,
     ) -> None:
+        self.catalog = catalog
         self.suite = RobustnessSuite(catalog)
         self.analyzer = analyzer or RobustnessAnalyzer()
+        self.early_stop_on_first_failure = early_stop_on_first_failure
+
+    def check_universe_sensitivity(
+        self,
+        base_sharpe: float,
+        universe_sharpe: float,
+        max_allowed_drop_ratio: float = 0.50,
+    ) -> tuple[bool, str | None]:
+        """Check whether candidate retains performance when testing across universes.
+
+        If universe Sharpe drops by more than 50% relative to base Sharpe,
+        or turns non-positive, flags as OVERFITTED_UNIVERSE.
+        """
+        if universe_sharpe <= 0.0:
+            return False, "OVERFITTED_UNIVERSE"
+        if base_sharpe > 0.0:
+            drop_ratio = (base_sharpe - universe_sharpe) / base_sharpe
+            if drop_ratio > max_allowed_drop_ratio:
+                return False, "OVERFITTED_UNIVERSE"
+        return True, None
 
     def generate_decay_suite(self, candidate: AlphaCandidate) -> list[AlphaCandidate]:
         """Generate time-series decay variations (3, 5, 10, 20 days)."""
@@ -58,13 +91,199 @@ class RobustnessService:
         variants.extend(self.generate_perturbation_suite(candidate)[:2])
         return variants
 
+    def run_progressive_suite(
+        self,
+        candidate: AlphaCandidate,
+        browser: Any,
+        base_sharpe: float,
+        *,
+        base_settings: dict[str, Any] | None = None,
+        evaluation_policy: EvaluationPolicy | None = None,
+        early_stop_on_first_failure: bool | None = None,
+        run_id: str = "run-0",
+        iteration_id: str = "iteration-1",
+        trial_sharpes: list[float] | None = None,
+        universe_target: str = "TOP1000",
+    ) -> tuple[RobustnessReport, list[CandidateExperiment]]:
+        """Progressive robustness testing with early stopping.
+
+        Stages:
+        1. Universe sensitivity test (e.g. Top3000 -> Top1000).
+           If Sharpe drops > 50% or becomes <= 0, marks OVERFITTED_UNIVERSE and
+           stops immediately if early stopping is enabled.
+        2. Time-series decay variations.
+           Stops on first failure if early stopping is enabled.
+        3. Parameter perturbation variations.
+        """
+        should_early_stop = (
+            self.early_stop_on_first_failure
+            if early_stop_on_first_failure is None
+            else early_stop_on_first_failure
+        )
+        settings = dict(base_settings or DEFAULT_SIMULATION_SETTINGS)
+        eval_policy = evaluation_policy or EvaluationPolicy(version="robustness-policy")
+        experiments: list[CandidateExperiment] = []
+
+        # Stage 1: Universe Sensitivity Test
+        univ_settings = dict(settings)
+        univ_settings["universe"] = universe_target
+        univ_cand = candidate.model_copy(
+            update={"candidate_id": f"{candidate.candidate_id}-univ-{universe_target}"}
+        )
+        univ_req = SimulationRequest(
+            operation_key=f"op-rob-univ-{run_id}-{iteration_id}-{candidate.candidate_id}",
+            candidate_id=univ_cand.candidate_id,
+            expression=univ_cand.expression,
+            settings=univ_settings,
+        )
+        univ_sim = browser.simulate(univ_req)
+        univ_eval = evaluate_simulation(
+            candidate_id=univ_cand.candidate_id,
+            metrics=univ_sim.metrics,
+            metric_sets=univ_sim.metric_sets,
+            policy=eval_policy,
+            metrics_source=univ_sim.metrics_source,
+            quality_grade=univ_sim.quality_grade,
+            checks=univ_sim.checks,
+        )
+
+        univ_sharpe = float(univ_sim.metrics.get("sharpe", 0.0))
+        is_univ_pass, univ_reason = self.check_universe_sensitivity(
+            base_sharpe=base_sharpe, universe_sharpe=univ_sharpe
+        )
+
+        univ_rejections = list(univ_eval.rejection_reasons)
+        if not is_univ_pass and univ_reason:
+            univ_rejections.append(univ_reason)
+            univ_eval = univ_eval.model_copy(
+                update={"passed": False, "rejection_reasons": univ_rejections}
+            )
+
+        univ_exp = CandidateExperiment(
+            candidate=univ_cand,
+            simulation=univ_sim,
+            evaluation=univ_eval,
+            experiment_id=f"rob-{univ_cand.candidate_id}",
+            experiment_config={
+                "configuration_name": f"universe_{universe_target.lower()}",
+                "variant_type": "universe_sensitivity",
+                "parameter_key": "universe",
+                "parameter_value": universe_target,
+            },
+        )
+        experiments.append(univ_exp)
+
+        if not is_univ_pass and should_early_stop:
+            # Early stop at universe test
+            evidence = RobustnessEvidence(
+                configuration_name=f"universe_{universe_target.lower()}",
+                parameter_key="universe",
+                parameter_value=universe_target,
+                expression=univ_cand.expression,
+                metrics=dict(univ_sim.metrics),
+                passed=False,
+                rejection_reasons=[univ_reason or "OVERFITTED_UNIVERSE"],
+            )
+            report = RobustnessReport(
+                candidate_id=candidate.candidate_id,
+                test_type=RobustnessTestType.UNIVERSE_SPLIT,
+                base_expression=candidate.expression,
+                passed=False,
+                status=RobustnessStatus.FRAGILE,
+                configurations_tested=1,
+                passed_count=0,
+                failed_count=1,
+                pass_rate=0.0,
+                failure_patterns=[univ_reason or "OVERFITTED_UNIVERSE"],
+                confidence=0.20,
+                evidences=[evidence],
+                details={
+                    "early_stopped": True,
+                    "early_stop_stage": "UNIVERSE_SENSITIVITY",
+                    "stop_reason": univ_reason or "OVERFITTED_UNIVERSE",
+                    "base_sharpe": base_sharpe,
+                    "universe_sharpe": univ_sharpe,
+                },
+                summary=(
+                    f"Robustness early-stopped at Universe sensitivity test: "
+                    f"Sharpe dropped from {base_sharpe:.2f} to {univ_sharpe:.2f} "
+                    f"({univ_reason or 'OVERFITTED_UNIVERSE'})."
+                ),
+            )
+            return report, experiments
+
+        # Stage 2 & 3: test variants in stage order. Do not pre-build or queue
+        # later stages before an early-stop decision is known.
+        early_stopped_variant = False
+        stop_reason = ""
+        subsequent_stages = [
+            self.generate_decay_suite(candidate)[:2],
+            self.generate_perturbation_suite(candidate)[:2],
+        ]
+        for stage_variants in subsequent_stages:
+            for var in stage_variants:
+                var_req = SimulationRequest(
+                    operation_key=f"op-rob-var-{run_id}-{iteration_id}-{var.candidate_id}",
+                    candidate_id=var.candidate_id,
+                    expression=var.expression,
+                    settings=settings,
+                )
+                var_sim = browser.simulate(var_req)
+                var_eval = evaluate_simulation(
+                    candidate_id=var.candidate_id,
+                    metrics=var_sim.metrics,
+                    metric_sets=var_sim.metric_sets,
+                    policy=eval_policy,
+                    metrics_source=var_sim.metrics_source,
+                    quality_grade=var_sim.quality_grade,
+                    checks=var_sim.checks,
+                )
+                var_exp = CandidateExperiment(
+                    candidate=var,
+                    simulation=var_sim,
+                    evaluation=var_eval,
+                    experiment_id=f"rob-{var.candidate_id}",
+                    experiment_config={
+                        "configuration_name": var.candidate_id,
+                        "variant_type": "robustness_variant",
+                    },
+                )
+                experiments.append(var_exp)
+
+                if should_early_stop and not var_eval.passed:
+                    early_stopped_variant = True
+                    stop_reason = "VARIANT_FAILED"
+                    break
+            if early_stopped_variant:
+                break
+
+        test_type = (
+            RobustnessTestType.PARAMETER_PERTURBATION
+            if any("p-" in exp.candidate.candidate_id for exp in experiments)
+            else RobustnessTestType.DECAY
+        )
+        report = self.evaluate_results(
+            candidate_id=candidate.candidate_id,
+            base_expression=candidate.expression,
+            test_type=test_type,
+            experiments=experiments,
+            total_trials=max(len(trial_sharpes or []), len(experiments)),
+            all_trial_sharpes=trial_sharpes,
+        )
+        if early_stopped_variant:
+            report.details["early_stopped"] = True
+            report.details["stop_reason"] = stop_reason
+            report.summary += f" [Early-stopped: {stop_reason}]"
+
+        return report, experiments
+
     def evaluate_results(
         self,
         *,
         candidate_id: str,
         base_expression: str,
         test_type: RobustnessTestType = RobustnessTestType.DECAY,
-        experiments: list[Experiment],
+        experiments: list[CandidateExperiment] | list[Experiment] | Any,
         total_trials: int = 1,
         all_trial_sharpes: list[float] | None = None,
     ) -> RobustnessReport:
