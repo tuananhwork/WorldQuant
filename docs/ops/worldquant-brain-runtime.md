@@ -53,9 +53,20 @@ qua security gate.
 ## Chạy và dừng
 
 ```bash
+# Kiểm tra môi trường và trạng thái Catalog snapshot
 uv run python main.py doctor
+
+# Kiểm tra dữ liệu mới từ sàn (chỉ tốn 1 request siêu nhẹ)
+uv run python main.py catalog check
+
+# Đồng bộ thủ công dữ liệu trường phong phú (có kiểm soát tốc độ & backoff)
+uv run python main.py catalog sync --delay 0.6
+
+# Chạy nghiên cứu alpha tự động (mặc định nạp catalog từ local snapshot <50ms)
 uv run python main.py run --source https://worldquantbrain.com/alpha-examples
 RESEARCH_LOOP_ENABLED=true uv run python main.py run --loop --max-iterations 10
+
+# Các lệnh kiểm soát khẩn cấp
 uv run python main.py emergency-stop
 uv run python main.py clear-emergency-stop
 uv run python main.py pause
@@ -70,16 +81,13 @@ File `.local/research_pause` tạo pause mềm/resume được; graph persist tr
 Terminal/needs-review/auth/quota states được append vào
 `NOTIFICATION_PATH` dưới dạng JSONL secret-free để operator theo dõi cục bộ.
 
-## Browser contract
+## Platform adapter contract
 
-Adapter gọi executable cấu hình bởi `WQB_BROWSER_USE_EXECUTABLE` (mặc định
-`browser-use`) trên phiên Chrome local hiện có. Nếu executable này không có,
-adapter dùng built-in CDP runner trong `brain_research.adapters.cdp_runner`.
-Runner chỉ dùng `WQB_CDP_URL`, không tự login và không xử lý MFA/CAPTCHA/consent.
-Script
-chỉ thao tác host WorldQuant allowlist, kiểm tra editor/button/result sau mỗi
-bước và phát ra marker JSON đã redact. Cookie/session chỉ nằm trong browser
-daemon; không đưa vào graph state, database, artifact hay log.
+Hệ thống giao tiếp trực tiếp với WorldQuant BRAIN qua `BrainDirectApiAdapter` (`direct_api`)
+bằng HTTP client an toàn (`httpx`). Quản lý xác thực qua session/cookie (`BrainAuthSession`).
+Thành phần browser-use/CDP runner trước đây đã được loại bỏ để tối ưu hiệu năng và độ ổn định.
+Cookie/session được lưu bảo mật trong session resolver; không đưa vào graph state,
+database, artifact hay audit log.
 
 `POST /simulations` và polling đã được probe có kiểm soát trong phiên tài khoản
 hiện tại; response simulation có id, settings, status và alpha reference. Adapter

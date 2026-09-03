@@ -39,6 +39,24 @@ Mỗi tài liệu mới phải có: trạng thái, ngày cập nhật, mục ti�
 assumption, câu hỏi mở, người/agent tạo và change log ngắn. Tài liệu kỹ thuật
 phải ghi thêm phạm vi, contract hoặc acceptance criteria khi phù hợp.
 
+## Quy tắc quản lý Quyết định Kiến trúc & Vận hành (docs/decisions/)
+
+Mọi quyết định kiến trúc, công nghệ hoặc thay đổi quy trình vận hành lớn của hệ thống
+**bắt buộc phải được tài liệu hóa** để các AI agent và developer kế thừa có đầy đủ ngữ cảnh:
+
+1. **Một file riêng cho mỗi quyết định lớn:**
+   - Mỗi quyết định lớn phải được lưu trong 1 file mới độc lập: `docs/decisions/<kebab-case-slug>.md`.
+   - Cấu trúc chuẩn gồm: Metadata bắt buộc, Bối cảnh & Vấn đề thực tế (với dẫn chứng/probe kiểm chứng), Các phương án cân nhắc (Tradeoffs), Quyết định chốt, Tác động kiến trúc, Kế hoạch kiểm chứng và Rollback.
+2. **Cơ chế quản lý Timeline Decisions (`docs/decisions/README.md`):**
+   - Bắt buộc duy trì file index tổng hợp cùng cấp: `docs/decisions/README.md`.
+   - Mỗi khi tạo một quyết định mới, **phải cập nhật bảng Timeline** trong `docs/decisions/README.md` gồm:
+     - `Ngày` (Date)
+     - `Mã / Quyết định` (Tên file kèm liên kết markdown)
+     - `Trạng thái` (DRAFT / PROPOSED / APPROVED / ACTIVE / SUPERSEDED)
+     - `Tóm tắt` (Mục tiêu cốt lõi trong 1-2 câu)
+     - `Phạm vi / Tác động` (Các module/agent bị ảnh hưởng)
+   - File `README.md` này là nguồn tra cứu dòng thời gian duy nhất (Single Source of Truth) giúp AI coding nắm bắt lịch sử quyết định nhanh chóng mà không cần duyệt toàn bộ cây thư mục.
+
 ## Tính trung thực của nội dung
 
 - Không tự điền thông tin chưa kiểm chứng; ghi `TBD — cần xác minh qua ...`.
