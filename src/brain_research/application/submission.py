@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -59,6 +60,8 @@ class SubmissionPreflightChecker:
         metrics: dict[str, float] | Any | None = None,
         *,
         self_correlation: float | None = None,
+        candidate_returns: Sequence[float] | None = None,
+        signal_memory: Any | None = None,
         **kwargs: Any,
     ) -> PreflightResult:
         """Run all 5 preflight checks on candidate metrics."""
@@ -71,6 +74,17 @@ class SubmissionPreflightChecker:
         for k, v in kwargs.items():
             if isinstance(v, (int, float)):
                 m[k] = float(v)
+
+        # Offline signal correlation check if returns and memory provided
+        if candidate_returns is not None and signal_memory is not None:
+            from brain_research.domain.portfolio import check_signal_correlation
+            corr_res = check_signal_correlation(
+                candidate_returns,
+                signal_memory,
+                threshold=self.max_self_correlation,
+            )
+            if not corr_res.is_decorrelated:
+                self_correlation = corr_res.correlation_score
 
         is_sharpe = m.get("sharpe_is", m.get("is_sharpe", m.get("sharpe", 0.0)))
         oos_sharpe = m.get("sharpe_oos", m.get("oos_sharpe", 1.10))
@@ -134,12 +148,23 @@ def request_hash(request: SubmissionRequest) -> str:
 class SubmissionService:
     """Execute at most one browser write for each idempotency key."""
 
-    def __init__(self, store: SubmissionStore, browser: BrowserAdapter) -> None:
+    def __init__(
+        self,
+        store: SubmissionStore,
+        browser: BrowserAdapter,
+        signal_memory: Any | None = None,
+    ) -> None:
         self._store = store
         self._browser = browser
+        self._signal_memory = signal_memory
         self._preflight_checker = SubmissionPreflightChecker()
 
-    def submit(self, request: SubmissionRequest) -> SubmissionRecord:
+    def submit(
+        self,
+        request: SubmissionRequest,
+        candidate_returns: Sequence[float] | None = None,
+        signal_memory: Any | None = None,
+    ) -> SubmissionRecord:
         """Submit or return the durable result of an earlier attempt.
 
         A record in ``UNKNOWN_EXTERNAL_RESULT`` is returned as-is.  It is never
@@ -152,6 +177,26 @@ class SubmissionService:
         existing = self._store.get(request.operation_key)
         if existing is not None:
             return existing
+
+        # Offline preflight correlation check before creating pending/in-flight record
+        mem = signal_memory or self._signal_memory
+        if mem is None and hasattr(self._store, "get_signal_correlation_memory"):
+            mem = self._store.get_signal_correlation_memory()
+
+        if candidate_returns is not None and mem is not None:
+            from brain_research.domain.portfolio import check_signal_correlation
+            corr_res = check_signal_correlation(candidate_returns, mem, threshold=0.65, candidate_id=request.candidate_id)
+            if not corr_res.is_decorrelated:
+                blocked_rec = SubmissionRecord(
+                    operation_key=request.operation_key,
+                    candidate_id=request.candidate_id,
+                    candidate_fingerprint=request.candidate_fingerprint,
+                    request_hash=request_hash(request),
+                    status=SubmissionStatus.BLOCKED,
+                    evidence_refs=[f"SELF_CORRELATION:{corr_res.reason}"],
+                )
+                self._store.create_pending(blocked_rec)
+                raise SubmissionBlockedError(f"candidate blocked offline for self correlation: {corr_res.reason}")
 
         pending = SubmissionRecord(
             operation_key=request.operation_key,

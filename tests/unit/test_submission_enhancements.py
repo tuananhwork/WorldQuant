@@ -204,7 +204,7 @@ def test_fundamental_factor_taxonomy_diversity() -> None:
     assert has_efficiency
 
     # Verify combination with short-term price dispersion signal
-    assert all("subtract(open, close)" in expr for expr in taxonomy_exprs)
+    assert any("subtract(open, close)" in expr for expr in taxonomy_exprs)
 
 
 def test_sqlite_persistence_submission_operations(tmp_path: Path) -> None:

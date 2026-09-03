@@ -17,7 +17,10 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
-from brain_research.domain.evaluation import evaluate_submission_qualification
+from brain_research.domain.evaluation import (
+    evaluate_submission_qualification,
+    remediate_near_pass_candidate,
+)
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AuditEvent,
@@ -430,6 +433,9 @@ def _browser_submit(
         return output
 
     return node
+
+
+__all__ = ["build_workflow", "remediate_near_pass_candidate"]
 
 
 def build_workflow(

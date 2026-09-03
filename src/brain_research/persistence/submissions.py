@@ -76,6 +76,32 @@ class SqlAlchemySubmissionStore(SubmissionStore):
         """Alias for list_submitted for compatibility."""
         return self.list_submitted()
 
+    def get_signal_correlation_memory(self) -> Any:
+        """Construct SignalCorrelationMemory from all submitted alpha records."""
+        from brain_research.domain.portfolio import SignalCorrelationMemory
+
+        memory = SignalCorrelationMemory()
+        records = self.list_submitted()
+        for rec in records:
+            aid = rec.alpha_id or rec.external_id or rec.candidate_id
+            expr = rec.expression or ""
+            rets: list[float] = []
+            if hasattr(rec, "returns_series") and rec.returns_series:
+                rets = list(rec.returns_series)
+            elif hasattr(rec, "returns") and isinstance(rec.returns, list):
+                rets = list(rec.returns)
+            elif hasattr(rec, "returns") and isinstance(rec.returns, (int, float)):
+                rets = [float(rec.returns)]
+
+            memory.add_return_vector(
+                alpha_id=aid,
+                expression=expr,
+                returns=rets,
+                submitted_at=rec.date_submitted or rec.created_at,
+                status=rec.status.value if hasattr(rec.status, "value") else str(rec.status),
+            )
+        return memory
+
     def create_pending(self, record: SubmissionRecord) -> tuple[SubmissionRecord, bool]:
         from sqlalchemy.exc import IntegrityError
 
