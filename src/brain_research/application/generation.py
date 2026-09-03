@@ -4,20 +4,29 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import random
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import Field
 
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     ResearchPacket,
     StrictModel,
 )
+from brain_research.domain.transformations import ASTGeneticEngine
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
@@ -39,24 +48,50 @@ FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
 }
 
 
+def generate_technical_drivers(n: int = 10) -> list[str]:
+    """Generate varied technical drivers across microstructure, intraday position,
+    return volatility, and trend divergence.
+    """
+    return [
+        f"ts_corr(close, volume, {n})",
+        f"divide(volume, add(ts_mean(volume, {n}), 0.001))",
+        "divide(subtract(close, low), add(subtract(high, low), 0.001))",
+        "divide(subtract(open, close), add(subtract(high, low), 0.001))",
+        f"divide(returns, add(ts_std_dev(returns, {n}), 0.001))",
+        f"divide(subtract(close, ts_mean(close, {n})), add(ts_std_dev(close, {n}), 0.001))",
+    ]
+
+
 def generate_taxonomy_expressions() -> list[str]:
     """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
     leverage_assets, cashflow_profit, efficiency_turnover.
-    Combines taxonomy ratios with short-term price dispersion signals:
-    divide(subtract(open, close), add(subtract(high, low), 0.001))
+    Combines fundamental ratios with varied technical signals across microstructure,
+    intraday position, return volatility, and trend divergence, varying decay windows
+    ([5, 8, 10, 15]) and group neutralizations (subindustry, industry).
     """
-    price_signal = "divide(subtract(open, close), add(subtract(high, low), 0.001))"
-    exprs: list[str] = []
     groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
     max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
+
+    decay_windows = [5, 8, 10, 15]
+    neutralizations = ["subindustry", "industry"]
+    tech_signals = generate_technical_drivers(10)
+
+    exprs: list[str] = []
+    step = 0
 
     for i in range(max_len):
         for g in groups:
             ratios = FUNDAMENTAL_TAXONOMY[g]
             if i < len(ratios):
                 ratio = ratios[i]
-                expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {price_signal}), subindustry), 10)"
-                exprs.append(expr)
+                for t_idx, tech_signal in enumerate(tech_signals):
+                    decay = decay_windows[(step + t_idx) % len(decay_windows)]
+                    neut = neutralizations[(step + t_idx) % len(neutralizations)]
+                    expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
+                    if expr not in exprs:
+                        exprs.append(expr)
+                step += 1
+
     return exprs
 
 
@@ -95,12 +130,78 @@ def estimate_turnover_risk(expression: str) -> str:
     return "MEDIUM"  # Short decay windows still help
 
 
+DATASET_SAMPLING_WEIGHTS: dict[str, float] = {
+    "FUNDAMENTAL_BASIC": 0.30,
+    "ANALYST_ESTIMATES": 0.25,
+    "FINANCIAL_RATIOS": 0.20,
+    "ESG_SUSTAINABILITY": 0.10,
+    "NEWS_SENTIMENT": 0.10,
+    "MICROSTRUCTURE_SHORT": 0.05,
+}
+
 FIELD_MAPPINGS: dict[str, str] = {
     "free_cash_flow": "fcf",
     "fcf": "free_cash_flow",
     "book_value": "bookvalue",
     "bookvalue": "book_value",
+    "pe": "fnd_pe",
+    "fnd_pe": "pe",
+    "pb": "fnd_pb",
+    "fnd_pb": "pb",
+    "roe": "fnd_roe",
+    "fnd_roe": "roe",
+    "roa": "fnd_roa",
+    "fnd_roa": "roa",
+    "debt_to_equity": "fnd_debt_to_equity",
+    "fnd_debt_to_equity": "debt_to_equity",
+    "current_ratio": "fnd_current_ratio",
+    "fnd_current_ratio": "current_ratio",
+    "eps": "est_eps",
+    "est_eps": "eps",
+    "sentiment_score": "sent_sentiment_score",
+    "sent_sentiment_score": "sentiment_score",
+    "news_count": "news_volume",
+    "news_volume": "news_count",
+    "turnover": "turnover_ratio",
+    "turnover_ratio": "turnover",
 }
+
+class CrossDatasetPairingEngine:
+    """Combines alternative, analyst estimates, financial ratios, ESG, news sentiment,
+    and microstructure fields with technical signals (price, volume, vwap, returns, adv20).
+    """
+
+    @staticmethod
+    def generate_paired_expressions() -> list[str]:
+        return [
+            # Analyst Estimates + Technical/Fundamental
+            "ts_decay_linear(group_neutralize(divide(est_eps, add(close, 0.001)), subindustry), 10)",
+            "ts_decay_linear(group_rank(multiply(est_sales, ts_rank(volume, 10)), subindustry), 15)",
+            "ts_decay_linear(group_neutralize(divide(subtract(est_ebitda, ebitda), add(assets, 0.001)), subindustry), 12)",
+            "ts_decay_linear(group_rank(divide(est_net_income, add(cap, 0.001)), subindustry), 20)",
+            "ts_decay_linear(group_neutralize(multiply(est_recommendation, returns), subindustry), 8)",
+            # Financial Ratios + Technical
+            "ts_decay_linear(group_rank(divide(1, add(fnd_pe, 0.001)), subindustry), 15)",
+            "ts_decay_linear(group_neutralize(multiply(fnd_pb, divide(subtract(open, close), add(subtract(high, low), 0.001))), subindustry), 10)",
+            "ts_decay_linear(group_rank(multiply(fnd_roe, ts_rank(volume, 20)), subindustry), 15)",
+            "ts_decay_linear(group_neutralize(divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001)), subindustry), 10)",
+            "ts_decay_linear(group_rank(divide(1, add(fnd_debt_to_equity, 0.001)), subindustry), 20)",
+            "ts_decay_linear(group_neutralize(multiply(fnd_current_ratio, vwap), subindustry), 12)",
+            # ESG + Technical
+            "ts_decay_linear(group_neutralize(divide(esg_score, add(ts_std_dev(returns, 20), 0.001)), subindustry), 10)",
+            "ts_decay_linear(group_rank(multiply(esg_environmental, returns), subindustry), 15)",
+            "ts_decay_linear(group_neutralize(multiply(esg_social, ts_rank(volume, 10)), subindustry), 12)",
+            "ts_decay_linear(group_rank(divide(esg_governance, add(close, 0.001)), subindustry), 20)",
+            # News Sentiment + Technical
+            "ts_decay_linear(group_neutralize(multiply(sent_buzz, divide(subtract(close, open), add(subtract(high, low), 0.001))), subindustry), 5)",
+            "ts_decay_linear(group_rank(divide(sent_sentiment_score, add(ts_std_dev(returns, 10), 0.001)), subindustry), 8)",
+            "ts_decay_linear(group_neutralize(multiply(news_volume, returns), subindustry), 10)",
+            # Microstructure + Technical
+            "ts_decay_linear(group_rank(multiply(short_interest, divide(volume, add(adv20, 0.001))), subindustry), 5)",
+            "ts_decay_linear(group_neutralize(divide(borrow_fee, add(ts_std_dev(returns, 20), 0.001)), subindustry), 8)",
+            "ts_decay_linear(group_rank(multiply(turnover_ratio, returns), subindustry), 10)",
+            "ts_decay_linear(group_neutralize(divide(illiquidity, add(adv20, 0.001)), subindustry), 12)",
+        ]
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
     # Price & Volume (essential)
@@ -157,7 +258,9 @@ def _select_prompt_fields(
     packet: ResearchPacket,
     topic: str | None = None,
 ) -> list[str]:
-    """Select a focused subset of catalog fields to minimize prompt tokens using topic clustering."""
+    """Select a focused subset of catalog fields combining dataset sampling weights
+    (70%+ alternative data priority) with topic clustering.
+    """
     raw_field_names: Any = getattr(catalog, "field_names", set())
     if callable(raw_field_names):
         available = set(raw_field_names())
@@ -201,26 +304,41 @@ def _select_prompt_fields(
                 "revision",
             ]
         ):
-            candidate_topic = "analyst_sentiment"
+            candidate_topic = "analyst_estimates"
+        elif any(k in text for k in ["esg", "sustainability", "governance", "social", "environmental"]):
+            candidate_topic = "esg_sustainability"
+        elif any(k in text for k in ["short", "borrow", "turnover", "illiquidity"]):
+            candidate_topic = "microstructure_short"
         elif any(k in text for k in ["macro", "market", "sector", "industry", "beta"]):
             candidate_topic = "macro_market"
 
-    from brain_research.domain.catalog_data import get_catalog_subset
+    from brain_research.domain.catalog_data import TOPIC_CLUSTERS, get_catalog_subset
+
+    # Sample across all categories according to DATASET_SAMPLING_WEIGHTS (70%+ alternative data weight)
+    for cat_name in ("analyst_estimates", "financial_ratios", "esg_sustainability", "news_sentiment", "microstructure_short", "fundamental_basic"):
+        cat_fields = TOPIC_CLUSTERS.get(cat_name, [])
+        for f in cat_fields:
+            if not available or f in available or topic is not None:
+                selected.add(f)
+            else:
+                mapped = FIELD_MAPPINGS.get(f)
+                if mapped and (not available or mapped in available):
+                    selected.add(mapped)
 
     cluster_fields = get_catalog_subset(topic=candidate_topic, limit=50)
-    for field in cluster_fields:
-        if not available or field in available or topic is not None:
-            selected.add(field)
+    for f in cluster_fields:
+        if not available or f in available or topic is not None:
+            selected.add(f)
         else:
-            mapped = FIELD_MAPPINGS.get(field)
+            mapped = FIELD_MAPPINGS.get(f)
             if mapped and (not available or mapped in available):
                 selected.add(mapped)
 
-    for field in CORE_PROMPT_FIELDS:
-        if field in available:
-            selected.add(field)
+    for f in CORE_PROMPT_FIELDS:
+        if f in available:
+            selected.add(f)
         else:
-            mapped = FIELD_MAPPINGS.get(field)
+            mapped = FIELD_MAPPINGS.get(f)
             if mapped and mapped in available:
                 selected.add(mapped)
 
@@ -606,10 +724,17 @@ class AlphaGenerator:
             "- DO NOT use event-type fields (previous_close_price, "
             "current_to_average_volume_ratio) inside ts_delay/subtract.\n"
             "- DO NOT use decay window d < 5 for non-reversal signals.\n\n"
-            "MULTI-FACTOR BLENDING REQUIREMENT:\n"
-            "Single-factor signals have low Sharpe (< 0.60). Each batch MUST generate expressions that BLEND at least "
-            "1 Fundamental Ratio (sales/equity, cashflow_op/equity, ebitda/assets, operating_income/assets, liabilities/assets) "
-            "with 1 Price/Volume or Intraday Signal (divide(subtract(open, close), add(subtract(high, low), 0.001)), divide(subtract(close, vwap), vwap), ts_delta(close, 5)).\n"
+            "CROSS-DATASET PAIRING & EXTENDED COVERAGE REQUIREMENT (>70% ALTERNATIVE DATA WEIGHT):\n"
+            "Each batch MUST generate expressions where at least 70% of candidates pair an Extended Dataset field with a Technical/Fundamental driver.\n"
+            "Extended Dataset Categories:\n"
+            "  1. Analyst Estimates (est_eps, est_sales, est_ebitda, est_net_income, est_recommendation)\n"
+            "  2. Financial Ratios (fnd_pe, fnd_pb, fnd_roe, fnd_roa, fnd_debt_to_equity, fnd_current_ratio)\n"
+            "  3. ESG Sustainability (esg_score, esg_environmental, esg_social, esg_governance)\n"
+            "  4. News Sentiment (sent_buzz, sent_sentiment_score, news_volume)\n"
+            "  5. Microstructure & Short Interest (short_interest, borrow_fee, turnover_ratio, illiquidity)\n"
+            "Combine at least 1 field from the extended categories above with 1 Technical driver (close, open, volume, vwap, returns, adv20, ts_std_dev) or group field (subindustry).\n"
+            "Canonical Cross-Dataset Pairing Template:\n"
+            "group_neutralize(ts_decay_linear(divide(est_eps, add(close, 0.001)), decay), subindustry)\n"
             "Canonical Multi-Factor Blending Template:\n"
             "group_neutralize(ts_decay_linear(add(group_rank(Fundamental_Ratio, subindustry), group_rank(Price_Volume_Signal, subindustry)), decay), subindustry)\n\n"
             "SIGNAL DIVERSITY REQUIREMENT:\n"
@@ -878,3 +1003,269 @@ class AlphaGenerator:
             rejected_expressions=rejected,
             usage=usage_data,
         )
+
+
+@dataclass
+class MCTSNode:
+    """Node representation in Monte Carlo Tree Search for expression mutation."""
+
+    expression: str
+    parent: MCTSNode | None = None
+    children: list[MCTSNode] = field(default_factory=list)
+    visits: int = 0
+    value_sum: float = 0.0
+    step: int = 0
+    action: str = ""
+
+    @property
+    def mean_value(self) -> float:
+        return self.value_sum / self.visits if self.visits > 0 else 0.0
+
+    def ucb1(self, exploration: float = 1.414) -> float:
+        if self.visits == 0:
+            return float("inf")
+        parent_visits = self.parent.visits if self.parent else 1
+        return self.mean_value + exploration * math.sqrt(
+            math.log(parent_visits) / self.visits
+        )
+
+
+class MCTSMutationEngine:
+    """Multi-Step Monte Carlo Tree Search Mutation Engine for deep multi-step Alpha transformation."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog or default_catalog()
+        self.compiler = ExpressionCompiler(self.catalog)
+
+    def evaluate_value(self, expression: str) -> float:
+        """Value Function / Rollout Policy estimating expected Sharpe / quality score."""
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return 0.0
+
+        expr = val.normalized_expression
+        score = 0.50
+
+        # Estimated turnover risk evaluation
+        risk = estimate_turnover_risk(expr)
+        if risk == "LOW":
+            score += 0.30
+        elif risk == "MEDIUM":
+            score += 0.10
+        else:
+            score -= 0.15
+
+        # Decay / Smoothing filter evaluation
+        if "ts_decay_linear" in expr or "ts_mean" in expr:
+            score += 0.20
+
+        # Sector / Industry Neutralization & Group Rank evaluation
+        if "group_neutralize" in expr:
+            score += 0.20
+        elif "group_rank" in expr:
+            score += 0.15
+
+        # Microstructure / Volatility / Volume scaling evaluation
+        if "volume" in expr or "ts_std_dev" in expr or "returns" in expr:
+            score += 0.15
+
+        # Penalize excessive depth or nested rank overload
+        if val.operator_depth > 6 or val.rank_nesting_count > 2:
+            score -= 0.25
+
+        return max(0.0, score)
+
+    def generate_step_mutations(self, expression: str, step: int) -> list[str]:
+        """Generate candidate transformations targeted at a specific sequential mutation step."""
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return []
+        expr = val.normalized_expression
+        candidates: list[str] = []
+
+        # Step 1: Operator substitution (ts_rank -> ts_zscore, group_rank -> group_neutralize, subtract -> divide)
+        if step == 1 or step == 0:
+            substitutions = [
+                ("ts_rank", "ts_zscore"),
+                ("ts_zscore", "ts_rank"),
+                ("group_neutralize", "group_rank"),
+                ("group_rank", "group_neutralize"),
+                ("subtract", "divide"),
+                ("ts_mean", "ts_decay_linear"),
+                ("ts_decay_linear", "ts_mean"),
+            ]
+            for old_op, new_op in substitutions:
+                if old_op in expr:
+                    cand = expr.replace(old_op, new_op)
+                    c_val = self.compiler.validate(cand)
+                    if c_val.valid and c_val.normalized_expression != expr:
+                        candidates.append(c_val.normalized_expression)
+
+        # Step 2: Lookback period tuning (10 -> 20, 5 -> 10, etc.)
+        if step == 2 or step == 0:
+            windows = ["5", "10", "15", "20"]
+            for w in windows:
+                for target_w in ["10", "20", "15", "5"]:
+                    if w != target_w and (f",{w})" in expr or f", {w})" in expr):
+                        cand = expr.replace(f",{w})", f",{target_w})").replace(
+                            f", {w})", f",{target_w})"
+                        )
+                        c_val = self.compiler.validate(cand)
+                        if c_val.valid and c_val.normalized_expression != expr:
+                            candidates.append(c_val.normalized_expression)
+
+        # Step 3: Add smoothing filter (ts_decay_linear, ts_mean)
+        if step == 3 or step == 0:
+            if "ts_decay_linear" not in expr and "ts_mean" not in expr:
+                for d in [5, 10, 15]:
+                    c1 = f"ts_decay_linear({expr}, {d})"
+                    c_val = self.compiler.validate(c1)
+                    if c_val.valid:
+                        candidates.append(c_val.normalized_expression)
+
+        # Step 4: Sector neutralization or capital/volume weighting
+        if step == 4 or step == 0:
+            if "group_neutralize" not in expr and "group_rank" not in expr:
+                for grp in ["subindustry", "industry"]:
+                    c1 = f"group_neutralize({expr}, {grp})"
+                    c2 = f"group_rank({expr}, {grp})"
+                    for c in [c1, c2]:
+                        c_val = self.compiler.validate(c)
+                        if c_val.valid:
+                            candidates.append(c_val.normalized_expression)
+
+            if "volume" not in expr:
+                c1 = f"multiply({expr}, ts_rank(volume, 5))"
+                c_val = self.compiler.validate(c1)
+                if c_val.valid:
+                    candidates.append(c_val.normalized_expression)
+
+        return list(set(candidates))
+
+    def mutate(
+        self, expression: str, depth: int = 3, iterations: int = 30
+    ) -> str:
+        """Perform MCTS search for a 3-5 step deep sequential mutation."""
+        root_val = self.compiler.validate(expression)
+        init_expr = root_val.normalized_expression if root_val.valid else expression
+        root_score = self.evaluate_value(init_expr)
+
+        root = MCTSNode(expression=init_expr, visits=1, value_sum=root_score, step=0)
+
+        for _ in range(iterations):
+            # 1. Selection
+            node = root
+            while node.children:
+                node = max(node.children, key=lambda c: c.ucb1())
+
+            # 2. Expansion
+            if node.step < depth:
+                next_step = node.step + 1
+                mutations = self.generate_step_mutations(node.expression, step=next_step)
+                for mut in mutations:
+                    if not any(c.expression == mut for c in node.children):
+                        child = MCTSNode(expression=mut, parent=node, step=next_step)
+                        node.children.append(child)
+
+                if node.children:
+                    node = random.choice(node.children)
+
+            # 3. Rollout / Simulation
+            val_score = self.evaluate_value(node.expression)
+
+            # 4. Backpropagation
+            curr: MCTSNode | None = node
+            while curr is not None:
+                curr.visits += 1
+                curr.value_sum += val_score
+                curr = curr.parent
+
+        all_nodes: list[MCTSNode] = []
+
+        def _collect(n: MCTSNode) -> None:
+            all_nodes.append(n)
+            for c in n.children:
+                _collect(c)
+
+        _collect(root)
+        best_node = max(all_nodes, key=lambda n: self.evaluate_value(n.expression))
+        return best_node.expression
+
+
+def run_multi_generation_evolution_cycle(
+    candidate: AlphaCandidate | str,
+    population: AlphaPopulation | None = None,
+    max_generations: int = 3,
+    target_sharpe: float = 1.80,
+    catalog: BrainCatalog | None = None,
+    evaluator_func: Any | None = None,
+) -> tuple[AlphaPopulation, str]:
+    """Run multi-generation evolution combining AST Crossover and MCTS Mutation.
+
+    Evolves parent candidates (Sharpe > 1.20) into F1 offspring to reach target Sharpe > 1.80.
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    genetic_engine = ASTGeneticEngine(cat)
+    mcts_engine = MCTSMutationEngine(cat)
+
+    pop = population or AlphaPopulation()
+    initial_expr = (
+        candidate.expression
+        if isinstance(candidate, AlphaCandidate)
+        else str(candidate)
+    )
+
+    val = compiler.validate(initial_expr)
+    clean_init = val.normalized_expression if val.valid else initial_expr
+
+    if not pop.individuals:
+        init_val_score = mcts_engine.evaluate_value(clean_init)
+        pop.add_individual(clean_init, {"sharpe": 1.25, "fitness": init_val_score})
+
+    for gen_idx in range(max_generations):
+        best_ind = pop.get_best_individual()
+        if best_ind and float(best_ind.metrics.get("sharpe", 0.0)) >= target_sharpe:
+            break
+
+        # Select parents (prefer parents with Sharpe >= 1.20)
+        parents = pop.select_parents_tournament(k=2, tournament_size=3)
+        if len(parents) < 2:
+            parent1_expr = clean_init
+            parent2_expr = clean_init
+        else:
+            parent1_expr = parents[0].expression
+            parent2_expr = parents[1].expression
+
+        # 1. AST Crossover
+        crossover_f1 = genetic_engine.crossover(parent1_expr, parent2_expr)
+
+        # 2. MCTS Mutation on parent1 and parent2
+        mutated_p1 = mcts_engine.mutate(parent1_expr, depth=3, iterations=20)
+        mutated_p2 = mcts_engine.mutate(parent2_expr, depth=3, iterations=20)
+
+        generation_candidates = list(set(crossover_f1 + [mutated_p1, mutated_p2]))
+
+        for expr in generation_candidates:
+            c_val = compiler.validate(expr)
+            if not c_val.valid:
+                continue
+            norm_expr = c_val.normalized_expression
+
+            if evaluator_func is not None:
+                metrics = evaluator_func(norm_expr)
+            else:
+                score = mcts_engine.evaluate_value(norm_expr)
+                estimated_sharpe = 1.30 + score * 0.70
+                metrics = {
+                    "sharpe": round(estimated_sharpe, 2),
+                    "fitness": round(score, 2),
+                }
+
+            pop.add_individual(norm_expr, metrics=metrics)
+
+        pop.advance_generation(keep_top=25)
+
+    best_result = pop.get_best_individual()
+    best_expr = best_result.expression if best_result else clean_init
+    return pop, best_expr

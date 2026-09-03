@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
+from typing_extensions import Self
 
 from brain_research.domain.models import AlphaCandidate, CandidateStatus, StrictModel
 
@@ -20,6 +21,15 @@ class CatalogField(StrictModel):
     name: str = Field(min_length=1, max_length=128)
     category: str = Field(min_length=1, max_length=128)
     description: str = ""
+    data_type: str = "matrix"
+    recommended_operators: list[str] = Field(default_factory=list)
+    field_name: str | None = None
+
+    @model_validator(mode="after")
+    def _sync_field_name(self) -> Self:
+        if not self.field_name:
+            self.field_name = self.name
+        return self
 
 
 class CatalogOperator(StrictModel):
@@ -354,131 +364,36 @@ class ExpressionCompiler:
 
 @lru_cache(maxsize=1)
 def _default_catalog_base() -> BrainCatalog:
-
-    price_fields = [
-        "close",
-        "open",
-        "high",
-        "low",
-        "volume",
-        "returns",
-        "vwap",
-        "adv20",
-        "turnover",
-    ]
-    group_fields = [
-        "subindustry",
-        "sector",
-        "industry",
-        "market",
-    ]
-    fundamental_fields = [
-        "pe",
-        "pb",
-        "ps",
-        "ebitda",
-        "roe",
-        "roic",
-        "roa",
-        "eps",
-        "gross_margin",
-        "gross_profit",
-        "operating_income",
-        "net_income",
-        "ebit",
-        "sales",
-        "assets",
-        "liabilities",
-        "equity",
-        "debt",
-        "cash",
-        "free_cash_flow",
-        "fcf",
-        "bookvalue",
-        "book_value",
-        "cap",
-        "sharesout",
-        "interest_expense",
-        "inventory",
-        "dividend",
-        "split",
-    ]
-    analyst_fields = [
-        "target_price",
-        "eps_estimate",
-        "recommendation_mean",
-        "eps_revisions",
-    ]
-    macro_fields = [
-        "market_cap",
-        "beta",
-    ]
-    all_fields = (
-        [
-            CatalogField(name=name, category="price", description="BRAIN price field")
-            for name in price_fields
-        ]
-        + [
-            CatalogField(name=name, category="group", description="BRAIN group field")
-            for name in group_fields
-        ]
-        + [
-            CatalogField(
-                name=name,
-                category="fundamental",
-                description="BRAIN fundamental field",
-            )
-            for name in fundamental_fields
-        ]
-        + [
-            CatalogField(
-                name=name,
-                category="analyst",
-                description="BRAIN analyst field",
-            )
-            for name in analyst_fields
-        ]
-        + [
-            CatalogField(
-                name=name,
-                category="macro",
-                description="BRAIN macro field",
-            )
-            for name in macro_fields
-        ]
+    from brain_research.domain.catalog_data import (
+        BRAIN_FIELDS_CATALOG,
+        BRAIN_OPERATORS_CATALOG,
     )
+
+    all_fields = [
+        CatalogField(
+            name=f["name"],
+            category=str(f["category"]),
+            description=f.get("description", ""),
+            data_type=f.get("data_type", "matrix"),
+            recommended_operators=f.get("recommended_operators", ["group_rank", "ts_zscore", "ts_decay_linear"]),
+            field_name=f.get("field_name", f["name"]),
+        )
+        for f in BRAIN_FIELDS_CATALOG
+    ]
+
+    all_operators = [
+        CatalogOperator(
+            name=op["name"],
+            min_args=op["min_args"],
+            max_args=op["max_args"],
+        )
+        for op in BRAIN_OPERATORS_CATALOG
+    ]
 
     return BrainCatalog(
         catalog_version="local-baseline-v2",
         fields=all_fields,
-        operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2),
-            CatalogOperator(name="abs", min_args=1, max_args=1),
-            CatalogOperator(name="divide", min_args=2, max_args=2),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2),
-            CatalogOperator(name="group_rank", min_args=2, max_args=2),
-            CatalogOperator(name="group_zscore", min_args=2, max_args=2),
-            CatalogOperator(name="log", min_args=1, max_args=1),
-            CatalogOperator(name="max", min_args=2, max_args=2),
-            CatalogOperator(name="min", min_args=2, max_args=2),
-            CatalogOperator(name="multiply", min_args=2, max_args=2),
-            CatalogOperator(name="rank", min_args=1, max_args=1),
-            CatalogOperator(name="scale", min_args=1, max_args=1),
-            CatalogOperator(name="subtract", min_args=2, max_args=2),
-            CatalogOperator(name="signed_power", min_args=2, max_args=2),
-            CatalogOperator(name="stddev", min_args=2, max_args=2),
-            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2),
-            CatalogOperator(name="ts_delta", min_args=2, max_args=2),
-            CatalogOperator(name="ts_mean", min_args=2, max_args=2),
-            CatalogOperator(name="ts_rank", min_args=2, max_args=2),
-            CatalogOperator(name="ts_std_dev", min_args=2, max_args=2),
-            CatalogOperator(name="ts_zscore", min_args=2, max_args=2),
-            CatalogOperator(name="ts_sum", min_args=2, max_args=2),
-            CatalogOperator(name="ts_corr", min_args=3, max_args=3),
-            CatalogOperator(name="ts_covariance", min_args=3, max_args=3),
-            CatalogOperator(name="ts_ir", min_args=2, max_args=2),
-            CatalogOperator(name="zscore", min_args=1, max_args=1),
-        ],
+        operators=all_operators,
         settings={"language": "FASTEXPR"},
     )
 

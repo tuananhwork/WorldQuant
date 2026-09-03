@@ -7,6 +7,7 @@ evidence, failure classifications, and persistent ResearchFinding objects.
 from __future__ import annotations
 
 import hashlib
+from typing import Any
 
 from pydantic import Field
 
@@ -15,6 +16,7 @@ from brain_research.domain.models import (
     ResearchFinding,
     ResearchHypothesis,
     StrictModel,
+    SubUniverseRiskSummary,
     utc_now,
 )
 
@@ -268,3 +270,90 @@ class FindingSynthesizer:
             tags=tags,
             created_at=utc_now(),
         )
+
+def detect_sub_universe_risk(
+    sim_result: Any,
+    *,
+    weight_concentration_threshold: float = 0.20,
+    sub_universe_sharpe_threshold: float = -0.40,
+) -> SubUniverseRiskSummary:
+    """Analyze a simulation or evaluation result for sub-universe risk factors.
+
+    Identifies LOW_SUB_UNIVERSE_SHARPE (< -0.40) and CONCENTRATED_WEIGHT (> 0.20 or check warning).
+    """
+    reasons: list[str] = []
+    low_su_sharpe = False
+    conc_weight = False
+
+    metrics: dict[str, float] = {}
+    checks: list[Any] = []
+    scorecard: dict[str, float] = {}
+
+    if isinstance(sim_result, dict):
+        metrics = sim_result.get("metrics", {}) or sim_result
+        checks = sim_result.get("checks", []) or sim_result.get("rejection_reasons", [])
+        scorecard = sim_result.get("scorecard", {})
+        su_sharpe_attr = sim_result.get("sub_universe_sharpe")
+        w_conc_attr = sim_result.get("weight_concentration")
+    else:
+        metrics = getattr(sim_result, "metrics", {}) or getattr(sim_result, "scorecard", {}) or {}
+        checks = getattr(sim_result, "checks", []) or getattr(sim_result, "rejection_reasons", [])
+        scorecard = getattr(sim_result, "scorecard", {})
+        su_sharpe_attr = getattr(sim_result, "sub_universe_sharpe", None)
+        w_conc_attr = getattr(sim_result, "weight_concentration", None)
+
+    check_names: list[str] = []
+    if isinstance(checks, list):
+        for c in checks:
+            if isinstance(c, str):
+                check_names.append(c)
+            elif isinstance(c, dict):
+                c_name = c.get("name") or c.get("check", "")
+                c_res = c.get("result") or c.get("status", "")
+                if c_name:
+                    if c_res in ("FAIL", "FAILED"):
+                        check_names.append(f"WQ_CHECK_FAILED:{c_name}")
+                        check_names.append(c_name)
+                    else:
+                        check_names.append(c_name)
+
+    su_sharpe: float | None = su_sharpe_attr
+    if su_sharpe is None:
+        su_sharpe = (
+            metrics.get("sub_universe_sharpe")
+            or metrics.get("sub_universe.sharpe")
+            or scorecard.get("sub_universe_sharpe")
+        )
+
+    if su_sharpe is not None and su_sharpe < sub_universe_sharpe_threshold:
+        low_su_sharpe = True
+        reasons.append("LOW_SUB_UNIVERSE_SHARPE")
+    elif any("LOW_SUB_UNIVERSE_SHARPE" in c or ("SUB_UNIVERSE" in c and "SHARPE" in c) for c in check_names):
+        low_su_sharpe = True
+        reasons.append("LOW_SUB_UNIVERSE_SHARPE")
+
+    w_conc: float | None = w_conc_attr
+    if w_conc is None:
+        w_conc = (
+            metrics.get("weight_concentration")
+            or metrics.get("weight_concentration_ratio")
+            or scorecard.get("weight_concentration")
+        )
+
+    if w_conc is not None and w_conc > weight_concentration_threshold:
+        conc_weight = True
+        reasons.append("CONCENTRATED_WEIGHT")
+    elif any("CONCENTRATED_WEIGHT" in c or ("CONCENTRATED" in c and "WEIGHT" in c) for c in check_names):
+        conc_weight = True
+        reasons.append("CONCENTRATED_WEIGHT")
+
+    has_risk = low_su_sharpe or conc_weight
+
+    return SubUniverseRiskSummary(
+        has_risk=has_risk,
+        low_sub_universe_sharpe=low_su_sharpe,
+        concentrated_weight=conc_weight,
+        sub_universe_sharpe=su_sharpe,
+        weight_concentration=w_conc,
+        risk_reasons=reasons,
+    )

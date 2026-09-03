@@ -109,7 +109,7 @@ class RandomSearchAgent(BaseSearchAgent):
         fields = [
             f.name
             for f in self.catalog.fields
-            if f.category in {"price", "fundamental", "volume"}
+            if f.category not in {"group", "Classification", "CLASSIFICATION"}
         ]
         if not fields:
             fields = [f.name for f in self.catalog.fields]
@@ -402,13 +402,16 @@ class AutonomousResearchAgent(BaseSearchAgent):
         rng = random.Random(adapter.seed + 999)
         exploration_policy = AdaptiveExplorationPolicy(catalog=self.catalog)
 
+        core_fields = ["close", "returns", "volume", "open", "high", "low"]
         catalog_field_names = [
             f.name for f in self.catalog.fields
-            if f.category in {"price", "fundamental"}
+            if f.category not in {"group", "Classification", "CLASSIFICATION"}
         ]
+        ordered_fields = [f for f in core_fields if f in catalog_field_names]
+        ordered_fields.extend([f for f in catalog_field_names if f not in ordered_fields])
         fields = (
-            catalog_field_names
-            if catalog_field_names
+            ordered_fields
+            if ordered_fields
             else ["close", "open", "volume", "returns", "pe", "pb", "roe"]
         )
         lookbacks = [5, 7, 10, 12, 15, 20, 28, 30, 60]
@@ -470,7 +473,15 @@ class AutonomousResearchAgent(BaseSearchAgent):
                             candidate_pool, rng
                         )
                     elif not expr_to_test or expr_to_test in tested_expressions:
-                        f_name = rng.choice(fields)
+                        price_fields = [
+                            f for f in ["close", "returns", "open", "high", "low", "volume", "vwap"]
+                            if f in fields
+                        ]
+                        other_fields = [f for f in fields if f not in price_fields]
+                        if price_fields and (not other_fields or rng.random() < 0.5):
+                            f_name = rng.choice(price_fields)
+                        else:
+                            f_name = rng.choice(fields)
                         lb = rng.choice(lookbacks)
                         tmpl = rng.choice(search_templates)
                         expr_to_test = tmpl(f_name, lb)

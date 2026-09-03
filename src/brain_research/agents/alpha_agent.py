@@ -5,15 +5,132 @@ from __future__ import annotations
 import re
 from typing import Any, Protocol
 
-from brain_research.application.generation import GenerationResult
+from brain_research.application.generation import (
+    CrossDatasetPairingEngine,
+    GenerationResult,
+    MCTSMutationEngine,
+    run_multi_generation_evolution_cycle,
+)
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     ExperimentPlan,
     ResearchPacket,
 )
-from brain_research.domain.transformations import apply_metric_remediation
+from brain_research.domain.transformations import (
+    ASTGeneticEngine,
+    apply_metric_remediation,
+)
+
+EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
+    {
+        # Analyst Estimates (est_*)
+        "est_eps",
+        "est_sales",
+        "est_ebitda",
+        "est_net_income",
+        "est_recommendation",
+        "target_price",
+        "eps_estimate",
+        "recommendation_mean",
+        "eps_revisions",
+        "rating_upgrade_ratio",
+        "eps_est_revision",
+        # Financial Ratios (fnd_*)
+        "fnd_pe",
+        "fnd_pb",
+        "fnd_roe",
+        "fnd_roa",
+        "fnd_debt_to_equity",
+        "fnd_current_ratio",
+        "pe",
+        "pb",
+        "ps",
+        "roe",
+        "roa",
+        "roic",
+        "gross_margin",
+        "operating_margin",
+        "net_margin",
+        "debt_equity",
+        "current_ratio",
+        "ev_ebitda",
+        # ESG (esg_*)
+        "esg_score",
+        "esg_environmental",
+        "esg_social",
+        "esg_governance",
+        # News Sentiment (sent_*)
+        "sent_buzz",
+        "sent_sentiment_score",
+        "news_volume",
+        "sentiment_score",
+        "news_count",
+        # Microstructure & Short (short_*)
+        "short_interest",
+        "borrow_fee",
+        "turnover_ratio",
+        "illiquidity",
+        # Fundamental Basic & Extended
+        "sales",
+        "equity",
+        "capex",
+        "assets",
+        "inventory",
+        "liabilities",
+        "cashflow_op",
+        "net_income",
+        "working_capital",
+        "ebitda",
+        "retained_earnings",
+        "book_value",
+        "bookvalue",
+        "fcf",
+        "free_cash_flow",
+        "interest_expense",
+        "debt",
+        "cash",
+    }
+)
+
+
+def check_extended_field_coverage(expressions: list[str]) -> dict[str, Any]:
+    """Perform a static check to verify that at least 70% of candidates in a batch
+    utilize extended dataset fields outside legacy price/volume basic fields.
+    """
+    if not expressions:
+        return {
+            "passed": False,
+            "coverage_ratio": 0.0,
+            "total": 0,
+            "covered_count": 0,
+            "used_fields": [],
+        }
+
+    covered_count = 0
+    used_extended_fields: set[str] = set()
+
+    for expr in expressions:
+        expr_low = expr.lower()
+        tokens = set(re.findall(r"[a-z_][a-z0-9_]*", expr_low))
+        matching = tokens.intersection(EXTENDED_DATASET_FIELDS)
+        if matching:
+            covered_count += 1
+            used_extended_fields.update(matching)
+
+    coverage_ratio = covered_count / len(expressions)
+    passed = coverage_ratio >= 0.70
+
+    return {
+        "passed": passed,
+        "coverage_ratio": coverage_ratio,
+        "total": len(expressions),
+        "covered_count": covered_count,
+        "used_fields": sorted(used_extended_fields),
+    }
+
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
@@ -34,28 +151,56 @@ FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     ],
 }
 
+def generate_technical_drivers(n: int = 10) -> list[str]:
+    """Generate varied technical drivers across microstructure, intraday position,
+    return volatility, and trend divergence.
+    """
+    return [
+        f"ts_corr(close, volume, {n})",
+        f"divide(volume, add(ts_mean(volume, {n}), 0.001))",
+        "divide(subtract(close, low), add(subtract(high, low), 0.001))",
+        "divide(subtract(open, close), add(subtract(high, low), 0.001))",
+        f"divide(returns, add(ts_std_dev(returns, {n}), 0.001))",
+        f"divide(subtract(close, ts_mean(close, {n})), add(ts_std_dev(close, {n}), 0.001))",
+    ]
+
 
 def generate_taxonomy_expressions() -> list[str]:
     """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
     leverage_assets, cashflow_profit, efficiency_turnover.
-    Combines taxonomy ratios with short-term price dispersion signals:
-    divide(subtract(open, close), add(subtract(high, low), 0.001))
+    Combines fundamental ratios with varied technical signals across microstructure,
+    intraday position, return volatility, and trend divergence, varying decay windows
+    ([5, 8, 10, 15]) and group neutralizations (subindustry, industry).
     """
-    price_signal = "divide(subtract(open, close), add(subtract(high, low), 0.001))"
-    exprs: list[str] = []
     groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
     max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
+
+    decay_windows = [5, 8, 10, 15]
+    neutralizations = ["subindustry", "industry"]
+    tech_signals = generate_technical_drivers(10)
+
+    exprs: list[str] = []
+    step = 0
 
     for i in range(max_len):
         for g in groups:
             ratios = FUNDAMENTAL_TAXONOMY[g]
             if i < len(ratios):
                 ratio = ratios[i]
-                expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {price_signal}), subindustry), 10)"
-                exprs.append(expr)
+                for t_idx, tech_signal in enumerate(tech_signals):
+                    decay = decay_windows[(step + t_idx) % len(decay_windows)]
+                    neut = neutralizations[(step + t_idx) % len(neutralizations)]
+                    expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
+                    if expr not in exprs:
+                        exprs.append(expr)
+                step += 1
+
+    paired = CrossDatasetPairingEngine.generate_paired_expressions()
+    for p in paired:
+        if p not in exprs:
+            exprs.append(p)
+
     return exprs
-
-
 class ASTDecorrelator:
     @staticmethod
     def _find_call_args(
@@ -235,6 +380,10 @@ class AlphaAgent:
     ) -> None:
         self.generator = generator
         self.compiler = ExpressionCompiler(catalog) if catalog is not None else None
+
+    def check_extended_field_coverage(self, expressions: list[str]) -> dict[str, Any]:
+        """Static check to enforce that at least 70% of candidates use extended dataset fields."""
+        return check_extended_field_coverage(expressions)
 
     def generate(
         self,
@@ -478,3 +627,89 @@ class AlphaAgent:
             mutations.append(mutated)
 
         return mutations
+
+    def crossover(
+        self,
+        parent1: AlphaCandidate,
+        parent2: AlphaCandidate,
+        max_offspring: int = 4,
+    ) -> list[AlphaCandidate]:
+        """Perform AST Crossover between two parent candidates to produce F1 offspring."""
+        if self.compiler is None:
+            return []
+        genetic_engine = ASTGeneticEngine(self.compiler.catalog)
+        offspring_exprs = genetic_engine.crossover(
+            parent1.expression, parent2.expression, max_offspring=max_offspring
+        )
+
+        offspring_candidates: list[AlphaCandidate] = []
+        seen: set[str] = {parent1.fingerprint, parent2.fingerprint}
+
+        for idx, expr in enumerate(offspring_exprs):
+            val = self.compiler.validate(expr)
+            if not val.valid:
+                continue
+            cand = self.compiler.compile(
+                candidate_id=f"f1-{parent1.candidate_id}-{parent2.candidate_id}-{idx + 1}",
+                expression=val.normalized_expression,
+                lineage=[
+                    *parent1.lineage,
+                    *parent2.lineage,
+                    "ast-crossover-f1",
+                ],
+            )
+            if cand.fingerprint not in seen:
+                seen.add(cand.fingerprint)
+                offspring_candidates.append(cand)
+
+        return offspring_candidates
+
+    def mutate_mcts(
+        self,
+        candidate: AlphaCandidate,
+        depth: int = 3,
+        iterations: int = 25,
+    ) -> AlphaCandidate | None:
+        """Perform 3-5 step deep sequential MCTS mutation on a candidate."""
+        if self.compiler is None:
+            return None
+        mcts_engine = MCTSMutationEngine(self.compiler.catalog)
+        best_expr = mcts_engine.mutate(candidate.expression, depth=depth, iterations=iterations)
+        val = self.compiler.validate(best_expr)
+        if not val.valid:
+            return None
+
+        cand_id = f"{candidate.candidate_id}-mcts-mut"
+        if len(cand_id) > 128:
+            cand_id = cand_id[:128]
+        return self.compiler.compile(
+            candidate_id=cand_id,
+            expression=val.normalized_expression,
+            lineage=[*candidate.lineage, candidate.candidate_id, f"mcts-mutation-{depth}step"],
+        )
+
+    def run_evolution(
+        self,
+        candidate: AlphaCandidate,
+        population: AlphaPopulation | None = None,
+        max_generations: int = 3,
+        target_sharpe: float = 1.80,
+    ) -> tuple[AlphaPopulation, AlphaCandidate]:
+        """Run multi-generation evolution combining AST Crossover and MCTS Mutation."""
+        pop, best_expr = run_multi_generation_evolution_cycle(
+            candidate,
+            population=population,
+            max_generations=max_generations,
+            target_sharpe=target_sharpe,
+            catalog=self.compiler.catalog if self.compiler else None,
+        )
+        compiled_best = (
+            self.compiler.compile(
+                candidate_id=f"evolved-{candidate.candidate_id}",
+                expression=best_expr,
+                lineage=[*candidate.lineage, "multi-gen-evolution"],
+            )
+            if self.compiler
+            else candidate
+        )
+        return pop, compiled_best

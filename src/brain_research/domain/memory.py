@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import random
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -836,3 +837,75 @@ class ResearchMemory(StrictModel):
             for theme in FactorTheme
             if self.cartography.get_experiment_count(theme) == 0
         ]
+
+
+class AlphaIndividual(StrictModel):
+    """An individual candidate in an evolving Alpha population."""
+
+    candidate_id: str
+    expression: str
+    metrics: dict[str, float] = Field(default_factory=dict)
+    generation_id: int = 0
+    fitness_score: float = 0.0
+
+
+class AlphaPopulation(StrictModel):
+    """Population manager for multi-generation evolutionary selection and tournament selection."""
+
+    max_population_size: int = Field(default=50, ge=5)
+    current_generation: int = Field(default=0, ge=0)
+    individuals: list[AlphaIndividual] = Field(default_factory=list)
+
+    def add_individual(
+        self,
+        expression: str,
+        metrics: dict[str, float] | None = None,
+        generation_id: int | None = None,
+        candidate_id: str | None = None,
+    ) -> AlphaIndividual:
+        """Add an Alpha candidate to the current population."""
+        metrics = metrics or {}
+        gen = self.current_generation if generation_id is None else generation_id
+        cid = candidate_id or f"alpha-gen{gen}-{len(self.individuals) + 1}"
+
+        sharpe = float(metrics.get("sharpe", 0.0))
+        turnover = float(metrics.get("turnover", 0.3))
+        fitness = float(
+            metrics.get("fitness", sharpe * (1.0 - max(0.0, turnover - 0.7)))
+        )
+
+        ind = AlphaIndividual(
+            candidate_id=cid,
+            expression=expression,
+            metrics=metrics,
+            generation_id=gen,
+            fitness_score=max(0.0, fitness),
+        )
+        self.individuals.append(ind)
+        return ind
+
+    def select_parents_tournament(
+        self, k: int = 2, tournament_size: int = 3
+    ) -> list[AlphaIndividual]:
+        """Use Tournament Selection to select top-fitness parents for crossover."""
+        if not self.individuals:
+            return []
+        parents: list[AlphaIndividual] = []
+        for _ in range(k):
+            sample_size = min(tournament_size, len(self.individuals))
+            sample = random.sample(self.individuals, sample_size)
+            winner = max(sample, key=lambda x: x.fitness_score)
+            parents.append(winner)
+        return parents
+
+    def advance_generation(self, keep_top: int = 20) -> None:
+        """Advance generation counter and prune population to top individuals."""
+        self.current_generation += 1
+        self.individuals.sort(key=lambda x: x.fitness_score, reverse=True)
+        self.individuals = self.individuals[:keep_top]
+
+    def get_best_individual(self) -> AlphaIndividual | None:
+        """Retrieve individual with highest fitness score."""
+        if not self.individuals:
+            return None
+        return max(self.individuals, key=lambda x: x.fitness_score)

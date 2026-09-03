@@ -6,18 +6,18 @@ statistically distinct Alpha candidates for quantitative research.
 
 Signal Families:
 1. Volume & Market Microstructure:
-   - volume / ts_mean(volume, N)
+   - divide(volume, add(ts_mean(volume, N), 1e-4))
    - volume_trend
    - ts_corr(close, volume, N)
 2. Volatility & Intraday Price Range:
-   - (close - low) / (high - low + 0.001)
-   - (high - low) / close
+   - divide(subtract(close, low), add(subtract(high, low), 1e-4))
+   - divide(subtract(high, low), add(close, 1e-4))
    - ts_std_dev(returns, N)
 3. Financial Health & Earnings Quality:
-   - cashflow_op / net_income
-   - working_capital / equity
-   - sales / inventory
-   - operating_income / liabilities
+   - divide(cashflow_op, add(net_income, 1e-4))
+   - divide(working_capital, add(equity, 1e-4))
+   - divide(sales, add(inventory, 1e-4))
+   - divide(operating_income, add(liabilities, 1e-4))
 """
 
 import argparse
@@ -53,14 +53,14 @@ SIGNAL_FAMILIES: Dict[SignalFamilyCode, SignalFamilyDefinition] = {
             {
                 "id": "vol_rel_ratio",
                 "name": "Volume Relative Ratio",
-                "formula": "volume / ts_mean(volume, {window})",
+                "formula": "divide(volume, add(ts_mean(volume, {window}), 1e-4))",
                 "default_window": 20,
                 "description": "Short-term trading volume relative to its moving average."
             },
             {
                 "id": "vol_trend",
                 "name": "Volume Trend",
-                "formula": "(volume - ts_mean(volume, {window})) / (ts_std_dev(volume, {window}) + 1e-5)",
+                "formula": "divide(subtract(volume, ts_mean(volume, {window})), add(ts_std_dev(volume, {window}), 1e-4))",
                 "default_window": 20,
                 "description": "Standardized volume trend momentum over N days."
             },
@@ -81,14 +81,14 @@ SIGNAL_FAMILIES: Dict[SignalFamilyCode, SignalFamilyDefinition] = {
             {
                 "id": "intraday_pos",
                 "name": "Intraday Position / Buying Pressure",
-                "formula": "(close - low) / (high - low + 0.001)",
+                "formula": "divide(subtract(close, low), add(subtract(high, low), 1e-4))",
                 "default_window": 1,
                 "description": "Location of close price relative to intraday high-low range."
             },
             {
                 "id": "intraday_range",
                 "name": "Normalized Intraday Range",
-                "formula": "(high - low) / close",
+                "formula": "divide(subtract(high, low), add(close, 1e-4))",
                 "default_window": 1,
                 "description": "Intraday price spread normalized by close price."
             },
@@ -109,28 +109,28 @@ SIGNAL_FAMILIES: Dict[SignalFamilyCode, SignalFamilyDefinition] = {
             {
                 "id": "cf_quality",
                 "name": "Cash Flow to Net Income Ratio",
-                "formula": "cashflow_op / (net_income + 1e-4)",
+                "formula": "divide(cashflow_op, add(net_income, 1e-4))",
                 "default_window": 1,
                 "description": "Operating cash flow relative to reported net income (earnings quality)."
             },
             {
                 "id": "wc_efficiency",
                 "name": "Working Capital to Equity",
-                "formula": "working_capital / (equity + 1e-4)",
+                "formula": "divide(working_capital, add(equity, 1e-4))",
                 "default_window": 1,
                 "description": "Working capital normalized by shareholders' equity."
             },
             {
                 "id": "inventory_turnover",
                 "name": "Sales to Inventory Turnover",
-                "formula": "sales / (inventory + 1e-4)",
+                "formula": "divide(sales, add(inventory, 1e-4))",
                 "default_window": 1,
                 "description": "Operational inventory turnover efficiency."
             },
             {
                 "id": "operating_coverage",
                 "name": "Operating Coverage Ratio",
-                "formula": "operating_income / (liabilities + 1e-4)",
+                "formula": "divide(operating_income, add(liabilities, 1e-4))",
                 "default_window": 1,
                 "description": "Operating income coverage relative to total liabilities."
             }
@@ -193,32 +193,32 @@ class MutationPattern(str, Enum):
 
 MUTATION_RULES: Dict[MutationPattern, Dict[str, Any]] = {
     MutationPattern.RANK_INTERACTION: {
-        "pattern": "rank({signal}) * rank({fundamental})",
+        "pattern": "ts_decay_linear(group_neutralize(multiply(rank({signal}), rank({fundamental})), subindustry), {w2})",
         "description": "Cross-sectional rank product amplifying assets with both high technical signal and strong fundamental factor.",
         "statistical_effect": "Enhances signal alignment by filtering technical anomalies with fundamental quality ranking."
     },
     MutationPattern.MOMENTUM_ZSCORE_OVERLAY: {
-        "pattern": "ts_zscore({signal}, {w1}) * ts_delta({fundamental}, {w2})",
+        "pattern": "ts_decay_linear(group_neutralize(multiply(ts_zscore({signal}, {w1}), ts_delta({fundamental}, {w2})), subindustry), {w2})",
         "description": "Standardized short-term technical anomaly weighted by fundamental delta growth momentum.",
         "statistical_effect": "Combines high-frequency market microstructure shocks with lower-frequency fundamental growth trends."
     },
     MutationPattern.NEUTRALIZED_RATIO: {
-        "pattern": "group_neutralize(rank({signal}) / (rank({fundamental}) + 0.01), sector)",
-        "description": "Sector-neutralized ratio of technical signal rank to fundamental valuation/factor rank.",
+        "pattern": "ts_decay_linear(group_neutralize(divide(rank({signal}), add(rank({fundamental}), 1e-4)), subindustry), {w2})",
+        "description": "Subindustry-neutralized ratio of technical signal rank to fundamental valuation/factor rank.",
         "statistical_effect": "Removes sector-wide factor exposure while capturing intra-industry mispricing."
     },
     MutationPattern.CONDITIONAL_ACTIVATION: {
-        "pattern": "if_else({fundamental} > ts_mean({fundamental}, {w1}), {signal}, -({signal}))",
+        "pattern": "ts_decay_linear(group_neutralize(if_else({fundamental} > ts_mean({fundamental}, {w1}), {signal}, multiply({signal}, -1)), subindustry), {w2})",
         "description": "Asymmetric conditional execution: long signal when fundamental exceeds mean, short otherwise.",
         "statistical_effect": "Introduces regime-switching behavior conditioned on fundamental strength."
     },
     MutationPattern.DECAY_SMOOTHED_PRODUCT: {
-        "pattern": "ts_decay_linear(rank({signal}) * rank(ts_delta({fundamental}, {w1})), {w2})",
+        "pattern": "ts_decay_linear(group_neutralize(multiply(rank({signal}), rank(ts_delta({fundamental}, {w1}))), subindustry), {w2})",
         "description": "Linear time decay applied to the rank product of signal and fundamental change.",
         "statistical_effect": "Reduces signal turnover and smoothes transient execution noise."
     },
     MutationPattern.VOLATILITY_STANDARDIZED: {
-        "pattern": "({signal}) / (ts_std_dev({fundamental}, {w1}) + 1e-4)",
+        "pattern": "ts_decay_linear(group_neutralize(divide({signal}, add(ts_std_dev({fundamental}, {w1}), 1e-4)), subindustry), {w2})",
         "description": "Signal expression scaled inversely by the historical volatility of the fundamental factor.",
         "statistical_effect": "Adjusts for fundamental uncertainty and earnings variability noise."
     }
@@ -257,11 +257,27 @@ class SignalTaxonomy:
             detected_families.append(SignalFamilyCode.VOLUME_MICROSTRUCTURE.value)
 
         # Family 2 detection: Volatility & Intraday Price Range
-        if re.search(r"high\s*-\s*low", expression, re.IGNORECASE) or "close - low" in expression or "ts_std_dev(returns" in expression:
+        if (
+            re.search(r"high\s*-\s*low", expression, re.IGNORECASE)
+            or "close - low" in expression
+            or "subtract(high, low)" in expression
+            or "subtract(close, low)" in expression
+            or "ts_std_dev(returns" in expression
+        ):
             detected_families.append(SignalFamilyCode.VOLATILITY_PRICE_RANGE.value)
 
         # Family 3 detection: Financial Health & Earnings Quality
-        if any(term in expression for term in ["cashflow_op", "net_income", "working_capital", "inventory", "operating_income", "liabilities"]):
+        if any(
+            term in expression
+            for term in [
+                "cashflow_op",
+                "net_income",
+                "working_capital",
+                "inventory",
+                "operating_income",
+                "liabilities",
+            ]
+        ):
             detected_families.append(SignalFamilyCode.FINANCIAL_HEALTH_EARNINGS_QUALITY.value)
 
         primary_family = detected_families[0] if detected_families else "UNCLASSIFIED"
@@ -270,7 +286,7 @@ class SignalTaxonomy:
             "primary_family": primary_family,
             "detected_families": detected_families,
             "is_hybrid": len(detected_families) > 1,
-            "has_fundamental": any(f["name"] in expression for f in FUNDAMENTAL_FACTORS)
+            "has_fundamental": any(f["name"] in expression for f in FUNDAMENTAL_FACTORS),
         }
 
 

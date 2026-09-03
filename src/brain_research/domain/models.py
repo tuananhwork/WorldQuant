@@ -78,6 +78,7 @@ class CandidateStatus(StrEnum):
     PORTFOLIO_ANALYZED = "PORTFOLIO_ANALYZED"
     PORTFOLIO_SELECTED = "PORTFOLIO_SELECTED"
     EVALUATED = "EVALUATED"
+    NEEDS_STABILIZATION = "NEEDS_STABILIZATION"
     BLOCKED = "BLOCKED"
 
 
@@ -360,18 +361,32 @@ class SubmissionRecord(StrictModel):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class SubUniverseRiskSummary(StrictModel):
+    """Summary of sub-universe performance degradation and weight concentration risk."""
+
+    has_risk: bool
+    low_sub_universe_sharpe: bool = False
+    concentrated_weight: bool = False
+    sub_universe_sharpe: float | None = None
+    weight_concentration: float | None = None
+    risk_reasons: list[str] = Field(default_factory=list)
+
+
 class EvaluationDecision(StrictModel):
     """Versioned decision used by the submit preflight gate."""
 
     candidate_id: str = Field(min_length=1, max_length=128)
     policy_version: str = Field(min_length=1, max_length=128)
     passed: bool
+    status: CandidateStatus = CandidateStatus.EVALUATED
     scorecard: dict[str, float] = Field(default_factory=dict)
     rejection_reasons: list[str] = Field(default_factory=list)
     can_invert: bool = False
     inversion_hint: str | None = None
     inverted_expression: str | None = None
     inverted_scorecard: dict[str, float] = Field(default_factory=dict)
+    remediation_variants: list[str] = Field(default_factory=list)
+    risk_summary: SubUniverseRiskSummary | None = None
 
 
 class ResearchGoal(StrictModel):
@@ -623,4 +638,33 @@ class DecorrelationCheckResult:
     max_correlation: float | None = None
     correlated_alpha_id: str | None = None
     reason: str = ""
+
+
+class SignalReturnVector(StrictModel):
+    """PnL / return vector representation of an alpha candidate for offline correlation memory."""
+
+    alpha_id: str = Field(min_length=1, max_length=128)
+    expression: str = Field(default="", max_length=16_384)
+    returns_series: list[float] = Field(default_factory=list)
+    submitted_at: datetime | str | None = None
+    status: str = "SUBMITTED"
+
+
+@dataclass(frozen=True)
+class CorrelationCheckResult:
+    """Result of an offline time-series correlation check against SignalCorrelationMemory."""
+
+    candidate_id: str = "candidate"
+    is_decorrelated: bool = True
+    matched_alpha_id: str | None = None
+    correlation_score: float = 0.0
+    reason: str = ""
+
+    @property
+    def max_correlation(self) -> float:
+        return self.correlation_score
+
+    @property
+    def correlated_alpha_id(self) -> str | None:
+        return self.matched_alpha_id
 

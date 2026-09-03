@@ -51,9 +51,14 @@ def extract_operators(expr: str, catalog: BrainCatalog | None = None) -> list[st
 
 
 def calculate_hierarchical_similarity(
-    expr1: str, expr2: str, catalog: BrainCatalog | None = None
+    expr1: str,
+    expr2: str | list[str] | list[Any] | set[Any] | tuple[Any, ...],
+    catalog: BrainCatalog | None = None,
 ) -> float:
-    """Calculate hierarchical structural similarity between two expressions.
+    """Calculate hierarchical structural similarity between expressions or against a pool.
+
+    If expr2 is a collection of expressions (e.g. submitted alpha pool), returns the
+    maximum similarity score between expr1 and any expression in expr2.
 
     Hierarchy:
     - Tier 1: AST near-duplicate (token Jaccard >= 0.80) -> sim >= 0.85.
@@ -62,15 +67,32 @@ def calculate_hierarchical_similarity(
     - Tier 4: Same operator archetype across fields -> sim >= 0.35.
     - Distinct fields and operators -> sim = 0.05.
     """
-    low1, low2 = expr1.lower(), expr2.lower()
+    if isinstance(expr2, (list, tuple, set)):
+        if not expr2:
+            return 0.0
+        scores: list[float] = []
+        for item in expr2:
+            s_expr = (
+                item["cand"].expression
+                if isinstance(item, dict) and "cand" in item and hasattr(item["cand"], "expression")
+                else (
+                    item["expression"]
+                    if isinstance(item, dict) and "expression" in item
+                    else getattr(item, "expression", str(item))
+                )
+            )
+            scores.append(calculate_hierarchical_similarity(expr1, str(s_expr), catalog=catalog))
+        return max(scores, default=0.0)
+
+    low1, low2 = expr1.lower(), str(expr2).lower()
     t1 = set(re.findall(r"\w+", low1))
     t2 = set(re.findall(r"\w+", low2))
     jaccard = len(t1 & t2) / max(1, len(t1 | t2)) if (t1 and t2) else 0.0
 
     f1 = set(extract_fields(expr1, catalog))
-    f2 = set(extract_fields(expr2, catalog))
+    f2 = set(extract_fields(str(expr2), catalog))
     op1 = set(extract_operators(expr1, catalog))
-    op2 = set(extract_operators(expr2, catalog))
+    op2 = set(extract_operators(str(expr2), catalog))
 
     same_fields = len(f1 & f2) > 0
     same_ops = len(op1 & op2) > 0
@@ -91,10 +113,36 @@ def compress_evidence(
     similarity_threshold: float = 0.80,
     max_per_cluster: int = 2,
     catalog: BrainCatalog | None = None,
+    submitted_pool: list[str] | list[dict[str, Any]] | list[Any] | None = None,
+    submitted_similarity_threshold: float = 0.70,
 ) -> list[dict[str, Any]]:
     """Clusters raw discoveries by graph connected-components of similarity
     and selects top representative candidate(s) per cluster.
+
+    If submitted_pool is provided, filters candidate expressions whose similarity
+    against any submitted expression in the pool is >= submitted_similarity_threshold (0.70).
     """
+    if not discovery_pool:
+        return []
+
+    # Filter out candidate expressions that match existing submitted pool (similarity >= 0.70)
+    if submitted_pool:
+        filtered_pool: list[dict[str, Any]] = []
+        for item in discovery_pool:
+            expr = (
+                item["cand"].expression
+                if "cand" in item and hasattr(item["cand"], "expression")
+                else item.get("expression", "")
+            )
+            if expr:
+                sim = calculate_hierarchical_similarity(
+                    expr, submitted_pool, catalog=catalog
+                )
+                if sim >= submitted_similarity_threshold:
+                    continue
+            filtered_pool.append(item)
+        discovery_pool = filtered_pool
+
     if not discovery_pool:
         return []
 
@@ -311,3 +359,28 @@ class AdaptiveExplorationPolicy:
                 best_expr = expr
 
         return best_expr
+
+
+def filter_correlated_candidates(
+    candidate_expressions: list[str],
+    reference_expressions: list[str],
+    threshold: float = 0.70,
+    catalog: BrainCatalog | None = None,
+) -> list[str]:
+    """Filter out candidate expressions that exhibit AST hierarchical structural similarity >= threshold
+    against any existing reference (submitted / portfolio) expression.
+    """
+    if not reference_expressions:
+        return candidate_expressions
+
+    filtered: list[str] = []
+    for cand in candidate_expressions:
+        is_correlated = False
+        for ref in reference_expressions:
+            sim = calculate_hierarchical_similarity(cand, ref, catalog=catalog)
+            if sim >= threshold:
+                is_correlated = True
+                break
+        if not is_correlated:
+            filtered.append(cand)
+    return filtered
