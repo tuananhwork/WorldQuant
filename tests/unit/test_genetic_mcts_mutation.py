@@ -2,15 +2,43 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import (
     MCTSMutationEngine,
+    generate_genetic_variants,
     run_multi_generation_evolution_cycle,
+)
+from brain_research.application.planner import (
+    ExperimentPlanner,
+    detect_stagnation,
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.memory import AlphaPopulation
-from brain_research.domain.models import AlphaCandidate
-from brain_research.domain.transformations import ASTGeneticEngine
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateExperiment,
+    EvaluationDecision,
+    ExecutionMode,
+    ExperimentDecision,
+    ExperimentType,
+    ExternalOperationStatus,
+    ResearchGoal,
+    ResearchHypothesis,
+    SimulationResult,
+)
+from brain_research.domain.transformations import (
+    ASTGeneticEngine,
+    ASTNode,
+    ast_crossover,
+    ast_node_replacement,
+    ast_operator_perturbation,
+    ast_subtree_mutation,
+    exploration_jump,
+    parse_fast_expr,
+)
+from brain_research.graph.autonomous import _research_decision
 
 
 def test_ast_crossover_f1_generation() -> None:
@@ -29,6 +57,10 @@ def test_ast_crossover_f1_generation() -> None:
 
     offspring = engine.crossover(parent1_expr, parent2_expr)
     assert len(offspring) > 0, "AST Crossover should produce valid offspring"
+
+    # Also verify standalone ast_crossover
+    standalone_offspring = ast_crossover(parent1_expr, parent2_expr, catalog=catalog)
+    assert len(standalone_offspring) > 0
 
     for child_expr in offspring:
         val = compiler.validate(child_expr)
@@ -129,3 +161,267 @@ def test_alpha_agent_genetic_integration() -> None:
     pop, evolved_cand = agent.run_evolution(c1, max_generations=2, target_sharpe=1.80)
     assert pop.current_generation <= 2
     assert isinstance(evolved_cand, AlphaCandidate)
+
+
+def test_ast_parse_and_unparse() -> None:
+    """Test ASTNode tree construction, node properties, and lossless unparsing."""
+    expr = "ts_decay_linear(close, 10)"
+    node = parse_fast_expr(expr)
+
+    assert node.name == "ts_decay_linear"
+    assert node.node_type == "operator"
+    assert len(node.args) == 2
+    assert node.args[0].name == "close"
+    assert node.args[0].node_type == "field"
+    assert node.args[1].name == "10"
+    assert node.args[1].node_type == "constant"
+    assert node.to_expr() == "ts_decay_linear(close, 10)"
+
+    # Direct construction with spec attributes
+    custom_node = ASTNode(
+        name="ts_zscore",
+        args=[
+            ASTNode(name="volume", node_type="field"),
+            ASTNode(name="20", node_type="constant"),
+        ],
+        node_type="operator",
+    )
+    assert custom_node.to_expr() == "ts_zscore(volume, 20)"
+    assert custom_node.kind == "function"
+    assert len(custom_node.children) == 2
+
+
+def test_ast_node_replacement() -> None:
+    """Test ast_node_replacement swaps target node correctly."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    expr = "ts_rank(close, 10)"
+    res1 = ast_node_replacement(expr, "close", "open", catalog=catalog)
+    val1 = compiler.validate(res1)
+    assert val1.valid
+    assert "open" in res1
+    assert "close" not in res1
+
+    res2 = ast_node_replacement(expr, "10", "20", catalog=catalog)
+    val2 = compiler.validate(res2)
+    assert val2.valid
+    assert "20" in res2
+
+
+def test_ast_subtree_mutation() -> None:
+    """Test ast_subtree_mutation generates valid WorldQuant expressions with new fingerprints and balanced brackets."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    expr = "ts_mean(close, 10)"
+    variants = ast_subtree_mutation(expr, catalog=catalog, max_variants=6)
+
+    assert len(variants) > 0
+    for v in variants:
+        val = compiler.validate(v)
+        assert val.valid, f"Variant '{v}' must be valid: {val.errors}"
+        assert v.count("(") == v.count(")")
+        assert v != expr
+
+
+def test_ast_operator_perturbation() -> None:
+    """Test ast_operator_perturbation replaces compatible operators."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    expr = "ts_rank(close, 10)"
+    perts = ast_operator_perturbation(expr, catalog=catalog)
+    assert any("ts_zscore" in p for p in perts)
+    for p in perts:
+        val = compiler.validate(p)
+        assert val.valid, f"Perturbation '{p}' must be valid: {val.errors}"
+
+
+def test_exploration_jump_novelty() -> None:
+    """Test exploration_jump injects an orthogonal factor from catalog into the expression."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    expr = "ts_rank(close, 10)"
+    jump_expr = exploration_jump(expr, catalog=catalog)
+    val = compiler.validate(jump_expr)
+    assert val.valid, f"Exploration jump '{jump_expr}' must be valid: {val.errors}"
+    assert jump_expr != expr
+    assert "ts_zscore" in jump_expr
+
+    # Explicit unexplored field
+    explicit_jump = exploration_jump(expr, unexplored_field="ebitda", catalog=catalog)
+    val_explicit = compiler.validate(explicit_jump)
+    assert val_explicit.valid
+    assert "ebitda" in explicit_jump
+
+
+def test_detect_stagnation_and_planner_jump() -> None:
+    """Test stagnation detection over 3 generations and planner exploration jump planning."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    planner = ExperimentPlanner(catalog=catalog)
+
+    cand1 = compiler.compile(candidate_id="c1", expression="ts_rank(close, 10)")
+    cand2 = compiler.compile(candidate_id="c2", expression="ts_rank(close, 15)")
+    cand3 = compiler.compile(candidate_id="c3", expression="ts_rank(close, 20)")
+
+    stagnant_exps = [
+        CandidateExperiment(
+            candidate=cand1,
+            metrics={"sharpe": 1.10, "fitness": 0.80},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand2,
+            metrics={"sharpe": 1.12, "fitness": 0.81},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand3,
+            metrics={"sharpe": 1.11, "fitness": 0.80},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+    ]
+
+    assert detect_stagnation(stagnant_exps, min_generations=3, min_improvement=0.05) is True
+
+    improving_exps = [
+        CandidateExperiment(
+            candidate=cand1,
+            metrics={"sharpe": 1.10, "fitness": 0.80},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand2,
+            metrics={"sharpe": 1.18, "fitness": 0.85},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand3,
+            metrics={"sharpe": 1.25, "fitness": 0.90},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+    ]
+    assert detect_stagnation(improving_exps, min_generations=3, min_improvement=0.05) is False
+
+    # Test planner planning EXPLORATION_JUMP
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-1",
+        goal_id="g-1",
+        title="Momentum",
+        statement="Price momentum signals",
+    )
+    jump_plan = planner.plan_next_experiment(
+        hypothesis=hyp,
+        prior_experiments=stagnant_exps,
+        decision=ExperimentDecision.EXPLORATION_JUMP,
+        base_expression=cand3.expression,
+    )
+    assert jump_plan.experiment_type == ExperimentType.EXPLORATION_JUMP
+    assert jump_plan.proposed_expression is not None
+    val = compiler.validate(jump_plan.proposed_expression)
+    assert val.valid
+
+    # Test planner planning CROSSOVER
+    cross_plan = planner.plan_next_experiment(
+        hypothesis=hyp,
+        prior_experiments=stagnant_exps,
+        decision=ExperimentDecision.CROSSOVER,
+        base_expression=cand3.expression,
+    )
+    assert cross_plan.experiment_type == ExperimentType.CROSSOVER
+    assert cross_plan.proposed_expression is not None
+    val_cross = compiler.validate(cross_plan.proposed_expression)
+    assert val_cross.valid
+
+
+def test_generate_genetic_variants() -> None:
+    """Test generate_genetic_variants produces combined crossover and subtree mutations."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    variants = generate_genetic_variants(
+        expression="ts_rank(sales / assets, 10)",
+        partner_expression="group_rank(close / open, sector)",
+        catalog=catalog,
+        max_variants=6,
+    )
+    assert len(variants) > 0
+    for v in variants:
+        val = compiler.validate(v)
+        assert val.valid, f"Generated variant '{v}' must be valid: {val.errors}"
+
+
+def test_autonomous_research_decision_exploration_jump_on_stagnation() -> None:
+    """Test graph _research_decision triggers EXPLORATION_JUMP when experiments stagnate."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    cand1 = compiler.compile(candidate_id="c1", expression="ts_rank(close, 10)")
+    cand2 = compiler.compile(candidate_id="c2", expression="ts_rank(close, 15)")
+    cand3 = compiler.compile(candidate_id="c3", expression="ts_rank(close, 20)")
+
+    stagnant_exps = [
+        CandidateExperiment(
+            candidate=cand1,
+            metrics={"sharpe": 1.10, "fitness": 0.80},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand2,
+            metrics={"sharpe": 1.12, "fitness": 0.81},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+        CandidateExperiment(
+            candidate=cand3,
+            metrics={"sharpe": 1.11, "fitness": 0.80},
+            experiment_type=ExperimentType.MUTATION,
+        ),
+    ]
+
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-test",
+        goal_id="goal-test",
+        title="Test Hyp",
+        statement="Test stagnation hypothesis",
+    )
+    goal = ResearchGoal(
+        goal_id="goal-test",
+        description="Goal description",
+        max_experiments_per_hypothesis=10,
+    )
+
+    state: dict[str, Any] = {
+        "run_id": "run-test-stagnation",
+        "research_topic": "Test Stagnation",
+        "status": "RUNNING",
+        "current_hypothesis": hyp.model_dump(mode="json"),
+        "hypotheses": [hyp.model_dump(mode="json")],
+        "candidate": cand3.model_dump(mode="json"),
+        "candidate_id": cand3.candidate_id,
+        "candidate_queue": [],
+        "experiments": [e.model_dump(mode="json") for e in stagnant_exps],
+        "current_experiment": stagnant_exps[-1].model_dump(mode="json"),
+        "simulation": SimulationResult(
+            operation_key="sim-test-stagnation",
+            candidate_id=cand3.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.SIMULATED,
+            metrics={"sharpe": 1.11, "fitness": 0.80, "turnover": 0.30},
+        ).model_dump(mode="json"),
+        "evaluation": EvaluationDecision(
+            candidate_id=cand3.candidate_id,
+            policy_version="test-policy-v1",
+            passed=False,
+            rejection_reasons=["LOW_SHARPE"],
+        ).model_dump(mode="json"),
+        "research_goal": goal.model_dump(mode="json"),
+        "catalog": catalog.model_dump(mode="json"),
+    }
+
+    out = _research_decision(state)  # type: ignore[arg-type]
+    assert out["research_decision"] == ExperimentDecision.EXPLORATION_JUMP.value
+    assert out["next_candidate_queued"] is True
+    assert out["candidate"] is not None
+    assert "ts_zscore" in out["candidate"]["expression"]

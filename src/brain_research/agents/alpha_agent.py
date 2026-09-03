@@ -96,40 +96,37 @@ EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
 )
 
 
-def check_extended_field_coverage(expressions: list[str]) -> dict[str, Any]:
-    """Perform a static check to verify that at least 70% of candidates in a batch
-    utilize extended dataset fields outside legacy price/volume basic fields.
-    """
+def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
+    """Return informational field and structural diversity metrics, not a gate."""
     if not expressions:
-        return {
-            "passed": False,
-            "coverage_ratio": 0.0,
-            "total": 0,
-            "covered_count": 0,
-            "used_fields": [],
-        }
-
+        return {"total": 0, "unique": 0, "unique_ratio": 0.0, "field_coverage_ratio": 0.0, "coverage_ratio": 0.0, "covered_count": 0, "used_fields": [], "categories": {}, "category_count": 0, "structural_diversity": 0.0}
+    available = catalog.field_names if catalog is not None else EXTENDED_DATASET_FIELDS
+    category_map = {field.name: field.category for field in catalog.fields} if catalog is not None else {}
+    normalized_available = {field.lower() for field in available}
     covered_count = 0
-    used_extended_fields: set[str] = set()
-
+    used_fields: set[str] = set()
+    signatures: set[tuple[str, ...]] = set()
     for expr in expressions:
-        expr_low = expr.lower()
-        tokens = set(re.findall(r"[a-z_][a-z0-9_]*", expr_low))
-        matching = tokens.intersection(EXTENDED_DATASET_FIELDS)
+        tokens = set(re.findall(r"[a-z_][a-z0-9_]*", expr.lower()))
+        matching = tokens.intersection(normalized_available)
         if matching:
             covered_count += 1
-            used_extended_fields.update(matching)
+            used_fields.update(matching)
+        signatures.add(tuple(sorted(token for token in tokens if token.startswith(("ts_", "group_", "rank", "add", "subtract", "multiply", "divide")))))
+    categories: dict[str, int] = {}
+    for field in used_fields:
+        category = category_map.get(field, "extended")
+        categories[category] = categories.get(category, 0) + 1
+    unique = len(set(expressions))
+    ratio = covered_count / len(expressions)
+    return {"total": len(expressions), "unique": unique, "unique_ratio": unique / len(expressions), "field_coverage_ratio": ratio, "coverage_ratio": ratio, "covered_count": covered_count, "used_fields": sorted(used_fields), "categories": categories, "category_count": len(categories), "structural_diversity": len(signatures) / len(expressions)}
 
-    coverage_ratio = covered_count / len(expressions)
-    passed = coverage_ratio >= 0.70
 
-    return {
-        "passed": passed,
-        "coverage_ratio": coverage_ratio,
-        "total": len(expressions),
-        "covered_count": covered_count,
-        "used_fields": sorted(used_extended_fields),
-    }
+def check_extended_field_coverage(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
+    """Deprecated diagnostic alias; this function no longer enforces a pass/fail gate."""
+    import warnings
+    warnings.warn("check_extended_field_coverage is deprecated; use assess_expression_diversity", DeprecationWarning, stacklevel=2)
+    return assess_expression_diversity(expressions, catalog=catalog)
 
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
@@ -165,13 +162,13 @@ def generate_technical_drivers(n: int = 10) -> list[str]:
     ]
 
 
-def generate_taxonomy_expressions() -> list[str]:
-    """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
-    leverage_assets, cashflow_profit, efficiency_turnover.
-    Combines fundamental ratios with varied technical signals across microstructure,
-    intraday position, return volatility, and trend divergence, varying decay windows
-    ([5, 8, 10, 15]) and group neutralizations (subindustry, industry).
+def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
+    """Generate candidate expression strings from the available catalog when supplied:
+
+    the static taxonomy remains a compatibility/default source, while a live catalog
+    is always used to remove unavailable fields and operators before returning.
     """
+
     groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
     max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
 
@@ -195,10 +192,14 @@ def generate_taxonomy_expressions() -> list[str]:
                         exprs.append(expr)
                 step += 1
 
-    paired = CrossDatasetPairingEngine.generate_paired_expressions()
+    paired = CrossDatasetPairingEngine.generate_paired_expressions(catalog=catalog)
     for p in paired:
         if p not in exprs:
             exprs.append(p)
+
+    if catalog is not None:
+        compiler = ExpressionCompiler(catalog)
+        exprs = [expr for expr in exprs if compiler.validate(expr).valid]
 
     return exprs
 class ASTDecorrelator:
@@ -381,9 +382,15 @@ class AlphaAgent:
         self.generator = generator
         self.compiler = ExpressionCompiler(catalog) if catalog is not None else None
 
+    def assess_expression_diversity(self, expressions: list[str]) -> dict[str, Any]:
+        """Return informational diversity diagnostics without rejecting a batch."""
+        return assess_expression_diversity(
+            expressions, catalog=self.compiler.catalog if self.compiler else None
+        )
+
     def check_extended_field_coverage(self, expressions: list[str]) -> dict[str, Any]:
-        """Static check to enforce that at least 70% of candidates use extended dataset fields."""
-        return check_extended_field_coverage(expressions)
+        """Deprecated compatibility alias for :meth:`assess_expression_diversity`."""
+        return self.assess_expression_diversity(expressions)
 
     def generate(
         self,

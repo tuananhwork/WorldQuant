@@ -19,7 +19,11 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.memory import AlphaPopulation
+from brain_research.domain.memory import (
+    AlphaPopulation,
+    MemoryRetriever,
+    RelevantMemoryItem,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -62,7 +66,7 @@ def generate_technical_drivers(n: int = 10) -> list[str]:
     ]
 
 
-def generate_taxonomy_expressions() -> list[str]:
+def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
     """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
     leverage_assets, cashflow_profit, efficiency_turnover.
     Combines fundamental ratios with varied technical signals across microstructure,
@@ -92,6 +96,9 @@ def generate_taxonomy_expressions() -> list[str]:
                         exprs.append(expr)
                 step += 1
 
+    if catalog is not None:
+        compiler = ExpressionCompiler(catalog)
+        exprs = [expr for expr in exprs if compiler.validate(expr).valid]
     return exprs
 
 
@@ -172,8 +179,8 @@ class CrossDatasetPairingEngine:
     """
 
     @staticmethod
-    def generate_paired_expressions() -> list[str]:
-        return [
+    def generate_paired_expressions(catalog: BrainCatalog | None = None) -> list[str]:
+        expressions = [
             # Analyst Estimates + Technical/Fundamental
             "ts_decay_linear(group_neutralize(divide(est_eps, add(close, 0.001)), subindustry), 10)",
             "ts_decay_linear(group_rank(multiply(est_sales, ts_rank(volume, 10)), subindustry), 15)",
@@ -202,6 +209,10 @@ class CrossDatasetPairingEngine:
             "ts_decay_linear(group_rank(multiply(turnover_ratio, returns), subindustry), 10)",
             "ts_decay_linear(group_neutralize(divide(illiquidity, add(adv20, 0.001)), subindustry), 12)",
         ]
+        if catalog is not None:
+            compiler = ExpressionCompiler(catalog)
+            expressions = [expr for expr in expressions if compiler.validate(expr).valid]
+        return expressions
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
     # Price & Volume (essential)
@@ -251,6 +262,79 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
     "split",
     "market",
 )
+
+
+def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str]:
+    """Build conservative fallbacks from the active catalog, never a fixed alpha list."""
+    compiler = ExpressionCompiler(catalog)
+    fields = sorted(catalog.field_names)
+    operators = catalog.operator_map
+    candidates: list[str] = []
+    field_types = {field.name: field.data_type.strip().lower() for field in catalog.fields}
+    matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
+    # Prefer semantically safe smoothed candidates, while keeping the helper
+    # usable with small/custom catalogs that expose only scalar fields.
+    preferred_fields = matrix_fields or fields
+    fundamental_markers = ("pb", "pe", "roic", "roe", "ebitda", "eps", "sales", "assets")
+    preferred_fields = sorted(
+        preferred_fields,
+        key=lambda name: (not any(marker in name.lower() for marker in fundamental_markers), name),
+    )
+    # Keep the deterministic fallback batch economically diverse rather than
+    # consuming the limit with only valuation fields.
+    diversity_markers = ("adv", "volume", "returns", "volatility", "vwap", "std")
+    preferred_fields = sorted(
+        preferred_fields,
+        key=lambda name: (not any(marker in name.lower() for marker in diversity_markers), name),
+    )
+    # Round-robin category hints ensures small fallback batches still cover
+    # fundamental, earnings, market-dynamics and horizon dimensions.
+    groups = [
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("pb", "pe", "roic", "fnd_"))],
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("roe", "ebitda", "eps", "est_"))],
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("adv", "volume", "returns", "vwap"))],
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("close", "open", "high", "low"))],
+    ]
+    grouped = list(dict.fromkeys(name for group in groups for name in group))
+    preferred_fields = grouped + [name for name in preferred_fields if name not in set(grouped)]
+    dynamics = [name for name in ("adv20", "volume", "returns", "vwap") if name in fields]
+    if dynamics:
+        # Put one dynamics field near the front so bounded batches retain it.
+        preferred_fields = dynamics[:1] + [
+            name for name in preferred_fields if name not in dynamics
+        ] + dynamics[1:]
+
+    def add(expression: str) -> None:
+        if len(candidates) >= limit or expression in candidates:
+            return
+        validation = compiler.validate(expression)
+        if validation.valid:
+            candidates.append(validation.normalized_expression)
+
+    if "ts_decay_linear" in operators and "adv20" in fields:
+        for window in (5, 20, 60):
+            add(f"ts_decay_linear(adv20, {window})")
+    for micro_field in ("vwap", "turnover_ratio", "turnover"):
+        if micro_field in fields:
+            add(f"ts_decay_linear({micro_field}, 10)")
+
+    for field_name in preferred_fields:
+        if "ts_decay_linear" in operators:
+            add(f"ts_decay_linear({field_name}, 10)")
+        elif "ts_mean" in operators:
+            add(f"ts_mean({field_name}, 10)")
+        elif "rank" in operators:
+            add(f"rank({field_name})")
+        elif "zscore" in operators:
+            add(f"zscore({field_name})")
+        if len(candidates) >= limit:
+            break
+    if not candidates:
+        for field_name in fields:
+            add(field_name)
+            if len(candidates) >= limit:
+                break
+    return candidates
 
 
 def _select_prompt_fields(
@@ -314,25 +398,23 @@ def _select_prompt_fields(
 
     from brain_research.domain.catalog_data import TOPIC_CLUSTERS, get_catalog_subset
 
+    # Every prompt field must be present in the active catalog.  Topic clusters
+    # and static mappings are only hints; they must never widen the allowlist.
+    def add_catalog_field(field_name: str) -> None:
+        if field_name in available:
+            selected.add(field_name)
+            return
+        mapped = FIELD_MAPPINGS.get(field_name)
+        if mapped is not None and mapped in available:
+            selected.add(mapped)
+
     # Sample across all categories according to DATASET_SAMPLING_WEIGHTS (70%+ alternative data weight)
     for cat_name in ("analyst_estimates", "financial_ratios", "esg_sustainability", "news_sentiment", "microstructure_short", "fundamental_basic"):
-        cat_fields = TOPIC_CLUSTERS.get(cat_name, [])
-        for f in cat_fields:
-            if not available or f in available or topic is not None:
-                selected.add(f)
-            else:
-                mapped = FIELD_MAPPINGS.get(f)
-                if mapped and (not available or mapped in available):
-                    selected.add(mapped)
+        for field_name in TOPIC_CLUSTERS.get(cat_name, []):
+            add_catalog_field(field_name)
 
-    cluster_fields = get_catalog_subset(topic=candidate_topic, limit=50)
-    for f in cluster_fields:
-        if not available or f in available or topic is not None:
-            selected.add(f)
-        else:
-            mapped = FIELD_MAPPINGS.get(f)
-            if mapped and (not available or mapped in available):
-                selected.add(mapped)
+    for field_name in get_catalog_subset(topic=candidate_topic, limit=50):
+        add_catalog_field(field_name)
 
     for f in CORE_PROMPT_FIELDS:
         if f in available:
@@ -360,6 +442,22 @@ def _select_prompt_fields(
         return sorted(available)[:60]
 
     return sorted(selected)[:64]
+
+
+def _format_prompt_fields(catalog: BrainCatalog, field_names: list[str]) -> str:
+    """Format only selected catalog fields with bounded, deterministic metadata."""
+    by_name = {field.name: field for field in catalog.fields}
+    formatted: list[str] = []
+    for name in sorted(set(field_names)):
+        field = by_name.get(name)
+        if field is None:
+            continue
+        description = field.description.strip()[:256] or "unknown"
+        category = field.category.strip()[:128] or "unknown"
+        data_type = field.data_type.strip()[:128] or "unknown"
+        operators = ",".join(sorted({op.strip()[:64] for op in field.recommended_operators if op.strip()})) or "unknown"
+        formatted.append(f"{field.name} [category={category}, type={data_type}, description={description}, operators={operators}]")
+    return "; ".join(formatted)
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -445,7 +543,7 @@ def _build_correlation_feedback(
     lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
     lines.append(
         "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap'). "
-        "Using 'cap' as denominator correlates strongly (>0.70) with active OS portfolio alphas (e.g. P07K2WdL)."
+        "Using 'cap' as denominator correlates strongly (>0.70) with active OS portfolio alphas (based on observed server feedback)."
     )
     lines.append(
         "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead."
@@ -508,111 +606,318 @@ def _build_cartography_feedback(
 
 
 def _build_prior_feedback(
-    prior_experiments: list[CandidateExperiment] | list[Any] | None,
+    prior_experiments: list[CandidateExperiment] | list[Any] | None = None,
+    *,
+    relevant_items: list[RelevantMemoryItem] | None = None,
+    current_hypothesis: str | None = None,
+    target_fields: list[str] | None = None,
+    theme: str | None = None,
+    memory: Any | None = None,
 ) -> str:
-    """Format recent simulation results into concise, actionable feedback."""
-    if not prior_experiments:
-        return ""
+    """Format contextually relevant and historical simulation results into actionable feedback."""
+    items_to_format: list[RelevantMemoryItem] = []
 
-    lines: list[str] = ["Prior Simulation Results & Metric Feedback:"]
+    if relevant_items is not None and len(relevant_items) > 0:
+        items_to_format = list(relevant_items)
+    elif memory is not None and hasattr(memory, "query_relevant_feedback"):
+        try:
+            items_to_format = memory.query_relevant_feedback(
+                current_hypothesis=current_hypothesis or "",
+                target_fields=target_fields or [],
+                theme=theme or "",
+                top_k=5,
+            )
+        except Exception:
+            items_to_format = []
+
+    if not items_to_format and prior_experiments:
+        if current_hypothesis or target_fields or theme or len(prior_experiments) > 4:
+            try:
+                retriever = MemoryRetriever(experiments=prior_experiments)
+                items_to_format = retriever.query_relevant_feedback(
+                    current_hypothesis=current_hypothesis or "",
+                    target_fields=target_fields or [],
+                    theme=theme or "",
+                    top_k=5,
+                )
+            except Exception:
+                items_to_format = []
+
+    lines: list[str] = [
+        "Prior Simulation Results & Metric Feedback:",
+        "Relevant Historical Experiments for this Signal Theme:",
+    ]
+
     count = 0
-    for exp in reversed(prior_experiments):
-        if count >= 4:
-            break
-
-        expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
-        if not expr:
-            continue
-
-        count += 1
-        sim_status = None
-        if sim is not None:
-            status_val = getattr(sim, "status", None)
-            sim_status = (
-                getattr(status_val, "value", str(status_val))
-                if status_val is not None
-                else None
-            )
-
-        if sim_status == "FAILED":
-            error_code = getattr(sim, "error_code", None)
-            reason = error_code or (
-                reasons[0] if reasons else "Simulation error on backend"
-            )
-            lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
-            lines.append(
-                "  => Lesson: Avoid invalid operator usage or event-type arguments."
-            )
-        elif sim_status == "SUCCEEDED":
-            metrics = getattr(sim, "metrics", {}) or {}
-            sharpe = metrics.get("sharpe", 0.0)
-            turnover = metrics.get("turnover", 0.0)
-            fitness = metrics.get("fitness", 0.0)
+    if items_to_format:
+        for item in items_to_format:
+            count += 1
+            expr = item.expression
+            sharpe = item.sharpe
+            turnover = item.turnover
+            fitness = item.fitness
+            reasons = item.rejection_reasons
             reasons_str = ", ".join(reasons) or "None"
-
-            checks = getattr(sim, "checks", []) or []
-            failed_checks = [
-                str(c.get("name"))
-                for c in checks
-                if isinstance(c, dict) and c.get("result") == "FAIL" and c.get("name") is not None
-            ]
-            checks_str = (
-                f" | Failed Checks: {', '.join(failed_checks)}"
-                if failed_checks
-                else ""
-            )
-
-            lines.append(
-                f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                f"Rejections: {reasons_str}{checks_str}"
-            )
-
-            reasons_upper = [r.upper() for r in reasons] + [
-                str(fc).upper() for fc in failed_checks
-            ]
+            reasons_upper = [r.upper() for r in reasons]
             reasons_combined = " ".join(reasons_upper)
 
-            if (
-                turnover > 0.70
-                or "HIGH_TURNOVER" in reasons_combined
-                or "TURNOVER" in reasons_combined
-            ):
+            if item.is_positive:
+                lines.append(f"- [PASSED - Sharpe {sharpe:.2f}]: '{expr}'")
                 lines.append(
-                    f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                    "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                    f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                    f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                    f"Rejections: None"
                 )
-            elif (
-                "CONCENTRATED_WEIGHT" in reasons_combined
-                or "SUB_UNIVERSE" in reasons_combined
-                or "VARIANCE" in reasons_combined
-            ):
-                lines.append(
-                    f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                    "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
+                lines.append("  => Positive Pattern: Keep this structural pattern.")
+            else:
+                if item.sim_status == "FAILED" or item.error_code:
+                    reason = item.error_code or (
+                        reasons[0] if reasons else "Simulation error on backend"
+                    )
+                    lines.append(
+                        f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Avoid invalid operator usage or event-type arguments."
+                    )
+                    lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
+                    lines.append(
+                        "  => Lesson: Avoid invalid operator usage or event-type arguments."
+                    )
+                elif (
+                    turnover > 0.70
+                    or "HIGH_TURNOVER" in reasons_combined
+                    or "TURNOVER" in reasons_combined
+                ):
+                    lines.append(
+                        f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
+                        f"Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
+                        "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                    )
+                elif (
+                    "CONCENTRATED_WEIGHT" in reasons_combined
+                    or "SUB_UNIVERSE" in reasons_combined
+                    or "VARIANCE" in reasons_combined
+                ):
+                    lines.append(
+                        f"- [FAILED - Concentrated Weight]: '{expr}' -> "
+                        f"Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
+                        "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
+                    )
+                elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
+                    lines.append(
+                        f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
+                        f"Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
+                        "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+                    )
+                elif fitness < 1.0:
+                    lines.append(
+                        f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
+                        f"Reason: Fitness below 1.0. Fix: Switch to fundamentals or use volatility normalization."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}"
+                    )
+                    lines.append(
+                        "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
+                        "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
+                    )
+                elif reasons:
+                    reason = reasons[0]
+                    lines.append(
+                        f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Check syntax and valid field/operator usage."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
+                    )
+                    lines.append(
+                        "  => Lesson: Check syntax and valid field/operator usage."
+                    )
+                else:
+                    lines.append(
+                        f"- [FAILED]: '{expr}' -> Reason: Unverified simulation."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Status: FAILED | "
+                        "Reason: Experiment unverified or failed static validation"
+                    )
+                    lines.append(
+                        "  => Lesson: Check syntax and valid field/operator usage."
+                    )
+    elif prior_experiments:
+        for exp in reversed(prior_experiments):
+            if count >= 4:
+                break
+            expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
+            if not expr:
+                continue
+            count += 1
+            sim_status = None
+            if sim is not None:
+                status_val = getattr(sim, "status", None)
+                sim_status = (
+                    getattr(status_val, "value", str(status_val))
+                    if status_val is not None
+                    else None
                 )
-            elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
-                lines.append(
-                    f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                    "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+
+            if sim_status == "FAILED":
+                error_code = getattr(sim, "error_code", None)
+                reason = error_code or (
+                    reasons[0] if reasons else "Simulation error on backend"
                 )
-            elif fitness < 1.0:
                 lines.append(
-                    "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
-                    "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
+                    f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Avoid invalid operator usage."
+                )
+                lines.append(
+                    f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
+                )
+                lines.append(
+                    "  => Lesson: Avoid invalid operator usage or event-type arguments."
+                )
+            elif sim_status == "SUCCEEDED":
+                metrics = getattr(sim, "metrics", {}) or {}
+                sharpe = metrics.get("sharpe", 0.0)
+                turnover = metrics.get("turnover", 0.0)
+                fitness = metrics.get("fitness", 0.0)
+                reasons_str = ", ".join(reasons) or "None"
+
+                checks = getattr(sim, "checks", []) or []
+                failed_checks = [
+                    str(c.get("name"))
+                    for c in checks
+                    if isinstance(c, dict)
+                    and c.get("result") == "FAIL"
+                    and c.get("name") is not None
+                ]
+                checks_str = (
+                    f" | Failed Checks: {', '.join(failed_checks)}"
+                    if failed_checks
+                    else ""
+                )
+
+                reasons_upper = [r.upper() for r in reasons] + [
+                    str(fc).upper() for fc in failed_checks
+                ]
+                reasons_combined = " ".join(reasons_upper)
+
+                if (
+                    turnover > 0.70
+                    or "HIGH_TURNOVER" in reasons_combined
+                    or "TURNOVER" in reasons_combined
+                ):
+                    lines.append(
+                        f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
+                        f"Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
+                        "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                    )
+                elif (
+                    "CONCENTRATED_WEIGHT" in reasons_combined
+                    or "SUB_UNIVERSE" in reasons_combined
+                    or "VARIANCE" in reasons_combined
+                ):
+                    lines.append(
+                        f"- [FAILED - Concentrated Weight]: '{expr}' -> "
+                        f"Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
+                        "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
+                    )
+                elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
+                    lines.append(
+                        f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
+                        f"Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
+                        "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+                    )
+                elif fitness < 1.0:
+                    lines.append(
+                        f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
+                        f"Reason: Fitness below 1.0. Fix: Switch to fundamentals or use volatility normalization."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append(
+                        "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
+                        "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
+                    )
+                else:
+                    lines.append(f"- [PASSED - Sharpe {sharpe:.2f}]: '{expr}'")
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append("  => Positive Pattern: Keep this structural pattern.")
+            elif reasons:
+                reason = reasons[0]
+                lines.append(
+                    f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Check syntax and valid field/operator usage."
+                )
+                lines.append(
+                    f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
+                )
+                lines.append(
+                    "  => Lesson: Check syntax and valid field/operator usage."
                 )
             else:
-                lines.append("  => Positive Pattern: Keep this structural pattern.")
-        elif reasons:
-            reason = reasons[0]
-            lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
-            lines.append("  => Lesson: Check syntax and valid field/operator usage.")
-        else:
-            lines.append(
-                f"- Alpha: '{expr}' | Status: FAILED | "
-                "Reason: Experiment unverified or failed static validation"
-            )
-            lines.append("  => Lesson: Check syntax and valid field/operator usage.")
+                lines.append(
+                    f"- [FAILED]: '{expr}' -> Reason: Unverified simulation."
+                )
+                lines.append(
+                    f"- Alpha: '{expr}' | Status: FAILED | "
+                    "Reason: Experiment unverified or failed static validation"
+                )
+                lines.append(
+                    "  => Lesson: Check syntax and valid field/operator usage."
+                )
 
     if count == 0:
         return ""
@@ -644,6 +949,26 @@ class GenerationResult(StrictModel):
     usage: dict[str, float] = Field(default_factory=dict)
 
 
+def _select_diverse_expressions(expressions: list[str], limit: int) -> list[str]:
+    """Select valid expressions using quality-neutral novelty rather than keyword bias."""
+    if limit <= 0:
+        return []
+    remaining = list(dict.fromkeys(expressions))
+    selected: list[str] = []
+    token_sets = {expr: set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expr.lower())) for expr in remaining}
+    while remaining and len(selected) < limit:
+        if not selected:
+            chosen = remaining[0]
+        else:
+            chosen = max(remaining, key=lambda expr: min(
+                1.0 - (len(token_sets[expr] & token_sets[other]) / max(1, len(token_sets[expr] | token_sets[other])))
+                for other in selected
+            ))
+        selected.append(chosen)
+        remaining.remove(chosen)
+    return selected
+
+
 class AlphaGenerator:
     """Ask the LLM for ideas, then make the local compiler the source of truth."""
 
@@ -654,11 +979,13 @@ class AlphaGenerator:
         catalog: BrainCatalog,
         prompt_version: str = "alpha-generation-v2",
         max_candidates: int = 8,
+        temperature: float = 0.6,
     ) -> None:
         self.client = client
         self.compiler = ExpressionCompiler(catalog)
         self.prompt_version = prompt_version
         self.max_candidates = max(1, min(max_candidates, 32))
+        self.temperature = max(0.0, min(float(temperature), 1.5))
 
     def generate(
         self,
@@ -677,7 +1004,20 @@ class AlphaGenerator:
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog, packet, topic=topic
         )
-        feedback_section = _build_prior_feedback(prior_experiments)
+        current_hyp = packet.hypothesis or (
+            packet.claims[0].text if packet.claims else ""
+        )
+        theme_inferred = topic
+        if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
+            theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
+
+        feedback_section = _build_prior_feedback(
+            prior_experiments,
+            current_hypothesis=current_hyp,
+            target_fields=prompt_fields,
+            theme=theme_inferred,
+            memory=memory,
+        )
 
         corr_data = known_correlations
         if corr_data is None and memory is not None:
@@ -698,14 +1038,10 @@ class AlphaGenerator:
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema. "
             "Use only catalog-resolved fields/operators. "
-            "Aim for high Sharpe (> 1.25), Fitness (> 1.0), "
-            "and low Turnover (< 0.30-0.40).\n\n"
+            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
             "FASTEXPR Syntax Rules:\n"
-            "- Always wrap outer expressions in dynamic decay smoothing: "
-            "ts_decay_linear(expr, d) or ts_mean(expr, d) with dynamic decay windows "
-            "d in {3, 5, 8, 10, 15, 20} matching signal horizon (fast reversal d=3-5 "
-            "vs medium momentum d=8-10 vs slow trend d=15-20) "
-            "to ensure turnover < 0.40.\n"
+            "- Use time-series smoothing only when it matches the signal horizon and catalog semantics; "
+            "do not add a wrapper mechanically.\n"
             "- Group operators take group argument: group_rank(expr, subindustry), "
             "group_neutralize(expr, subindustry).\n"
             "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20} "
@@ -719,32 +1055,15 @@ class AlphaGenerator:
             "always gets INFERIOR grade on WQ platform).\n"
             "- DO NOT nest rank() more than 2 times (deep rank stacking "
             "dilutes signal: Sharpe drops from 1.69 to 0.66).\n"
-            "- DO NOT use expressions without ts_decay_linear/ts_mean wrapper "
-            "(raw signals have turnover > 1.0).\n"
+            "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- DO NOT use event-type fields (previous_close_price, "
             "current_to_average_volume_ratio) inside ts_delay/subtract.\n"
             "- DO NOT use decay window d < 5 for non-reversal signals.\n\n"
-            "CROSS-DATASET PAIRING & EXTENDED COVERAGE REQUIREMENT (>70% ALTERNATIVE DATA WEIGHT):\n"
-            "Each batch MUST generate expressions where at least 70% of candidates pair an Extended Dataset field with a Technical/Fundamental driver.\n"
-            "Extended Dataset Categories:\n"
-            "  1. Analyst Estimates (est_eps, est_sales, est_ebitda, est_net_income, est_recommendation)\n"
-            "  2. Financial Ratios (fnd_pe, fnd_pb, fnd_roe, fnd_roa, fnd_debt_to_equity, fnd_current_ratio)\n"
-            "  3. ESG Sustainability (esg_score, esg_environmental, esg_social, esg_governance)\n"
-            "  4. News Sentiment (sent_buzz, sent_sentiment_score, news_volume)\n"
-            "  5. Microstructure & Short Interest (short_interest, borrow_fee, turnover_ratio, illiquidity)\n"
-            "Combine at least 1 field from the extended categories above with 1 Technical driver (close, open, volume, vwap, returns, adv20, ts_std_dev) or group field (subindustry).\n"
-            "Canonical Cross-Dataset Pairing Template:\n"
-            "group_neutralize(ts_decay_linear(divide(est_eps, add(close, 0.001)), decay), subindustry)\n"
-            "Canonical Multi-Factor Blending Template:\n"
-            "group_neutralize(ts_decay_linear(add(group_rank(Fundamental_Ratio, subindustry), group_rank(Price_Volume_Signal, subindustry)), decay), subindustry)\n\n"
-            "SIGNAL DIVERSITY REQUIREMENT:\n"
-            "Each batch MUST include expressions using DIFFERENT primary data:\n"
-            "  1. At least 1 expression using fundamental data "
-            "(ebitda, roe, eps, pe, pb, debt/equity, fcf)\n"
-            "  2. At least 1 expression using volatility normalization "
-            "(divide by ts_std_dev(returns, N))\n"
-            "  3. At least 1 expression using volume dynamics "
-            "(ts_rank(volume, N), divide(volume, adv20))\n"
+            "DATASET AND SIGNAL DIVERSITY GUIDANCE:\n"
+            "When the live catalog exposes multiple data categories, explore them across the batch. "
+            "Use only the exact fields listed in Allowed fields; do not infer or invent vendor fields. "
+            "Prefer economically distinct hypotheses and vary operators, horizons, and group controls when "
+            "supported by the catalog. These are suggestions, not mandatory templates.\n\n"
         )
         if correlation_section:
             system_prompt += f"\n\n{correlation_section}"
@@ -752,7 +1071,7 @@ class AlphaGenerator:
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
             f"Research hypothesis: {packet.hypothesis}",
-            f"Allowed fields: {', '.join(prompt_fields)}",
+            f"Allowed fields: {_format_prompt_fields(self.compiler.catalog, prompt_fields)}",
             (
                 f"Allowed operators: "
                 f"{', '.join(sorted(self.compiler.catalog.operator_map))}"
@@ -769,46 +1088,10 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
 
         user_prompt_parts.append(
-            f"Produce a concise hypothesis and 1 to {self.max_candidates} "
-            "distinct expressions. Select dynamic decay windows d in "
-            "{3, 5, 8, 10, 15, 20} "
-            "matching signal horizon (fast reversal d=3-5 vs medium momentum "
-            "d=8-10 vs slow trend d=15-20) "
-            "and incorporate volume/volatility weighting to ensure high "
-            "Fitness (> 1.0) "
-            "and low Turnover (< 0.30-0.40).\n\n"
-            "PROVEN WINNING PATTERN (Fitness=1.01, Sharpe=1.53, Turnover=0.32):\n"
-            "  ts_decay_linear(group_neutralize(divide(subtract(open,close),"
-            "multiply(vwap,ts_std_dev(returns,20))),subindustry),10)\n"
-            "KEY: volatility normalization + VWAP normalization + "
-            "group neutralization + moderate decay(10)\n\n"
-            "DIVERSE TEMPLATES (use as structural inspiration, not verbatim):\n"
-            "1. Volatility-normalized reversal (BEST PATTERN):\n"
-            "   ts_decay_linear(group_neutralize(divide(subtract(open,close),"
-            "multiply(vwap,ts_std_dev(returns,20))),subindustry),10)\n"
-            "2. Fundamental value (earnings quality):\n"
-            "   ts_decay_linear(group_rank(divide(ebitda,assets),"
-            "subindustry),20)\n"
-            "3. Cash flow momentum:\n"
-            "   ts_decay_linear(group_neutralize(divide(fcf,cap),"
-            "subindustry),15)\n"
-            "4. Multi-timeframe momentum with vol weighting:\n"
-            "   ts_decay_linear(group_neutralize(divide(ts_delta(close,20),"
-            "multiply(close,ts_std_dev(returns,20))),subindustry),10)\n"
-            "5. Volume-price divergence:\n"
-            "   ts_decay_linear(group_neutralize(divide(ts_rank(volume,20),"
-            "ts_rank(returns,20)),subindustry),8)\n"
-            "6. Low volatility factor:\n"
-            "   ts_decay_linear(-group_rank(ts_std_dev(returns,60),"
-            "subindustry),20)\n"
-            "7. Earnings yield:\n"
-            "   ts_decay_linear(group_rank(divide(ebit,cap),"
-            "subindustry),15)\n"
-            "8. Balance sheet strength:\n"
-            "   ts_decay_linear(group_neutralize(divide(subtract(assets,"
-            "liabilities),cap),subindustry),20)\n\n"
-            "The expressions array must not be empty. Generate DIVERSE signals "
-            "across different data categories."
+            f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "
+            "Explore economically distinct constructions when the catalog permits it. "
+            "Use only Allowed fields/operators and ensure every expression is syntactically valid. "
+            "The expressions array must not be empty."
         )
 
         user_prompt = "\n\n".join(user_prompt_parts)
@@ -825,7 +1108,7 @@ class AlphaGenerator:
             system=system_prompt,
             user=user_prompt,
             response_model=GeneratedAlphaBatch,
-            temperature=0.2,
+            temperature=self.temperature,
         )
 
         candidates: list[AlphaCandidate] = []
@@ -917,7 +1200,7 @@ class AlphaGenerator:
             valid_unique_exprs.append(norm_expr)
 
         sorted_valid_exprs = sorted(valid_unique_exprs, key=_expression_priority)
-        selected_exprs = sorted_valid_exprs[: self.max_candidates]
+        selected_exprs = _select_diverse_expressions(sorted_valid_exprs, self.max_candidates)
 
         for index, expression in enumerate(selected_exprs):
             candidate = self.compiler.compile(
@@ -929,53 +1212,9 @@ class AlphaGenerator:
             candidates.append(candidate)
 
         if not candidates:
-            avail_fields = self.compiler.catalog.field_names
-            raw_fallbacks = [
-                # Category 1: PROVEN WINNER - Volatility-normalized reversal
-                "ts_decay_linear(group_neutralize(divide(subtract(open,close),"
-                "multiply(vwap,ts_std_dev(returns,20))),subindustry),10)",
-                # Category 2: Fundamental - Earnings Yield
-                "ts_decay_linear(group_rank(divide(ebit,cap),subindustry),15)",
-                # Category 3: Fundamental - Balance Sheet Strength
-                "ts_decay_linear(group_neutralize(divide(subtract(assets,"
-                "liabilities),cap),subindustry),20)",
-                # Category 4: Fundamental - Return on Equity
-                "ts_decay_linear(group_rank(roe,subindustry),20)",
-                # Category 5: Fundamental - Cash Flow
-                "ts_decay_linear(group_neutralize(divide(free_cash_flow,cap),"
-                "subindustry),15)",
-                # Category 6: Volatility - Low Vol Factor
-                "ts_decay_linear(multiply(group_rank(ts_std_dev(returns,60),subindustry),-1),20)",
-                # Category 7: Volume-Price Divergence
-                "ts_decay_linear(group_neutralize(divide(ts_rank(volume,20),"
-                "ts_rank(returns,20)),subindustry),8)",
-                # Category 8: Multi-timeframe Momentum with Vol Normalization
-                "ts_decay_linear(group_neutralize(divide(ts_delta(close,20),"
-                "multiply(close,ts_std_dev(returns,20))),subindustry),10)",
-                # Category 9: Fundamental - Valuation (Price-to-Book)
-                "ts_decay_linear(group_rank(divide(1,pb),subindustry),15)",
-                # Category 10: Earnings Momentum
-                "ts_decay_linear(group_rank(ts_delta(ebitda,60),subindustry),15)",
-                # Category 11: Profitability Quality
-                "ts_decay_linear(group_neutralize(divide(gross_profit,assets),"
-                "subindustry),20)",
-                # Category 12: Volume Dynamics
-                "ts_decay_linear(group_rank(divide(volume,adv20),subindustry),5)",
-                # Category 13: Liquidity-Adjusted Reversal
-                "ts_decay_linear(multiply(group_rank(divide(subtract(close,vwap),"
-                "vwap),subindustry),-1),5)",
-                # Category 14: Debt Quality
-                "ts_decay_linear(multiply(group_rank(divide(debt,ebitda),subindustry),-1),20)",
-            ]
-            fallbacks: list[str] = []
-            for fb in raw_fallbacks:
-                # Map field if necessary e.g. free_cash_flow -> fcf if free_cash_flow not in catalog
-                fb_expr = fb
-                if "free_cash_flow" in fb_expr and "free_cash_flow" not in avail_fields and "fcf" in avail_fields:
-                    fb_expr = fb_expr.replace("free_cash_flow", "fcf")
-                val = self.compiler.validate(fb_expr)
-                if val.valid:
-                    fallbacks.append(val.normalized_expression)
+            fallbacks = _catalog_fallback_expressions(
+                self.compiler.catalog, self.max_candidates
+            )
 
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:
@@ -1269,3 +1508,63 @@ def run_multi_generation_evolution_cycle(
     best_result = pop.get_best_individual()
     best_expr = best_result.expression if best_result else clean_init
     return pop, best_expr
+
+def generate_genetic_variants(
+    expression: str,
+    partner_expression: str | None = None,
+    catalog: BrainCatalog | None = None,
+    llm_generator: Any | None = None,
+    max_variants: int = 6,
+    include_exploration_jump: bool = False,
+) -> list[str]:
+    """Generate diverse genetic variants combining AST crossover, subtree mutation, and operator perturbation.
+
+    Integrates LLM-guided exploration and orthogonal exploration jump to escape local optima.
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    val = compiler.validate(expression)
+    if not val.valid:
+        return []
+    clean_expr = val.normalized_expression
+
+    genetic_engine = ASTGeneticEngine(cat)
+    variants: list[str] = []
+    seen: set[str] = {clean_expr}
+
+    def _add(cand: str) -> None:
+        c_val = compiler.validate(cand)
+        if c_val.valid and c_val.normalized_expression not in seen:
+            seen.add(c_val.normalized_expression)
+            variants.append(c_val.normalized_expression)
+
+    # 1. AST Subtree Crossover if partner expression is available
+    if partner_expression:
+        crossover_res = genetic_engine.crossover(
+            clean_expr, partner_expression, max_offspring=max_variants
+        )
+        for cand in crossover_res:
+            _add(cand)
+            if len(variants) >= max_variants:
+                return variants[:max_variants]
+
+    # 2. AST Subtree Mutation
+    mut_res = genetic_engine.subtree_mutation(clean_expr, max_variants=max_variants)
+    for cand in mut_res:
+        _add(cand)
+        if len(variants) >= max_variants:
+            return variants[:max_variants]
+
+    # 3. AST Operator Perturbation
+    pert_res = genetic_engine.operator_perturbation(clean_expr)
+    for cand in pert_res:
+        _add(cand)
+        if len(variants) >= max_variants:
+            return variants[:max_variants]
+
+    # 4. Exploration Jump if requested or variants pool is sparse
+    if include_exploration_jump or len(variants) < 2:
+        jump_cand = genetic_engine.exploration_jump(clean_expr)
+        _add(jump_cand)
+
+    return variants[:max_variants]

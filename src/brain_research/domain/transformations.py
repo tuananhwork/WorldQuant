@@ -343,6 +343,34 @@ class TransformationLibrary:
             expression, metrics, catalog=self.catalog
         )
 
+    def ast_crossover(
+        self, parent1: str, parent2: str, max_offspring: int = 6
+    ) -> list[str]:
+        """Perform AST Subtree Crossover between two parent expressions."""
+        return ast_crossover(parent1, parent2, catalog=self.catalog, max_offspring=max_offspring)
+
+    def ast_subtree_mutation(
+        self, expression: str, max_variants: int = 6
+    ) -> list[str]:
+        """Perform AST Subtree Mutation replacing a subtree with a catalog-compatible alternative."""
+        return ast_subtree_mutation(expression, catalog=self.catalog, max_variants=max_variants)
+
+    def ast_node_replacement(
+        self, expression: str, target: str, replacement: str
+    ) -> str:
+        """Replace a specific AST node or subtree in expression with replacement."""
+        return ast_node_replacement(expression, target, replacement, catalog=self.catalog)
+
+    def ast_operator_perturbation(self, expression: str) -> list[str]:
+        """Perturb compatible operators in the expression AST."""
+        return ast_operator_perturbation(expression, catalog=self.catalog)
+
+    def exploration_jump(
+        self, expression: str, unexplored_field: str | None = None
+    ) -> str:
+        """Inject an orthogonal factor into expression to escape local optima stagnation."""
+        return exploration_jump(expression, unexplored_field=unexplored_field, catalog=self.catalog)
+
 
 class SubUniverseStabilizer:
     """AST / Expression transformation stabilizer for sub-universe risk mitigation.
@@ -462,7 +490,7 @@ def apply_metric_remediation(
     1. HIGH_TURNOVER (> 0.70):
        - ts_decay_linear(expr, 5)
        - ts_mean(expr, 10)
-       - ts_delay(expr, 1)
+       - Do not use ts_delay as a turnover remedy; it shifts timing but does not smooth positions.
     2. CONCENTRATED_WEIGHT / High Variance:
        - group_rank(expr, subindustry)
        - group_neutralize(expr, subindustry)
@@ -516,7 +544,6 @@ def apply_metric_remediation(
             f"ts_decay_linear({clean_expr}, 10)",
             f"ts_decay_linear({clean_expr}, 5)",
             f"ts_mean({clean_expr}, 10)",
-            f"ts_delay({clean_expr}, 1)",
         ])
 
     if has_weight or "LOW_SUB_UNIVERSE_SHARPE" in reasons_str or "SUB_UNIVERSE" in reasons_str:
@@ -676,25 +703,65 @@ def remediate_near_pass_candidate(
 class ASTNode:
     """Syntax tree node representation for FASTEXPR AST expressions."""
 
-    kind: Literal["function", "binary_op", "unary_op", "field", "number"]
-    value: str
+    kind: Literal["function", "binary_op", "unary_op", "field", "number", "operator", "constant"] = "field"
+    value: str = ""
     children: list[ASTNode] = field(default_factory=list)
+    name: str = ""
+    args: list[ASTNode] = field(default_factory=list)
+    node_type: Literal["operator", "field", "constant", ""] = ""
+
+    def __post_init__(self) -> None:
+        if self.name and not self.value:
+            self.value = self.name
+        elif self.value and not self.name:
+            self.name = self.value
+
+        if self.args and not self.children:
+            self.children = self.args
+        elif self.children and not self.args:
+            self.args = self.children
+
+        if self.node_type and (not self.kind or self.kind == "field"):
+            if self.node_type == "operator":
+                self.kind = "function"
+            elif self.node_type == "constant":
+                self.kind = "number"
+            elif self.node_type == "field":
+                self.kind = "field"
+
+        if not self.node_type:
+            if self.kind in ("function", "binary_op", "unary_op", "operator"):
+                self.node_type = "operator"
+            elif self.kind in ("number", "constant"):
+                self.node_type = "constant"
+            else:
+                self.node_type = "field"
 
     def to_expr(self) -> str:
         """Convert ASTNode subtree back into a valid FASTEXPR string."""
-        if self.kind in ("number", "field"):
-            return self.value
-        elif self.kind == "function":
-            child_exprs = [c.to_expr() for c in self.children]
-            return f"{self.value}({', '.join(child_exprs)})"
-        elif self.kind == "binary_op":
-            left = self.children[0].to_expr()
-            right = self.children[1].to_expr()
-            return f"{left} {self.value} {right}"
-        elif self.kind == "unary_op":
-            operand = self.children[0].to_expr()
-            return f"{self.value}{operand}"
-        return self.value
+        effective_kind = self.kind
+        effective_val = self.value or self.name
+        effective_children = self.children or self.args
+
+        if effective_kind in ("number", "constant"):
+            return effective_val
+        elif effective_kind == "field" or (self.node_type == "field" and not effective_children):
+            return effective_val
+        elif effective_kind == "binary_op" or (len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")):
+            left = effective_children[0].to_expr()
+            right = effective_children[1].to_expr()
+            return f"{left} {effective_val} {right}"
+        elif effective_kind == "unary_op" or (len(effective_children) == 1 and effective_val in ("+", "-")):
+            operand = effective_children[0].to_expr()
+            return f"{effective_val}{operand}"
+        elif effective_kind in ("function", "operator") or effective_children:
+            child_exprs = [c.to_expr() for c in effective_children]
+            return f"{effective_val}({', '.join(child_exprs)})"
+        return effective_val
+
+    def clone(self) -> ASTNode:
+        """Return a deep copy of this ASTNode subtree."""
+        return copy.deepcopy(self)
 
 
 def parse_fast_expr(expression: str) -> ASTNode:
@@ -795,14 +862,34 @@ class ASTGeneticEngine:
         _traverse(root)
         return subtrees
 
-    def _replace_node(self, tree: ASTNode, target_expr: str, replacement: ASTNode) -> bool:
+    def replace_node(
+        self, tree: ASTNode, target_expr: str, replacement: ASTNode
+    ) -> bool:
+        """Replace a node in the tree whose expression or name matches target_expr."""
+        target_clean = target_expr.strip()
+        if tree.to_expr().strip() == target_clean or tree.name == target_clean or tree.value == target_clean:
+            tree.kind = replacement.kind
+            tree.value = replacement.value
+            tree.children = [c.clone() for c in replacement.children]
+            tree.name = replacement.name
+            tree.args = [c.clone() for c in replacement.args]
+            tree.node_type = replacement.node_type
+            return True
+
         for i, child in enumerate(tree.children):
-            if child.to_expr() == target_expr:
-                tree.children[i] = copy.deepcopy(replacement)
+            child_expr = child.to_expr().strip()
+            if child_expr == target_clean or child.name == target_clean or child.value == target_clean:
+                tree.children[i] = replacement.clone()
+                tree.args = tree.children
                 return True
-            if self._replace_node(child, target_expr, replacement):
+            if self.replace_node(child, target_expr, replacement):
                 return True
         return False
+
+    def _replace_node(
+        self, tree: ASTNode, target_expr: str, replacement: ASTNode
+    ) -> bool:
+        return self.replace_node(tree, target_expr, replacement)
 
     def crossover(
         self, parent1_expr: str, parent2_expr: str, max_offspring: int = 6
@@ -833,7 +920,7 @@ class ASTGeneticEngine:
                 # 1. Swap s1 into parent2 replacing s2
                 try:
                     ast2 = parse_fast_expr(e2_clean)
-                    if self._replace_node(ast2, s2.to_expr(), s1):
+                    if self.replace_node(ast2, s2.to_expr(), s1):
                         cand_expr = ast2.to_expr()
                         val = self.compiler.validate(cand_expr)
                         if val.valid and val.normalized_expression not in seen:
@@ -845,7 +932,7 @@ class ASTGeneticEngine:
                 # 2. Swap s2 into parent1 replacing s1
                 try:
                     ast1 = parse_fast_expr(e1_clean)
-                    if self._replace_node(ast1, s1.to_expr(), s2):
+                    if self.replace_node(ast1, s1.to_expr(), s2):
                         cand_expr = ast1.to_expr()
                         val = self.compiler.validate(cand_expr)
                         if val.valid and val.normalized_expression not in seen:
@@ -860,3 +947,341 @@ class ASTGeneticEngine:
                 break
 
         return offspring
+
+    def subtree_mutation(
+        self, expr: str, max_variants: int = 6
+    ) -> list[str]:
+        """Perform AST Subtree Mutation replacing a node with a valid transformed alternative."""
+        val = self.compiler.validate(expr)
+        clean_expr = val.normalized_expression if val.valid else expr
+        try:
+            _ = parse_fast_expr(clean_expr)
+        except Exception:
+            return []
+
+        subtrees = self.extract_subtrees(clean_expr)
+        variants: list[str] = []
+        seen = {clean_expr}
+
+        candidate_subtrees = [s for s in subtrees if s.to_expr().strip() != clean_expr.strip()]
+        if not candidate_subtrees:
+            candidate_subtrees = subtrees
+
+        for sub in candidate_subtrees:
+            sub_str = sub.to_expr()
+            replacement_candidates: list[str] = []
+
+            # Specific prompt target: ts_mean(close, 10) -> ts_decay_linear(group_rank(close, sector), 15)
+            if sub.value in ("ts_mean", "ts_decay_linear", "ts_rank", "ts_zscore"):
+                first_arg = sub.children[0].to_expr() if sub.children else "close"
+                replacement_candidates.extend([
+                    f"ts_decay_linear(group_rank({first_arg}, sector), 15)",
+                    f"ts_decay_linear(group_rank({first_arg}, subindustry), 10)",
+                    f"group_rank({sub_str}, sector)",
+                    f"group_rank({sub_str}, subindustry)",
+                    f"ts_decay_linear({first_arg}, 10)",
+                    f"ts_zscore({first_arg}, 20)",
+                ])
+            elif sub.node_type == "field" or sub.kind == "field":
+                replacement_candidates.extend([
+                    f"group_rank({sub_str}, sector)",
+                    f"group_rank({sub_str}, subindustry)",
+                    f"ts_decay_linear({sub_str}, 10)",
+                    f"ts_zscore({sub_str}, 20)",
+                ])
+            else:
+                replacement_candidates.extend([
+                    f"group_rank({sub_str}, sector)",
+                    f"ts_decay_linear({sub_str}, 10)",
+                    f"ts_zscore({sub_str}, 20)",
+                ])
+
+            for rep_str in replacement_candidates:
+                try:
+                    rep_ast = parse_fast_expr(rep_str)
+                    cloned_root = parse_fast_expr(clean_expr)
+                    if self.replace_node(cloned_root, sub_str, rep_ast):
+                        cand_expr = cloned_root.to_expr()
+                        c_val = self.compiler.validate(cand_expr)
+                        if c_val.valid and c_val.normalized_expression not in seen:
+                            seen.add(c_val.normalized_expression)
+                            variants.append(c_val.normalized_expression)
+                            if len(variants) >= max_variants:
+                                return variants
+                except Exception:
+                    continue
+
+        return variants
+
+    def operator_perturbation(self, expr: str) -> list[str]:
+        """Perturb compatible operators in the AST (ts_rank <-> ts_zscore, ts_mean <-> ts_decay_linear)."""
+        val = self.compiler.validate(expr)
+        clean_expr = val.normalized_expression if val.valid else expr
+        try:
+            _ = parse_fast_expr(clean_expr)
+        except Exception:
+            return []
+
+        subtrees = self.extract_subtrees(clean_expr)
+        variants: list[str] = []
+        seen = {clean_expr}
+
+        op_substitutions = {
+            "ts_rank": ["ts_zscore", "ts_decay_linear"],
+            "ts_zscore": ["ts_rank", "ts_decay_linear"],
+            "ts_mean": ["ts_decay_linear"],
+            "ts_decay_linear": ["ts_mean"],
+            "group_rank": ["group_neutralize"],
+            "group_neutralize": ["group_rank"],
+            "add": ["subtract", "multiply"],
+            "subtract": ["add", "divide"],
+            "multiply": ["divide", "add"],
+            "divide": ["multiply", "subtract"],
+            "ts_min": ["ts_max"],
+            "ts_max": ["ts_min"],
+        }
+
+        for sub in subtrees:
+            if sub.value in op_substitutions:
+                original_op = sub.value
+                for alt_op in op_substitutions[original_op]:
+                    try:
+                        cloned_root = parse_fast_expr(clean_expr)
+                        cloned_sub = sub.clone()
+                        cloned_sub.value = alt_op
+                        cloned_sub.name = alt_op
+                        if self.replace_node(cloned_root, sub.to_expr(), cloned_sub):
+                            cand_expr = cloned_root.to_expr()
+                            c_val = self.compiler.validate(cand_expr)
+                            if c_val.valid and c_val.normalized_expression not in seen:
+                                seen.add(c_val.normalized_expression)
+                                variants.append(c_val.normalized_expression)
+                    except Exception:
+                        continue
+
+        return variants
+
+    def exploration_jump(
+        self, expr: str, unexplored_field: str | None = None
+    ) -> str:
+        """Inject an orthogonal factor into expression to escape local optima stagnation."""
+        val = self.compiler.validate(expr)
+        clean_expr = val.normalized_expression if val.valid else expr
+
+        used_fields: set[str] = set()
+        try:
+            for node in self.extract_subtrees(clean_expr):
+                if node.node_type == "field" or node.kind == "field":
+                    used_fields.add(node.value)
+        except Exception:
+            pass
+
+        if unexplored_field:
+            chosen_field = unexplored_field
+        else:
+            available_fields = sorted(list(self.catalog.field_names - used_fields))
+            preferred_fields = [
+                "volume", "sales", "assets", "cap", "open", "high", "low",
+                "vwap", "sharesout", "ebitda", "cashflow", "debt", "equity"
+            ]
+            chosen_field = next(
+                (f for f in preferred_fields if f in available_fields),
+                available_fields[0] if available_fields else "volume"
+            )
+
+        candidate_jump = f"add({clean_expr}, multiply(0.3, ts_zscore({chosen_field}, 20)))"
+        val_jump = self.compiler.validate(candidate_jump)
+        if val_jump.valid:
+            return val_jump.normalized_expression
+
+        fallback_jump_1 = f"add({clean_expr}, 0.3 * ts_zscore({chosen_field}, 20))"
+        v1 = self.compiler.validate(fallback_jump_1)
+        if v1.valid:
+            return v1.normalized_expression
+
+        fallback_jump_2 = f"ts_decay_linear(add({clean_expr}, ts_zscore({chosen_field}, 20)), 5)"
+        v2 = self.compiler.validate(fallback_jump_2)
+        if v2.valid:
+            return v2.normalized_expression
+
+        return clean_expr
+
+
+def ast_crossover(
+    parent1_expr: str,
+    parent2_expr: str,
+    catalog: BrainCatalog | None = None,
+    max_offspring: int = 6,
+) -> list[str]:
+    """Perform AST Subtree Crossover between two parent expressions."""
+    engine = ASTGeneticEngine(catalog)
+    return engine.crossover(parent1_expr, parent2_expr, max_offspring=max_offspring)
+
+
+def ast_subtree_mutation(
+    expr: str,
+    catalog: BrainCatalog | None = None,
+    max_variants: int = 6,
+) -> list[str]:
+    """Perform AST Subtree Mutation replacing a subtree with a catalog-compatible alternative."""
+    engine = ASTGeneticEngine(catalog)
+    return engine.subtree_mutation(expr, max_variants=max_variants)
+
+
+def ast_operator_perturbation(
+    expr: str,
+    catalog: BrainCatalog | None = None,
+) -> list[str]:
+    """Perform AST Operator Perturbation substituting compatible operators."""
+    engine = ASTGeneticEngine(catalog)
+    return engine.operator_perturbation(expr)
+
+
+def ast_node_replacement(
+    expr: str,
+    target_node: str,
+    replacement_node: str,
+    catalog: BrainCatalog | None = None,
+) -> str:
+    """Replace a specific AST node or subtree in expr with replacement_node."""
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    engine = ASTGeneticEngine(cat)
+
+    clean_target = target_node.strip()
+    clean_replacement = replacement_node.strip()
+
+    try:
+        root = parse_fast_expr(expr)
+        rep_ast = parse_fast_expr(clean_replacement)
+        if engine.replace_node(root, clean_target, rep_ast):
+            candidate = root.to_expr()
+            val = compiler.validate(candidate)
+            return val.normalized_expression if val.valid else candidate
+    except Exception:
+        pass
+
+    if clean_target in expr:
+        replaced = expr.replace(clean_target, clean_replacement, 1)
+        val = compiler.validate(replaced)
+        if val.valid:
+            return val.normalized_expression
+
+    return expr
+
+
+def exploration_jump(
+    expr: str,
+    unexplored_field: str | None = None,
+    catalog: BrainCatalog | None = None,
+) -> str:
+    """Inject an orthogonal factor into expression to escape local optima stagnation."""
+    engine = ASTGeneticEngine(catalog)
+    return engine.exploration_jump(expr, unexplored_field=unexplored_field)
+
+
+COMBINER_FUNCTIONS: frozenset[str] = frozenset({"add", "subtract", "multiply", "divide"})
+COMBINER_OPS: frozenset[str] = frozenset({"+", "-", "*", "/"})
+WRAPPER_FUNCTIONS: frozenset[str] = frozenset(
+    {"group_neutralize", "group_scale", "group_zscore", "scale", "rank"}
+)
+
+
+def decompose_signal_components(expression: str) -> list[str]:
+    """Decompose complex compound alpha expression into independent sub-signal components.
+
+    e.g. "add(ts_rank(volume, 5), group_rank(close, sector))"
+         -> ["ts_rank(volume, 5)", "group_rank(close, sector)"]
+    """
+    clean = expression.strip()
+    try:
+        ast = parse_fast_expr(clean)
+    except Exception:
+        return [clean]
+
+    # Unwrap outer wrappers (e.g. group_neutralize, rank, scale) if core is compound
+    curr = ast
+    while True:
+        if curr.kind == "function" and curr.value in WRAPPER_FUNCTIONS and curr.children:
+            first_child = curr.children[0]
+            if (
+                (first_child.kind == "function" and first_child.value in COMBINER_FUNCTIONS)
+                or (first_child.kind == "binary_op" and first_child.value in COMBINER_OPS)
+                or (first_child.kind == "function" and first_child.value in WRAPPER_FUNCTIONS)
+            ):
+                curr = first_child
+                continue
+        break
+
+    def _extract(node: ASTNode) -> list[str]:
+        if node.kind == "function" and node.value in COMBINER_FUNCTIONS:
+            res: list[str] = []
+            for child in node.children:
+                if node.value in ("add", "subtract") and child.kind == "function" and child.value in ("add", "subtract"):
+                    res.extend(_extract(child))
+                elif node.value == "multiply" and child.kind == "function" and child.value == "multiply":
+                    res.extend(_extract(child))
+                elif node.value in ("add", "subtract") and child.kind == "binary_op" and child.value in ("+", "-"):
+                    res.extend(_extract(child))
+                elif node.value == "multiply" and child.kind == "binary_op" and child.value == "*":
+                    res.extend(_extract(child))
+                else:
+                    res.append(child.to_expr())
+            return res
+        elif node.kind == "binary_op" and node.value in COMBINER_OPS:
+            res_bin: list[str] = []
+            for child in node.children:
+                if node.value in ("+", "-") and child.kind == "binary_op" and child.value in ("+", "-"):
+                    res_bin.extend(_extract(child))
+                elif node.value == "*" and child.kind == "binary_op" and child.value == "*":
+                    res_bin.extend(_extract(child))
+                elif node.value in ("+", "-") and child.kind == "function" and child.value in ("add", "subtract"):
+                    res_bin.extend(_extract(child))
+                elif node.value == "*" and child.kind == "function" and child.value == "multiply":
+                    res_bin.extend(_extract(child))
+                else:
+                    res_bin.append(child.to_expr())
+            return res_bin
+        return [node.to_expr()]
+
+    components = _extract(curr)
+    out = [c.strip() for c in components if c.strip()]
+    return out or [clean]
+
+
+def classify_component_role(component: str, *, is_denominator: bool = False) -> str:
+    """Classify the quantitative role of a signal component into one of three domain categories:
+
+    - Core Alpha Driver: Carries primary cross-sectional / time-series predictive information.
+    - Normalizer / Filter: Smooths noise or neutralizes sector/industry exposure.
+    - Noise / Toxic Denominator: Generates volatility or division instabilities (e.g. cap, near-zero).
+    """
+    norm = component.strip()
+
+    # 1. Noise / Toxic Denominator
+    if is_denominator:
+        return "Noise / Toxic Denominator"
+    if norm in {"cap", "market_cap", "sharesout"} or norm.endswith("/ cap") or norm.endswith(", cap)"):
+        return "Noise / Toxic Denominator"
+    if norm.startswith("divide(") and any(x in norm for x in (", cap)", ", 0)", ", volume)")):
+        return "Noise / Toxic Denominator"
+    if any(x in norm for x in ("/ cap", "/ 0", "/ volume")):
+        return "Noise / Toxic Denominator"
+
+    # 2. Normalizer / Filter
+    if any(
+        norm.startswith(p)
+        for p in (
+            "group_rank(",
+            "group_neutralize(",
+            "group_scale(",
+            "group_zscore(",
+            "ts_decay_linear(",
+            "ts_zscore(",
+            "scale(",
+        )
+    ):
+        return "Normalizer / Filter"
+
+    # 3. Core Alpha Driver
+    return "Core Alpha Driver"

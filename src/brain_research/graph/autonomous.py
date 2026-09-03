@@ -28,7 +28,11 @@ from brain_research.application.manager import (
     ResearchManager,
     ResearchOpportunityEngine,
 )
-from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
+from brain_research.application.planner import (
+    ExperimentPlanner,
+    ResearchPlanner,
+    detect_stagnation,
+)
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
@@ -39,7 +43,10 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.evaluation import evaluate_simulation
+from brain_research.domain.evaluation import (
+    ScreeningEvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.manager import (
     FactorTheme,
     ResearchAction,
@@ -49,10 +56,12 @@ from brain_research.domain.manager import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
+    SCREENING_SIMULATION_SETTINGS,
     AlphaCandidate,
     AuditEvent,
     CandidateExperiment,
     CandidateStatus,
+    EvaluationDecision,
     ExecutionMode,
     ExperimentDecision,
     ExperimentType,
@@ -64,12 +73,12 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunStatus,
     SimulationRequest,
+    SimulationResult,
     SubmissionRequest,
     SubmissionStatus,
 )
-from brain_research.domain.robustness import (
-    RobustnessTestType,
-)
+from brain_research.domain.robustness import RobustnessTestType
+from brain_research.domain.transformations import ASTGeneticEngine
 from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
 from brain_research.graph.workflow import (
     _load_policy,
@@ -423,12 +432,15 @@ def _expression_agent(
                         alpha_agent.generate(
                             current.research_packet,
                             prior_experiments=current.experiments,
+                            cartography=cartography_obj,
+                            memory=memory_obj,
                         )
                         if alpha_agent is not None
                         else generator.generate(  # type: ignore[union-attr]
                             current.research_packet,
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
+                            memory=memory_obj,
                         )
                     )
                 except TypeError:
@@ -528,11 +540,25 @@ def _expression_agent(
                         val = compiler.validate(
                             current.experiment_plan.proposed_expression
                         )
-                        expr = val.normalized_expression if val.valid else "rank(close)"
-                    elif "volume" in current.current_hypothesis.statement.lower():
-                        expr = "rank(volume)"
+                        if not val.valid:
+                            output = _with_event(
+                                current,
+                                "expression_agent",
+                                "GENERATION_BLOCKED",
+                                reason="planned expression is invalid for active catalog",
+                            )
+                            output["status"] = RunStatus.BLOCKED.value
+                            return output
+                        expr = val.normalized_expression
                     else:
-                        expr = "rank(returns)"
+                        output = _with_event(
+                            current,
+                            "expression_agent",
+                            "GENERATION_BLOCKED",
+                            reason="hypothesis switch requires a new catalog-valid expression",
+                        )
+                        output["status"] = RunStatus.BLOCKED.value
+                        return output
                     candidate = compiler.compile(
                         candidate_id=f"cand-{current.current_hypothesis.hypothesis_id[:8]}",
                         expression=expr,
@@ -575,6 +601,7 @@ def _expression_agent(
                 "candidate": candidates[0].model_dump(mode="json"),
                 "candidate_id": candidates[0].candidate_id,
                 "candidate_queue": queue_payload,
+                "candidate_batch": [c.model_dump(mode="json") for c in candidates],
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,
             }
@@ -591,7 +618,57 @@ def _expression_agent(
 def _static_validate(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
     catalog = current.catalog or default_catalog()
-    validation = ExpressionCompiler(catalog).validate(current.candidate.expression)
+    compiler = ExpressionCompiler(catalog)
+
+    has_active_batch = (
+        bool(current.candidate_batch)
+        and any(c.candidate_id == current.candidate.candidate_id for c in current.candidate_batch)
+    )
+    if has_active_batch:
+        valid_batch: list[AlphaCandidate] = []
+        all_errors: list[str] = []
+        for cand in current.candidate_batch:
+            val = compiler.validate(cand.expression)
+            if val.valid:
+                valid_cand = cand.model_copy(
+                    update={
+                        "expression": val.normalized_expression,
+                        "status": CandidateStatus.STATIC_VALID,
+                    }
+                )
+                valid_batch.append(valid_cand)
+            else:
+                all_errors.extend(val.errors)
+
+        if not valid_batch:
+            output = _with_event(
+                current,
+                "static_validate",
+                "STATIC_VALIDATION_FAILED",
+                errors=all_errors,
+            )
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.BLOCKED}
+            ).model_dump(mode="json")
+            output["candidate_batch"] = []
+            output["errors"] = bound_errors([*current.errors, *all_errors])
+            output["next_candidate_queued"] = False
+            return output
+
+        output = _with_event(
+            current,
+            "static_validate",
+            "STATIC_VALIDATION_PASSED",
+            valid_count=len(valid_batch),
+            total_count=len(current.candidate_batch),
+        )
+        output["candidate"] = valid_batch[0].model_dump(mode="json")
+        output["candidate_id"] = valid_batch[0].candidate_id
+        output["candidate_batch"] = [c.model_dump(mode="json") for c in valid_batch]
+        output["next_candidate_queued"] = False
+        return output
+
+    validation = compiler.validate(current.candidate.expression)
     if not validation.valid:
         output = _with_event(
             current,
@@ -613,6 +690,7 @@ def _static_validate(state: GraphState) -> GraphState:
     )
     output = _with_event(current, "static_validate", "STATIC_VALIDATION_PASSED")
     output["candidate"] = candidate.model_dump(mode="json")
+    output["candidate_batch"] = []
     output["next_candidate_queued"] = False
     return output
 
@@ -638,29 +716,73 @@ def _dedupe(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        key = (current.run_id, current.candidate.fingerprint)
 
-        in_audit = False
-        for e in current.audit_events:
-            ev_type = e.event_type if isinstance(e, AuditEvent) else (e.get("event_type") if isinstance(e, dict) else None)
-            if ev_type in ("CANDIDATE_UNIQUE", "CANDIDATE_DUPLICATE"):
-                payload = e.payload if isinstance(e, AuditEvent) else (e.get("payload") if isinstance(e, dict) else None)
-                if isinstance(payload, dict) and payload.get("fingerprint") == current.candidate.fingerprint:
-                    in_audit = True
-                    break
+        def _is_in_audit(fp: str) -> bool:
+            for e in current.audit_events:
+                ev_type = e.event_type if isinstance(e, AuditEvent) else (e.get("event_type") if isinstance(e, dict) else None)
+                if ev_type in ("CANDIDATE_UNIQUE", "CANDIDATE_DUPLICATE"):
+                    payload = e.payload if isinstance(e, AuditEvent) else (e.get("payload") if isinstance(e, dict) else None)
+                    if isinstance(payload, dict) and payload.get("fingerprint") == fp:
+                        return True
+            return False
 
-        duplicate = (
-            key in seen
-            or any(
-                exp.candidate.fingerprint == current.candidate.fingerprint
-                for exp in current.experiments
+        def _is_duplicate(cand: AlphaCandidate) -> bool:
+            key = (current.run_id, cand.fingerprint)
+            return (
+                key in seen
+                or any(
+                    exp.candidate.fingerprint == cand.fingerprint
+                    for exp in current.experiments
+                )
+                or _is_in_audit(cand.fingerprint)
+                or (
+                    duplicate_check is not None
+                    and duplicate_check(current.run_id, cand.fingerprint)
+                )
             )
-            or in_audit
-            or (
-                duplicate_check is not None
-                and duplicate_check(current.run_id, current.candidate.fingerprint)
-            )
+
+        has_active_batch = (
+            bool(current.candidate_batch)
+            and any(c.candidate_id == current.candidate.candidate_id for c in current.candidate_batch)
         )
+        if has_active_batch:
+            unique_batch: list[AlphaCandidate] = []
+            duplicate_fps: list[str] = []
+            for cand in current.candidate_batch:
+                if _is_duplicate(cand):
+                    duplicate_fps.append(cand.fingerprint)
+                else:
+                    seen.add((current.run_id, cand.fingerprint))
+                    unique_batch.append(cand)
+
+            if not unique_batch:
+                output = _with_event(
+                    current,
+                    "dedupe",
+                    "CANDIDATE_DUPLICATE",
+                    fingerprints=duplicate_fps,
+                )
+                output["candidate"] = current.candidate.model_copy(
+                    update={"status": CandidateStatus.DUPLICATE}
+                ).model_dump(mode="json")
+                output["candidate_batch"] = []
+                return output
+
+            output = _with_event(
+                current,
+                "dedupe",
+                "CANDIDATE_UNIQUE",
+                fingerprint=unique_batch[0].fingerprint,
+                unique_count=len(unique_batch),
+                duplicate_count=len(duplicate_fps),
+            )
+            output["candidate"] = unique_batch[0].model_dump(mode="json")
+            output["candidate_id"] = unique_batch[0].candidate_id
+            output["candidate_batch"] = [c.model_dump(mode="json") for c in unique_batch]
+            return output
+
+        key = (current.run_id, current.candidate.fingerprint)
+        duplicate = _is_duplicate(current.candidate)
         if duplicate:
             output = _with_event(
                 current,
@@ -684,6 +806,203 @@ def _dedupe(
     return node
 
 
+def _screening_simulate(
+    browser: BrowserAdapter,
+) -> Callable[[GraphState], GraphState]:
+    """Stage 1: Fast, cheap screening simulation on short window and smaller universe."""
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors(
+                [*current.errors, "run duration budget exceeded"]
+            )
+            return output
+
+        screening_settings = dict(SCREENING_SIMULATION_SETTINGS)
+        if current.simulation_settings:
+            if "region" in current.simulation_settings:
+                screening_settings["region"] = current.simulation_settings["region"]
+            if "instrumentType" in current.simulation_settings:
+                screening_settings["instrumentType"] = current.simulation_settings["instrumentType"]
+
+        request = SimulationRequest(
+            operation_key=_simulation_operation_key(
+                current.run_id,
+                f"{current.iteration_id}-screen",
+                current.candidate.candidate_id,
+            ),
+            candidate_id=current.candidate.candidate_id,
+            expression=current.candidate.expression,
+            settings=screening_settings,
+        )
+
+        try:
+            result = browser.simulate(request)
+        except BrowserOperationTimeoutError as exc:
+            operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SIMULATE",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash=_simulation_request_hash(request),
+            )
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            output.update(
+                {
+                    "screening_simulation": {
+                        "operation_key": exc.operation_key,
+                        "candidate_id": current.candidate.candidate_id,
+                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+                        "error_code": "BROWSER_TIMEOUT",
+                    },
+                    "last_external_operation": operation.model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return output
+        except QuotaExceededError:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_RATE_LIMITED",
+                reason="DAILY_QUOTA_EXHAUSTED",
+            )
+            output["status"] = RunStatus.RATE_LIMITED.value
+            return output
+        except EmergencyStopError:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_BLOCKED",
+                reason="EMERGENCY_STOP",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        except RunPausedError:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_PAUSED",
+            )
+            output["status"] = RunStatus.PAUSED.value
+            return output
+        except BrowserAuthenticationRequiredError:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_AUTH_REQUIRED",
+            )
+            output["status"] = RunStatus.AUTH_REQUIRED.value
+            return output
+        except BrowserContractError:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_BLOCKED",
+                reason="BROWSER_CONTRACT",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+
+        output = _with_event(
+            current,
+            "screening_simulate",
+            "SCREENING_SIMULATION_COMPLETED",
+            status=result.status.value,
+        )
+        output.update(
+            {
+                "screening_simulation": result.model_dump(mode="json"),
+                "status": (
+                    RunStatus.RUNNING.value
+                    if result.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
+                    else RunStatus.FAILED.value
+                ),
+            }
+        )
+        return output
+
+    return node
+
+
+def _screening_evaluate(
+    screening_policy: ScreeningEvaluationPolicy | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """Stage 1: Evaluate fast screening simulation with relaxed thresholds."""
+    policy = screening_policy or ScreeningEvaluationPolicy()
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        sim_data = state.get("screening_simulation")
+        if not sim_data:
+            output = _with_event(
+                current,
+                "screening_evaluate",
+                "SCREENING_EVALUATION_FAILED",
+                reason="NO_SCREENING_RESULT",
+            )
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            ).model_dump(mode="json")
+            return output
+
+        sim_res = SimulationResult.model_validate(sim_data)
+        if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+            output = _with_event(
+                current,
+                "screening_evaluate",
+                "SCREENING_EVALUATION_FAILED",
+                reason=f"SIMULATION_{sim_res.status.value}",
+            )
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            ).model_dump(mode="json")
+            return output
+
+        decision = evaluate_simulation(
+            candidate_id=current.candidate.candidate_id,
+            metrics=sim_res.metrics,
+            metric_sets=sim_res.metric_sets,
+            policy=policy,
+            metrics_source=sim_res.metrics_source,
+            quality_grade=sim_res.quality_grade,
+            checks=sim_res.checks,
+        )
+
+        output = _with_event(
+            current,
+            "screening_evaluate",
+            "SCREENING_EVALUATED",
+            passed=decision.passed,
+            rejection_reasons=decision.rejection_reasons,
+        )
+        output["screening_evaluation"] = decision.model_dump(mode="json")
+
+        if not decision.passed:
+            rej_candidate = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            )
+            output["candidate"] = rej_candidate.model_dump(mode="json")
+            output["status"] = RunStatus.BLOCKED.value
+
+        return output
+
+    return node
+
+
 def _browser_simulate(
     browser: BrowserAdapter,
 ) -> Callable[[GraphState], GraphState]:
@@ -701,24 +1020,37 @@ def _browser_simulate(
                 [*current.errors, "run duration budget exceeded"]
             )
             return output
-        request = SimulationRequest(
-            operation_key=_simulation_operation_key(
-                current.run_id,
-                current.iteration_id,
-                current.candidate.candidate_id,
-            ),
-            candidate_id=current.candidate.candidate_id,
-            expression=current.candidate.expression,
-            settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
+
+        candidates_to_simulate = (
+            list(current.candidate_batch)
+            if current.candidate_batch
+            else [current.candidate]
         )
+        sim_settings = current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS)
+        requests = [
+            SimulationRequest(
+                operation_key=_simulation_operation_key(
+                    current.run_id,
+                    current.iteration_id,
+                    cand.candidate_id,
+                ),
+                candidate_id=cand.candidate_id,
+                expression=cand.expression,
+                settings=sim_settings,
+            )
+            for cand in candidates_to_simulate
+        ]
+
         try:
-            result = browser.simulate(request)
+            sim_results = browser.simulate_batch(requests) if hasattr(browser, "simulate_batch") else None
+            if not sim_results:
+                sim_results = [browser.simulate(req) for req in requests]
         except BrowserOperationTimeoutError as exc:
             operation = ExternalOperation(
                 operation_key=exc.operation_key,
                 operation_type="SIMULATE",
                 status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash=_simulation_request_hash(request),
+                request_hash=_simulation_request_hash(requests[0]),
             )
             output = _with_event(
                 current,
@@ -783,9 +1115,40 @@ def _browser_simulate(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+
+        if not sim_results:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="EMPTY_SIMULATION_RESULTS",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+
+        succeeded_sims = [
+            r for r in sim_results if r.status == ExternalOperationStatus.SUCCEEDED
+        ]
+        if succeeded_sims:
+            primary_sim = max(
+                succeeded_sims,
+                key=lambda r: float(r.metrics.get("sharpe", 0.0)),
+            )
+        else:
+            primary_sim = sim_results[0]
+
+        primary_cand = next(
+            (c for c in candidates_to_simulate if c.candidate_id == primary_sim.candidate_id),
+            candidates_to_simulate[0],
+        )
+        primary_req = next(
+            (r for r in requests if r.candidate_id == primary_sim.candidate_id),
+            requests[0],
+        )
+
         if (
-            result.operation_key != request.operation_key
-            or result.candidate_id != request.candidate_id
+            primary_sim.operation_key != primary_req.operation_key
+            or primary_sim.candidate_id != primary_req.candidate_id
         ):
             output = _with_event(
                 current,
@@ -795,28 +1158,37 @@ def _browser_simulate(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+
         operation = ExternalOperation(
-            operation_key=result.operation_key,
+            operation_key=primary_sim.operation_key,
             operation_type="SIMULATE",
-            status=result.status,
-            request_hash=_simulation_request_hash(request),
-            external_id=result.external_id,
-            evidence_refs=result.evidence_refs,
-            completed_at=result.observed_at,
+            status=primary_sim.status,
+            request_hash=_simulation_request_hash(primary_req),
+            external_id=primary_sim.external_id,
+            evidence_refs=primary_sim.evidence_refs,
+            completed_at=primary_sim.observed_at,
         )
         output = _with_event(
             current,
             "browser_simulate",
             "EXTERNAL_RESULT_RECONCILED",
-            status=result.status.value,
+            status=primary_sim.status.value,
+            batch_count=len(sim_results),
+            succeeded_count=len(succeeded_sims),
         )
         output.update(
             {
-                "simulation": result.model_dump(mode="json"),
+                "candidate": primary_cand.model_dump(mode="json"),
+                "candidate_id": primary_cand.candidate_id,
+                "simulation": primary_sim.model_dump(mode="json"),
+                "simulation_batch": [r.model_dump(mode="json") for r in sim_results],
                 "last_external_operation": operation.model_dump(mode="json"),
                 "status": (
                     RunStatus.RUNNING.value
-                    if result.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
+                    if any(
+                        r.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
+                        for r in sim_results
+                    )
                     else RunStatus.FAILED.value
                 ),
             }
@@ -830,6 +1202,109 @@ def _evaluate(
     state: GraphState, evaluation_agent: EvaluationAgent | None = None
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
+
+    if current.simulation_batch:
+        cand_map = {c.candidate_id: c for c in current.candidate_batch}
+        if current.candidate and current.candidate.candidate_id not in cand_map:
+            cand_map[current.candidate.candidate_id] = current.candidate
+
+        hyp_id = (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis
+            else "default-hypothesis"
+        )
+        parent_exp_id = (
+            current.experiment_plan.parent_experiment_id
+            if current.experiment_plan and current.experiment_plan.parent_experiment_id
+            else (current.experiments[-1].experiment_id if current.experiments else None)
+        )
+        exp_type = (
+            current.experiment_plan.experiment_type
+            if current.experiment_plan
+            else ExperimentType.INITIAL_ALPHA
+        )
+
+        batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
+        for sim_res in current.simulation_batch:
+            if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                continue
+            cand = cand_map.get(sim_res.candidate_id) or current.candidate
+            decision = (
+                evaluation_agent.evaluate(
+                    candidate_id=cand.candidate_id,
+                    simulation=sim_res,
+                )
+                if evaluation_agent is not None
+                else evaluate_simulation(
+                    candidate_id=cand.candidate_id,
+                    metrics=sim_res.metrics,
+                    metric_sets=sim_res.metric_sets,
+                    policy=current.evaluation_policy,
+                    metrics_source=sim_res.metrics_source,
+                    quality_grade=sim_res.quality_grade,
+                    checks=sim_res.checks,
+                )
+            )
+            evaluated_candidate = cand.model_copy(
+                update={"status": CandidateStatus.EVALUATED}
+            )
+            exp = CandidateExperiment(
+                candidate=evaluated_candidate,
+                simulation=sim_res,
+                evaluation=decision,
+                experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                parent_experiment_id=parent_exp_id,
+                hypothesis_id=hyp_id,
+                experiment_type=exp_type,
+                metrics=dict(sim_res.metrics),
+                rejection_reasons=list(decision.rejection_reasons),
+                lineage=list(evaluated_candidate.lineage),
+            )
+            batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+
+        if not batch_evals:
+            output = _with_event(
+                current,
+                "evaluate",
+                "EVALUATION_SKIPPED",
+                status="NO_SUCCEEDED_SIMULATIONS",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+
+        passing_evals = [item for item in batch_evals if item[2].passed]
+        if passing_evals:
+            best_cand, best_sim, best_dec, best_exp = max(
+                passing_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
+            )
+        else:
+            best_cand, best_sim, best_dec, best_exp = max(
+                batch_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
+            )
+
+        output = _with_event(
+            current,
+            "evaluate",
+            "EVALUATION_COMPLETED",
+            passed=best_dec.passed,
+            rejection_reasons=best_dec.rejection_reasons,
+            batch_evaluated=len(batch_evals),
+            passing_count=len(passing_evals),
+        )
+        output["candidate"] = best_cand.model_dump(mode="json")
+        output["candidate_id"] = best_cand.candidate_id
+        output["simulation"] = best_sim.model_dump(mode="json")
+        output["evaluation"] = best_dec.model_dump(mode="json")
+        output["current_experiment"] = best_exp.model_dump(mode="json")
+        output["experiments"] = [
+            *[e.model_dump(mode="json") for e in current.experiments],
+            *[item[3].model_dump(mode="json") for item in batch_evals],
+        ]
+        output["status"] = (
+            RunStatus.RUNNING.value if best_dec.passed else RunStatus.BLOCKED.value
+        )
+        return output
+
     if current.simulation is None:
         output = _with_event(
             current, "evaluate", "EVALUATION_BLOCKED", reason="NO_RESULT"
@@ -956,6 +1431,8 @@ def _analyze(state: GraphState) -> GraphState:
         experiment_id=latest_exp.experiment_id,
         analysis=analysis_res.analysis_summary,
         trend=analysis_res.trend_vs_parent,
+        fault_culprit=analysis_res.diagnostic_report.fault_culprit if analysis_res.diagnostic_report else None,
+        stability_flag=analysis_res.diagnostic_report.stability_flag if analysis_res.diagnostic_report else None,
     )
     updated_exp = latest_exp.model_copy(
         update={"analysis": analysis_res.analysis_summary}
@@ -966,6 +1443,8 @@ def _analyze(state: GraphState) -> GraphState:
     ]
     output["current_experiment"] = updated_exp.model_dump(mode="json")
     output["findings"] = [f.model_dump(mode="json") for f in findings]
+    if analysis_res.diagnostic_report is not None:
+        output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
     return output
 
 
@@ -1083,6 +1562,62 @@ def _research_decision(
         )
         return output
 
+    # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> EXPLORATION_JUMP
+    if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
+        hyp = current.current_hypothesis or ResearchHypothesis(
+            hypothesis_id="hyp-stagnation-jump",
+            goal_id=current.research_goal.goal_id if current.research_goal else "goal-1",
+            title="Exploration Jump",
+            statement="Exploration jump to escape stagnation",
+        )
+        jump_plan = active_planner.plan_next_experiment(
+            hypothesis=hyp,
+            prior_experiments=current.experiments,
+            findings=current.findings,
+            decision=ExperimentDecision.EXPLORATION_JUMP,
+            base_expression=current.candidate.expression if current.candidate else None,
+        )
+        if jump_plan.proposed_expression:
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            val = compiler.validate(jump_plan.proposed_expression)
+            if val.valid:
+                cand_base = current.candidate
+                compiled_jump = compiler.compile(
+                    candidate_id=f"{cand_base.candidate_id if cand_base else 'cand'}-jump-{jump_plan.plan_id[:8]}",
+                    expression=val.normalized_expression,
+                    lineage=[
+                        *(cand_base.lineage if cand_base else []),
+                        cand_base.candidate_id if cand_base else "cand",
+                        "exploration_jump",
+                    ],
+                    hypothesis_id=hyp.hypothesis_id,
+                    version=(cand_base.version + 1) if cand_base else 1,
+                )
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.EXPLORATION_JUMP.value,
+                    reason="STAGNATION_DETECTED_EXPLORATION_JUMP",
+                    plan_id=jump_plan.plan_id,
+                    jump_expression=compiled_jump.expression,
+                )
+                output.update(
+                    {
+                        "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                        "experiment_plan": jump_plan.model_dump(mode="json"),
+                        "candidate": compiled_jump.model_dump(mode="json"),
+                        "candidate_id": compiled_jump.candidate_id,
+                        "candidate_queue": [],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
+
     # 2.5 Promising candidate diagnostic-guided local refinement loop
     metrics = current.simulation.metrics if current.simulation else {}
     sharpe = float(metrics.get("sharpe") or 0.0)
@@ -1108,12 +1643,80 @@ def _research_decision(
     ):
         from brain_research.domain.transformations import TransformationLibrary
 
+        has_tried_param = any(
+            isinstance(item, str)
+            and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
+            for item in current.candidate.lineage
+        )
+
         trans_lib = TransformationLibrary(current.catalog or default_catalog())
         suggestions = trans_lib.suggest_transformations(
             current.candidate.expression,
             metrics=metrics,
             failure_modes=rejection_reasons,
         )
+
+        # If near-pass candidate already attempted parametric tuning or suggestions empty, perform AST Crossover
+        if (has_tried_param or not suggestions) and current.current_hypothesis:
+            parent_b_expr: str | None = None
+            for exp in reversed(current.experiments):
+                if exp.expression and exp.expression != current.candidate.expression:
+                    parent_b_expr = exp.expression
+                    break
+
+            if parent_b_expr:
+                genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
+                offspring = genetic_engine.crossover(
+                    current.candidate.expression, parent_b_expr, max_offspring=3
+                )
+                if offspring:
+                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    crossover_cands: list[AlphaCandidate] = []
+                    for idx, off_expr in enumerate(offspring):
+                        c_val = compiler.validate(off_expr)
+                        if c_val.valid:
+                            c_cand = compiler.compile(
+                                candidate_id=f"{current.candidate.candidate_id}-cross-{idx+1}-{uuid.uuid4().hex[:6]}",
+                                expression=c_val.normalized_expression,
+                                lineage=[
+                                    *current.candidate.lineage,
+                                    current.candidate.candidate_id,
+                                    "ast_crossover",
+                                ],
+                                hypothesis_id=current.current_hypothesis.hypothesis_id,
+                                version=current.candidate.version + 1,
+                            )
+                            crossover_cands.append(c_cand)
+
+                    if crossover_cands:
+                        primary_cand = crossover_cands[0]
+                        queued = crossover_cands[1:]
+                        output = _with_event(
+                            current,
+                            "research_decision",
+                            "DECISION_MADE",
+                            decision=ExperimentDecision.CROSSOVER.value,
+                            reason="NEAR_PASS_CROSSOVER_ESCAPED_LOCAL_OPTIMA",
+                            parent_a=current.candidate.expression,
+                            parent_b=parent_b_expr,
+                            offspring_count=len(crossover_cands),
+                        )
+                        output.update(
+                            {
+                                "research_decision": ExperimentDecision.CROSSOVER.value,
+                                "candidate": primary_cand.model_dump(mode="json"),
+                                "candidate_id": primary_cand.candidate_id,
+                                "candidate_queue": [
+                                    c.model_dump(mode="json") for c in queued
+                                ],
+                                "simulation": cast(Any, None),
+                                "evaluation": cast(Any, None),
+                                "submission_request": cast(Any, None),
+                                "next_candidate_queued": True,
+                                "status": RunStatus.RUNNING.value,
+                            }
+                        )
+                        return output
         if suggestions:
             best_transform = suggestions[0]
             compiler = ExpressionCompiler(current.catalog or default_catalog())
@@ -1352,18 +1955,15 @@ def _robustness_agent(
     browser: BrowserAdapter,
     robustness_service: RobustnessService | None = None,
     catalog: BrainCatalog | None = None,
+    early_stop_on_first_failure: bool = True,
 ) -> Callable[[GraphState], GraphState]:
-    service = robustness_service or RobustnessService(catalog or default_catalog())
+    service = robustness_service or RobustnessService(
+        catalog or default_catalog(),
+        early_stop_on_first_failure=early_stop_on_first_failure,
+    )
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        variants = service.generate_full_suite(current.candidate)
-        if not variants:
-            variants = service.generate_decay_suite(
-                current.candidate
-            ) + service.generate_neutralization_suite(current.candidate)
-
-        experiments: list[CandidateExperiment] = []
         trial_sharpes: list[float] = []
         for exp_model in current.experiments:
             if exp_model.metrics and "sharpe" in exp_model.metrics:
@@ -1374,55 +1974,87 @@ def _robustness_agent(
                 if m_exp.metrics and "sharpe" in m_exp.metrics:
                     trial_sharpes.append(float(m_exp.metrics["sharpe"]))
 
-        robustness_variants = variants[:4]
-        requests = [
-            SimulationRequest(
-                operation_key=_simulation_operation_key(
-                    current.run_id, current.iteration_id, variant.candidate_id
-                ),
-                candidate_id=variant.candidate_id,
-                expression=variant.expression,
-                settings=current.simulation_settings,
-            )
-            for variant in robustness_variants
-        ]
-        sim_results = browser.simulate_batch(requests) if requests else []
-        if sim_results is None:
-            sim_results = [browser.simulate(req) for req in requests]
-        for variant, sim_res in zip(robustness_variants, sim_results):
-            eval_dec = evaluate_simulation(
-                policy=current.evaluation_policy,
-                metrics=sim_res.metrics,
-                metric_sets=sim_res.metric_sets,
-                metrics_source=sim_res.metrics_source,
-                quality_grade=sim_res.quality_grade,
-                checks=sim_res.checks,
-                candidate_id=variant.candidate_id,
-            )
-            exp = CandidateExperiment(
-                candidate=variant,
-                simulation=sim_res,
-                evaluation=eval_dec,
-                experiment_id=f"rob-{variant.candidate_id}",
-                experiment_config={
-                    "configuration_name": variant.candidate_id,
-                    "variant_type": "robustness",
-                },
-            )
-            experiments.append(exp)
+        base_sharpe = 1.25
+        if current.evaluation and current.evaluation.scorecard.get("sharpe") is not None:
+            base_sharpe = float(current.evaluation.scorecard["sharpe"])
+        elif current.simulation and current.simulation.metrics.get("sharpe") is not None:
+            base_sharpe = float(current.simulation.metrics["sharpe"])
 
-        report = service.evaluate_results(
-            candidate_id=current.candidate.candidate_id,
-            base_expression=current.candidate.expression,
-            test_type=(
+        use_progressive = (
+            getattr(service, "include_universe_test", False)
+            or current.workflow_mode in ("multi_fidelity", "screening")
+            or getattr(current.policy, "enable_screening", False)
+            or bool(state.get("enable_screening", False))
+        )
+        if use_progressive:
+            report, rob_experiments = service.run_progressive_suite(
+                candidate=current.candidate,
+                browser=browser,
+                base_sharpe=base_sharpe,
+                base_settings=current.simulation_settings,
+                evaluation_policy=current.evaluation_policy,
+                run_id=current.run_id,
+                iteration_id=current.iteration_id,
+                trial_sharpes=trial_sharpes if trial_sharpes else None,
+            )
+        else:
+            variants = service.generate_full_suite(current.candidate)
+            if not variants:
+                variants = service.generate_decay_suite(
+                    current.candidate
+                ) + service.generate_neutralization_suite(current.candidate)
+            robustness_variants = variants[:4]
+            experiments: list[CandidateExperiment] = []
+            early_stopped = False
+            for variant in robustness_variants:
+                req = SimulationRequest(
+                    operation_key=_simulation_operation_key(
+                        current.run_id, current.iteration_id, variant.candidate_id
+                    ),
+                    candidate_id=variant.candidate_id,
+                    expression=variant.expression,
+                    settings=current.simulation_settings,
+                )
+                sim_res = browser.simulate(req)
+                eval_dec = evaluate_simulation(
+                    policy=current.evaluation_policy,
+                    metrics=sim_res.metrics,
+                    metric_sets=sim_res.metric_sets,
+                    metrics_source=sim_res.metrics_source,
+                    quality_grade=sim_res.quality_grade,
+                    checks=sim_res.checks,
+                    candidate_id=variant.candidate_id,
+                )
+                exp = CandidateExperiment(
+                    candidate=variant,
+                    simulation=sim_res,
+                    evaluation=eval_dec,
+                    experiment_id=f"rob-{variant.candidate_id}",
+                    experiment_config={
+                        "configuration_name": variant.candidate_id,
+                        "variant_type": "robustness",
+                    },
+                )
+                experiments.append(exp)
+                if service.early_stop_on_first_failure and not eval_dec.passed:
+                    early_stopped = True
+                    break
+
+            test_type = (
                 RobustnessTestType.PARAMETER_PERTURBATION
                 if any("p-" in v.candidate_id for v in variants)
                 else RobustnessTestType.DECAY
-            ),
-            experiments=experiments,
-            total_trials=max(len(trial_sharpes), len(experiments)),
-            all_trial_sharpes=trial_sharpes if trial_sharpes else None,
-        )
+            )
+            report = service.evaluate_results(
+                candidate_id=current.candidate.candidate_id,
+                base_expression=current.candidate.expression,
+                test_type=test_type,
+                experiments=experiments,
+                total_trials=max(len(trial_sharpes), len(experiments)),
+                all_trial_sharpes=trial_sharpes if trial_sharpes else None,
+            )
+            if early_stopped:
+                report.details["early_stopped"] = True
 
         output = _with_event(
             current,
@@ -1433,6 +2065,7 @@ def _robustness_agent(
             pass_rate=report.pass_rate,
             dsr=report.deflated_sharpe_ratio,
             cliff_detected=report.parameter_cliff_detected,
+            early_stopped=report.details.get("early_stopped", False),
         )
         output["robustness_report"] = report.model_dump(mode="json")
         output["status"] = RunStatus.RUNNING.value
@@ -1700,7 +2333,7 @@ def _route_after_policy(
     return (
         "load_catalog"
         if state.get("workflow_mode")
-        in {"autonomous", "robustness_test", "portfolio_test"}
+        in {"autonomous", "robustness_test", "portfolio_test", "multi_fidelity", "screening"}
         else "browser_simulate"
     )
 
@@ -1772,9 +2405,10 @@ def _route_after_static_validate(
 
 def _route_after_dedupe(
     state: GraphState,
-) -> Literal["browser_simulate", "persist_memory"]:
+    force_screening: bool | None = None,
+) -> Literal["screening_simulate", "browser_simulate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.candidate.status == CandidateStatus.DUPLICATE:
+    if current.candidate.status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY}:
         return "persist_memory"
     terminal_statuses = {
         RunStatus.PAUSED.value,
@@ -1788,6 +2422,32 @@ def _route_after_dedupe(
     }
     if current.status in terminal_statuses:
         return "persist_memory"
+
+    is_screening = (
+        force_screening
+        if force_screening is not None
+        else (
+            bool(state.get("enable_screening", False))
+            or getattr(current.policy, "enable_screening", False)
+            or current.workflow_mode in ("multi_fidelity", "screening")
+        )
+    )
+    if is_screening:
+        return "screening_simulate"
+    return "browser_simulate"
+
+
+def _route_after_screening_evaluate(
+    state: GraphState,
+) -> Literal["browser_simulate", "persist_memory"]:
+    current = GraphStateModel.from_state(state)
+    if current.candidate.status == CandidateStatus.REJECTED_EARLY:
+        return "persist_memory"
+
+    screening_eval = state.get("screening_evaluation")
+    if screening_eval and not screening_eval.get("passed"):
+        return "persist_memory"
+
     return "browser_simulate"
 
 
@@ -1795,11 +2455,14 @@ def _route_after_simulation(
     state: GraphState,
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.simulation is None:
+    if current.simulation is None and not current.simulation_batch:
         return "persist_memory"
-    if current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
+    if current.simulation and current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
         return "reconcile"
-    if current.simulation.status == ExternalOperationStatus.SUCCEEDED:
+    if (
+        (current.simulation and current.simulation.status == ExternalOperationStatus.SUCCEEDED)
+        or any(r.status == ExternalOperationStatus.SUCCEEDED for r in current.simulation_batch)
+    ):
         return "evaluate"
     return "persist_memory"
 
@@ -1826,6 +2489,10 @@ def _route_after_research_decision(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
+    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
+        return "hypothesis_agent"
+    if current.next_candidate_queued:
+        return "static_validate"
     if current.research_decision == ExperimentDecision.PROMOTE or (
         current.evaluation is not None and current.evaluation.passed
     ):
@@ -1886,7 +2553,12 @@ def _route_after_persist(
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None
     is_cand_done = (
-        cand_status in {CandidateStatus.BLOCKED, CandidateStatus.DUPLICATE, CandidateStatus.EVALUATED}
+        cand_status in {
+            CandidateStatus.BLOCKED,
+            CandidateStatus.DUPLICATE,
+            CandidateStatus.EVALUATED,
+            CandidateStatus.REJECTED_EARLY,
+        }
         or sim_status == ExternalOperationStatus.FAILED
     )
 
@@ -1899,7 +2571,11 @@ def _route_after_persist(
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
 
-    if decision_val == ExperimentDecision.MUTATE_CANDIDATE.value:
+    if decision_val in {
+        ExperimentDecision.MUTATE_CANDIDATE.value,
+        ExperimentDecision.CROSSOVER.value,
+        ExperimentDecision.EXPLORATION_JUMP.value,
+    }:
         return "research_decision"
 
     return END
@@ -1985,7 +2661,12 @@ def _persist_memory(
         cand_status = current.candidate.status if current.candidate else None
         sim_status = current.simulation.status if current.simulation else None
         is_cand_done = (
-            cand_status in {CandidateStatus.BLOCKED, CandidateStatus.DUPLICATE, CandidateStatus.EVALUATED}
+            cand_status in {
+                CandidateStatus.BLOCKED,
+                CandidateStatus.DUPLICATE,
+                CandidateStatus.EVALUATED,
+                CandidateStatus.REJECTED_EARLY,
+            }
             or sim_status == ExternalOperationStatus.FAILED
         )
 
@@ -2052,6 +2733,8 @@ def build_autonomous_workflow(
     portfolio_intelligence: PortfolioIntelligence | None = None,
     promotion_service: PromotionService | None = None,
     robustness_service: RobustnessService | None = None,
+    enable_screening: bool = False,
+    screening_policy: ScreeningEvaluationPolicy | None = None,
 ) -> Any:
     """Compile the complete closed-loop autonomous alpha research workflow."""
     store = submission_store or InMemorySubmissionStore()
@@ -2119,6 +2802,24 @@ def build_autonomous_workflow(
     builder.add_node(
         "dedupe",
         cast(Any, traced_graph_node("dedupe", "span")(_dedupe(duplicate_check))),
+    )
+    builder.add_node(
+        "screening_simulate",
+        cast(
+            Any,
+            traced_graph_node("screening_simulate", "agent")(
+                _screening_simulate(browser)
+            ),
+        ),
+    )
+    builder.add_node(
+        "screening_evaluate",
+        cast(
+            Any,
+            traced_graph_node("screening_evaluate", "agent")(
+                _screening_evaluate(screening_policy)
+            ),
+        ),
     )
     builder.add_node(
         "browser_simulate",
@@ -2247,8 +2948,21 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "dedupe",
-        _route_after_dedupe,
-        {"browser_simulate": "browser_simulate", "persist_memory": "persist_memory"},
+        lambda state: _route_after_dedupe(state, force_screening=enable_screening),
+        {
+            "screening_simulate": "screening_simulate",
+            "browser_simulate": "browser_simulate",
+            "persist_memory": "persist_memory",
+        },
+    )
+    builder.add_edge("screening_simulate", "screening_evaluate")
+    builder.add_conditional_edges(
+        "screening_evaluate",
+        _route_after_screening_evaluate,
+        {
+            "browser_simulate": "browser_simulate",
+            "persist_memory": "persist_memory",
+        },
     )
     builder.add_conditional_edges(
         "browser_simulate",

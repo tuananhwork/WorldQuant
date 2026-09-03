@@ -21,7 +21,7 @@ class CatalogField(StrictModel):
     name: str = Field(min_length=1, max_length=128)
     category: str = Field(min_length=1, max_length=128)
     description: str = ""
-    data_type: str = "matrix"
+    data_type: str = "unknown"
     recommended_operators: list[str] = Field(default_factory=list)
     field_name: str | None = None
 
@@ -113,12 +113,48 @@ TS_OPERATORS: frozenset[str] = frozenset(
 )
 
 
+class ExpressionValidationError(StrictModel):
+    """Structured, actionable reason for rejecting an expression."""
+
+    field: str | None = None
+    operator: str | None = None
+    rule_code: str
+    message: str
+    remediation: str
+
+
+class _SemanticValidationError(ValueError):
+    def __init__(self, detail: ExpressionValidationError) -> None:
+        super().__init__(detail.message)
+        self.detail = detail
+
+
+def _semantic_failure(
+    *,
+    rule_code: str,
+    message: str,
+    remediation: str,
+    field: str | None = None,
+    operator: str | None = None,
+) -> _SemanticValidationError:
+    return _SemanticValidationError(
+        ExpressionValidationError(
+            field=field,
+            operator=operator,
+            rule_code=rule_code,
+            message=message,
+            remediation=remediation,
+        )
+    )
+
+
 class ExpressionValidation(StrictModel):
     """Static validation report that can be safely persisted in audit state."""
 
     valid: bool
     normalized_expression: str
     errors: list[str] = Field(default_factory=list)
+    error_details: list[ExpressionValidationError] = Field(default_factory=list)
     referenced_fields: list[str] = Field(default_factory=list)
     referenced_operators: list[str] = Field(default_factory=list)
     operator_depth: int = 0
@@ -135,6 +171,7 @@ class _Token:
 def _validate_cached(
     catalog_version: str,
     field_names_frozen: frozenset[str],
+    field_metadata: tuple[tuple[str, str], ...],
     operators_frozen: tuple[tuple[str, int, int], ...],
     expression: str,
     max_depth: int = 8,
@@ -143,8 +180,10 @@ def _validate_cached(
     normalized = " ".join(expression.strip().split())
     canonical = normalized
     errors: list[str] = []
+    error_details: list[ExpressionValidationError] = []
     fields: list[str] = []
     operators: list[str] = []
+    metadata = dict(field_metadata)
     max_observed_depth = 0
     rank_nesting_count = 0
     operator_map = {
@@ -199,7 +238,12 @@ def _validate_cached(
                     position += 1
                 else:
                     while True:
-                        arguments.append(parse_value(new_depth, child_inside_ts))
+                        # Group classifiers are not time-series signal inputs;
+                        # keep their second argument outside the TS boundary.
+                        argument_inside_ts = child_inside_ts and not (
+                            token.value.startswith("group_") and count == 1
+                        )
+                        arguments.append(parse_value(new_depth, argument_inside_ts))
                         count += 1
                         if position >= len(tokens):
                             raise ValueError("unclosed operator call")
@@ -220,11 +264,17 @@ def _validate_cached(
                 return f"{token.value}({','.join(arguments)})"
             if token.value not in field_names_frozen:
                 raise ValueError(f"field is not in catalog: {token.value}")
-            # Validate event-type fields are not inside time-series operators
-            if inside_ts and token.value in EVENT_TYPE_FIELDS:
-                raise ValueError(
-                    f"event-type field '{token.value}' cannot be used "
-                    f"inside a time-series operator"
+            field_type = metadata.get(token.value, "unknown").strip().lower()
+            if inside_ts and field_type in {"event", "event_type", "event-type", "scalar"}:
+                raise _semantic_failure(
+                    field=token.value,
+                    operator="time_series",
+                    rule_code="SEMANTIC_TS_INPUT_TYPE",
+                    message=(
+                        f"field '{token.value}' has data_type={field_type!r} "
+                        "and cannot be used inside a time-series operator"
+                    ),
+                    remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
                 )
             fields.append(token.value)
             return token.value
@@ -257,12 +307,23 @@ def _validate_cached(
             raise ValueError(f"unexpected token {tokens[position].value!r}")
         if not fields and not operators:
             raise ValueError("expression must reference a catalog field or operator")
+    except _SemanticValidationError as exc:
+        errors.append(str(exc))
+        error_details.append(exc.detail)
     except ValueError as exc:
         errors.append(str(exc))
+        error_details.append(
+            ExpressionValidationError(
+                rule_code="SYNTAX_OR_CATALOG",
+                message=str(exc),
+                remediation="Use only catalog field/operator tokens and a valid FASTEXPR shape.",
+            )
+        )
     return ExpressionValidation(
         valid=not errors,
         normalized_expression=canonical if not errors else normalized,
         errors=errors,
+        error_details=error_details,
         referenced_fields=sorted(set(fields)),
         referenced_operators=sorted(set(operators)),
         operator_depth=max_observed_depth,
@@ -290,12 +351,14 @@ class ExpressionCompiler:
         max_rank_nesting: int = 3,
     ) -> ExpressionValidation:
         field_names_frozen = frozenset(self.catalog.field_names)
+        field_metadata = tuple(sorted((field.name, field.data_type) for field in self.catalog.fields))
         operators_frozen = tuple(
             sorted((op.name, op.min_args, op.max_args) for op in self.catalog.operators)
         )
         result = _validate_cached(
             self.catalog.catalog_version,
             field_names_frozen,
+            field_metadata,
             operators_frozen,
             expression,
             max_depth,
