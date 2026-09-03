@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -30,6 +31,8 @@ from brain_research.application.submission import request_hash
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
     ExecutionMode,
     ExternalOperationStatus,
     SimulationRequest,
@@ -41,9 +44,11 @@ from brain_research.domain.models import (
 )
 from brain_research.persistence.runtime import (
     EmergencyStop,
+    EmergencyStopError,
     PauseControl,
     QuotaExceededError,
     QuotaGuard,
+    RunPausedError,
 )
 from brain_research.persistence.simulation_cache import (
     SimulationCache,
@@ -179,11 +184,42 @@ def _names(value: object) -> list[str]:
         for item in value:
             names.extend(_names(item))
     elif isinstance(value, dict):
-        for key in ("name", "id", "operator", "field"):
+        for key in ("name", "id", "field_name", "field"):
             val = value.get(key)
             if isinstance(val, str) and val.strip():
                 names.append(val.strip())
+                break
+        else:
+            for child in value.values():
+                names.extend(_names(child))
     return sorted(set(names))
+
+
+def _field_specs(value: object) -> list[CatalogField]:
+    """Extract only safe scalar/list field metadata; discard nested payloads."""
+    records: list[dict[str, Any]] = []
+    def visit(item: object) -> None:
+        if isinstance(item, list):
+            for child in item:
+                visit(child)
+        elif isinstance(item, dict):
+            if any(isinstance(item.get(k), str) and item[k].strip() for k in ("name", "field_name", "field", "id")):
+                records.append(item)
+            else:
+                for child in item.values():
+                    visit(child)
+    visit(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        records = [{"name": item} for item in value]
+    fields: dict[str, CatalogField] = {}
+    for item in records:
+        name = next(item[k].strip() for k in ("name", "field_name", "field", "id") if isinstance(item.get(k), str) and item[k].strip())
+        def text(*keys: str) -> str:
+            return next((item[k].strip()[:256] for k in keys if isinstance(item.get(k), str) and item[k].strip()), "")
+        raw_ops = item.get("recommended_operators", item.get("recommendedOperators", item.get("operators", [])))
+        ops = sorted({op.strip()[:64] for op in raw_ops if isinstance(op, str) and op.strip()}) if isinstance(raw_ops, list) else []
+        fields[name] = CatalogField(name=name, field_name=name, category=text("category") or "unknown", description=text("description"), data_type=text("data_type", "dataType", "type") or "unknown", recommended_operators=ops)
+    return [fields[name] for name in sorted(fields)]
 
 
 def _operator_specs(value: object) -> list[CatalogOperator]:
@@ -219,6 +255,35 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
         if isinstance(value.get("maxArgs"), int):
             max_args = int(value["maxArgs"])
     return [CatalogOperator(name=op_name, min_args=min_args, max_args=max_args)]
+
+
+class _PoolRateLimiter:
+    """Coordinates exponential backoff across all worker slots upon encountering 429."""
+
+    def __init__(self, initial_backoff: float = 2.0, max_backoff: float = 60.0) -> None:
+        self._lock = threading.Lock()
+        self._pause_until: float = 0.0
+        self._backoff: float = initial_backoff
+        self._max_backoff: float = max_backoff
+
+    def wait_if_paused(self) -> None:
+        with self._lock:
+            pause_until = self._pause_until
+        now = time.monotonic()
+        if pause_until > now:
+            time.sleep(pause_until - now)
+
+    def trigger_rate_limit(self) -> float:
+        with self._lock:
+            now = time.monotonic()
+            wait = self._backoff
+            self._pause_until = max(self._pause_until, now + wait)
+            self._backoff = min(self._max_backoff, self._backoff * 2.0)
+            return wait
+
+    def reset(self) -> None:
+        with self._lock:
+            self._backoff = 2.0
 
 
 class BrainDirectApiAdapter(BrowserAdapter):
@@ -850,42 +915,213 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
     def simulate_batch(
         self,
-        requests: Sequence[SimulationRequest],
+        requests_or_candidates: Sequence[SimulationRequest | AlphaCandidate],
+        settings: dict[str, Any] | None = None,
+        max_concurrency: int | None = None,
         *,
         max_workers: int | None = None,
     ) -> list[SimulationResult]:
-        """Run candidate simulation requests concurrently using ThreadPoolExecutor."""
-        if not requests:
+        """Run candidate simulation requests concurrently using a worker pool with error isolation,
+        SimulationCache idempotency, and pool-wide 429 exponential backoff.
+        """
+        if not requests_or_candidates:
             return []
 
-        concurrency = (
-            max_workers
-            if max_workers is not None
-            else getattr(self.settings, "wqb_max_concurrent_simulations", 5)
-        )
-        concurrency = max(1, min(concurrency, len(requests)))
-
-        if len(requests) == 1 or concurrency == 1:
-            return [self.simulate(req) for req in requests]
+        # 1. Normalize input items into SimulationRequest objects
+        requests: list[SimulationRequest] = []
+        for item in requests_or_candidates:
+            if isinstance(item, SimulationRequest):
+                requests.append(item)
+            elif isinstance(item, AlphaCandidate):
+                sim_settings = settings or getattr(self.settings, "simulation_settings", None) or dict(DEFAULT_SIMULATION_SETTINGS)
+                req = SimulationRequest(
+                    operation_key=f"sim-batch-{item.candidate_id}",
+                    candidate_id=item.candidate_id,
+                    expression=item.expression,
+                    settings=sim_settings,
+                )
+                requests.append(req)
+            else:
+                requests.append(item)
 
         results: list[SimulationResult | None] = [None] * len(requests)
-        first_exception: Exception | None = None
+        requests_to_execute: list[tuple[int, SimulationRequest]] = []
 
-        with ThreadPoolExecutor(max_workers=concurrency) as executor:
-            future_to_idx = {
-                executor.submit(self.simulate, req): idx
-                for idx, req in enumerate(requests)
-            }
-            for future in as_completed(future_to_idx):
-                idx = future_to_idx[future]
+        # 2. Check SimulationCache BEFORE claiming concurrency slots (Idempotency)
+        for idx, req in enumerate(requests):
+            ast_fp = compute_ast_fingerprint(req.expression)
+            set_hash = compute_settings_hash(req.settings, app_settings=self.settings)
+            cached_res: SimulationResult | None = None
+            if ast_fp:
+                cached_res = self.simulation_cache.get(
+                    ast_fp, set_hash, max_age_days=30.0
+                )
+            if (
+                cached_res is not None
+                and cached_res.status == ExternalOperationStatus.SUCCEEDED
+            ):
+                logger.info(
+                    "Simulation cache hit for AST fingerprint %s (candidate %s)",
+                    ast_fp[:12],
+                    req.candidate_id,
+                )
+                evidence = [
+                    f"cache://ast_fingerprint/{ast_fp}",
+                    *cached_res.evidence_refs,
+                ]
+                reused_res = cached_res.model_copy(
+                    update={
+                        "operation_key": req.operation_key,
+                        "candidate_id": req.candidate_id,
+                        "expression": req.expression or cached_res.expression,
+                        "settings": req.settings or cached_res.settings,
+                        "evidence_refs": evidence,
+                        "observed_at": datetime.now(timezone.utc),
+                    }
+                )
+                if self.simulation_store is not None:
+                    self.simulation_store.complete_simulation(reused_res)
+                results[idx] = reused_res
+            else:
+                requests_to_execute.append((idx, req))
+
+        # If all candidates had cache hits, return immediately without network calls
+        if not requests_to_execute:
+            return [r for r in results if r is not None]
+
+        # 3. Determine concurrency
+        raw_concurrency = (
+            max_concurrency
+            or max_workers
+            or getattr(self.settings, "max_concurrent_simulations", None)
+            or getattr(self.settings, "wqb_max_concurrent_simulations", 5)
+        )
+        concurrency: int = int(raw_concurrency) if raw_concurrency is not None else 5
+        concurrency = max(1, min(concurrency, len(requests_to_execute)))
+
+        # 4. Worker simulation with error isolation and 429 backoff
+        rate_limiter = _PoolRateLimiter()
+
+        def _worker_simulate(req: SimulationRequest) -> SimulationResult:
+            max_rate_retries = 3
+            for attempt in range(max_rate_retries + 1):
+                rate_limiter.wait_if_paused()
+                self.emergency_stop.assert_clear()
+                self.pause_control.assert_clear()
+
                 try:
-                    results[idx] = future.result()
+                    res = self.simulate(req)
+                    rate_limiter.reset()
+                    return res
+                except QuotaExceededError as exc:
+                    msg = str(exc).lower()
+                    if "rate limit" in msg or "429" in msg:
+                        if attempt < max_rate_retries:
+                            wait_time = rate_limiter.trigger_rate_limit()
+                            logger.warning(
+                                "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (attempt %d/%d)...",
+                                req.candidate_id,
+                                wait_time,
+                                attempt + 1,
+                                max_rate_retries,
+                            )
+                            time.sleep(wait_time)
+                            continue
+                        logger.error("Rate limit retries exhausted for %s", req.candidate_id)
+                        return SimulationResult(
+                            operation_key=req.operation_key,
+                            candidate_id=req.candidate_id,
+                            status=ExternalOperationStatus.FAILED,
+                            execution_mode=ExecutionMode.REAL,
+                            expression=req.expression,
+                            settings=req.settings,
+                            error_code=f"RATE_LIMITED: {exc}",
+                            observed_at=datetime.now(timezone.utc),
+                        )
+                    # Daily quota exhausted, cannot retry
+                    raise
+                except BrowserOperationTimeoutError as exc:
+                    logger.warning("Simulation timed out for candidate %s: %s", req.candidate_id, exc)
+                    return SimulationResult(
+                        operation_key=req.operation_key,
+                        candidate_id=req.candidate_id,
+                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                        expression=req.expression,
+                        settings=req.settings,
+                        error_code="BROWSER_TIMEOUT",
+                        evidence_refs=[f"error://timeout/{req.operation_key}"],
+                        observed_at=datetime.now(timezone.utc),
+                    )
+                except BrowserContractError as exc:
+                    logger.warning("Browser contract error for candidate %s: %s", req.candidate_id, exc)
+                    return SimulationResult(
+                        operation_key=req.operation_key,
+                        candidate_id=req.candidate_id,
+                        status=ExternalOperationStatus.FAILED,
+                        execution_mode=ExecutionMode.REAL,
+                        expression=req.expression,
+                        settings=req.settings,
+                        error_code=f"SIMULATION_FAILED: {exc}",
+                        evidence_refs=[f"error://contract/{req.operation_key}"],
+                        observed_at=datetime.now(timezone.utc),
+                    )
                 except Exception as exc:
-                    if first_exception is None:
-                        first_exception = exc
+                    if isinstance(
+                        exc,
+                        (
+                            BrowserAuthenticationRequiredError,
+                            EmergencyStopError,
+                            RunPausedError,
+                        ),
+                    ):
+                        raise
+                    logger.error("Unexpected error simulating %s: %s", req.candidate_id, exc)
+                    return SimulationResult(
+                        operation_key=req.operation_key,
+                        candidate_id=req.candidate_id,
+                        status=ExternalOperationStatus.FAILED,
+                        execution_mode=ExecutionMode.REAL,
+                        expression=req.expression,
+                        settings=req.settings,
+                        error_code=f"SIMULATION_FAILED: {exc}",
+                        observed_at=datetime.now(timezone.utc),
+                    )
+            return SimulationResult(
+                operation_key=req.operation_key,
+                candidate_id=req.candidate_id,
+                status=ExternalOperationStatus.FAILED,
+                execution_mode=ExecutionMode.REAL,
+                expression=req.expression,
+                settings=req.settings,
+                error_code="SIMULATION_FAILED: retries exhausted",
+                observed_at=datetime.now(timezone.utc),
+            )
 
-        if first_exception is not None:
-            raise first_exception
+        if len(requests_to_execute) == 1 or concurrency == 1:
+            for idx, req in requests_to_execute:
+                results[idx] = _worker_simulate(req)
+        else:
+            first_session_exception: Exception | None = None
+            with ThreadPoolExecutor(max_workers=concurrency) as executor:
+                future_to_idx = {
+                    executor.submit(_worker_simulate, req): idx
+                    for idx, req in requests_to_execute
+                }
+                for future in as_completed(future_to_idx):
+                    idx = future_to_idx[future]
+                    try:
+                        results[idx] = future.result()
+                    except (
+                        BrowserAuthenticationRequiredError,
+                        EmergencyStopError,
+                        RunPausedError,
+                        QuotaExceededError,
+                    ) as exc:
+                        if first_session_exception is None:
+                            first_session_exception = exc
+            if first_session_exception is not None:
+                raise first_session_exception
 
         return [r for r in results if r is not None]
 
@@ -934,12 +1170,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 if self._http_client is None:
                     client_ctx.close()
 
-            fields = [
-                CatalogField(
-                    name=name, category="account", description="live catalog field"
-                )
-                for name in _names(fields_data)
-            ]
+            fields = _field_specs(fields_data)
             operators = _operator_specs(operators_data)
             if not operators:
                 operators = [

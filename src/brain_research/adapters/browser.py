@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import RLock
 from typing import Any
 
@@ -12,6 +14,8 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
     ExecutionMode,
     ExternalOperationStatus,
     SimulationRequest,
@@ -33,16 +37,22 @@ class FixtureBrowserAdapter(BrowserAdapter):
         submit_result: SubmissionRecord | None = None,
         simulation_timeout: bool = False,
         submit_timeout: bool = False,
+        simulation_delay_seconds: float = 0.0,
     ) -> None:
         self.simulation_result = simulation_result
         self.submit_result = submit_result
         self.simulation_timeout = simulation_timeout
         self.submit_timeout = submit_timeout
+        self.simulation_delay_seconds = simulation_delay_seconds
         self.simulation_calls = 0
         self.submit_calls = 0
+        self._count_lock = RLock()
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
-        self.simulation_calls += 1
+        with self._count_lock:
+            self.simulation_calls += 1
+        if self.simulation_delay_seconds > 0:
+            time.sleep(self.simulation_delay_seconds)
         if self.simulation_timeout:
             raise BrowserOperationTimeoutError(request.operation_key)
         if self.simulation_result is not None:
@@ -62,9 +72,49 @@ class FixtureBrowserAdapter(BrowserAdapter):
         )
 
     def simulate_batch(
-        self, requests: Sequence[SimulationRequest]
+        self,
+        requests_or_candidates: Sequence[SimulationRequest | AlphaCandidate],
+        settings: dict[str, Any] | None = None,
+        max_concurrency: int | None = None,
+        *,
+        max_workers: int | None = None,
     ) -> list[SimulationResult]:
-        return [self.simulate(req) for req in requests]
+        if not requests_or_candidates:
+            return []
+
+        requests: list[SimulationRequest] = []
+        for item in requests_or_candidates:
+            if isinstance(item, SimulationRequest):
+                requests.append(item)
+            elif isinstance(item, AlphaCandidate):
+                requests.append(
+                    SimulationRequest(
+                        operation_key=f"op-{item.candidate_id}",
+                        candidate_id=item.candidate_id,
+                        expression=item.expression,
+                        settings=settings or dict(DEFAULT_SIMULATION_SETTINGS),
+                    )
+                )
+            else:
+                requests.append(item)
+
+        concurrency = max_concurrency or max_workers or 5
+        concurrency = max(1, min(concurrency, len(requests)))
+
+        if len(requests) == 1 or concurrency == 1:
+            return [self.simulate(req) for req in requests]
+
+        results: list[SimulationResult | None] = [None] * len(requests)
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            future_to_idx = {
+                executor.submit(self.simulate, req): idx
+                for idx, req in enumerate(requests)
+            }
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                results[idx] = future.result()
+
+        return [r for r in results if r is not None]
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         self.submit_calls += 1

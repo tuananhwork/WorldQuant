@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -648,21 +648,29 @@ class DomainStateRepository:
                     )
                 )
 
-    def load_research_memory(self, *, limit: int = 50) -> dict[str, Any]:
-        """Load cross-run findings, hypotheses, and experiments into memory."""
+    def load_research_memory(
+        self,
+        *,
+        limit: int = 50,
+        query: str | None = None,
+        theme: str | None = None,
+        target_fields: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Load cross-run findings, hypotheses, and experiments into memory with semantic ranking support."""
+        fetch_limit = max(limit * 4, 100) if (query or theme or target_fields) else limit
         with Session(self.engine) as session:
             findings_records = list(
                 session.execute(
                     select(ResearchFindingRecord)
                     .order_by(ResearchFindingRecord.created_at.desc())
-                    .limit(limit)
+                    .limit(fetch_limit)
                 ).scalars()
             )
             hyp_records = list(
                 session.execute(
                     select(ResearchHypothesisRecord)
                     .order_by(ResearchHypothesisRecord.created_at.desc())
-                    .limit(limit)
+                    .limit(fetch_limit)
                 ).scalars()
             )
             exp_cand_records = list(
@@ -673,7 +681,7 @@ class DomainStateRepository:
                         ExperimentRecord.candidate_id == CandidateRecord.candidate_id,
                     )
                     .order_by(ExperimentRecord.created_at.desc())
-                    .limit(limit)
+                    .limit(fetch_limit)
                 ).all()
             )
             candidate_ids = {
@@ -784,12 +792,89 @@ class DomainStateRepository:
                     exc,
                 )
 
+        if (query or theme or target_fields) and experiments:
+            try:
+                from brain_research.domain.memory import SemanticMemoryIndex
+                from brain_research.domain.models import CandidateExperiment
+
+                idx = SemanticMemoryIndex()
+                for exp_dict in experiments:
+                    try:
+                        exp_obj = CandidateExperiment.model_validate(exp_dict)
+                        idx.add_experiment(
+                            exp_obj,
+                            statement=str(
+                                exp_dict.get("analysis")
+                                or exp_dict.get("hypothesis_id")
+                                or ""
+                            ),
+                            theme=theme,
+                        )
+                    except Exception:
+                        continue
+                scored = idx.search(
+                    query=query or "",
+                    current_hypothesis=query or "",
+                    target_fields=target_fields,
+                    theme=theme,
+                    top_k=limit,
+                    filter_type="experiment",
+                )
+                if scored:
+                    ranked_ids = {
+                        item.raw_object.experiment_id: rank
+                        for rank, (_, item) in enumerate(scored)
+                    }
+                    matched = [
+                        e for e in experiments if e.get("experiment_id") in ranked_ids
+                    ]
+                    matched.sort(
+                        key=lambda e: ranked_ids.get(e.get("experiment_id", ""), 999999)
+                    )
+                    remaining = [
+                        e
+                        for e in experiments
+                        if e.get("experiment_id") not in ranked_ids
+                    ]
+                    experiments = (matched + remaining)[:limit]
+                else:
+                    experiments = experiments[:limit]
+            except Exception as exc:
+                logger.warning(
+                    "Semantic ranking in load_research_memory failed: %s", exc
+                )
+                experiments = experiments[:limit]
+        else:
+            experiments = experiments[:limit]
+
+        findings = findings[:limit]
+        hypotheses = hypotheses[:limit]
+
         return {
             "findings": findings,
             "hypotheses": hypotheses,
             "experiments": experiments,
             "raw_experiment_count": len(exp_cand_records),
         }
+
+    def query_relevant_experiments(
+        self,
+        *,
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | None = None,
+        top_k: int = 5,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Query historical experiments from persistence and rank by semantic similarity."""
+        mem = self.load_research_memory(
+            limit=limit,
+            query=current_hypothesis,
+            theme=theme,
+            target_fields=target_fields,
+        )
+        experiments: list[dict[str, Any]] = cast(list[dict[str, Any]], mem.get("experiments", []))
+        return experiments[:top_k]
 
     def run_report(self, run_id: str) -> dict[str, object] | None:
         """Build a secret-free durable report for one run."""

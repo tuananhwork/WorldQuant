@@ -274,12 +274,7 @@ class BrowserUseSubprocessAdapter(BrowserAdapter):
             return self._read_catalog_cache()
         if result.get("kind") != "catalog":
             raise BrowserContractError(_safe_error(result))
-        fields = [
-            CatalogField(
-                name=name, category="account", description="live catalog field"
-            )
-            for name in _names(result.get("fields"))
-        ]
+        fields = _field_specs(result.get("fields"))
         operators = _operator_specs(result.get("operators"))
         if not operators:
             operators = [
@@ -869,18 +864,48 @@ def _optional_text(value: object) -> str | None:
 
 def _names(value: object) -> list[str]:
     names: list[str] = []
-    if isinstance(value, list):
+    if isinstance(value, str) and value.strip():
+        names.append(value.strip())
+    elif isinstance(value, list):
         for item in value:
             names.extend(_names(item))
     elif isinstance(value, dict):
-        for key in ("name", "id", "operator", "field"):
-            if isinstance(value.get(key), str) and value[key]:
-                names.append(value[key])
+        for key in ("name", "id", "field_name", "field"):
+            if isinstance(value.get(key), str) and value[key].strip():
+                names.append(value[key].strip())
                 break
         else:
             for child in value.values():
                 names.extend(_names(child))
     return sorted(set(names))
+
+
+def _field_specs(value: object) -> list[CatalogField]:
+    """Keep only bounded scalar/list metadata from observed field records."""
+    records: list[dict[str, Any]] = []
+    def visit(item: object) -> None:
+        if isinstance(item, list):
+            for child in item:
+                visit(child)
+        elif isinstance(item, dict):
+            name = next((item.get(k) for k in ("name", "field_name", "field", "id") if isinstance(item.get(k), str) and item[k].strip()), None)
+            if name is not None:
+                records.append(item)
+            else:
+                for child in item.values():
+                    visit(child)
+    visit(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        records = [{"name": item} for item in value]
+    result: dict[str, CatalogField] = {}
+    for item in records:
+        name = next(item[k].strip() for k in ("name", "field_name", "field", "id") if isinstance(item.get(k), str) and item[k].strip())
+        def text(*keys: str) -> str:
+            return next((item[k].strip()[:256] for k in keys if isinstance(item.get(k), str) and item[k].strip()), "")
+        operators = item.get("recommended_operators", item.get("recommendedOperators", item.get("operators", [])))
+        ops = sorted({op.strip()[:64] for op in operators if isinstance(op, str) and op.strip()}) if isinstance(operators, list) else []
+        result[name] = CatalogField(name=name, category=text("category") or "unknown", description=text("description"), data_type=text("data_type", "dataType", "type") or "unknown", recommended_operators=ops, field_name=name)
+    return [result[name] for name in sorted(result)]
 
 
 def _operator_specs(value: object) -> list[CatalogOperator]:

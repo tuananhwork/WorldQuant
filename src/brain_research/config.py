@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     llm_api_key_file: Path | None = None
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_generation_temperature: float = Field(default=0.6, ge=0.0, le=1.5)
     wqb_platform_url: str = "https://platform.worldquantbrain.com"
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
     wqb_adapter_mode: str = "direct_api"
@@ -63,6 +64,9 @@ class Settings(BaseSettings):
     wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
     wqb_max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
+    wqb_simulation_batch_size: int = Field(default=5, ge=1, le=50)
+    max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
+    simulation_batch_size: int = Field(default=5, ge=1, le=50)
     wqb_simulation_matrix: list[dict[str, str]] = Field(
         default_factory=lambda: [
             {
@@ -239,8 +243,27 @@ class Settings(BaseSettings):
             normalized.append(item)
         return sorted(set(normalized))
 
+    @model_validator(mode="before")
+    @classmethod
+    def sync_concurrency_aliases(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "max_concurrent_simulations" in data and "wqb_max_concurrent_simulations" not in data:
+                data["wqb_max_concurrent_simulations"] = data["max_concurrent_simulations"]
+            elif "wqb_max_concurrent_simulations" in data and "max_concurrent_simulations" not in data:
+                data["max_concurrent_simulations"] = data["wqb_max_concurrent_simulations"]
+
+            if "simulation_batch_size" in data and "wqb_simulation_batch_size" not in data:
+                data["wqb_simulation_batch_size"] = data["simulation_batch_size"]
+            elif "wqb_simulation_batch_size" in data and "simulation_batch_size" not in data:
+                data["simulation_batch_size"] = data["wqb_simulation_batch_size"]
+        return data
+
     @model_validator(mode="after")
     def safe_submission_defaults(self) -> "Settings":
+        if self.max_concurrent_simulations != self.wqb_max_concurrent_simulations:
+            object.__setattr__(self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations)
+        if self.simulation_batch_size != self.wqb_simulation_batch_size:
+            object.__setattr__(self, "simulation_batch_size", self.wqb_simulation_batch_size)
         if (
             self.wqb_autonomous_submit_enabled
             and not self.wqb_browser_automation_enabled
