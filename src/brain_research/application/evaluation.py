@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.application.analysis import detect_sub_universe_risk
 from brain_research.application.evaluator import (
     CorrelationFeedbackParser,
+    Evaluator,
     LocalCorrelationProxy,
 )
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
@@ -16,6 +18,8 @@ __all__ = [
     "CorrelationRecord",
     "EvaluationAgent",
     "EvaluationPolicy",
+    "Evaluator",
     "LocalCorrelationProxy",
+    "detect_sub_universe_risk",
     "evaluate_simulation",
 ]

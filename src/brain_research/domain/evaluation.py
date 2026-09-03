@@ -12,6 +12,14 @@ from brain_research.domain.models import (
     StrictModel,
     normalize_metric_sets,
 )
+from brain_research.domain.transformations import remediate_near_pass_candidate
+
+__all__ = [
+    "EvaluationPolicy",
+    "evaluate_simulation",
+    "evaluate_submission_qualification",
+    "remediate_near_pass_candidate",
+]
 
 
 class EvaluationPolicy(StrictModel):
@@ -177,6 +185,10 @@ def evaluate_simulation(
         }
     )
 
+    remediation_variants: list[str] = []
+    if expression:
+        remediation_variants = remediate_near_pass_candidate(expression, finite_metrics)
+
     if not orig_reasons:
         return EvaluationDecision(
             candidate_id=candidate_id,
@@ -185,6 +197,7 @@ def evaluate_simulation(
             scorecard=scorecard,
             rejection_reasons=[],
             can_invert=False,
+            remediation_variants=remediation_variants,
         )
 
     orig_sharpe = finite_metrics.get("sharpe")
@@ -246,6 +259,7 @@ def evaluate_simulation(
                 inversion_hint=hint,
                 inverted_expression=inv_expr,
                 inverted_scorecard=inv_scorecard,
+                remediation_variants=remediation_variants,
             )
 
         hint = (
@@ -263,6 +277,7 @@ def evaluate_simulation(
             inversion_hint=hint,
             inverted_expression=inv_expr,
             inverted_scorecard=inv_scorecard,
+            remediation_variants=remediation_variants,
         )
 
     return EvaluationDecision(
@@ -272,6 +287,7 @@ def evaluate_simulation(
         scorecard=scorecard,
         rejection_reasons=sorted(set(orig_reasons)),
         can_invert=False,
+        remediation_variants=remediation_variants,
     )
 
 

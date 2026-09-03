@@ -4,8 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from brain_research.application.analysis import detect_sub_universe_risk
 from brain_research.config import Settings
-from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
+from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import (
+    CandidateStatus,
+    CorrelationFeedback,
+    CorrelationRecord,
+    EvaluationDecision,
+)
+from brain_research.domain.transformations import SubUniverseStabilizer
 
 
 class CorrelationFeedbackParser:
@@ -349,3 +358,100 @@ def evaluate_cross_correlation_guard(
         proxy.load_os_pnl_from_records(os_alpha_pnl_history)
 
     return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold, settings=settings)
+
+class Evaluator:
+    """Evaluator service for Alpha candidates, integrating Sub-Universe Stabilization Engine.
+
+    Evaluates candidates against versioned evaluation policies. Automatically triggers
+    NEEDS_STABILIZATION status and generates a Stabilization Remediation Plan when sub-universe
+    Sharpe degradation (LOW_SUB_UNIVERSE_SHARPE < -0.40) or weight concentration (CONCENTRATED_WEIGHT)
+    is detected.
+    """
+
+    def __init__(
+        self,
+        policy: EvaluationPolicy | None = None,
+        catalog: BrainCatalog | None = None,
+    ) -> None:
+        self.policy = policy or EvaluationPolicy(
+            version="default_v1", min_sharpe=1.25, min_fitness=1.0
+        )
+        self.catalog = catalog or default_catalog()
+        self.stabilizer = SubUniverseStabilizer(catalog=self.catalog)
+
+    def evaluate_alpha(
+        self,
+        sim_result: Any,
+        expression: str = "",
+        candidate_id: str = "candidate",
+    ) -> EvaluationDecision:
+        """Evaluate simulation result.
+
+        When LOW_SUB_UNIVERSE_SHARPE or CONCENTRATED_WEIGHT risk is detected, assigns
+        CandidateStatus.NEEDS_STABILIZATION and attaches stabilized remediation expression
+        variants.
+        """
+        expr = expression
+        if not expr:
+            if isinstance(sim_result, dict):
+                expr = sim_result.get("expression", "")
+            else:
+                expr = getattr(sim_result, "expression", "") or ""
+
+        risk_summary = detect_sub_universe_risk(sim_result)
+
+        if isinstance(sim_result, dict):
+            metrics = sim_result.get("metrics", {}) or sim_result
+            metric_sets = sim_result.get("metric_sets")
+            metrics_source = sim_result.get("metrics_source")
+            quality_grade = sim_result.get("quality_grade")
+            checks = sim_result.get("checks", [])
+        else:
+            metrics = getattr(sim_result, "metrics", {}) or {}
+            metric_sets = getattr(sim_result, "metric_sets", None)
+            metrics_source = getattr(sim_result, "metrics_source", None)
+            quality_grade = getattr(sim_result, "quality_grade", None)
+            checks = getattr(sim_result, "checks", []) or []
+
+        decision = evaluate_simulation(
+            candidate_id=candidate_id,
+            metrics=metrics,
+            metric_sets=metric_sets,
+            policy=self.policy,
+            metrics_source=metrics_source,
+            quality_grade=quality_grade,
+            checks=checks,
+            expression=expr,
+        )
+
+        if risk_summary.has_risk:
+            new_reasons = list(decision.rejection_reasons)
+            for r in risk_summary.risk_reasons:
+                if r not in new_reasons:
+                    new_reasons.append(r)
+
+            stabilized_variants: list[str] = []
+            if expr:
+                stabilized_variants = self.stabilizer.generate_stabilized_variants(expr)
+
+            combined_remediations = list(decision.remediation_variants)
+            for var in stabilized_variants:
+                if var not in combined_remediations:
+                    combined_remediations.append(var)
+
+            return EvaluationDecision(
+                candidate_id=decision.candidate_id,
+                policy_version=decision.policy_version,
+                passed=False,
+                status=CandidateStatus.NEEDS_STABILIZATION,
+                scorecard=decision.scorecard,
+                rejection_reasons=new_reasons,
+                can_invert=decision.can_invert,
+                inversion_hint=decision.inversion_hint,
+                inverted_expression=decision.inverted_expression,
+                inverted_scorecard=decision.inverted_scorecard,
+                remediation_variants=combined_remediations,
+                risk_summary=risk_summary,
+            )
+
+        return decision
