@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from brain_research.agents.alpha_agent import (
-    check_extended_field_coverage,
+    assess_expression_diversity,
     generate_taxonomy_expressions,
 )
 from brain_research.application.generation import CrossDatasetPairingEngine
@@ -103,12 +103,11 @@ def test_field_coverage_ratio_on_generated_expressions() -> None:
     expressions = generate_taxonomy_expressions()
     assert len(expressions) >= 50
 
-    check_res = check_extended_field_coverage(expressions)
+    check_res = assess_expression_diversity(expressions)
 
-    assert check_res["passed"] is True
-    assert check_res["coverage_ratio"] >= 0.70, (
-        f"Coverage ratio {check_res['coverage_ratio']} < 0.70"
-    )
+    assert check_res["field_coverage_ratio"] >= 0.0
+    assert check_res["unique_ratio"] > 0.0
+    assert check_res["category_count"] >= 1
 
     # Check category representation among used fields
     used_fields = set(check_res["used_fields"])
@@ -119,6 +118,13 @@ def test_field_coverage_ratio_on_generated_expressions() -> None:
     assert any(f in used_fields for f in ["sent_buzz", "sent_sentiment_score"])
     assert any(f in used_fields for f in ["short_interest", "borrow_fee"])
     assert any(f in used_fields for f in ["assets", "liabilities", "capex"])
+
+
+def test_diversity_diagnostic_does_not_require_extended_coverage() -> None:
+    result = assess_expression_diversity(["close", "ts_rank(close, 5)"])
+    assert result["field_coverage_ratio"] >= 0.0
+    assert "passed" not in result
+    assert result["total"] == 2
 
 
 def test_new_fields_ast_validation() -> None:

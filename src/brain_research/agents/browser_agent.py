@@ -31,6 +31,8 @@ class BrowserAgent(BrowserAdapter):
     def simulate_batch(
         self,
         requests: Sequence[SimulationRequest],
+        settings: dict[str, Any] | None = None,
+        max_concurrency: int | None = None,
         *,
         max_workers: int | None = None,
     ) -> list[SimulationResult]:
@@ -39,10 +41,18 @@ class BrowserAgent(BrowserAdapter):
         if hasattr(self.adapter, "simulate_batch"):
             try:
                 res = getattr(self.adapter, "simulate_batch")(
-                    requests, max_workers=max_workers
+                    requests,
+                    settings=settings,
+                    max_concurrency=max_concurrency,
+                    max_workers=max_workers,
                 )
             except TypeError:
-                res = getattr(self.adapter, "simulate_batch")(requests)
+                try:
+                    res = getattr(self.adapter, "simulate_batch")(
+                        requests, max_workers=max_workers
+                    )
+                except TypeError:
+                    res = getattr(self.adapter, "simulate_batch")(requests)
             if res is not None:
                 return list(res)
         return [self.adapter.simulate(req) for req in requests]

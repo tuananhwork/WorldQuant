@@ -136,6 +136,66 @@ def test_select_prompt_fields_with_topic() -> None:
     assert "assets" in fields_fundamental or "ebitda" in fields_fundamental
 
 
+def test_select_prompt_fields_is_strict_for_custom_catalog_and_topics() -> None:
+    """Topic/static hints must not leak fields absent from a live catalog."""
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    catalog = BrainCatalog(
+        catalog_version="obfuscated-v1",
+        fields=[
+            CatalogField(name="live_signal_a", category="custom"),
+            CatalogField(name="live_signal_b", category="custom"),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    packet = ResearchPacket(
+        packet_id="pkt-strict-catalog",
+        source_manifest=["s1"],
+        claims=[ResearchClaim(
+            claim_id="c1",
+            text="close volume free_cash_flow target_price",
+            source_ids=["s1"],
+            as_of=datetime.now(timezone.utc),
+            leakage_checked=True,
+        )],
+        hypothesis="Analyst sentiment and price volume",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    for topic in ("price_volume", "fundamental_ratios", "analyst_sentiment", "unknown-topic"):
+        selected = _select_prompt_fields(catalog, packet, topic=topic)
+        assert set(selected) <= catalog.field_names
+        assert selected == sorted(selected)
+
+
+def test_select_prompt_fields_only_uses_alias_when_target_is_live() -> None:
+    """Aliases are accepted only when their destination is catalog-bound."""
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    catalog = BrainCatalog(
+        catalog_version="alias-v1",
+        fields=[CatalogField(name="fcf", category="custom")],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    packet = ResearchPacket(
+        packet_id="pkt-alias-catalog",
+        source_manifest=["s1"],
+        claims=[ResearchClaim(
+            claim_id="c1",
+            text="free_cash_flow",
+            source_ids=["s1"],
+            as_of=datetime.now(timezone.utc),
+            leakage_checked=True,
+        )],
+        hypothesis="Free cash flow",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    selected = _select_prompt_fields(catalog, packet, topic="fundamental_ratios")
+    assert selected == ["fcf"]
+    assert set(selected) <= catalog.field_names
+
+
 def test_alpha_generator_prompt_tokens_under_limit_and_json_structure() -> None:
     """Verify that AlphaGenerator generates prompts < 5,000 tokens and valid JSON structure."""
     client = DummyLLMClient()

@@ -433,7 +433,7 @@ def _select_prompt_fields(
         mapped = FIELD_MAPPINGS.get(token_lower, token_lower)
         if token_lower in available:
             selected.add(token_lower)
-        elif mapped in available:
+        elif mapped is not None and mapped in available:
             selected.add(mapped)
         elif token in available:
             selected.add(token)

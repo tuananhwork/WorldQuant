@@ -182,6 +182,28 @@ def test_core_prompt_fields_and_field_mapping():
     assert "close" in selected
 
 
+def test_catalog_field_metadata_prompt_is_bounded_and_selected():
+    from brain_research.application.generation import _format_prompt_fields
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    catalog = BrainCatalog(catalog_version="test", fields=[
+        CatalogField(name="close", category="price", data_type="float", description="Closing price", recommended_operators=["rank", "ts_rank"]),
+        CatalogField(name="secret", category="private", description="do not send"),
+    ], operators=[CatalogOperator(name="rank", min_args=1, max_args=1)])
+    rendered = _format_prompt_fields(catalog, ["close"])
+    assert rendered == "close [category=price, type=float, description=Closing price, operators=rank,ts_rank]"
+    assert "secret" not in rendered and "123.45" not in rendered
+
+
+def test_catalog_field_metadata_normalizes_missing_and_malformed_values():
+    from brain_research.adapters.direct_api import _field_specs
+    fields = _field_specs({"data": [{"name": "close", "category": {"raw": "x"}, "description": 7, "type": "float", "operators": ["rank", 3]}]})
+    assert fields[0].name == "close"
+    assert fields[0].category == "unknown"
+    assert fields[0].description == ""
+    assert fields[0].data_type == "float"
+    assert fields[0].recommended_operators == ["rank"]
+
+
 def test_known_correlation_prompt_feedback():
     from brain_research.application.generation import (
         _build_cartography_feedback,

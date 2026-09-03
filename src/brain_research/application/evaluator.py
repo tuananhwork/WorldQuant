@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from brain_research.application.analysis import detect_sub_universe_risk
@@ -145,12 +146,37 @@ class CorrelationFeedbackParser:
 
         if expression:
             expr_lower = expression.lower()
-            if "divide(" in expr_lower and "cap" in expr_lower:
-                toxic_denominators.append("cap")
-            elif "/ cap" in expr_lower or "/cap" in expr_lower or "cap" in expr_lower:
+            # Match the standalone field token only; capex and working_capital are distinct fields.
+            if re.search(r"(?:/|divide\s*\()[^\n]*\bcap\b", expr_lower) and (
+                re.search(r"/\s*cap\b", expr_lower)
+                or re.search(r"divide\s*\([^,]+,\s*cap\s*\)", expr_lower)
+            ):
                 toxic_denominators.append("cap")
 
-            if "multiply" in expr_lower or "*" in expr_lower:
+            if "divide(" in expr_lower:
+                for marker in re.finditer(r"\bdivide\s*\(", expr_lower):
+                    depth = 1
+                    comma = None
+                    i = marker.end()
+                    while i < len(expr_lower) and depth:
+                        if expr_lower[i] == "(":
+                            depth += 1
+                        elif expr_lower[i] == ")":
+                            depth -= 1
+                        elif expr_lower[i] == "," and depth == 1 and comma is None:
+                            comma = i
+                        i += 1
+                    if comma is not None:
+                        denominator = expr_lower[comma + 1 : i - 1].strip()
+                        if denominator == "cap":
+                            toxic_denominators.append("cap")
+                            break
+                if not toxic_denominators and re.search(r"/\s*cap\b", expr_lower):
+                    toxic_denominators.append("cap")
+
+            # Multiplication is not intrinsically toxic; retain it as evidence only when
+            # the server supplied a correlation failure, without labelling the operator toxic.
+            if "multiply(" in expr_lower or "*" in expr_lower:
                 toxic_operators.append("multiply")
 
         corr_ids = [r.target_alpha_id for r in correlated_records if r.target_alpha_id]
