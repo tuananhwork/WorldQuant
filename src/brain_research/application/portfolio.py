@@ -14,7 +14,9 @@ import numpy as np
 from brain_research.domain.models import (
     AlphaCandidate,
     ASTPrefilterResult,
+    CorrelationCheckResult,
     DecorrelationCheckResult,
+    SignalReturnVector,
 )
 from brain_research.domain.portfolio import (
     CapabilityStatus,
@@ -23,15 +25,23 @@ from brain_research.domain.portfolio import (
     PortfolioEvaluator,
     PortfolioManager,
     PortfolioNoveltyCheck,
+    SignalCorrelationMemory,
+    check_signal_correlation,
     compute_ast_similarity,
+    compute_pnl_correlation,
 )
 
 __all__ = [
     "ASTPrefilterResult",
+    "CorrelationCheckResult",
     "DecorrelationCheckResult",
     "PortfolioIntelligence",
     "PortfolioManager",
+    "SignalCorrelationMemory",
+    "SignalReturnVector",
+    "check_signal_correlation",
     "compute_ast_similarity",
+    "compute_pnl_correlation",
 ]
 
 
@@ -93,6 +103,44 @@ class PortfolioIntelligence:
             existing_returns_map=existing_returns_map,
             max_ast_similarity=max_ast_similarity,
             max_correlation_threshold=max_correlation_threshold,
+        )
+
+    def evaluate_candidate_decorrelation(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | SignalCorrelationMemory | None = None,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+        signal_memory: SignalCorrelationMemory | None = None,
+    ) -> DecorrelationCheckResult:
+        """Offline pre-flight decorrelation evaluation using AST & Spearman/Pearson Signal Correlation."""
+        return self.portfolio_manager.evaluate_candidate_decorrelation(
+            candidate=candidate,
+            portfolio=portfolio,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+            signal_memory=signal_memory,
+        )
+
+    def check_signal_correlation(
+        self,
+        candidate_returns: Sequence[float],
+        memory: SignalCorrelationMemory | None = None,
+        threshold: float | None = None,
+        method: str = "spearman",
+        candidate_id: str = "candidate",
+    ) -> CorrelationCheckResult:
+        """Check candidate return vector against SignalCorrelationMemory."""
+        return self.portfolio_manager.check_signal_correlation(
+            candidate_returns=candidate_returns,
+            memory=memory,
+            threshold=threshold,
+            method=method,
+            candidate_id=candidate_id,
         )
 
     def cache_returns(

@@ -26,7 +26,9 @@ from brain_research.domain.cartography import (
 from brain_research.domain.models import (
     AlphaCandidate,
     ASTPrefilterResult,
+    CorrelationCheckResult,
     DecorrelationCheckResult,
+    SignalReturnVector,
     StrictModel,
     utc_now,
 )
@@ -34,7 +36,12 @@ from brain_research.domain.models import (
 __all__ = [
     "ASTDistanceCalculator",
     "ASTPrefilterResult",
+    "CorrelationCheckResult",
     "DecorrelationCheckResult",
+    "SignalReturnVector",
+    "SignalCorrelationMemory",
+    "compute_pnl_correlation",
+    "check_signal_correlation",
     "AlphaReturnSeries",
     "CapabilityStatus",
     "CorrelationEngine",
@@ -50,6 +57,7 @@ __all__ = [
     "PortfolioCorrelationMatrix",
     "PortfolioDiversificationAssessment",
     "PortfolioEvaluator",
+    "PortfolioManager",
     "PortfolioMatrixEngine",
     "PortfolioNoveltyCheck",
     "PortfolioPolicyOutcome",
@@ -237,6 +245,135 @@ class PortfolioAssessment(StrictModel):
     rejection_reasons: list[str] = Field(default_factory=list)
     assessment_summary: str = ""
     checked_at: datetime = Field(default_factory=utc_now)
+
+
+class SignalCorrelationMemory:
+    """Stores return vectors for approved/submitted Alphas for offline correlation estimation."""
+
+    def __init__(self, vectors: Sequence[SignalReturnVector] | None = None) -> None:
+        self._vectors: dict[str, SignalReturnVector] = {}
+        if vectors:
+            for vec in vectors:
+                self.add_vector(vec)
+
+    def add_return_vector(
+        self,
+        alpha_id: str,
+        expression: str,
+        returns: Sequence[float],
+        submitted_at: datetime | str | None = None,
+        status: str = "SUBMITTED",
+    ) -> SignalReturnVector:
+        """Add a return vector to memory."""
+        clean_returns: list[float] = []
+        for x in returns:
+            if x is not None:
+                try:
+                    val = float(x)
+                    if not math.isnan(val):
+                        clean_returns.append(val)
+                    else:
+                        clean_returns.append(0.0)
+                except (ValueError, TypeError):
+                    clean_returns.append(0.0)
+            else:
+                clean_returns.append(0.0)
+
+        vec = SignalReturnVector(
+            alpha_id=alpha_id,
+            expression=expression,
+            returns_series=clean_returns,
+            submitted_at=submitted_at,
+            status=status,
+        )
+        self._vectors[alpha_id] = vec
+        return vec
+
+    def add_vector(self, vector: SignalReturnVector) -> None:
+        """Add an existing SignalReturnVector to memory."""
+        self._vectors[vector.alpha_id] = vector
+
+    def get_all_vectors(self) -> list[SignalReturnVector]:
+        """Return all stored SignalReturnVectors."""
+        return list(self._vectors.values())
+
+    def get_vector(self, alpha_id: str) -> SignalReturnVector | None:
+        """Retrieve a vector by alpha_id."""
+        return self._vectors.get(alpha_id)
+
+    def clear(self) -> None:
+        """Clear all stored return vectors."""
+        self._vectors.clear()
+
+    def __len__(self) -> int:
+        return len(self._vectors)
+
+
+def compute_pnl_correlation(
+    returns_a: Sequence[float],
+    returns_b: Sequence[float],
+    method: str = "spearman",
+    min_obs: int = 10,
+) -> float:
+    """Compute time-series correlation (Spearman or Pearson) between two return vectors.
+
+    Handles unequal vector lengths, NaNs, Nones, and degenerate constant series.
+    Returns 0.0 if correlation cannot be calculated.
+    """
+    a, b = CorrelationEngine.align_series(returns_a, returns_b)
+    n = len(a)
+    if n < 2:
+        return 0.0
+
+    eff_min_obs = min(min_obs, n)
+    if method.lower() == "pearson":
+        corr, _, _ = CorrelationEngine.pearson(a, b, min_obs=eff_min_obs)
+    else:
+        corr, _, _ = CorrelationEngine.spearman(a, b, min_obs=eff_min_obs)
+
+    if corr is None or math.isnan(corr):
+        return 0.0
+    return float(corr)
+
+
+def check_signal_correlation(
+    candidate_returns: Sequence[float],
+    memory: SignalCorrelationMemory,
+    threshold: float = 0.65,
+    method: str = "spearman",
+    candidate_id: str = "candidate",
+) -> CorrelationCheckResult:
+    """Evaluate candidate_returns against all return vectors in SignalCorrelationMemory.
+
+    If any stored alpha correlation exceeds threshold (default 0.65), returns is_decorrelated=False
+    with matched_alpha_id, correlation_score, and reason="SIGNAL_SELF_CORRELATION_EXCEEDED".
+    """
+    max_corr = 0.0
+    matched_id: str | None = None
+
+    for vec in memory.get_all_vectors():
+        if not vec.returns_series:
+            continue
+        corr = compute_pnl_correlation(candidate_returns, vec.returns_series, method=method)
+        if corr > max_corr:
+            max_corr = corr
+            matched_id = vec.alpha_id
+        if corr > threshold:
+            return CorrelationCheckResult(
+                candidate_id=candidate_id,
+                is_decorrelated=False,
+                matched_alpha_id=vec.alpha_id,
+                correlation_score=round(corr, 4),
+                reason=f"SIGNAL_SELF_CORRELATION_EXCEEDED: correlation {corr:.4f} > {threshold:.4f} against alpha {vec.alpha_id}",
+            )
+
+    return CorrelationCheckResult(
+        candidate_id=candidate_id,
+        is_decorrelated=True,
+        matched_alpha_id=matched_id,
+        correlation_score=round(max_corr, 4),
+        reason="SIGNAL_DECORRELATED" if len(memory) > 0 else "NO_MEMORY_VECTORS",
+    )
 
 
 class CorrelationEngine:
@@ -749,12 +886,14 @@ class PortfolioManager:
     def __init__(
         self,
         max_ast_similarity: float = 0.85,
-        max_correlation_threshold: float = 0.70,
+        max_correlation_threshold: float = 0.65,
         min_observations: int = 10,
+        signal_memory: SignalCorrelationMemory | None = None,
     ) -> None:
         self.max_ast_similarity = max_ast_similarity
         self.max_correlation_threshold = max_correlation_threshold
         self.min_observations = min_observations
+        self.signal_memory = signal_memory or SignalCorrelationMemory()
         self._returns_cache: dict[str, np.ndarray[Any, Any]] = {}
 
     def cache_returns(
@@ -870,14 +1009,61 @@ class PortfolioManager:
             reason="PASSED_FAST_PASS",
         )
 
-    def check_decorrelation(
+    def check_signal_correlation(
+        self,
+        candidate_returns: Sequence[float],
+        memory: SignalCorrelationMemory | None = None,
+        threshold: float | None = None,
+        method: str = "spearman",
+        candidate_id: str = "candidate",
+    ) -> CorrelationCheckResult:
+        """Evaluate candidate_returns against SignalCorrelationMemory."""
+        mem = memory if memory is not None else self.signal_memory
+        thresh = threshold if threshold is not None else self.max_correlation_threshold
+        return check_signal_correlation(
+            candidate_returns=candidate_returns,
+            memory=mem,
+            threshold=thresh,
+            method=method,
+            candidate_id=candidate_id,
+        )
+
+    def evaluate_candidate_decorrelation(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | SignalCorrelationMemory | None = None,
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,
         max_correlation_threshold: float | None = None,
+        signal_memory: SignalCorrelationMemory | None = None,
+    ) -> DecorrelationCheckResult:
+        """Offline pre-flight decorrelation evaluation.
+        Step 1 (AST Fast Filter): AST similarity > 0.85 -> Reject immediately.
+        Step 2 (Offline PnL Correlation Proxy): Spearman/Pearson correlation > 0.65 -> Reject with SIGNAL_SELF_CORRELATION_EXCEEDED.
+        """
+        mem = signal_memory or (portfolio if isinstance(portfolio, SignalCorrelationMemory) else self.signal_memory)
+        port_seq = portfolio if not isinstance(portfolio, SignalCorrelationMemory) else None
+
+        return self.check_decorrelation(
+            candidate=candidate,
+            portfolio=port_seq if port_seq is not None else [],
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+            signal_memory=mem,
+        )
+
+    def check_decorrelation(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | None = None,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+        signal_memory: SignalCorrelationMemory | None = None,
     ) -> DecorrelationCheckResult:
         """Run 2-stage decorrelation check: Fast Pass (AST) -> Detailed Pass (Time-series)."""
         cand_id = getattr(candidate, "candidate_id", "candidate") if not isinstance(candidate, str) else "candidate"
@@ -885,12 +1071,13 @@ class PortfolioManager:
 
         eff_ast_thresh = max_ast_similarity if max_ast_similarity is not None else self.max_ast_similarity
         eff_corr_thresh = max_correlation_threshold if max_correlation_threshold is not None else self.max_correlation_threshold
+        mem = signal_memory or self.signal_memory
 
         port_items: list[tuple[str, str, Any]] = []
         if isinstance(portfolio, dict):
             for k, v in portfolio.items():
-                port_items.append((k, k, v))
-        else:
+                port_items.append((k, str(k), v))
+        elif portfolio is not None:
             for i, item in enumerate(portfolio):
                 if isinstance(item, str):
                     aid = f"port_alpha_{i}"
@@ -910,10 +1097,17 @@ class PortfolioManager:
                     rets = None
                 port_items.append((aid, expr, rets))
 
+        if mem:
+            for vec in mem.get_all_vectors():
+                if vec.expression and not any(p[0] == vec.alpha_id for p in port_items):
+                    port_items.append((vec.alpha_id, vec.expression, vec.returns_series))
+
         # --- Step 1 (Fast Pass) ---
         max_ast_sim = 0.0
         fast_pass_matched_id: str | None = None
         for aid, expr, _ in port_items:
+            if not expr:
+                continue
             sim = compute_ast_similarity(cand_expr, expr)
             if sim > max_ast_sim:
                 max_ast_sim = sim
@@ -955,14 +1149,33 @@ class PortfolioManager:
                 if p_rets is None:
                     p_rets = self._returns_cache.get(aid) or self._returns_cache.get(expr)
 
-                if p_rets is not None:
-                    r, _, _ = self.compute_vectorized_pearson(cand_arr, p_rets, min_obs=self.min_observations)
-                    if r is not None:
+                if p_rets is not None and len(p_rets) > 0:
+                    r, _, _ = self.compute_vectorized_pearson(cand_arr, p_rets, min_obs=min(self.min_observations, len(cand_rets)))
+                    if r is None or math.isnan(r):
+                        r = compute_pnl_correlation(cand_rets, p_rets, method="spearman", min_obs=self.min_observations)
+                    if r is not None and not math.isnan(r):
                         if max_corr is None or r > max_corr:
                             max_corr = r
                             corr_alpha_id = aid
 
+            if mem and len(mem) > 0:
+                sig_res = check_signal_correlation(
+                    candidate_returns=cand_rets,
+                    memory=mem,
+                    threshold=eff_corr_thresh,
+                    candidate_id=cand_id,
+                )
+                if sig_res.correlation_score > (max_corr or 0.0):
+                    max_corr = sig_res.correlation_score
+                    corr_alpha_id = sig_res.matched_alpha_id
+
         if max_corr is not None and max_corr > eff_corr_thresh:
+            is_sig_mem = mem is not None and corr_alpha_id in [v.alpha_id for v in mem.get_all_vectors()]
+            reason_str = (
+                f"SIGNAL_SELF_CORRELATION_EXCEEDED: correlation {max_corr:.4f} > {eff_corr_thresh:.4f} against alpha {corr_alpha_id}"
+                if is_sig_mem
+                else f"DETAILED_CORRELATION_EXCEEDS_THRESHOLD:corr={max_corr:.4f}>{eff_corr_thresh:.4f}"
+            )
             return DecorrelationCheckResult(
                 candidate_id=cand_id,
                 is_decorrelated=False,
@@ -970,7 +1183,7 @@ class PortfolioManager:
                 max_ast_similarity=round(max_ast_sim, 4),
                 max_correlation=max_corr,
                 correlated_alpha_id=corr_alpha_id,
-                reason=f"DETAILED_CORRELATION_EXCEEDS_THRESHOLD:corr={max_corr:.4f}>{eff_corr_thresh:.4f}",
+                reason=reason_str,
             )
 
         return DecorrelationCheckResult(
