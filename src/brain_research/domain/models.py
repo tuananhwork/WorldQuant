@@ -360,7 +360,7 @@ class SubmissionRecord(StrictModel):
     """Durable idempotency record for a submission attempt."""
 
     operation_key: str = Field(min_length=1, max_length=256)
-    candidate_id: str = Field(min_length=1, max_length=128)
+    candidate_id: str | None = Field(default=None, max_length=128)
     candidate_fingerprint: str = Field(min_length=1, max_length=128)
     request_hash: str = Field(min_length=1, max_length=128)
     status: SubmissionStatus
@@ -374,6 +374,10 @@ class SubmissionRecord(StrictModel):
     turnover: float | None = None
     returns: float | None = None
     expression: str | None = Field(default=None, max_length=16_384)
+    checks: list[dict[str, Any]] = Field(default_factory=list)
+    self_correlation: float | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

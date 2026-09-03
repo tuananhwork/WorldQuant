@@ -61,6 +61,42 @@ class PortfolioIntelligence:
         self.evaluator = evaluator or LocalPortfolioNoveltyHook()
         self.portfolio_manager = portfolio_manager or PortfolioManager()
 
+    def hydrate_from_submission_store(self, submission_store: Any) -> int:
+        """Hydrate known submitted portfolio expressions from a submission store into the portfolio manager."""
+        if submission_store is None:
+            return 0
+        try:
+            records = (
+                submission_store.list_submitted()
+                if hasattr(submission_store, "list_submitted")
+                else (
+                    submission_store.get_submitted_alphas()
+                    if hasattr(submission_store, "get_submitted_alphas")
+                    else []
+                )
+            )
+            exprs_map = {
+                (r.alpha_id or r.external_id or r.candidate_id or f"alpha_{i}"): r.expression
+                for i, r in enumerate(records)
+                if getattr(r, "expression", None)
+            }
+            return self.portfolio_manager.hydrate_known_expressions(exprs_map)
+        except Exception:
+            return 0
+
+    def prefilter_candidate_offline(
+        self,
+        candidate_expr: str,
+        max_ast_similarity: float | None = None,
+        candidate_id: str = "candidate",
+    ) -> ASTPrefilterResult:
+        """Offline Fast Pass: check AST similarity against all known submitted portfolio alphas."""
+        return self.portfolio_manager.prefilter_candidate_offline(
+            candidate_expr=candidate_expr,
+            max_ast_similarity=max_ast_similarity,
+            candidate_id=candidate_id,
+        )
+
     def check_novelty(
         self, candidate: AlphaCandidate, existing_portfolio: Sequence[str]
     ) -> PortfolioNoveltyCheck:

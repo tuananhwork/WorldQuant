@@ -1086,7 +1086,7 @@ class ASTGeneticEngine:
             ]
             chosen_field = next(
                 (f for f in preferred_fields if f in available_fields),
-                available_fields[0] if available_fields else "volume"
+                available_fields[0] if available_fields else (next(iter(self.catalog.field_names)) if self.catalog.field_names else "volume")
             )
 
         candidate_jump = f"add({clean_expr}, multiply(0.3, ts_zscore({chosen_field}, 20)))"
@@ -1094,7 +1094,7 @@ class ASTGeneticEngine:
         if val_jump.valid:
             return val_jump.normalized_expression
 
-        fallback_jump_1 = f"add({clean_expr}, 0.3 * ts_zscore({chosen_field}, 20))"
+        fallback_jump_1 = f"add({clean_expr}, multiply(ts_zscore({chosen_field}, 20), 0.3))"
         v1 = self.compiler.validate(fallback_jump_1)
         if v1.valid:
             return v1.normalized_expression

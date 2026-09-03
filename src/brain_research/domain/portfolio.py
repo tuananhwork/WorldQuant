@@ -885,7 +885,7 @@ class PortfolioManager:
 
     def __init__(
         self,
-        max_ast_similarity: float = 0.85,
+        max_ast_similarity: float = 0.70,
         max_correlation_threshold: float = 0.65,
         min_observations: int = 10,
         signal_memory: SignalCorrelationMemory | None = None,
@@ -895,6 +895,36 @@ class PortfolioManager:
         self.min_observations = min_observations
         self.signal_memory = signal_memory or SignalCorrelationMemory()
         self._returns_cache: dict[str, np.ndarray[Any, Any]] = {}
+        self._known_portfolio_expressions: dict[str, str] = {}
+
+    def hydrate_known_expressions(
+        self, expressions_map: dict[str, str] | Sequence[str]
+    ) -> int:
+        """Hydrate known submitted portfolio expressions for fast AST offline pre-filtering."""
+        if isinstance(expressions_map, dict):
+            self._known_portfolio_expressions.update(expressions_map)
+        else:
+            for i, expr in enumerate(expressions_map):
+                self._known_portfolio_expressions[f"port_alpha_{i}"] = expr
+        return len(self._known_portfolio_expressions)
+
+    def get_known_portfolio_expressions(self) -> dict[str, str]:
+        """Return the dictionary of known submitted portfolio expressions."""
+        return dict(self._known_portfolio_expressions)
+
+    def prefilter_candidate_offline(
+        self,
+        candidate_expr: str,
+        max_ast_similarity: float | None = None,
+        candidate_id: str = "candidate",
+    ) -> ASTPrefilterResult:
+        """Offline Fast Pass: check AST similarity against all known submitted portfolio alphas."""
+        return self.prefilter_ast(
+            candidate_expr=candidate_expr,
+            portfolio_exprs=self._known_portfolio_expressions,
+            max_ast_similarity=max_ast_similarity,
+            candidate_id=candidate_id,
+        )
 
     def cache_returns(
         self, key_or_id: str, returns: Sequence[float]

@@ -11,14 +11,17 @@ from typing import Any, cast
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from brain_research.adapters.browser_use import BrowserUseSubprocessAdapter
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.agents.browser_agent import BrowserAgent
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.artifacts import FileArtifactStore
-from brain_research.application.contracts import BrowserContractError, LeaseRenewer
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserContractError,
+    LeaseRenewer,
+)
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.notifications import LocalNotificationSink
@@ -291,25 +294,18 @@ class AutonomousRunService:
         self,
         quota: QuotaGuard,
         lease_renewer: LeaseRenewer | None = None,
-    ) -> BrainDirectApiAdapter | BrowserUseSubprocessAdapter:
-        if self.settings.wqb_adapter_mode == "direct_api":
-            return BrainDirectApiAdapter(
-                self.settings,
-                artifact_store=self.artifacts,
-                quota_guard=quota,
-                simulation_store=self.repository,
-                emergency_stop=self.stop,
-                pause_control=PauseControl(self.settings.pause_path),
-                lease_renewer=lease_renewer,
-            )
-        return BrowserUseSubprocessAdapter(
+    ) -> BrowserAdapter:
+        if self.settings.wqb_adapter_mode == "fixture":
+            from brain_research.adapters.browser import FixtureBrowserAdapter
+
+            return FixtureBrowserAdapter()
+        return BrainDirectApiAdapter(
             self.settings,
             artifact_store=self.artifacts,
             quota_guard=quota,
             simulation_store=self.repository,
             emergency_stop=self.stop,
             pause_control=PauseControl(self.settings.pause_path),
-            executable=self.settings.wqb_browser_use_executable,
             lease_renewer=lease_renewer,
         )
 
@@ -535,6 +531,8 @@ PROBLEMATIC_DEFAULT_HOSTS: set[str] = {
     "www.quantconnect.com",
     "alpha-architect.com",
     "www.alpha-architect.com",
+    "oecd.org",
+    "data.oecd.org",
 }
 
 

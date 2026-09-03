@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import Field
 
+from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import FactorTheme, ResearchOpportunity
 from brain_research.domain.memory import (
@@ -720,11 +721,15 @@ class ExperimentPlanner:
             )
 
         # Fallback structural variant
-        fallback = (
-            f"rank({target_expr})"
-            if not (target_expr or "").startswith("rank")
-            else f"zscore({target_expr})"
-        )
+        clean_target = (target_expr or "").strip()
+        if not clean_target:
+            fallback = _catalog_fallback_expressions(self.catalog, 1)[0]
+        else:
+            fallback = (
+                f"rank({clean_target})"
+                if not clean_target.startswith("rank")
+                else f"zscore({clean_target})"
+            )
         return _finalize(
             ExperimentPlan(
                 plan_id=plan_id,

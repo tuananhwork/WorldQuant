@@ -320,7 +320,7 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             claim_text = (
                 current.research_packet.claims[1].text
                 if len(current.research_packet.claims) > 1
-                else f"Orthogonal volume pivot for '{current.research_topic}'"
+                else f"Orthogonal {current.research_topic} pivot"
             )
             hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
             next_hyp = ResearchHypothesis(

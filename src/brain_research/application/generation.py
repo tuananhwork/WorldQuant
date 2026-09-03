@@ -111,17 +111,34 @@ def estimate_turnover_risk(expression: str) -> str:
     decay_window = 0
     import re as _re
 
-    decay_match = _re.search(r"ts_decay_linear([^,]+,s*(d+))", low)
-    if decay_match:
-        decay_window = int(decay_match.group(1))
-    mean_match = _re.search(r"ts_mean([^,]+,s*(d+))", low)
-    if mean_match:
-        decay_window = max(decay_window, int(mean_match.group(1)))
+    def _extract_window(func_name: str) -> int:
+        max_w = 0
+        for m in _re.finditer(rf"\b{func_name}\s*\(", low):
+            depth = 1
+            comma_idx = None
+            i = m.end()
+            while i < len(low) and depth:
+                if low[i] == "(":
+                    depth += 1
+                elif low[i] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif low[i] == "," and depth == 1:
+                    comma_idx = i
+                i += 1
+            if comma_idx is not None:
+                last_arg = low[comma_idx + 1 : i].strip()
+                if last_arg.isdigit():
+                    max_w = max(max_w, int(last_arg))
+        return max_w
+
+    decay_window = max(_extract_window("ts_decay_linear"), _extract_window("ts_mean"))
 
     # High-frequency signals without smoothing
     raw_price_signals = any(
         p in low
-        for p in ["close-open", "close - open", "open-close", "subtract(close,open)"]
+        for p in ["close-open", "close - open", "open-close", "subtract(close,open)", "subtract(close, open)"]
     )
     uses_ts_delay = "ts_delay" in low
 
@@ -185,7 +202,7 @@ class CrossDatasetPairingEngine:
             "ts_decay_linear(group_neutralize(divide(est_eps, add(close, 0.001)), subindustry), 10)",
             "ts_decay_linear(group_rank(multiply(est_sales, ts_rank(volume, 10)), subindustry), 15)",
             "ts_decay_linear(group_neutralize(divide(subtract(est_ebitda, ebitda), add(assets, 0.001)), subindustry), 12)",
-            "ts_decay_linear(group_rank(divide(est_net_income, add(cap, 0.001)), subindustry), 20)",
+            "ts_decay_linear(group_rank(divide(est_net_income, add(assets, 0.001)), subindustry), 20)",
             "ts_decay_linear(group_neutralize(multiply(est_recommendation, returns), subindustry), 8)",
             # Financial Ratios + Technical
             "ts_decay_linear(group_rank(divide(1, add(fnd_pe, 0.001)), subindustry), 15)",

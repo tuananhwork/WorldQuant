@@ -145,8 +145,8 @@ class SubmissionOperationRecord(Base):
     __tablename__ = "submission_operations"
 
     operation_key: Mapped[str] = mapped_column(String(256), primary_key=True)
-    candidate_id: Mapped[str] = mapped_column(
-        ForeignKey("candidates.candidate_id"), nullable=False, index=True
+    candidate_id: Mapped[str | None] = mapped_column(
+        ForeignKey("candidates.candidate_id"), nullable=True, index=True
     )
     candidate_fingerprint: Mapped[str] = mapped_column(String(128), nullable=False)
     request_hash: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -163,6 +163,16 @@ class SubmissionOperationRecord(Base):
     turnover: Mapped[float | None] = mapped_column(nullable=True)
     returns: Mapped[float | None] = mapped_column(nullable=True)
     expression: Mapped[str | None] = mapped_column(Text, nullable=True)
+    checks_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    self_correlation: Mapped[float | None] = mapped_column(nullable=True)
+    settings_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

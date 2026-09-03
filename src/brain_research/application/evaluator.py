@@ -168,7 +168,7 @@ class CorrelationFeedbackParser:
                         i += 1
                     if comma is not None:
                         denominator = expr_lower[comma + 1 : i - 1].strip()
-                        if denominator == "cap":
+                        if re.search(r"\bcap\b", denominator):
                             toxic_denominators.append("cap")
                             break
                 if not toxic_denominators and re.search(r"/\s*cap\b", expr_lower):

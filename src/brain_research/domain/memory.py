@@ -605,19 +605,27 @@ class SemanticMemoryIndex:
             jaccard = (len(q_tokens & item.tokens) / u) if u > 0 else 0.0
 
             if norm_q_theme:
-                if norm_q_theme == item.norm_theme:
+                tech_group = {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY", "MICROSTRUCTURE_SHORT"}
+                fund_group = {"FINANCIAL_RATIOS", "FUNDAMENTAL_VALUATION", "ANALYST_ESTIMATES", "EARNINGS_QUALITY", "FUNDAMENTAL_BASIC"}
+                alt_group = {"ESG_SUSTAINABILITY", "NEWS_SENTIMENT", "ALTERNATIVE_DATA"}
+
+                item_theme = item.norm_theme or ""
+                if norm_q_theme == item_theme:
                     theme_score = 1.0
                     discount = 1.0
-                elif (
-                    norm_q_theme in {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY"}
-                    and item.norm_theme
-                    in {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY"}
-                ):
-                    theme_score = 0.5
+                elif item_theme in {"GENERAL", "GLOBAL", ""}:
+                    theme_score = 0.8
                     discount = 1.0
+                elif (
+                    (norm_q_theme in tech_group and item_theme in tech_group)
+                    or (norm_q_theme in fund_group and item_theme in fund_group)
+                    or (norm_q_theme in alt_group and item_theme in alt_group)
+                ):
+                    theme_score = 0.6
+                    discount = 0.9
                 else:
-                    theme_score = 0.0
-                    discount = 0.01
+                    theme_score = 0.2
+                    discount = 0.5
             else:
                 theme_score = 0.5
                 discount = 1.0
@@ -990,6 +998,66 @@ class ResearchMemory(StrictModel):
                     if rec_norm == target_norm:
                         return True, max_corr, corr_id
         return False, None, None
+
+    def hydrate_from_submitted_alphas(self, alphas: list[Any]) -> int:
+        """Hydrate research memory with known submitted OS stage alphas.
+
+        Adds submitted alphas to known_correlations (as saturated signal benchmarks)
+        and creates research findings representing verified successful structures.
+        """
+        hydrated_count = 0
+        for item in alphas:
+            expr = getattr(item, "expression", None) or (
+                item.get("expression") if isinstance(item, dict) else None
+            )
+            aid = getattr(item, "alpha_id", None) or getattr(item, "external_id", None) or (
+                item.get("alpha_id") if isinstance(item, dict) else None
+            )
+            if not expr:
+                continue
+
+            sh = getattr(item, "sharpe", None) or (item.get("sharpe") if isinstance(item, dict) else None)
+            fit = getattr(item, "fitness", None) or (item.get("fitness") if isinstance(item, dict) else None)
+            self_corr = getattr(item, "self_correlation", None) or (
+                item.get("self_correlation") if isinstance(item, dict) else None
+            )
+
+            # Record into known_correlations so generator avoids near-identical structures
+            fp = getattr(item, "candidate_fingerprint", None)
+            self.record_actual_correlation(
+                expression=expr,
+                max_correlation=float(self_corr) if self_corr is not None else 0.85,
+                correlated_alpha_id=aid or "WQB_OS_Alpha",
+                fingerprint=fp,
+            )
+
+            # Add to promising_alphas as verified historical winners
+            if expr not in self.promising_alphas:
+                self.promising_alphas.append(expr)
+
+            # Create an actionable research finding for few-shot guidance
+            finding_id = f"os-alpha-finding-{aid or hydrated_count}"
+            if not any(f.finding_id == finding_id for f in self.findings):
+                conclusion = (
+                    f"OS stage active alpha {aid or ''}: Sharpe={sh or 'N/A'}, Fitness={fit or 'N/A'}. "
+                    f"Structural archetype: {expr[:100]}... Saturated in current portfolio, required to explore orthogonal variants."
+                )
+                self.findings.append(
+                    ResearchFinding(
+                        finding_id=finding_id,
+                        hypothesis_id=f"hyp-os-{aid or hydrated_count}",
+                        hypothesis_statement=f"Alpha {aid or ''} demonstrated out-of-sample persistence",
+                        conclusion=conclusion,
+                        confidence=0.95,
+                        evidence_summary=f"WQB Live Verified OS stage alpha: {aid} (Sharpe={sh}, Fitness={fit})",
+                        tags=["os_alpha", "portfolio_benchmark"],
+                        created_at=utc_now(),
+                    )
+                )
+            hydrated_count += 1
+
+        self.updated_at = utc_now()
+        return hydrated_count
 
     def add_public_observation(self, observation: Any) -> None:
         """Record a public observation with strict type isolation boundaries.

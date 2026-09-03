@@ -40,9 +40,6 @@ class Settings(BaseSettings):
     wqb_cdp_url: str | None = None
     wqb_cookie_string: SecretStr | None = None
     wqb_cookie_file: Path | None = None
-    wqb_browser_use_executable: str = Field(
-        default="browser-use", min_length=1, max_length=512
-    )
     wqb_browser_automation_enabled: bool = False
     wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
     wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
@@ -84,15 +81,15 @@ class Settings(BaseSettings):
                 "instrumentType": "EQUITY",
             },
             {
-                "region": "EUR",
-                "universe": "TOP1200",
+                "region": "USA",
+                "universe": "TOP1000",
                 "delay": "1",
                 "decay": "10",
                 "instrumentType": "EQUITY",
             },
             {
-                "region": "ASI",
-                "universe": "TOP1000",
+                "region": "USA",
+                "universe": "TOP200",
                 "delay": "1",
                 "decay": "10",
                 "instrumentType": "EQUITY",
@@ -196,7 +193,7 @@ class Settings(BaseSettings):
     @field_validator("wqb_adapter_mode")
     @classmethod
     def valid_adapter_mode(cls, value: str) -> str:
-        allowed = {"direct_api", "browser_cdp", "fixture"}
+        allowed = {"direct_api", "fixture"}
         if value not in allowed:
             raise ValueError(f"wqb_adapter_mode must be one of {sorted(allowed)}")
         return value

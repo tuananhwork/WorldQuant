@@ -43,6 +43,10 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             turnover=row.turnover,
             returns=row.returns,
             expression=row.expression,
+            checks=list(row.checks_json) if hasattr(row, "checks_json") and row.checks_json else [],
+            self_correlation=row.self_correlation if hasattr(row, "self_correlation") else None,
+            settings=dict(row.settings_json) if hasattr(row, "settings_json") and row.settings_json else {},
+            raw_payload=dict(row.raw_payload) if hasattr(row, "raw_payload") and row.raw_payload else {},
             created_at=utc_aware(row.created_at),
             updated_at=utc_aware(row.updated_at),
         )
@@ -130,6 +134,10 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             turnover=record.turnover,
             returns=record.returns,
             expression=record.expression,
+            checks_json=record.checks,
+            self_correlation=record.self_correlation,
+            settings_json=record.settings,
+            raw_payload=record.raw_payload,
             created_at=record.created_at,
             updated_at=record.updated_at,
         )
@@ -189,6 +197,81 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                 row.returns = returns
             if expression is not None:
                 row.expression = expression
+            if "checks" in kwargs and kwargs["checks"] is not None:
+                row.checks_json = list(kwargs["checks"])
+            if "self_correlation" in kwargs and kwargs["self_correlation"] is not None:
+                row.self_correlation = float(kwargs["self_correlation"])
+            if "settings" in kwargs and kwargs["settings"] is not None:
+                row.settings_json = dict(kwargs["settings"])
+            if "raw_payload" in kwargs and kwargs["raw_payload"] is not None:
+                row.raw_payload = dict(kwargs["raw_payload"])
             row.updated_at = utc_now()
+            session.flush()
+            return self._to_domain(row)
+
+    def upsert_submitted_alpha(self, record: SubmissionRecord) -> SubmissionRecord:
+        """Idempotently insert or update a submitted alpha record."""
+        ds_val: datetime | None = None
+        if isinstance(record.date_submitted, datetime):
+            ds_val = record.date_submitted
+        elif isinstance(record.date_submitted, str):
+            try:
+                ds_val = datetime.fromisoformat(record.date_submitted)
+            except ValueError:
+                ds_val = None
+
+        with Session(self._engine) as session, session.begin():
+            row = session.get(SubmissionOperationRecord, record.operation_key)
+            if row is None:
+                row = SubmissionOperationRecord(
+                    operation_key=record.operation_key,
+                    candidate_id=record.candidate_id,
+                    candidate_fingerprint=record.candidate_fingerprint,
+                    request_hash=record.request_hash,
+                    status=record.status.value,
+                    external_id=record.external_id,
+                    evidence_refs=record.evidence_refs,
+                    alpha_id=record.alpha_id or record.external_id,
+                    stage=record.stage,
+                    date_submitted=ds_val,
+                    sharpe=record.sharpe,
+                    fitness=record.fitness,
+                    turnover=record.turnover,
+                    returns=record.returns,
+                    expression=record.expression,
+                    checks_json=record.checks,
+                    self_correlation=record.self_correlation,
+                    settings_json=record.settings,
+                    raw_payload=record.raw_payload,
+                    created_at=record.created_at,
+                    updated_at=record.updated_at,
+                )
+                session.add(row)
+            else:
+                row.status = record.status.value
+                row.external_id = record.external_id or row.external_id
+                row.alpha_id = record.alpha_id or row.alpha_id or row.external_id
+                row.stage = record.stage or row.stage
+                if ds_val is not None:
+                    row.date_submitted = ds_val
+                if record.sharpe is not None:
+                    row.sharpe = record.sharpe
+                if record.fitness is not None:
+                    row.fitness = record.fitness
+                if record.turnover is not None:
+                    row.turnover = record.turnover
+                if record.returns is not None:
+                    row.returns = record.returns
+                if record.expression is not None:
+                    row.expression = record.expression
+                if record.checks:
+                    row.checks_json = record.checks
+                if record.self_correlation is not None:
+                    row.self_correlation = record.self_correlation
+                if record.settings:
+                    row.settings_json = record.settings
+                if record.raw_payload:
+                    row.raw_payload = record.raw_payload
+                row.updated_at = utc_now()
             session.flush()
             return self._to_domain(row)
