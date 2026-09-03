@@ -8,7 +8,7 @@ from typing import Any, TypedDict
 from pydantic import Field
 
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -52,6 +52,7 @@ class GraphState(TypedDict, total=False):
     budget_usage: dict[str, float]
     candidate: dict[str, Any]
     candidate_queue: list[dict[str, Any]]
+    candidate_batch: list[dict[str, Any]]
     experiments: list[dict[str, Any]]
     simulation_settings: dict[str, str]
     catalog: dict[str, Any]
@@ -60,7 +61,11 @@ class GraphState(TypedDict, total=False):
     research_topic: str
     next_candidate_queued: bool
     research_packet: dict[str, Any]
+    screening_simulation: dict[str, Any]
+    screening_evaluation: dict[str, Any]
+    enable_screening: bool
     simulation: dict[str, Any]
+    simulation_batch: list[dict[str, Any]]
     evaluation: dict[str, Any]
     submission_request: dict[str, Any]
     submission: dict[str, Any]
@@ -82,6 +87,7 @@ class GraphState(TypedDict, total=False):
     robustness_report: dict[str, Any]
     portfolio_assessment: dict[str, Any]
     promotion_decision: dict[str, Any]
+    diagnostic_report: dict[str, Any]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -148,6 +154,14 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
         bounded["audit_events"] = bound_list(
             bounded["audit_events"], MAX_STATE_AUDIT_EVENTS
         )
+    if "candidate_batch" in bounded and isinstance(bounded["candidate_batch"], list):
+        bounded["candidate_batch"] = bound_list(
+            bounded["candidate_batch"], MAX_STATE_EXPERIMENTS
+        )
+    if "simulation_batch" in bounded and isinstance(bounded["simulation_batch"], list):
+        bounded["simulation_batch"] = bound_list(
+            bounded["simulation_batch"], MAX_STATE_EXPERIMENTS
+        )
     if "experiments" in bounded and isinstance(bounded["experiments"], list):
         bounded["experiments"] = bound_list(
             bounded["experiments"], MAX_STATE_EXPERIMENTS
@@ -185,6 +199,7 @@ class GraphStateModel(StrictModel):
         )
     )
     candidate_queue: list[AlphaCandidate] = Field(default_factory=list)
+    candidate_batch: list[AlphaCandidate] = Field(default_factory=list)
     experiments: list[CandidateExperiment] = Field(default_factory=list)
     simulation_settings: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_SIMULATION_SETTINGS)
@@ -197,7 +212,11 @@ class GraphStateModel(StrictModel):
     research_topic: str = "market-neutral price signal"
     next_candidate_queued: bool = False
     research_packet: ResearchPacket | None = None
+    screening_simulation: SimulationResult | None = None
+    screening_evaluation: EvaluationDecision | None = None
+    enable_screening: bool = False
     simulation: SimulationResult | None = None
+    simulation_batch: list[SimulationResult] = Field(default_factory=list)
     evaluation: EvaluationDecision | None = None
     submission_request: SubmissionRequest | None = None
     submission: SubmissionRecord | None = None
@@ -219,6 +238,7 @@ class GraphStateModel(StrictModel):
     robustness_report: RobustnessReport | None = None
     portfolio_assessment: PortfolioAssessment | None = None
     promotion_decision: PromotionDecision | None = None
+    diagnostic_report: DiagnosticReport | None = None
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":
@@ -238,23 +258,31 @@ def initial_state(
     iteration_id: str = "iteration-1",
     policy: PolicySnapshot | None = None,
     candidate: AlphaCandidate | None = None,
+    candidate_batch: list[AlphaCandidate] | None = None,
     simulation_settings: dict[str, str] | None = None,
     workflow_mode: str = "fixture",
     started_at: datetime | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
+    batch = list(candidate_batch) if candidate_batch else []
+    primary_candidate = candidate
+    if primary_candidate is None and batch:
+        primary_candidate = batch[0]
+    elif primary_candidate is None:
+        primary_candidate = AlphaCandidate(
+            candidate_id="candidate-fixture",
+            expression="rank(close)",
+            fingerprint="fixture-fingerprint",
+        )
+
     state = GraphStateModel(
         run_id=run_id,
         iteration_id=iteration_id,
         started_at=started_at or utc_now(),
         policy=policy or PolicySnapshot(version="policy-fixture"),
-        candidate=candidate
-        or AlphaCandidate(
-            candidate_id="candidate-fixture",
-            expression="rank(close)",
-            fingerprint="fixture-fingerprint",
-        ),
+        candidate=primary_candidate,
+        candidate_batch=batch,
         simulation_settings=simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         workflow_mode=workflow_mode,
         research_budget=ResearchBudget(

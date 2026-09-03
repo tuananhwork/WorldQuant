@@ -7,11 +7,13 @@ import random
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import ConfigDict, Field, field_validator
+import numpy as np
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
 from brain_research.domain.manager import (
     FactorCartography,
@@ -165,6 +167,699 @@ def _compute_match_score(query_tokens: set[str], target_tokens: set[str]) -> flo
     return intersection / len(query_tokens | target_tokens)
 
 
+COMMON_ALPHA_OPERATORS = {
+    "rank",
+    "zscore",
+    "ts_decay_linear",
+    "ts_mean",
+    "ts_delta",
+    "ts_rank",
+    "ts_std_dev",
+    "ts_delay",
+    "group_rank",
+    "group_neutralize",
+    "group_zscore",
+    "multiply",
+    "divide",
+    "add",
+    "subtract",
+    "abs",
+    "signed_power",
+    "max",
+    "min",
+    "if_else",
+    "ts_corr",
+    "ts_covariance",
+    "ts_product",
+    "trade_when",
+    "subindustry",
+    "sector",
+    "industry",
+    "market",
+}
+
+
+def normalize_theme_str(theme: str | FactorTheme | None) -> str:
+    """Normalize free-form or FactorTheme theme string into canonical category."""
+    if not theme:
+        return ""
+    val = theme.value if isinstance(theme, FactorTheme) else str(theme)
+    val_upper = val.upper().replace("-", "_").replace(" ", "_")
+    if any(k in val_upper for k in ["MOMENTUM", "PRICE", "REVERSAL"]):
+        return FactorTheme.PRICE_MOMENTUM_REVERSAL.value
+    if any(k in val_upper for k in ["VOLUME", "LIQUIDITY", "TURNOVER"]):
+        return FactorTheme.VOLUME_LIQUIDITY.value
+    if any(k in val_upper for k in ["VALUATION", "FUNDAMENTAL", "PE", "PB", "BOOK"]):
+        return FactorTheme.FUNDAMENTAL_VALUATION.value
+    if any(k in val_upper for k in ["QUALITY", "PROFITABILITY", "ROE", "ROIC"]):
+        return FactorTheme.QUALITY_PROFITABILITY.value
+    if any(k in val_upper for k in ["SENTIMENT", "ANALYST"]):
+        return FactorTheme.ANALYST_SENTIMENT.value
+    if any(k in val_upper for k in ["VOLATILITY", "RISK", "STDDEV"]):
+        return FactorTheme.VOLATILITY_RISK.value
+    if any(k in val_upper for k in ["MACRO", "ASSET", "YIELD"]):
+        return FactorTheme.MACRO_CROSS_ASSET.value
+    return val_upper
+
+
+def extract_expression_fields(expression: str) -> list[str]:
+    """Extract candidate data fields from expression by filtering out common operators."""
+    tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expression)
+    return [t for t in tokens if t not in COMMON_ALPHA_OPERATORS]
+
+
+def infer_theme_from_expression_and_fields(
+    expression: str, fields: list[str] | None = None
+) -> FactorTheme:
+    """Infer FactorTheme from expression string or field list using word token matching."""
+    expr = expression.lower()
+    tokens = set(re.findall(r"[a-z0-9_]+", expr))
+    if fields:
+        tokens.update(f.lower() for f in fields)
+
+    fundamental_kw = {
+        "pe",
+        "pb",
+        "book_value",
+        "ebitda",
+        "fcf",
+        "earnings",
+        "assets",
+        "liabilities",
+        "debt",
+        "equity",
+        "capex",
+    }
+    if any(k in tokens for k in fundamental_kw):
+        return FactorTheme.FUNDAMENTAL_VALUATION
+
+    quality_kw = {
+        "roe",
+        "roic",
+        "margin",
+        "growth",
+        "net_income",
+        "sales",
+        "revenue",
+        "profit",
+    }
+    if any(k in tokens for k in quality_kw):
+        return FactorTheme.QUALITY_PROFITABILITY
+
+    sentiment_kw = {"target_price", "est", "recommendation", "revision", "rating"}
+    if any(
+        k in tokens or any(k in t for t in tokens if len(t) > 3)
+        for k in sentiment_kw
+    ):
+        return FactorTheme.ANALYST_SENTIMENT
+
+    volume_kw = {"volume", "adv20", "adv60", "turnover", "vwap", "liquidity"}
+    if any(k in tokens for k in volume_kw):
+        return FactorTheme.VOLUME_LIQUIDITY
+
+    volatility_kw = {
+        "volatility",
+        "stddev",
+        "iv",
+        "atr",
+        "beta",
+        "std_dev",
+        "ts_std_dev",
+    }
+    if any(k in tokens for k in volatility_kw):
+        return FactorTheme.VOLATILITY_RISK
+
+    macro_kw = {"yield", "oil", "gdp", "cpi", "fed", "interest_rate"}
+    if any(k in tokens for k in macro_kw):
+        return FactorTheme.MACRO_CROSS_ASSET
+
+    return FactorTheme.PRICE_MOMENTUM_REVERSAL
+
+
+def extract_actionable_lesson(
+    expression: str,
+    passed: bool | None,
+    sharpe: float,
+    turnover: float,
+    fitness: float,
+    rejection_reasons: list[str],
+) -> str:
+    """Generate concise, actionable synthesis and fix advice for a simulation outcome."""
+    reasons_upper = " ".join([r.upper() for r in rejection_reasons])
+    if turnover > 0.70 or "TURNOVER" in reasons_upper:
+        return "Turnover exceeded 0.70. Fix: Use ts_decay_linear or ts_mean to reduce turnover while preserving signal."
+    if "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper:
+        return "Concentrated weight violation. Fix: Use group_rank or group_neutralize with sector/subindustry."
+    if sharpe < 1.25 or "LOW_SHARPE" in reasons_upper:
+        return "Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or use ts_rank / ts_zscore."
+    if fitness < 1.0 or "LOW_FITNESS" in reasons_upper:
+        return "Low fitness despite Sharpe. Fix: Introduce fundamental or volatility normalization."
+    if rejection_reasons:
+        return f"Failed validation: {rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
+    if passed is True or sharpe >= 1.25:
+        return f"Passed validation with Sharpe {sharpe:.2f}. Positive few-shot pattern to emulate."
+    return "Experiment failed or unverified. Check expression formulation."
+
+
+def build_memory_signature(
+    theme: str,
+    fields: list[str],
+    hypothesis: str,
+    expression: str,
+    outcome: str,
+) -> str:
+    """Construct standard text representation signature for an experiment or finding."""
+    fields_str = ", ".join(fields) if fields else "None"
+    return (
+        f"Theme: {theme} | Fields: {fields_str} | Hypothesis: {hypothesis} | "
+        f"Expression: {expression} | Outcome: {outcome}"
+    )
+
+
+def compute_dense_embedding(text: str, dim: int = 128) -> np.ndarray:
+    """Compute deterministic dense normalized embedding via subword and token feature hashing."""
+    if not text.strip():
+        return np.zeros(dim, dtype=np.float32)
+    vec = np.zeros(dim, dtype=np.float32)
+    tokens = re.findall(r"[a-zA-Z0-9_]+", text.lower())
+    features: list[str] = []
+    for token in tokens:
+        if len(token) > 2:
+            features.append(token)
+            if len(token) >= 4:
+                for i in range(len(token) - 2):
+                    features.append(token[i : i + 3])
+                for i in range(len(token) - 3):
+                    features.append(token[i : i + 4])
+    if not features:
+        return np.zeros(dim, dtype=np.float32)
+    for feat in features:
+        h = int(hashlib.md5(feat.encode("utf-8")).hexdigest()[:8], 16)
+        idx = h % dim
+        sign = 1.0 if (h & 0x10000000) == 0 else -1.0
+        vec[idx] += sign
+    norm = float(np.linalg.norm(vec))
+    if norm > 1e-9:
+        vec /= norm
+    return vec
+
+
+class RelevantMemoryItem(StrictModel):
+    """Contextually retrieved historical experiment or finding with semantic relevance."""
+
+    item_id: str = Field(min_length=1, max_length=128)
+    item_type: str = Field(default="experiment", max_length=64)
+    theme: str = Field(default="", max_length=128)
+    fields: list[str] = Field(default_factory=list)
+    expression: str = Field(default="", max_length=1024)
+    hypothesis: str = Field(default="", max_length=4096)
+    passed: bool = False
+    is_positive: bool = False
+    sharpe: float = 0.0
+    turnover: float = 0.0
+    fitness: float = 0.0
+    rejection_reasons: list[str] = Field(default_factory=list)
+    similarity_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    summary: str = Field(default="", max_length=8192)
+    lesson: str = Field(default="", max_length=4096)
+    sim_status: str | None = None
+    error_code: str | None = None
+    content: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+@dataclass
+class _IndexedItem:
+    item_id: str
+    item_type: str
+    theme: str
+    norm_theme: str
+    fields: list[str]
+    fields_set: set[str]
+    expression: str
+    hypothesis: str
+    outcome: str
+    signature: str
+    tokens: set[str]
+    vector: np.ndarray
+    raw_object: Any
+    is_positive: bool
+    sharpe: float
+    turnover: float
+    fitness: float
+    rejection_reasons: list[str]
+    lesson: str
+    sim_status: str | None = None
+    error_code: str | None = None
+
+
+class SemanticMemoryIndex:
+    """Zero-heavy-dependency hybrid vector and token similarity index for ResearchMemory."""
+
+    def __init__(self, dim: int = 128) -> None:
+        self.dim = dim
+        self.items: list[_IndexedItem] = []
+        self._vectors_matrix: np.ndarray | None = None
+
+    def add_experiment(
+        self,
+        exp: Experiment,
+        statement: str = "",
+        theme: str | FactorTheme | None = None,
+        passed_override: bool | None = None,
+    ) -> None:
+        expr = exp.expression
+        fields = extract_expression_fields(expr)
+        metrics = exp.metrics
+        sharpe = float(metrics.get("sharpe", 0.0))
+        turnover = float(metrics.get("turnover", 0.0))
+        fitness = float(metrics.get("fitness", 0.0))
+        reasons = list(exp.rejection_reasons)
+        passed = (
+            passed_override
+            if passed_override is not None
+            else (
+                exp.evaluation.passed
+                if exp.evaluation is not None
+                else (exp.passed if exp.passed is not None else None)
+            )
+        )
+        is_pos = (passed is True) or (
+            sharpe >= 1.25 and not reasons and passed is not False
+        )
+        th = theme
+        if th is None:
+            th = infer_theme_from_expression_and_fields(expr, fields)
+        theme_str = th.value if isinstance(th, FactorTheme) else str(th or "")
+        norm_th = normalize_theme_str(theme_str)
+        reasons_str = ", ".join(reasons)
+        outcome_str = (
+            f"PASSED (Sharpe: {sharpe:.2f})"
+            if is_pos
+            else (
+                f"FAILED: {reasons_str}"
+                if reasons
+                else f"FAILED (Sharpe: {sharpe:.2f}, Turnover: {turnover:.2f})"
+            )
+        )
+        signature = build_memory_signature(
+            theme=theme_str,
+            fields=fields,
+            hypothesis=statement or exp.hypothesis_id or "",
+            expression=expr,
+            outcome=outcome_str,
+        )
+        tokens = _tokenize(signature)
+        vec = compute_dense_embedding(signature, dim=self.dim)
+        lesson = extract_actionable_lesson(
+            expression=expr,
+            passed=passed,
+            sharpe=sharpe,
+            turnover=turnover,
+            fitness=fitness,
+            rejection_reasons=reasons,
+        )
+
+        sim = getattr(exp, "simulation", None) or getattr(exp, "simulation_result", None)
+        status_val = getattr(sim, "status", None) if sim else None
+        sim_status = (
+            getattr(status_val, "value", str(status_val))
+            if status_val is not None
+            else None
+        )
+        error_code = getattr(sim, "error_code", None) if sim else None
+        if not error_code and reasons and sim_status == "FAILED":
+            error_code = reasons[0]
+
+        item = _IndexedItem(
+            item_id=f"exp-{exp.experiment_id}",
+            item_type="experiment",
+            theme=theme_str,
+            norm_theme=norm_th,
+            fields=fields,
+            fields_set={f.lower() for f in fields},
+            expression=expr,
+            hypothesis=statement or exp.hypothesis_id or "",
+            outcome=outcome_str,
+            signature=signature,
+            tokens=tokens,
+            vector=vec,
+            raw_object=exp,
+            is_positive=is_pos,
+            sharpe=sharpe,
+            turnover=turnover,
+            fitness=fitness,
+            rejection_reasons=reasons,
+            lesson=lesson,
+            sim_status=sim_status,
+            error_code=error_code,
+        )
+        self.items.append(item)
+        self._vectors_matrix = None
+
+    def add_finding(
+        self,
+        finding: ResearchFinding,
+        theme: str | FactorTheme | None = None,
+    ) -> None:
+        expr = getattr(finding, "expression", "") or ""
+        fields = list(finding.tags) if finding.tags else extract_expression_fields(expr)
+        th = theme
+        if th is None:
+            th = infer_theme_from_expression_and_fields(expr, fields)
+        theme_str = th.value if isinstance(th, FactorTheme) else str(th or "")
+        norm_th = normalize_theme_str(theme_str)
+        outcome_str = f"FINDING: {finding.conclusion}"
+        signature = build_memory_signature(
+            theme=theme_str,
+            fields=fields,
+            hypothesis=finding.hypothesis_statement,
+            expression=expr,
+            outcome=outcome_str,
+        )
+        tokens = _tokenize(signature)
+        vec = compute_dense_embedding(signature, dim=self.dim)
+        item = _IndexedItem(
+            item_id=f"find-{finding.finding_id}",
+            item_type="finding",
+            theme=theme_str,
+            norm_theme=norm_th,
+            fields=fields,
+            fields_set={f.lower() for f in fields},
+            expression=expr,
+            hypothesis=finding.hypothesis_statement,
+            outcome=outcome_str,
+            signature=signature,
+            tokens=tokens,
+            vector=vec,
+            raw_object=finding,
+            is_positive=finding.confidence >= 0.70,
+            sharpe=0.0,
+            turnover=0.0,
+            fitness=0.0,
+            rejection_reasons=[],
+            lesson=finding.evidence_summary or finding.conclusion,
+        )
+        self.items.append(item)
+        self._vectors_matrix = None
+
+    def search(
+        self,
+        *,
+        query: str = "",
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | FactorTheme | None = None,
+        top_k: int = 5,
+        filter_type: str | None = None,
+    ) -> list[tuple[float, _IndexedItem]]:
+        if not self.items:
+            return []
+
+        norm_q_theme = normalize_theme_str(theme)
+        q_fields = {f.lower() for f in (target_fields or [])}
+        q_text = (
+            f"{theme or ''} {' '.join(target_fields or [])} "
+            f"{current_hypothesis} {query}"
+        ).strip()
+        q_vec = compute_dense_embedding(q_text, dim=self.dim)
+        q_tokens = _tokenize(q_text)
+
+        if (
+            self._vectors_matrix is None
+            or len(self._vectors_matrix) != len(self.items)
+        ):
+            self._vectors_matrix = np.array(
+                [item.vector for item in self.items], dtype=np.float32
+            )
+
+        cos_sims = self._vectors_matrix @ q_vec
+
+        scored: list[tuple[float, _IndexedItem]] = []
+        for i, item in enumerate(self.items):
+            if filter_type is not None and item.item_type != filter_type:
+                continue
+
+            cos_score = max(0.0, float(cos_sims[i]))
+            u = len(q_tokens | item.tokens)
+            jaccard = (len(q_tokens & item.tokens) / u) if u > 0 else 0.0
+
+            if norm_q_theme:
+                if norm_q_theme == item.norm_theme:
+                    theme_score = 1.0
+                    discount = 1.0
+                elif (
+                    norm_q_theme in {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY"}
+                    and item.norm_theme
+                    in {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY"}
+                ):
+                    theme_score = 0.5
+                    discount = 1.0
+                else:
+                    theme_score = 0.0
+                    discount = 0.01
+            else:
+                theme_score = 0.5
+                discount = 1.0
+
+            if q_fields:
+                field_overlap = len(q_fields & item.fields_set) / len(q_fields)
+            else:
+                field_overlap = 0.5
+
+            raw_score = (
+                0.35 * cos_score
+                + 0.25 * jaccard
+                + 0.25 * theme_score
+                + 0.15 * field_overlap
+            )
+            final_score = min(1.0, max(0.0, raw_score * discount))
+            scored.append((final_score, item))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return scored[:top_k]
+
+
+class MemoryRetriever:
+    """Semantic context retrieval engine for alpha research knowledge and feedback."""
+
+    def __init__(
+        self,
+        memory: ResearchMemory | None = None,
+        *,
+        experiments: list[Experiment] | None = None,
+        findings: list[ResearchFinding] | None = None,
+    ) -> None:
+        self.memory = memory
+        self.index = SemanticMemoryIndex()
+        if memory is not None:
+            self._hydrate_from_memory(memory)
+        if experiments:
+            for exp in experiments:
+                self.index.add_experiment(exp)
+        if findings:
+            for f in findings:
+                self.index.add_finding(f)
+
+    def _hydrate_from_memory(self, memory: ResearchMemory) -> None:
+        hyp_map = {h.hypothesis_id: h.statement for h in memory.hypotheses}
+        for exp in memory.experiments:
+            stmt = hyp_map.get(exp.hypothesis_id, exp.analysis or "")
+            self.index.add_experiment(exp, statement=stmt)
+        for f in memory.findings:
+            self.index.add_finding(f)
+
+    def query_relevant_feedback(
+        self,
+        current_hypothesis: str,
+        target_fields: list[str],
+        theme: str,
+        top_k: int = 5,
+    ) -> list[RelevantMemoryItem]:
+        """Query top-k relevant experiments balanced across positive few-shots and negative constraints."""
+        scored = self.index.search(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme,
+            top_k=max(top_k * 3, 20),
+            filter_type="experiment",
+        )
+        if not scored:
+            return []
+
+        pos_items: list[tuple[float, RelevantMemoryItem]] = []
+        neg_items: list[tuple[float, RelevantMemoryItem]] = []
+
+        for score, idx_item in scored:
+            exp = idx_item.raw_object
+            fail_reason = idx_item.error_code or (
+                idx_item.rejection_reasons[0]
+                if idx_item.rejection_reasons
+                else "Simulation error on backend"
+            )
+            summary_str = (
+                f"[PASSED - Sharpe {idx_item.sharpe:.2f}]: '{idx_item.expression}'"
+                if idx_item.is_positive
+                else (
+                    f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}. Fix: Avoid invalid operator usage or event-type arguments."
+                    if (idx_item.sim_status == "FAILED" or idx_item.error_code)
+                    else (
+                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                        if (
+                            idx_item.turnover > 0.70
+                            or "TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
+                        )
+                        else (
+                            f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                            if "CONCENTRATED_WEIGHT"
+                            in " ".join(idx_item.rejection_reasons).upper()
+                            else (
+                                f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                                if idx_item.sharpe < 1.25
+                                else (
+                                    f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
+                                    if idx_item.rejection_reasons
+                                    else f"[FAILED]: '{idx_item.expression}'"
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+
+            raw_passed = (
+                idx_item.raw_object.passed
+                if getattr(idx_item.raw_object, "passed", None) is not None
+                else idx_item.is_positive
+            )
+
+            rel_item = RelevantMemoryItem(
+                item_id=f"mem-rel-{getattr(exp, 'experiment_id', idx_item.item_id)}",
+                item_type="experiment",
+                theme=idx_item.theme,
+                fields=idx_item.fields,
+                expression=idx_item.expression,
+                hypothesis=idx_item.hypothesis,
+                passed=raw_passed,
+                is_positive=idx_item.is_positive,
+                sharpe=idx_item.sharpe,
+                turnover=idx_item.turnover,
+                fitness=idx_item.fitness,
+                rejection_reasons=idx_item.rejection_reasons,
+                similarity_score=round(score, 4),
+                summary=summary_str,
+                lesson=idx_item.lesson,
+                sim_status=idx_item.sim_status,
+                error_code=idx_item.error_code,
+                content=exp.model_dump(mode="json")
+                if hasattr(exp, "model_dump")
+                else {},
+            )
+            if idx_item.is_positive:
+                pos_items.append((score, rel_item))
+            else:
+                neg_items.append((score, rel_item))
+
+        if not pos_items:
+            return [item for _, item in neg_items[:top_k]]
+        if not neg_items:
+            return [item for _, item in pos_items[:top_k]]
+
+        target_pos = min(len(pos_items), max(1, top_k // 2))
+        target_neg = min(len(neg_items), top_k - target_pos)
+        if target_neg < (top_k - target_pos) and len(pos_items) > target_pos:
+            target_pos = min(len(pos_items), top_k - target_neg)
+
+        selected = [item for _, item in pos_items[:target_pos]] + [
+            item for _, item in neg_items[:target_neg]
+        ]
+        selected.sort(key=lambda x: x.similarity_score, reverse=True)
+        return selected
+
+    def retrieve_relevant_experiments(
+        self,
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | None = None,
+        top_k: int = 5,
+        positive_only: bool | None = None,
+    ) -> list[RelevantMemoryItem]:
+        """Retrieve top-k contextually relevant experiments."""
+        scored = self.index.search(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme,
+            top_k=max(top_k * 2, 10),
+            filter_type="experiment",
+        )
+        results: list[RelevantMemoryItem] = []
+        for score, idx_item in scored:
+            if positive_only is True and not idx_item.is_positive:
+                continue
+            if positive_only is False and idx_item.is_positive:
+                continue
+            exp = idx_item.raw_object
+            summary_str = (
+                f"[PASSED - Sharpe {idx_item.sharpe:.2f}]: '{idx_item.expression}'"
+                if idx_item.is_positive
+                else f"[FAILED]: '{idx_item.expression}'"
+            )
+            raw_passed = (
+                idx_item.raw_object.passed
+                if getattr(idx_item.raw_object, "passed", None) is not None
+                else idx_item.is_positive
+            )
+            results.append(
+                RelevantMemoryItem(
+                    item_id=f"mem-rel-{getattr(exp, 'experiment_id', idx_item.item_id)}",
+                    item_type="experiment",
+                    theme=idx_item.theme,
+                    fields=idx_item.fields,
+                    expression=idx_item.expression,
+                    hypothesis=idx_item.hypothesis,
+                    passed=raw_passed,
+                    is_positive=idx_item.is_positive,
+                    sharpe=idx_item.sharpe,
+                    turnover=idx_item.turnover,
+                    fitness=idx_item.fitness,
+                    rejection_reasons=idx_item.rejection_reasons,
+                    similarity_score=round(score, 4),
+                    summary=summary_str,
+                    lesson=idx_item.lesson,
+                    sim_status=idx_item.sim_status,
+                    error_code=idx_item.error_code,
+                    content=exp.model_dump(mode="json")
+                    if hasattr(exp, "model_dump")
+                    else {},
+                )
+            )
+            if len(results) >= top_k:
+                break
+        return results
+
+    def retrieve_relevant_findings(
+        self,
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | None = None,
+        top_k: int = 5,
+    ) -> list[ResearchFinding]:
+        """Retrieve top-k contextually relevant research findings."""
+        scored = self.index.search(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme,
+            top_k=top_k,
+            filter_type="finding",
+        )
+        return [
+            idx_item.raw_object
+            for _, idx_item in scored
+            if isinstance(idx_item.raw_object, ResearchFinding)
+        ]
+
+
+
 class ResearchMemory(StrictModel):
     """In-memory or persisted structured research knowledge bank."""
 
@@ -178,6 +873,72 @@ class ResearchMemory(StrictModel):
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
+    _semantic_retriever: MemoryRetriever | None = PrivateAttr(default=None)
+
+    @property
+    def retriever(self) -> MemoryRetriever:
+        """Get or initialize lazy-synced semantic memory retriever."""
+        if self._semantic_retriever is None:
+            self._semantic_retriever = MemoryRetriever(self)
+        return self._semantic_retriever
+
+    def query_relevant_feedback(
+        self,
+        current_hypothesis: str,
+        target_fields: list[str],
+        theme: str | FactorTheme,
+        top_k: int = 5,
+    ) -> list[RelevantMemoryItem]:
+        """Query relevant historical experiments balanced across positive and negative feedback."""
+        theme_str = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        return self.retriever.query_relevant_feedback(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme_str,
+            top_k=top_k,
+        )
+
+    def retrieve_relevant_experiments(
+        self,
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | FactorTheme | None = None,
+        top_k: int = 5,
+        positive_only: bool | None = None,
+    ) -> list[RelevantMemoryItem]:
+        """Retrieve top-k contextually relevant experiments matching criteria."""
+        theme_str = (
+            theme.value
+            if isinstance(theme, FactorTheme)
+            else (str(theme) if theme is not None else None)
+        )
+        return self.retriever.retrieve_relevant_experiments(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme_str,
+            top_k=top_k,
+            positive_only=positive_only,
+        )
+
+    def retrieve_relevant_findings(
+        self,
+        current_hypothesis: str = "",
+        target_fields: list[str] | None = None,
+        theme: str | FactorTheme | None = None,
+        top_k: int = 5,
+    ) -> list[ResearchFinding]:
+        """Retrieve top-k contextually relevant research findings matching criteria."""
+        theme_str = (
+            theme.value
+            if isinstance(theme, FactorTheme)
+            else (str(theme) if theme is not None else None)
+        )
+        return self.retriever.retrieve_relevant_findings(
+            current_hypothesis=current_hypothesis,
+            target_fields=target_fields,
+            theme=theme_str,
+            top_k=top_k,
+        )
 
     def record_actual_correlation(
         self,
@@ -315,6 +1076,7 @@ class ResearchMemory(StrictModel):
         else:
             self.findings.append(obj)
         self.updated_at = utc_now()
+        self._semantic_retriever = None
 
     def add_hypothesis(
         self, hypothesis: ResearchHypothesis | dict[str, object]
@@ -342,6 +1104,7 @@ class ResearchMemory(StrictModel):
         else:
             self.hypotheses.append(obj)
         self.updated_at = utc_now()
+        self._semantic_retriever = None
 
     def add_opportunity(
         self, opportunity: ResearchOpportunity | dict[str, object]
@@ -431,56 +1194,13 @@ class ResearchMemory(StrictModel):
         )
 
         self.updated_at = utc_now()
+        self._semantic_retriever = None
 
     def _infer_theme_for_experiment(self, exp: Experiment) -> FactorTheme:
-        expr = exp.expression.lower()
-        if any(
-            w in expr for w in ["pe", "pb", "book_value", "ebitda", "fcf", "earnings"]
-        ):
-            return FactorTheme.FUNDAMENTAL_VALUATION
-        if any(w in expr for w in ["roe", "roic", "margin", "growth", "net_income"]):
-            return FactorTheme.QUALITY_PROFITABILITY
-        if any(
-            w in expr for w in ["target_price", "est_", "recommendation", "revision"]
-        ):
-            return FactorTheme.ANALYST_SENTIMENT
-        if any(w in expr for w in ["volume", "adv20", "turnover", "vwap"]):
-            return FactorTheme.VOLUME_LIQUIDITY
-        if any(w in expr for w in ["volatility", "stddev", "iv_", "atr", "beta"]):
-            return FactorTheme.VOLATILITY_RISK
-        if any(w in expr for w in ["yield", "oil", "gdp", "cpi", "fed"]):
-            return FactorTheme.MACRO_CROSS_ASSET
-        return FactorTheme.PRICE_MOMENTUM_REVERSAL
+        return infer_theme_from_expression_and_fields(exp.expression)
 
     def _extract_fields(self, expression: str) -> list[str]:
-        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expression)
-        common_ops = {
-            "rank",
-            "zscore",
-            "ts_decay_linear",
-            "ts_mean",
-            "ts_delta",
-            "ts_rank",
-            "ts_std_dev",
-            "ts_delay",
-            "group_rank",
-            "group_neutralize",
-            "group_zscore",
-            "multiply",
-            "divide",
-            "add",
-            "subtract",
-            "abs",
-            "signed_power",
-            "max",
-            "min",
-            "if_else",
-            "subindustry",
-            "sector",
-            "industry",
-            "market",
-        }
-        return [t for t in tokens if t not in common_ops]
+        return extract_expression_fields(expression)
 
     def record_contextual_pattern(
         self,

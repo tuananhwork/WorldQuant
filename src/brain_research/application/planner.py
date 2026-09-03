@@ -13,8 +13,11 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.manager import ResearchOpportunity
-from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.manager import FactorTheme, ResearchOpportunity
+from brain_research.domain.memory import (
+    ResearchMemory,
+    extract_expression_fields,
+)
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateGenerationRequest,
@@ -29,6 +32,38 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.transformations import (
+    ast_crossover,
+    exploration_jump,
+)
+
+
+def detect_stagnation(
+    experiments: list[Experiment],
+    min_generations: int = 3,
+    min_improvement: float = 0.05,
+) -> bool:
+    """Detect if alpha optimization has stagnated in recent experiments.
+
+    Returns True if at least `min_generations` experiments have completed and
+    the Sharpe ratio improvement across the window is less than `min_improvement`.
+    """
+    if len(experiments) < min_generations:
+        return False
+
+    recent = experiments[-min_generations:]
+    sharpes: list[float] = []
+    for exp in recent:
+        s = exp.metrics.get("sharpe")
+        if s is not None:
+            sharpes.append(float(s))
+
+    if len(sharpes) < min_generations:
+        return False
+
+    net_gain = sharpes[-1] - sharpes[0]
+    total_spread = max(sharpes) - min(sharpes)
+    return net_gain < min_improvement or total_spread < min_improvement
 
 
 def _is_overly_nested(expr: str | None, max_ops: int = 3) -> bool:
@@ -291,11 +326,14 @@ class ExperimentPlanner:
         catalog: BrainCatalog,
         memory: ResearchMemory | None = None,
         config: PlannerConfig | None = None,
+        *,
+        max_turnover: float = 0.70,
     ) -> None:
         self.catalog = catalog
         self.compiler = ExpressionCompiler(catalog)
         self.memory = memory or ResearchMemory()
         self.config = config or PlannerConfig()
+        self.max_turnover = max_turnover
 
     def select_best_branch(
         self,
@@ -386,23 +424,55 @@ class ExperimentPlanner:
         target_expr = base_expression or (latest_exp.expression if latest_exp else None)
 
         # 1. Initial experiment if none exist
-        if not hyp_exps:
+        if not hyp_exps and decision not in (
+            ExperimentDecision.CROSSOVER,
+            ExperimentDecision.EXPLORATION_JUMP,
+            ExperimentDecision.ROBUSTNESS_TEST,
+            ExperimentDecision.PORTFOLIO_TEST,
+        ):
             # Apply learned intervention if prior findings warn of failure patterns
             if target_expr is not None:
+                fields_in_expr = extract_expression_fields(target_expr)
+                theme_inferred = (
+                    cartography.infer_theme(target_expr)
+                    if (cartography and hasattr(cartography, "infer_theme"))
+                    else None
+                )
+                theme_str = (
+                    theme_inferred.value
+                    if isinstance(theme_inferred, FactorTheme)
+                    else (str(theme_inferred) if theme_inferred else "")
+                )
+                relevant_feedback = self.memory.query_relevant_feedback(
+                    current_hypothesis=hypothesis.statement,
+                    target_fields=fields_in_expr,
+                    theme=theme_str,
+                    top_k=5,
+                )
                 retrieved_items = self.memory.retrieve(
                     f"{hypothesis.statement} {target_expr}"
                 )
                 applicable_pats = self.memory.get_applicable_rejected_patterns(
-                    target_theme=cartography.infer_theme(target_expr)
-                    if (cartography and hasattr(cartography, "infer_theme"))
-                    else None,
+                    target_theme=theme_inferred,
                     target_expression=target_expr,
                 )
-                has_turnover_failure = any(
-                    "HIGH_TURNOVER" in item.summary
-                    or "turnover" in item.summary.lower()
-                    for item in retrieved_items
-                ) or any("HIGH_TURNOVER" in p for p in applicable_pats)
+                has_turnover_failure = (
+                    any(
+                        "HIGH_TURNOVER" in item.summary
+                        or "turnover" in item.summary.lower()
+                        for item in retrieved_items
+                    )
+                    or any("HIGH_TURNOVER" in p for p in applicable_pats)
+                    or any(
+                        not r.is_positive
+                        and (
+                            r.turnover > 0.70
+                            or "HIGH_TURNOVER" in " ".join(r.rejection_reasons).upper()
+                            or "turnover" in r.lesson.lower()
+                        )
+                        for r in relevant_feedback
+                    )
+                )
 
                 if has_turnover_failure and "ts_decay_linear" not in target_expr:
                     smoothed_expr = f"ts_decay_linear({target_expr}, 5)"
@@ -470,6 +540,24 @@ class ExperimentPlanner:
         if decision == ExperimentDecision.PORTFOLIO_TEST:
             return _finalize(
                 self._plan_portfolio_test(
+                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
+                )
+            )
+
+        if decision == ExperimentDecision.CROSSOVER:
+            return _finalize(
+                self._plan_crossover(
+                    plan_id,
+                    hypothesis,
+                    latest_exp,
+                    target_expr or "rank(close)",
+                    prior_experiments,
+                )
+            )
+
+        if decision == ExperimentDecision.EXPLORATION_JUMP:
+            return _finalize(
+                self._plan_exploration_jump(
                     plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
                 )
             )
@@ -694,6 +782,75 @@ class ExperimentPlanner:
             parameters={"test_type": "PORTFOLIO_NOVELTY"},
             rationale="Verifying that candidate provides orthogonal risk attribution.",
             expected_information_gain=0.80,
+            expected_cost=1.0,
+            priority=1,
+            parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+        )
+
+    def _plan_crossover(
+        self,
+        plan_id: str,
+        hypothesis: ResearchHypothesis,
+        latest_exp: Experiment | None,
+        target_expr: str,
+        prior_experiments: list[Experiment],
+    ) -> ExperimentPlan:
+        partner_expr: str | None = None
+        for exp in reversed(prior_experiments):
+            if exp.expression and exp.expression != target_expr:
+                partner_expr = exp.expression
+                break
+
+        if partner_expr is None:
+            partner_expr = "group_rank(close / open, sector)"
+
+        offspring = ast_crossover(
+            target_expr, partner_expr, catalog=self.catalog, max_offspring=3
+        )
+        proposed = (
+            offspring[0]
+            if offspring
+            else exploration_jump(target_expr, catalog=self.catalog)
+        )
+
+        return ExperimentPlan(
+            plan_id=plan_id,
+            hypothesis_id=hypothesis.hypothesis_id,
+            objective="Perform AST Subtree Crossover combining parent signals to generate novel multi-factor offspring",
+            experiment_type=ExperimentType.CROSSOVER,
+            proposed_expression=proposed,
+            parameters={
+                "decision": ExperimentDecision.CROSSOVER.value,
+                "parent_a": target_expr,
+                "parent_b": partner_expr,
+            },
+            rationale="Recombining subtrees from complementary parent alphas to escape local optima.",
+            expected_information_gain=0.85,
+            expected_cost=1.0,
+            priority=1,
+            parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+        )
+
+    def _plan_exploration_jump(
+        self,
+        plan_id: str,
+        hypothesis: ResearchHypothesis,
+        latest_exp: Experiment | None,
+        target_expr: str,
+    ) -> ExperimentPlan:
+        jump_expr = exploration_jump(target_expr, catalog=self.catalog)
+        return ExperimentPlan(
+            plan_id=plan_id,
+            hypothesis_id=hypothesis.hypothesis_id,
+            objective="Execute Exploration Jump: inject orthogonal factor to escape local optima stagnation",
+            experiment_type=ExperimentType.EXPLORATION_JUMP,
+            proposed_expression=jump_expr,
+            parameters={
+                "decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                "stagnation_escaped": True,
+            },
+            rationale="Alpha Sharpe stagnated over 3 consecutive mutations (< 0.05 gain). Injected orthogonal factor from catalog.",
+            expected_information_gain=0.90,
             expected_cost=1.0,
             priority=1,
             parent_experiment_id=latest_exp.experiment_id if latest_exp else None,

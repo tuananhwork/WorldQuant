@@ -154,7 +154,7 @@ class AutonomousRunService:
         quota = QuotaGuard(self.engine)
         browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
         selected_catalog: BrainCatalog
-        is_synthetic = self.settings.wqb_adapter_mode == "synthetic"
+        is_synthetic = self.settings.wqb_adapter_mode == "fixture"
         if hasattr(browser, "read_catalog"):
             try:
                 selected_catalog = browser.read_catalog()
@@ -181,6 +181,7 @@ class AutonomousRunService:
                 client=llm_client,
                 catalog=selected_catalog,
                 max_candidates=self.settings.research_max_candidates,
+                temperature=self.settings.llm_generation_temperature,
             )
             evaluation_policy = EvaluationPolicy(
                 version="evaluation-adaptive-v3",
