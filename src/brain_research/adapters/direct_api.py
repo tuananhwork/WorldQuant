@@ -30,6 +30,7 @@ from brain_research.application.evaluator import (
 from brain_research.application.submission import request_hash
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -57,6 +58,7 @@ from brain_research.persistence.simulation_cache import (
 )
 
 logger = logging.getLogger(__name__)
+_BASELINE_FIELDS = {f["name"]: f for f in BRAIN_FIELDS_CATALOG}
 
 DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "instrumentType": "EQUITY",
@@ -92,8 +94,8 @@ def _normalize_settings(
             "universe": matrix_profile.get("universe", "TOP3000"),
             "delay": int(matrix_profile.get("delay", 1)),
             "decay": int(matrix_profile.get("decay", app_settings.wqb_default_decay)),
-            "neutralization": "SUBINDUSTRY",
-            "truncation": app_settings.wqb_default_truncation,
+            "neutralization": matrix_profile.get("neutralization", "SUBINDUSTRY"),
+            "truncation": float(matrix_profile.get("truncation", app_settings.wqb_default_truncation)),
             "pasteurization": app_settings.wqb_default_pasteurization,
             "unitHandling": app_settings.wqb_default_unit_handling,
             "nanHandling": app_settings.wqb_default_nan_handling,
@@ -218,8 +220,38 @@ def _field_specs(value: object) -> list[CatalogField]:
             return next((item[k].strip()[:256] for k in keys if isinstance(item.get(k), str) and item[k].strip()), "")
         raw_ops = item.get("recommended_operators", item.get("recommendedOperators", item.get("operators", [])))
         ops = sorted({op.strip()[:64] for op in raw_ops if isinstance(op, str) and op.strip()}) if isinstance(raw_ops, list) else []
-        fields[name] = CatalogField(name=name, field_name=name, category=text("category") or "unknown", description=text("description"), data_type=text("data_type", "dataType", "type") or "unknown", recommended_operators=ops)
+        cat = text("category") or "unknown"
+        desc = text("description")
+        dtype = text("data_type", "dataType", "type") or "unknown"
+
+        is_bare_name = set(item.keys()) <= {"name", "field_name", "field", "id"}
+        if is_bare_name and name in _BASELINE_FIELDS:
+            base = _BASELINE_FIELDS[name]
+            cat = str(base.get("category", cat))
+            desc = str(base.get("description", desc))
+            dtype = str(base.get("data_type", dtype))
+            if not ops and base.get("recommended_operators"):
+                ops = sorted({op.strip()[:64] for op in base["recommended_operators"] if op.strip()})
+
+        fields[name] = CatalogField(
+            name=name,
+            field_name=name,
+            category=cat,
+            description=desc,
+            data_type=dtype,
+            recommended_operators=ops,
+        )
     return [fields[name] for name in sorted(fields)]
+
+
+def _is_rich_catalog(catalog: BrainCatalog) -> bool:
+    """Check if catalog snapshot contains rich semantic metadata."""
+    if not catalog.fields:
+        return False
+    return any(
+        f.category not in {"unknown", "account", ""} and bool(f.description.strip())
+        for f in catalog.fields
+    )
 
 
 def _operator_specs(value: object) -> list[CatalogOperator]:
@@ -582,7 +614,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
             while page < max_pages:
                 payload = self._api_get(
-                    client_ctx, f"/users/self/alphas?limit={limit}&offset={offset}"
+                    client_ctx, f"/users/self/alphas?stage=OS&limit={limit}&offset={offset}"
                 )
                 records: list[dict[str, Any]] = []
                 total_count: int | None = None
@@ -1104,10 +1136,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
         else:
             first_session_exception: Exception | None = None
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                future_to_idx = {
-                    executor.submit(_worker_simulate, req): idx
-                    for idx, req in requests_to_execute
-                }
+                future_to_idx = {}
+                for submit_idx, (idx, req) in enumerate(requests_to_execute):
+                    if submit_idx > 0:
+                        time.sleep(2.5)  # Stagger network requests to prevent HTTP 429 rate limit
+                    future_to_idx[executor.submit(_worker_simulate, req)] = idx
                 for future in as_completed(future_to_idx):
                     idx = future_to_idx[future]
                     try:
@@ -1161,6 +1194,14 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 client_ctx.close()
 
     def read_catalog(self) -> BrainCatalog:
+        if self.catalog_cache_path.is_file():
+            try:
+                cached = self._read_catalog_cache()
+                if _is_rich_catalog(cached):
+                    return cached
+            except Exception as exc:
+                logger.warning("Local rich catalog invalid, falling back to API: %s", exc)
+
         try:
             client_ctx = self._client()
             try:

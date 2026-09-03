@@ -11,7 +11,6 @@ from urllib.request import urlopen
 
 import httpx
 
-from brain_research.adapters.cdp_runner import CdpSession
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
@@ -19,6 +18,53 @@ from brain_research.application.contracts import (
 from brain_research.config import Settings
 
 logger = logging.getLogger(__name__)
+
+
+class _CdpSession:
+    """Minimal synchronous CDP client for cookie extraction."""
+
+    def __init__(self, websocket_url: str) -> None:
+        self.websocket_url = websocket_url
+        self.socket: Any = None
+        self.next_id = 0
+
+    def __enter__(self) -> _CdpSession:
+        from websockets.sync.client import connect
+
+        self.socket = connect(
+            self.websocket_url,
+            open_timeout=10,
+            close_timeout=5,
+            max_size=16 * 1024 * 1024,
+        )
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        if self.socket is not None:
+            self.socket.close()
+
+    def command(
+        self, method: str, params: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        if self.socket is None:
+            raise BrowserContractError("CDP session is not open")
+        self.next_id += 1
+        command_id = self.next_id
+        self.socket.send(
+            json.dumps(
+                {"id": command_id, "method": method, "params": params or {}},
+                separators=(",", ":"),
+            )
+        )
+        while True:
+            raw_msg = self.socket.recv(timeout=30)
+            message = json.loads(raw_msg)
+            if message.get("id") != command_id:
+                continue
+            if "error" in message:
+                raise BrowserContractError(f"CDP command failed: {method}")
+            result = message.get("result", {})
+            return result if isinstance(result, dict) else {}
 
 
 def extract_cookies_from_cdp(cdp_url: str) -> str:
@@ -58,7 +104,7 @@ def extract_cookies_from_cdp(cdp_url: str) -> str:
 
     websocket_url = target["webSocketDebuggerUrl"]
     try:
-        with CdpSession(websocket_url) as session:
+        with _CdpSession(websocket_url) as session:
             payload = session.command("Network.getAllCookies")
             raw = payload.get("cookies", [])
             if not isinstance(raw, list):

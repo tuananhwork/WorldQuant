@@ -76,13 +76,112 @@ def build_parser() -> argparse.ArgumentParser:
         help="execute live contract probes against external endpoints",
     )
     probe.set_defaults(handler=_probe)
+
+    catalog_cmd = subparsers.add_parser("catalog", help="manage local rich data catalog snapshot")
+    catalog_sub = catalog_cmd.add_subparsers(dest="catalog_action", required=True)
+
+    catalog_check = catalog_sub.add_parser("check", help="check if WorldQuant platform has new data fields")
+    catalog_check.set_defaults(handler=_catalog_check)
+
+    catalog_sync_parser = catalog_sub.add_parser("sync", help="manually sync rich metadata for all data fields")
+    catalog_sync_parser.add_argument(
+        "--delay",
+        type=float,
+        default=0.6,
+        help="seconds to pause between pagination requests (default: 0.6)",
+    )
+    catalog_sync_parser.set_defaults(handler=_catalog_sync)
+
     return parser
 
 
 def _doctor(_: argparse.Namespace) -> int:
     settings = load_settings()
-    print(json.dumps(settings.redacted(), sort_keys=True, default=str))
+    info = settings.redacted()
+    cat_path = settings.artifact_root / "catalog_snapshot.json"
+    if cat_path.is_file():
+        try:
+            from brain_research.domain.alpha import BrainCatalog
+
+            cat = BrainCatalog.model_validate_json(cat_path.read_text(encoding="utf-8"))
+            rich_count = sum(
+                1
+                for f in cat.fields
+                if f.category not in {"unknown", "account", ""} and bool(f.description.strip())
+            )
+            info["catalog_status"] = {
+                "snapshot_exists": True,
+                "version": cat.catalog_version,
+                "total_fields": len(cat.fields),
+                "rich_metadata_fields": rich_count,
+                "operators_count": len(cat.operators),
+            }
+        except Exception as exc:
+            info["catalog_status"] = {"snapshot_exists": True, "error": str(exc)}
+    else:
+        info["catalog_status"] = {"snapshot_exists": False}
+
+    print(json.dumps(info, sort_keys=True, default=str))
     return 0
+
+
+def _catalog_check(_: argparse.Namespace) -> int:
+    from brain_research.adapters.catalog_sync import check_catalog_delta
+
+    settings = load_settings()
+    try:
+        delta = check_catalog_delta(settings)
+        print(json.dumps(delta.to_dict(), indent=2, sort_keys=True))
+        if delta.status == "NEW_FIELDS_AVAILABLE":
+            print(
+                f"\n[NOTICE] {len(delta.new_fields)} new field(s) available on WorldQuant BRAIN platform. "
+                "Run 'python main.py catalog sync' to download rich metadata.",
+                flush=True,
+            )
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
+        return 1
+
+
+def _catalog_sync(args: argparse.Namespace) -> int:
+    from brain_research.adapters.catalog_sync import sync_rich_catalog
+
+    settings = load_settings()
+    print(
+        f"Starting rich catalog sync from {settings.wqb_api_base_url} (delay={args.delay}s)...",
+        flush=True,
+    )
+
+    def on_progress(loaded: int, total: int, page: int) -> None:
+        pct = (loaded / total * 100) if total else 0
+        print(
+            f"  [Page {page:02d}] Synced {loaded}/{total} fields ({pct:.1f}%)...",
+            flush=True,
+        )
+
+    try:
+        catalog = sync_rich_catalog(
+            settings,
+            delay_seconds=args.delay,
+            progress_callback=on_progress,
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "SUCCESS",
+                    "catalog_version": catalog.catalog_version,
+                    "fields_count": len(catalog.fields),
+                    "operators_count": len(catalog.operators),
+                },
+                indent=2,
+            ),
+            flush=True,
+        )
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
+        return 1
 
 
 def _run(args: argparse.Namespace) -> int:
