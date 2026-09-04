@@ -591,21 +591,6 @@ class TransformationLibrary:
 
         # 2. Promising candidate with Fitness deficit (Sharpe >= 1.25, Fitness < 1.0) -> Double Rank or Volume Weighting or Decay Reduction
         if (sharpe >= 1.25 and fitness < 1.0) or "LOW_FITNESS" in failure_modes:
-            # 2a. Double rank transformation
-            t_double = self.apply_double_rank(
-                expression, second_factor="ts_rank(volume, 5)"
-            )
-            if t_double != expression:
-                results.append(
-                    TransformationResult(
-                        transformation_name="DOUBLE_RANK_VOLUME",
-                        original_expression=expression,
-                        transformed_expression=t_double,
-                        valid=True,
-                        rationale=f"Fitness deficit (Fitness={fitness:.2f}, Sharpe={sharpe:.2f}) -> Apply Double Rank volume cross-sectional scaling.",
-                    )
-                )
-
             # 2b. Decay reduction if turnover allows (turnover < 0.40)
             if turnover < 0.40 and turnover > 0.0:
                 curr_decay = 8
