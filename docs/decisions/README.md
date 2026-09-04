@@ -13,6 +13,7 @@
 |---|---|---|---|---|
 | **2026-08-25** | [`worldquant-brain-alpha-operating-policy.md`](./worldquant-brain-alpha-operating-policy.md) | **ACTIVE** | Thiết lập chính sách vận hành cốt lõi: Submit Verification Protocol 2 bước, khóa submit thật mặc định, kiểm soát Rate Limit và Self-Correlation > 0.70. | Runtime Supervisor, Submission Service, Quota Guard |
 | **2026-09-03** | [`worldquant-brain-hybrid-data-catalog.md`](./worldquant-brain-hybrid-data-catalog.md) | **APPROVED** | Thiết lập Cơ chế Hybrid Data Catalog: Local-First Runtime nạp snapshot giàu metadata (<50ms, zero 429), Manual Sync CLI phân trang an toàn (sleep 0.6s + backoff), và Delta Detection siêu nhẹ (1 request diff check). Khắc phục triệt để lỗi LLM nhận metadata unknown. | Direct API, Catalog Sync, CLI catalog, Alpha Generator |
+| **2026-09-03** | [`alpha-research-effectiveness.md`](./alpha-research-effectiveness.md) | **PROPOSED** | Tách proxy exploration khỏi authoritative evidence, chuẩn hóa hypothesis, semantic validation, contextual memory và selection có kiểm chứng. | Research, Generation, Evaluation, Memory, Graph, Persistence |
 
 ---
 
