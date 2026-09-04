@@ -561,7 +561,7 @@ def _default_catalog_base() -> BrainCatalog:
             category=str(f["category"]),
             description=f.get("description", ""),
             data_type=f.get("data_type", "matrix"),
-            recommended_operators=f.get("recommended_operators", ["group_rank", "ts_zscore", "ts_decay_linear"]),
+            recommended_operators=f.get("recommended_operators", []),
             field_name=f.get("field_name", f["name"]),
         )
         for f in BRAIN_FIELDS_CATALOG

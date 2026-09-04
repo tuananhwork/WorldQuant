@@ -439,3 +439,31 @@ def test_correlation_feedback_capping_and_balanced_guidance() -> None:
     # Balanced guidance must be present
     assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in fb
     assert "Encourage orthogonal operator combinations" in fb
+
+
+def test_default_fields_do_not_inject_named_operator_recommendations(monkeypatch) -> None:
+    """Verify default fields and missing catalog recommendations do not inject named operator recommendations."""
+    from brain_research.domain.alpha import CatalogField, _default_catalog_base
+
+    # 1. CatalogField default instantiation has an empty list, not named operator recommendations
+    field = CatalogField(name="custom_metric", category="fundamental")
+    assert field.recommended_operators == []
+    for named_op in ("group_rank", "ts_zscore", "ts_decay_linear"):
+        assert named_op not in field.recommended_operators
+
+    # 2. When building the catalog from field data with missing recommended_operators,
+    # missing recommendations must default to empty list and not inject the hardcoded default trio
+    test_field_data = [
+        {"name": "test_signal", "category": "custom", "description": "Test signal"}
+    ]
+    monkeypatch.setattr("brain_research.domain.catalog_data.BRAIN_FIELDS_CATALOG", test_field_data)
+    _default_catalog_base.cache_clear()
+    try:
+        catalog = _default_catalog_base()
+        matched = [f for f in catalog.fields if f.name == "test_signal"]
+        assert len(matched) == 1
+        assert matched[0].recommended_operators == []
+        for named_op in ("group_rank", "ts_zscore", "ts_decay_linear"):
+            assert named_op not in matched[0].recommended_operators
+    finally:
+        _default_catalog_base.cache_clear()
