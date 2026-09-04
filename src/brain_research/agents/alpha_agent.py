@@ -473,6 +473,7 @@ class AlphaAgent:
                 expression,
                 rejection_reasons,
                 catalog=self.compiler.catalog if self.compiler else None,
+                explicit_candidates=[],
             )
             expr_pool.extend(remediation)
 
