@@ -789,26 +789,25 @@ def apply_metric_remediation(
     expression: str,
     failure_reasons: list[str],
     catalog: BrainCatalog | None = None,
+    explicit_candidates: list[str] | None = None,
 ) -> list[str]:
-    """Generate metric-driven remediation candidate expressions targeting specific failure reasons:
+    """Validate explicitly supplied remediation candidates; fail closed otherwise.
 
-    1. HIGH_TURNOVER (> 0.70):
-       - ts_decay_linear(expr, 5)
-       - ts_mean(expr, 10)
-       - Do not use ts_delay as a turnover remedy; it shifts timing but does not smooth positions.
-    2. CONCENTRATED_WEIGHT / High Variance:
-       - group_rank(expr, subindustry)
-       - group_neutralize(expr, subindustry)
-    3. LOW_SHARPE (< 1.25):
-       - add(expr, ts_rank(close, 20))
-       - multiply(expr, ts_rank(close, 20))
-       - add(expr, ts_zscore(returns, 10))
-       - multiply(expr, ts_zscore(returns, 10))
+    Metric labels select policy gates only. They must not manufacture a preferred
+    field, group, operator, or window.
     """
-    if not expression or catalog is None:
+    if not expression or catalog is None or not explicit_candidates:
         return []
 
     cat = catalog
+    compiler = ExpressionCompiler(cat)
+    return list(dict.fromkeys(
+        validation.normalized_expression
+        for candidate in explicit_candidates
+        if (validation := compiler.validate(candidate)).valid
+    ))
+
+    # Legacy metric template generation is intentionally unreachable.
     compiler = ExpressionCompiler(cat)
 
     base_val = compiler.validate(expression)
@@ -922,15 +921,23 @@ def remediate_near_pass_candidate(
     expression: str,
     metrics: dict[str, float] | None = None,
     catalog: BrainCatalog | None = None,
+    explicit_candidates: list[str] | None = None,
 ) -> list[str]:
-    """Generate parametric remediation candidates for near-pass alphas (Sharpe 1.00-1.24 or Fitness 0.70-0.99):
-    1. Vary decay windows ([3, 5, 8, 12, 15])
-    2. Neutralization adjustment ('subindustry' vs 'industry')
-    3. Applying group_rank wrappers to technical / fundamental components
-    4. Applying non-linear transformations (rank, scale, ts_rank)
+    """Validate explicit near-pass remediation candidates; fail closed otherwise.
+
+    Metrics may gate remediation policy, but never select a formula family.
     """
-    if not expression or catalog is None:
+    if not expression or catalog is None or not explicit_candidates:
         return []
+
+    compiler = ExpressionCompiler(catalog)
+    return list(dict.fromkeys(
+        validation.normalized_expression
+        for candidate in explicit_candidates
+        if (validation := compiler.validate(candidate)).valid
+    ))
+
+    # Legacy parametric template generation is intentionally unreachable.
 
     metrics = metrics or {}
     sharpe = float(metrics.get("sharpe", 0.0))
