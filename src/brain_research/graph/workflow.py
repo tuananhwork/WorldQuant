@@ -33,6 +33,7 @@ from brain_research.domain.models import (
     SubmissionStatus,
     utc_now,
 )
+from brain_research.domain.observability import make_decision_audit
 from brain_research.graph.state import (
     MAX_STATE_AUDIT_EVENTS,
     MAX_STATE_ERRORS,
@@ -127,6 +128,36 @@ def _with_event(
         "previous_hash": previous_hash,
         "event_hash": event_hash,
     }
+    # Decision audits carry explicit provenance while retaining legacy callers.
+    # The fallback names the graph state (not a fabricated outcome) and uses
+    # observable IDs available at this transition.
+    if event_type == "DECISION_MADE":
+        evidence_ids = bounded_pl.get("evidence_ids")
+        if not isinstance(evidence_ids, list) or not evidence_ids:
+            evidence_ids = [str(value) for value in (
+                getattr(state.current_experiment, "experiment_id", None),
+                getattr(state.current_hypothesis, "hypothesis_id", None),
+                getattr(state.candidate, "candidate_id", None),
+            ) if value]
+        event["payload"]["evidence_source"] = str(bounded_pl.get("evidence_source") or "graph_state")
+        event["payload"]["evidence_ids"] = evidence_ids
+        event["payload"]["evidence_complete"] = bool(evidence_ids)
+        decision_audit = make_decision_audit(
+            node=node,
+            decision=str(bounded_pl.get("decision") or event_type),
+            evidence_source=event["payload"]["evidence_source"],
+            evidence_ids=evidence_ids,
+        )
+        event["payload"]["decision_audit_id"] = decision_audit.decision_id
+        # Rehash after provenance enrichment so the durable hash covers the
+        # complete decision/evidence payload, not only the legacy fields.
+        event_hash = hashlib.sha256(json.dumps({
+            "event_id": event["event_id"],
+            "event_type": event_type,
+            "payload": event["payload"],
+            "previous_hash": previous_hash,
+        }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        event["payload"]["event_hash"] = event_hash
     events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
     return {"current_node": node, "audit_events": events}
 
@@ -329,6 +360,7 @@ def _submit_preflight(state: GraphState) -> GraphState:
         simulation=current.simulation,
         evaluation=current.evaluation,
         policy=eff_policy,
+        strict_holdout=True,
     )
     if qual_reasons:
         result = _with_event(

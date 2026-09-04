@@ -17,7 +17,9 @@ from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
+    EvidenceProvenance,
     Experiment,
+    ResearchPacket,
     StrictModel,
     utc_now,
 )
@@ -67,6 +69,8 @@ class AlphaPromotionPolicy(StrictModel):
     min_structural_novelty: float = 0.50
     min_marginal_sharpe_gain: float = 0.0
     allow_diversifying_promotion: bool = True
+    require_authoritative_holdout: bool = True
+    allow_legacy_fixture_promotion: bool = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AlphaPromotionPolicy:
@@ -89,9 +93,40 @@ class AlphaPromotionPolicy(StrictModel):
         robustness: RobustnessReport | None = None,
         portfolio: PortfolioAssessment | None = None,
         experiments: list[Experiment] | None = None,
+        research_packet: ResearchPacket | None = None,
     ) -> PromotionDecision:
         """Evaluate candidate against all sequential promotion stages."""
         reasons: list[str] = []
+        # Research provenance is evaluated first so synthetic fallback cannot be
+        # obscured by a later metric/holdout failure.
+        if research_packet is not None and not research_packet.sufficient_for_promotion:
+            return PromotionDecision(
+                candidate_id=candidate.candidate_id,
+                expression=candidate.expression,
+                stage=PromotionStage.REJECTED,
+                rejection_reasons=["INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK"],
+                summary="Rejected: synthetic fallback research is exploration-only",
+            )
+        if self.require_authoritative_holdout and (
+            evaluation is None
+            or evaluation.provenance != EvidenceProvenance.AUTHORITATIVE
+            or evaluation.metrics_source != "worldquant_api"
+            or evaluation.fitness_mode.value != "EMPIRICAL"
+            or not evaluation.metric_sets
+            or not any(key in evaluation.metric_sets for key in ("test", "os"))
+            or not any(key in evaluation.metric_sets for key in ("train", "is"))
+            or (evaluation.metric_sets.get("train") or evaluation.metric_sets.get("is"))
+            == (evaluation.metric_sets.get("test") or evaluation.metric_sets.get("os"))
+            or not evaluation.train_dataset_id
+            or not evaluation.test_dataset_id
+            or evaluation.train_dataset_id == evaluation.test_dataset_id
+        ):
+            return PromotionDecision(
+                candidate_id=candidate.candidate_id, expression=candidate.expression,
+                stage=PromotionStage.REJECTED, promoted=False,
+                rejection_reasons=["MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT"],
+                summary="Rejected: authoritative distinct train/test evidence is required",
+            )
         passed_gates: list[str] = []
         current_stage = PromotionStage.UNASSESSED
 

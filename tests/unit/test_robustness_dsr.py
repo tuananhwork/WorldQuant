@@ -9,6 +9,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     EvaluationDecision,
+    EvidenceProvenance,
+    FitnessMode,
 )
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import (
@@ -211,6 +213,12 @@ def test_promotion_policy_rejects_on_low_dsr() -> None:
         policy_version="v1",
         passed=True,
         scorecard={"sharpe": 1.35, "turnover": 0.3, "fitness": 1.1},
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        metrics_source="worldquant_api",
+        fitness_mode=FitnessMode.EMPIRICAL,
+        metric_sets={"train": {"sharpe": 1.35}, "test": {"sharpe": 1.20}},
+        train_dataset_id="train-dsr-c1",
+        test_dataset_id="test-dsr-c1",
     )
     # Robustness report passes on pass_rate but fails DSR due to 1000 prior trials
     report = RobustnessReport(
@@ -261,6 +269,12 @@ def test_promotion_policy_rejects_on_parameter_cliff() -> None:
         policy_version="v1",
         passed=True,
         scorecard={"sharpe": 1.65, "turnover": 0.2, "fitness": 1.5},
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        metrics_source="worldquant_api",
+        fitness_mode=FitnessMode.EMPIRICAL,
+        metric_sets={"train": {"sharpe": 1.65}, "test": {"sharpe": 1.45}},
+        train_dataset_id="train-dsr-c2",
+        test_dataset_id="test-dsr-c2",
     )
     report = RobustnessReport(
         candidate_id="c2",

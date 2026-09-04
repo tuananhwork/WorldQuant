@@ -43,7 +43,16 @@ def test_closed_loop_research_run_with_finding_and_decision(sqlite_saver):
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 1.55, "turnover": 0.35, "fitness": 1.25},
+        metric_sets={
+            "train": {"sharpe": 1.55, "fitness": 1.25, "turnover": 0.35},
+            "test": {"sharpe": 1.30, "fitness": 1.05, "turnover": 0.35},
+        },
         metrics_source="worldquant_api",
+        evidence_refs=["fixture://simulation/op-e2e-1"],
+        provenance="AUTHORITATIVE",
+        fitness_mode="EMPIRICAL",
+        train_dataset_id="e2e-train-v1",
+        test_dataset_id="e2e-test-v1",
         checks=[{"name": "LOW_SHARPE", "result": "PASS"}],
     )
 

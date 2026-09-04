@@ -10,6 +10,11 @@
     "is": {"sharpe": 1.4, "fitness": 1.2, "turnover": 0.1},
     "os": {"sharpe": 1.2, "fitness": 1.0, "turnover": 0.1}
   },
+  "metrics_source": "worldquant_api",
+  "provenance": "AUTHORITATIVE",
+  "fitness_mode": "EMPIRICAL",
+  "train_dataset_id": "fixture-train-v1",
+  "test_dataset_id": "fixture-test-v1",
   "quality_grade": "GOOD",
   "checks": [{"name": "LOW_SHARPE", "result": "PASS"}],
   "evidence_refs": ["fixture://simulation/sim-fixture-001"]

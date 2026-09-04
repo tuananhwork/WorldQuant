@@ -8,8 +8,10 @@ from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
 )
 from brain_research.domain.models import (
+    EvidenceProvenance,
     ExecutionMode,
     ExternalOperationStatus,
+    FitnessMode,
     SimulationResult,
     normalize_metric_sets,
 )
@@ -188,3 +190,37 @@ def test_submission_qualification_passes_valid_holdout_and_checks():
         simulation=sim, evaluation=None, policy=policy
     )
     assert reasons == []
+
+
+def _strict_simulation(metric_sets: dict[str, dict[str, float]]) -> SimulationResult:
+    return SimulationResult(
+        operation_key="test:op:strict",
+        candidate_id="cand-strict",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 1.5, "fitness": 1.2},
+        metric_sets=metric_sets,
+        metrics_source="worldquant_api",
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        fitness_mode=FitnessMode.EMPIRICAL,
+        train_dataset_id="dataset-train",
+        test_dataset_id="dataset-test",
+    )
+
+
+def test_strict_submission_rejects_absent_oos_even_with_authoritative_metrics() -> None:
+    sim = _strict_simulation({})
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=EvaluationPolicy(version="strict"), strict_holdout=True
+    )
+    assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in reasons
+
+
+def test_strict_submission_rejects_identical_train_test_even_with_distinct_ids() -> None:
+    sim = _strict_simulation(
+        {"train": {"sharpe": 1.5, "fitness": 1.2}, "test": {"sharpe": 1.5, "fitness": 1.2}}
+    )
+    reasons = evaluate_submission_qualification(
+        simulation=sim, evaluation=None, policy=EvaluationPolicy(version="strict"), strict_holdout=True
+    )
+    assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in reasons

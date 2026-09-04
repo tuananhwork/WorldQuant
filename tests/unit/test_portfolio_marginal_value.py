@@ -5,6 +5,8 @@ from __future__ import annotations
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
+    EvidenceProvenance,
+    FitnessMode,
 )
 from brain_research.domain.portfolio import (
     CapabilityStatus,
@@ -99,6 +101,12 @@ def test_promotion_policy_rejects_on_portfolio_correlation() -> None:
         policy_version="v1",
         passed=True,
         scorecard={"sharpe": 1.5, "turnover": 0.3, "fitness": 1.2},
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        metrics_source="worldquant_api",
+        fitness_mode=FitnessMode.EMPIRICAL,
+        metric_sets={"train": {"sharpe": 1.5}, "test": {"sharpe": 1.2}},
+        train_dataset_id="train-c1",
+        test_dataset_id="test-c1",
     )
     rob_rep = RobustnessReport(
         candidate_id="c1",
@@ -150,6 +158,12 @@ def test_promotion_policy_accepts_novel_uncorrelated_candidate() -> None:
         policy_version="v1",
         passed=True,
         scorecard={"sharpe": 1.6, "turnover": 0.25, "fitness": 1.4},
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        metrics_source="worldquant_api",
+        fitness_mode=FitnessMode.EMPIRICAL,
+        metric_sets={"train": {"sharpe": 1.6}, "test": {"sharpe": 1.4}},
+        train_dataset_id="train-c2",
+        test_dataset_id="test-c2",
     )
     rob_rep = RobustnessReport(
         candidate_id="c2",

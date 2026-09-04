@@ -34,8 +34,10 @@ from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
+    EvidenceProvenance,
     ExecutionMode,
     ExternalOperationStatus,
+    FitnessMode,
     SimulationRequest,
     SimulationResult,
     SubmissionRecord,
@@ -296,6 +298,7 @@ class _PoolRateLimiter:
         self._lock = threading.Lock()
         self._pause_until: float = 0.0
         self._backoff: float = initial_backoff
+        self._initial_backoff: float = initial_backoff
         self._max_backoff: float = max_backoff
 
     def wait_if_paused(self) -> None:
@@ -315,7 +318,7 @@ class _PoolRateLimiter:
 
     def reset(self) -> None:
         with self._lock:
-            self._backoff = 2.0
+            self._backoff = self._initial_backoff
 
 
 class BrainDirectApiAdapter(BrowserAdapter):
@@ -597,6 +600,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
             "metric_sets": metric_sets,
             "quality_grade": grade,
             "checks": checks,
+            "train_dataset_id": _optional_text(item.get("train_dataset_id") or item.get("trainDatasetId") or item.get("isDatasetId")),
+            "test_dataset_id": _optional_text(item.get("test_dataset_id") or item.get("testDatasetId") or item.get("osDatasetId")),
             "dateSubmitted": item.get("dateSubmitted"),
             "status": item.get("status"),
             "stage": item.get("stage"),
@@ -859,6 +864,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     metric_sets: dict[str, dict[str, float]] = {}
                     quality_grade: str | None = None
                     checks: list[dict[str, Any]] = []
+                    train_dataset_id: str | None = None
+                    test_dataset_id: str | None = None
 
                     if alpha_id:
                         details = self._fetch_alpha_details(client_ctx, alpha_id)
@@ -867,6 +874,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             metric_sets = details.get("metric_sets", {})
                             quality_grade = details.get("quality_grade")
                             checks = details.get("checks", [])
+                            train_dataset_id = _optional_text(details.get("train_dataset_id") or details.get("trainDatasetId"))
+                            test_dataset_id = _optional_text(details.get("test_dataset_id") or details.get("testDatasetId"))
 
                     if not metrics:
                         metrics = _finite_metrics(
@@ -898,6 +907,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         metrics=metrics,
                         metric_sets=metric_sets,
                         metrics_source="worldquant_api",
+                        provenance=EvidenceProvenance.AUTHORITATIVE,
+                        fitness_mode=FitnessMode.EMPIRICAL,
+                        train_dataset_id=train_dataset_id,
+                        test_dataset_id=test_dataset_id,
                         quality_grade=quality_grade,
                         checks=checks,
                         evidence_refs=evidence,
@@ -1035,10 +1048,20 @@ class BrainDirectApiAdapter(BrowserAdapter):
         concurrency: int = int(raw_concurrency) if raw_concurrency is not None else 5
         concurrency = max(1, min(concurrency, len(requests_to_execute)))
 
-        # 4. Worker simulation with error isolation and 429 backoff
-        rate_limiter = _PoolRateLimiter()
+        # 4. Worker simulation with error isolation, staggered initiation, and 429 backoff
+        poll_interval = getattr(self.settings, "wqb_simulation_poll_interval_seconds", 1.0)
+        initial_backoff = 0.05 if (poll_interval is not None and poll_interval < 0.1) else 2.0
+        rate_limiter = _PoolRateLimiter(initial_backoff=initial_backoff)
 
-        def _worker_simulate(req: SimulationRequest) -> SimulationResult:
+        # Stagger delay base (e.g. 0.5s * worker_idx to prevent hitting WorldQuant API at the same millisecond)
+        stagger_step = getattr(self.settings, "wqb_simulation_stagger_delay_seconds", 0.5)
+        if poll_interval is not None and poll_interval < 0.1:
+            stagger_step = min(stagger_step, poll_interval)
+
+        def _worker_simulate(req: SimulationRequest, worker_idx: int = 0) -> SimulationResult:
+            if worker_idx > 0 and stagger_step > 0:
+                time.sleep(stagger_step * worker_idx)
+
             max_rate_retries = 3
             for attempt in range(max_rate_retries + 1):
                 rate_limiter.wait_if_paused()
@@ -1055,7 +1078,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         if attempt < max_rate_retries:
                             wait_time = rate_limiter.trigger_rate_limit()
                             logger.warning(
-                                "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (attempt %d/%d)...",
+                                "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (retry attempt %d/%d)...",
                                 req.candidate_id,
                                 wait_time,
                                 attempt + 1,
@@ -1063,7 +1086,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             )
                             time.sleep(wait_time)
                             continue
-                        logger.error("Rate limit retries exhausted for %s", req.candidate_id)
+                        logger.error(
+                            "Rate limit (429) retries exhausted for %s after %d attempts: %s",
+                            req.candidate_id,
+                            max_rate_retries,
+                            exc,
+                        )
                         return SimulationResult(
                             operation_key=req.operation_key,
                             candidate_id=req.candidate_id,
@@ -1135,16 +1163,15 @@ class BrainDirectApiAdapter(BrowserAdapter):
             )
 
         if len(requests_to_execute) == 1 or concurrency == 1:
-            for idx, req in requests_to_execute:
-                results[idx] = _worker_simulate(req)
+            for submit_idx, (idx, req) in enumerate(requests_to_execute):
+                results[idx] = _worker_simulate(req, worker_idx=submit_idx)
         else:
             first_session_exception: Exception | None = None
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                future_to_idx = {}
-                for submit_idx, (idx, req) in enumerate(requests_to_execute):
-                    if submit_idx > 0:
-                        time.sleep(2.5)  # Stagger network requests to prevent HTTP 429 rate limit
-                    future_to_idx[executor.submit(_worker_simulate, req)] = idx
+                future_to_idx = {
+                    executor.submit(_worker_simulate, req, submit_idx): idx
+                    for submit_idx, (idx, req) in enumerate(requests_to_execute)
+                }
                 for future in as_completed(future_to_idx):
                     idx = future_to_idx[future]
                     try:

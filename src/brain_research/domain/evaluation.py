@@ -10,6 +10,8 @@ from pydantic import Field
 
 from brain_research.domain.models import (
     EvaluationDecision,
+    EvidenceProvenance,
+    FitnessMode,
     StrictModel,
     normalize_metric_sets,
     utc_now,
@@ -191,20 +193,17 @@ def _evaluate_metrics_against_policy(
         or finite_metric_sets.get("os", {})
         or finite_metric_sets.get("train_test", {})
     )
-    if not test_metrics and "test" not in policy.require_metric_sets:
-        test_metrics = train_metrics or finite_metrics
+    # Never treat train/top-level metrics as empirical holdout evidence.
+    # Compatibility normalization may expose a derived test view, but policy
+    # thresholds must still observe only an explicit test/os partition.
     if policy.min_test_sharpe is not None:
         value = test_metrics.get("sharpe")
-        if value is None:
-            value = finite_metrics.get("sharpe") or train_metrics.get("sharpe")
         if value is None:
             reasons.append("MISSING_METRIC:test.sharpe")
         elif value < policy.min_test_sharpe:
             reasons.append("THRESHOLD_FAILED:test.sharpe")
     if policy.min_test_fitness is not None:
         value = test_metrics.get("fitness")
-        if value is None:
-            value = finite_metrics.get("fitness") or train_metrics.get("fitness")
         if value is None:
             reasons.append("MISSING_METRIC:test.fitness")
         elif value < policy.min_test_fitness:
@@ -237,11 +236,24 @@ def evaluate_simulation(
     quality_grade: str | None = None,
     checks: list[dict[str, Any]] | None = None,
     expression: str | None = None,
+    provenance: EvidenceProvenance | None = None,
+    fitness_mode: FitnessMode | None = None,
+    train_dataset_id: str | None = None,
+    test_dataset_id: str | None = None,
 ) -> EvaluationDecision:
     """Return a deterministic decision and never mutate policy to fit a result."""
 
     external_checks = checks or []
+    explicit_holdout = bool(
+        isinstance(metric_sets, dict)
+        and (metric_sets.get("test") or metric_sets.get("os"))
+    )
     finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
+    if not explicit_holdout and "test" not in policy.require_metric_sets:
+        # normalize_metric_sets keeps legacy fixture shape for exploration-only callers.
+        finite_metric_sets.pop("test", None)
+        finite_metric_sets.pop("os", None)
+        finite_metric_sets.pop("train_test", None)
 
     orig_reasons = _evaluate_metrics_against_policy(
         finite_metrics=finite_metrics,
@@ -271,6 +283,12 @@ def evaluate_simulation(
             policy_version=policy.version,
             passed=True,
             scorecard=scorecard,
+            metric_sets=finite_metric_sets,
+            provenance=provenance or (EvidenceProvenance.AUTHORITATIVE if metrics_source == "worldquant_api" else EvidenceProvenance.UNKNOWN),
+            metrics_source=metrics_source or "unknown",
+            fitness_mode=fitness_mode or (FitnessMode.EMPIRICAL if (provenance == EvidenceProvenance.AUTHORITATIVE or metrics_source == "worldquant_api") else FitnessMode.UNKNOWN),
+            train_dataset_id=train_dataset_id,
+            test_dataset_id=test_dataset_id,
             rejection_reasons=[],
             can_invert=False,
             remediation_variants=remediation_variants,
@@ -372,6 +390,7 @@ def evaluate_submission_qualification(
     simulation: Any | None,
     evaluation: EvaluationDecision | None,
     policy: EvaluationPolicy | None = None,
+    strict_holdout: bool = False,
 ) -> list[str]:
     """Strict fail-closed submission qualification check.
 
@@ -419,6 +438,19 @@ def evaluate_submission_qualification(
     if quality_grade in eff_policy.reject_grades or quality_grade == "INFERIOR":
         reasons.append(f"REJECTED_GRADE:{quality_grade}")
 
+    # Strict submission mode requires explicit authoritative provenance and holdout.
+    if strict_holdout:
+        if getattr(simulation, "metrics_source", None) != "worldquant_api":
+            reasons.append("NON_AUTHORITATIVE_METRICS")
+        if getattr(simulation, "provenance", None) != EvidenceProvenance.AUTHORITATIVE:
+            reasons.append("NON_AUTHORITATIVE_PROVENANCE")
+        if getattr(simulation, "fitness_mode", None) != FitnessMode.EMPIRICAL:
+            reasons.append("NON_EMPIRICAL_FITNESS")
+        train_id = getattr(simulation, "train_dataset_id", None)
+        test_id = getattr(simulation, "test_dataset_id", None)
+        if not train_id or not test_id or train_id == test_id:
+            reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+
     # Fail-closed test/holdout metrics check for submission qualification
     raw_metric_sets = getattr(simulation, "metric_sets", {}) or {}
     train_set = raw_metric_sets.get("train") or raw_metric_sets.get("is") or {}
@@ -437,16 +469,11 @@ def evaluate_submission_qualification(
         and scorecard.get("test.sharpe") != scorecard.get("train.sharpe")
     )
 
-    # WQ API often returns only is/train metrics without separate os/test sets.
-    # Only flag missing holdout metrics when authoritative test data is expected
-    # but absent — do not block submission for single-period results that pass
-    # all other quality checks.
-    has_any_oos = bool(
-        raw_metric_sets.get("os")
-        or raw_metric_sets.get("test")
-        or raw_metric_sets.get("train_test")
-    )
-    if not has_distinct_test and not has_distinct_scorecard_test and has_any_oos:
+    # A derived compatibility view is never sufficient for submission.
+    if strict_holdout:
+        if not has_distinct_test:
+            reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+    elif not has_distinct_test and not has_distinct_scorecard_test:
         reasons.append("MISSING_TEST_HOLDOUT_METRICS")
 
     return sorted(set(reasons))

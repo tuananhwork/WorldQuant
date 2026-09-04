@@ -432,12 +432,20 @@ class Evaluator:
             metrics_source = sim_result.get("metrics_source")
             quality_grade = sim_result.get("quality_grade")
             checks = sim_result.get("checks", [])
+            provenance = sim_result.get("provenance")
+            fitness_mode = sim_result.get("fitness_mode")
+            train_dataset_id = sim_result.get("train_dataset_id")
+            test_dataset_id = sim_result.get("test_dataset_id")
         else:
             metrics = getattr(sim_result, "metrics", {}) or {}
             metric_sets = getattr(sim_result, "metric_sets", None)
             metrics_source = getattr(sim_result, "metrics_source", None)
             quality_grade = getattr(sim_result, "quality_grade", None)
             checks = getattr(sim_result, "checks", []) or []
+            provenance = getattr(sim_result, "provenance", None)
+            fitness_mode = getattr(sim_result, "fitness_mode", None)
+            train_dataset_id = getattr(sim_result, "train_dataset_id", None)
+            test_dataset_id = getattr(sim_result, "test_dataset_id", None)
 
         decision = evaluate_simulation(
             candidate_id=candidate_id,
@@ -448,6 +456,10 @@ class Evaluator:
             quality_grade=quality_grade,
             checks=checks,
             expression=expr,
+            provenance=provenance,
+            fitness_mode=fitness_mode,
+            train_dataset_id=train_dataset_id,
+            test_dataset_id=test_dataset_id,
         )
 
         if risk_summary.has_risk:
@@ -477,6 +489,10 @@ class Evaluator:
                 inverted_expression=decision.inverted_expression,
                 inverted_scorecard=decision.inverted_scorecard,
                 remediation_variants=combined_remediations,
+                provenance=decision.provenance,
+                fitness_mode=decision.fitness_mode,
+                train_dataset_id=decision.train_dataset_id,
+                test_dataset_id=decision.test_dataset_id,
                 risk_summary=risk_summary,
             )
 

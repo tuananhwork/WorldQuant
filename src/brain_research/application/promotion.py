@@ -11,6 +11,7 @@ from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
     Experiment,
+    ResearchPacket,
 )
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import (
@@ -43,6 +44,7 @@ class PromotionService:
         robustness: RobustnessReport | None = None,
         portfolio: PortfolioAssessment | None = None,
         experiments: list[Experiment] | None = None,
+        research_packet: ResearchPacket | None = None,
     ) -> PromotionDecision:
         """Execute deterministic multi-stage promotion certification."""
         return self.policy.evaluate_promotion(
@@ -51,4 +53,5 @@ class PromotionService:
             robustness=robustness,
             portfolio=portfolio,
             experiments=experiments,
+            research_packet=research_packet,
         )
