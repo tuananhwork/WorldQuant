@@ -51,6 +51,9 @@ class ExperimentAnalysisResult(StrictModel):
 class AlphaDiagnosticEngine:
     """Quantitative feature importance and sub-component ablation diagnosis engine."""
 
+    def __init__(self, catalog_operators: list[str] | None = None) -> None:
+        self.catalog_operators = list(catalog_operators) if catalog_operators else None
+
     def estimate_turnover_propensity(self, expr: str) -> float:
         """Estimate relative turnover generation propensity for an expression term."""
         norm = expr.strip()
@@ -211,6 +214,7 @@ class AlphaDiagnosticEngine:
         expression: str,
         metrics: dict[str, float] | None = None,
         failure_modes: list[str] | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> tuple[list[ComponentAttribution], str | None, str | None, str, str]:
         """Decompose signal and attribute failure root-cause to sub-components."""
         metrics = metrics or {}
@@ -268,14 +272,29 @@ class AlphaDiagnosticEngine:
                 f"High turnover is driven by sub-term '{fault_culprit}' "
                 f"(Daily turnover contribution ~ {pct:.0f}%)."
             )
+            active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
+            smooth_ops = [
+                op for op in active_ops
+                if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
+            ]
             if "volume" in fault_culprit:
-                actionable_prescription = (
-                    "Replace 'volume' with 'ts_mean(volume, 20)' or apply 'ts_decay_linear(..., 10)'."
-                )
+                if smooth_ops:
+                    actionable_prescription = (
+                        f"Smooth volatile '{fault_culprit}' using '{smooth_ops[0]}' or increase lookback window."
+                    )
+                else:
+                    actionable_prescription = (
+                        f"Smooth volatile '{fault_culprit}' using time-series averaging or increase lookback window."
+                    )
             else:
-                actionable_prescription = (
-                    f"Apply 'ts_decay_linear({fault_culprit}, 10)' or increase lookback window."
-                )
+                if smooth_ops:
+                    actionable_prescription = (
+                        f"Apply smoothing '{smooth_ops[0]}({fault_culprit}, ...)' or increase lookback window."
+                    )
+                else:
+                    actionable_prescription = (
+                        f"Apply time-series smoothing to '{fault_culprit}' or increase lookback window."
+                    )
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 2. Toxic Denominator / Drawdown failure
@@ -311,9 +330,20 @@ class AlphaDiagnosticEngine:
             root_cause_attribution = (
                 f"Weak signal strength is driven by noisy sub-term '{fault_culprit}'."
             )
-            actionable_prescription = (
-                f"Replace '{fault_culprit}' with orthogonal feature or apply 'group_rank' / 'ts_zscore'."
-            )
+            active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
+            norm_ops = [
+                op for op in active_ops
+                if op in ("group_rank", "ts_zscore", "group_neutralize", "group_scale", "ts_rank", "rank")
+            ]
+            if norm_ops:
+                ops_str = " / ".join(f"'{op}'" for op in norm_ops[:2])
+                actionable_prescription = (
+                    f"Replace '{fault_culprit}' with orthogonal feature or apply {ops_str}."
+                )
+            else:
+                actionable_prescription = (
+                    f"Replace '{fault_culprit}' with orthogonal feature or apply cross-sectional/time-series normalization."
+                )
             culprit_attr.actionable_prescription = actionable_prescription
 
         return attributions, fault_culprit, fault_reason, root_cause_attribution, actionable_prescription
@@ -371,6 +401,7 @@ class AlphaDiagnosticEngine:
         prior_experiments: list[Experiment] | None = None,
         yearly_stats: dict[str, Any] | None = None,
         pnl_series: list[float] | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> DiagnosticReport:
         """Run full quantitative diagnosis on candidate expression, sub-periods and components."""
         eff_yearly, eff_pnl = self._extract_yearly_stats_and_pnl(
@@ -393,6 +424,7 @@ class AlphaDiagnosticEngine:
             expression=experiment.expression,
             metrics=experiment.metrics,
             failure_modes=experiment.rejection_reasons,
+            catalog_operators=catalog_operators or self.catalog_operators,
         )
 
         sub_components = [a.component_expression for a in attributions]
@@ -415,8 +447,14 @@ class AlphaDiagnosticEngine:
 class ExperimentAnalyzer:
     """Quantitative analyzer evaluating experiment metrics against domain criteria."""
 
-    def __init__(self, diagnostic_engine: AlphaDiagnosticEngine | None = None) -> None:
-        self.diagnostic_engine = diagnostic_engine or AlphaDiagnosticEngine()
+    def __init__(
+        self,
+        diagnostic_engine: AlphaDiagnosticEngine | None = None,
+        catalog_operators: list[str] | None = None,
+    ) -> None:
+        self.diagnostic_engine = diagnostic_engine or AlphaDiagnosticEngine(
+            catalog_operators=catalog_operators
+        )
 
     def analyze(
         self,
@@ -697,8 +735,25 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
 class FindingSynthesizer:
     """Synthesizes structured research findings across one or more experiments."""
 
-    def __init__(self, generator: Any | None = None) -> None:
+    def __init__(
+        self,
+        generator: Any | None = None,
+        catalog_operators: list[str] | None = None,
+    ) -> None:
         self.generator = generator
+        self._catalog_operators = list(catalog_operators) if catalog_operators else None
+
+    def _get_catalog_operators(self) -> list[str]:
+        if self._catalog_operators is not None:
+            return self._catalog_operators
+        gen = self.generator
+        if gen is not None:
+            catalog = getattr(gen, "catalog", None)
+            if catalog is not None and not type(catalog).__name__.startswith("Mock"):
+                operators = getattr(catalog, "operators", None)
+                if isinstance(operators, (list, tuple, set)):
+                    return [getattr(op, "name", str(op)) for op in operators]
+        return []
 
     def synthesize(
         self,
@@ -743,7 +798,7 @@ class FindingSynthesizer:
 
         # Collect diagnostic report from key experiment
         target_exp = best_exp or hyp_exps[-1]
-        diag_engine = AlphaDiagnosticEngine()
+        diag_engine = AlphaDiagnosticEngine(catalog_operators=self._get_catalog_operators())
         diag_report = diag_engine.diagnose(target_exp)
 
         peak_metrics: dict[str, Any] = {
@@ -1028,9 +1083,19 @@ class FindingSynthesizer:
                     "excessive turnover (> 0.70). Time-series decay smoothing required."
                 )
                 confidence = 0.75
-                next_actions = [
-                    "Apply ts_decay_linear(expr, 5) or ts_decay_linear(rank(expr), 10)."
+                catalog_ops = self._get_catalog_operators()
+                smooth_ops = [
+                    op for op in catalog_ops
+                    if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
                 ]
+                if smooth_ops:
+                    next_actions = [
+                        f"Apply smoothing with {smooth_ops[0]} or extend lookback window."
+                    ]
+                else:
+                    next_actions = [
+                        "Apply time-series smoothing or extend lookback window."
+                    ]
             tags.append("turnover_constrained")
         elif len(hyp_exps) >= 3 and max_sharpe < 0.8:
             conclusion = (

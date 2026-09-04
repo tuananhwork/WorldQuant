@@ -304,15 +304,36 @@ def extract_actionable_lesson(
     turnover: float,
     fitness: float,
     rejection_reasons: list[str],
+    catalog_operators: list[str] | None = None,
 ) -> str:
     """Generate concise, actionable synthesis and fix advice for a simulation outcome."""
     reasons_upper = " ".join([r.upper() for r in rejection_reasons])
+    catalog_ops = list(catalog_operators) if catalog_operators else []
+    smooth_ops = [
+        op for op in catalog_ops
+        if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
+    ]
+    group_ops = [
+        op for op in catalog_ops
+        if op in ("group_rank", "group_neutralize", "group_scale", "group_zscore", "winsorize", "clip") or op.startswith("group_")
+    ]
+    ts_ops = [
+        op for op in catalog_ops
+        if op in ("ts_rank", "ts_zscore", "ts_scale", "ts_delta", "ts_av_diff")
+    ]
+
     if turnover > 0.70 or "TURNOVER" in reasons_upper:
-        return "Turnover exceeded 0.70. Fix: Use ts_decay_linear or ts_mean to reduce turnover while preserving signal."
+        if smooth_ops:
+            return f"Turnover exceeded 0.70. Fix: Use smoothing ({', '.join(smooth_ops)}) to reduce turnover while preserving signal."
+        return "Turnover exceeded 0.70. Fix: Apply time-series smoothing or extend lookback window to reduce turnover while preserving signal."
     if "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper:
-        return "Concentrated weight violation. Fix: Use group_rank or group_neutralize with sector/subindustry."
+        if group_ops:
+            return f"Concentrated weight violation. Fix: Use group normalization or scaling ({', '.join(group_ops)}) with sector/subindustry."
+        return "Concentrated weight violation. Fix: Apply cross-sectional group normalization or bounding to redistribute weights."
     if sharpe < 1.25 or "LOW_SHARPE" in reasons_upper:
-        return "Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or use ts_rank / ts_zscore."
+        if ts_ops:
+            return f"Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
+        return "Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or introduce cross-sectional ranking."
     if fitness < 1.0 or "LOW_FITNESS" in reasons_upper:
         return "Low fitness despite Sharpe. Fix: Introduce fundamental or volatility normalization."
     if rejection_reasons:
@@ -444,10 +465,11 @@ class _IndexedItem:
 class SemanticMemoryIndex:
     """Zero-heavy-dependency hybrid vector and token similarity index for ResearchMemory."""
 
-    def __init__(self, dim: int = 128) -> None:
+    def __init__(self, dim: int = 128, catalog_operators: list[str] | None = None) -> None:
         self.dim = dim
         self.items: list[_IndexedItem] = []
         self._vectors_matrix: np.ndarray | None = None
+        self.catalog_operators = list(catalog_operators) if catalog_operators else None
 
     def add_experiment(
         self,
@@ -455,6 +477,7 @@ class SemanticMemoryIndex:
         statement: str = "",
         theme: str | FactorTheme | None = None,
         passed_override: bool | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> None:
         expr = exp.expression
         norm_expr = normalize_expression_ast(expr)
@@ -507,6 +530,7 @@ class SemanticMemoryIndex:
             turnover=turnover,
             fitness=fitness,
             rejection_reasons=reasons,
+            catalog_operators=catalog_operators or self.catalog_operators,
         )
 
         sim = getattr(exp, "simulation", None) or getattr(exp, "simulation_result", None)
@@ -709,23 +733,26 @@ class MemoryRetriever:
         *,
         experiments: list[Experiment] | None = None,
         findings: list[ResearchFinding] | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> None:
         self.memory = memory
-        self.index = SemanticMemoryIndex()
+        self.catalog_operators = list(catalog_operators) if catalog_operators else None
+        self.index = SemanticMemoryIndex(catalog_operators=self.catalog_operators)
         if memory is not None:
             self._hydrate_from_memory(memory)
         if experiments:
             for exp in experiments:
-                self.index.add_experiment(exp)
+                self.index.add_experiment(exp, catalog_operators=self.catalog_operators)
         if findings:
             for f in findings:
                 self.index.add_finding(f)
 
     def _hydrate_from_memory(self, memory: ResearchMemory) -> None:
         hyp_map = {h.hypothesis_id: h.statement for h in memory.hypotheses}
+        active_ops = getattr(memory, "catalog_operators", None) or self.catalog_operators
         for exp in memory.experiments:
             stmt = hyp_map.get(exp.hypothesis_id, exp.analysis or "")
-            self.index.add_experiment(exp, statement=stmt)
+            self.index.add_experiment(exp, statement=stmt, catalog_operators=active_ops)
         for f in memory.findings:
             self.index.add_finding(f)
 
@@ -738,6 +765,7 @@ class MemoryRetriever:
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
         regime: str | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> list[RelevantMemoryItem]:
         """Query top-k relevant experiments balanced across positive few-shots and negative constraints."""
         scored = self.index.search(
@@ -756,6 +784,36 @@ class MemoryRetriever:
         pos_items: list[tuple[float, RelevantMemoryItem]] = []
         neg_items: list[tuple[float, RelevantMemoryItem]] = []
 
+        active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
+        smooth_ops = [
+            op for op in active_ops
+            if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
+        ]
+        group_ops = [
+            op for op in active_ops
+            if op in ("group_rank", "group_neutralize", "group_scale", "group_zscore", "winsorize", "clip") or op.startswith("group_")
+        ]
+        ts_ops = [
+            op for op in active_ops
+            if op in ("ts_rank", "ts_zscore", "ts_scale", "ts_delta", "ts_av_diff")
+        ]
+
+        turnover_fix = (
+            f"Fix: Use smoothing ({', '.join(smooth_ops)})."
+            if smooth_ops
+            else "Fix: Apply time-series smoothing or extend lookback window."
+        )
+        weight_fix = (
+            f"Fix: Use group normalization or scaling ({', '.join(group_ops)})."
+            if group_ops
+            else "Fix: Apply cross-sectional group normalization or bounding."
+        )
+        sharpe_fix = (
+            f"Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
+            if ts_ops
+            else "Fix: Combine short-term signal with medium-term trend or ranking."
+        )
+
         for score, idx_item in scored:
             exp = idx_item.raw_object
             fail_reason = idx_item.error_code or (
@@ -770,17 +828,17 @@ class MemoryRetriever:
                     f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}. Fix: Avoid invalid operator usage or event-type arguments."
                     if (idx_item.sim_status == "FAILED" or idx_item.error_code)
                     else (
-                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded 0.70. {turnover_fix}"
                         if (
                             idx_item.turnover > 0.70
                             or "TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
                         )
                         else (
-                            f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                            f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. {weight_fix}"
                             if "CONCENTRATED_WEIGHT"
                             in " ".join(idx_item.rejection_reasons).upper()
                             else (
-                                f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                                f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. {sharpe_fix}"
                                 if idx_item.sharpe < 1.25
                                 else (
                                     f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
@@ -938,6 +996,7 @@ class ResearchMemory(StrictModel):
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
+    catalog_operators: list[str] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
     _semantic_retriever: MemoryRetriever | None = PrivateAttr(default=None)
 
@@ -957,7 +1016,7 @@ class ResearchMemory(StrictModel):
     def retriever(self) -> MemoryRetriever:
         """Get or initialize lazy-synced semantic memory retriever."""
         if self._semantic_retriever is None:
-            self._semantic_retriever = MemoryRetriever(self)
+            self._semantic_retriever = MemoryRetriever(self, catalog_operators=self.catalog_operators)
         return self._semantic_retriever
 
     def query_relevant_feedback(
@@ -969,6 +1028,7 @@ class ResearchMemory(StrictModel):
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
         regime: str | None = None,
+        catalog_operators: list[str] | None = None,
     ) -> list[RelevantMemoryItem]:
         """Query relevant historical experiments balanced across positive and negative feedback."""
         theme_str = theme.value if isinstance(theme, FactorTheme) else str(theme)
@@ -980,6 +1040,7 @@ class ResearchMemory(StrictModel):
             catalog_version=catalog_version,
             settings=settings,
             regime=regime,
+            catalog_operators=catalog_operators or self.catalog_operators,
         )
 
     def retrieve_relevant_experiments(

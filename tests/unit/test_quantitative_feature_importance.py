@@ -152,7 +152,11 @@ def test_fault_attribution_high_turnover() -> None:
     assert culprit == "ts_rank(volume, 5)"
     assert reason == "HIGH_TURNOVER_DRIVER"
     assert "High turnover is driven by sub-term 'ts_rank(volume, 5)'" in root_cause
-    assert "ts_mean(volume, 20)" in prescription or "ts_decay_linear" in prescription
+    assert "smooth" in prescription.lower() or "lookback" in prescription.lower()
+    _, _, _, _, dyn_rx = engine.attribute_faults(
+        expr, metrics=metrics, failure_modes=failure_modes, catalog_operators=["ts_decay_linear"]
+    )
+    assert "ts_decay_linear" in dyn_rx
 
     culprit_attr = next(a for a in attributions if a.component_expression == culprit)
     assert culprit_attr.is_fault_culprit is True
