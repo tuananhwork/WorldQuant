@@ -7,6 +7,7 @@ from typing import Any
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import (
     MCTSMutationEngine,
+    MCTSNode,
     generate_genetic_variants,
     run_multi_generation_evolution_cycle,
 )
@@ -149,6 +150,32 @@ def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
     deep_custom = "custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(sales, sector), sector), sector), sector), sector), sector), sector)"
     deep_std = "group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(sales, sector), sector), sector), sector), sector), sector), sector)"
     assert engine.evaluate_value(deep_std) == engine.evaluate_value(deep_custom)
+
+
+def test_mcts_expand_node_no_volume_injection_fail_closed() -> None:
+    """Verify MCTSMutationEngine node expansion does not inject hardcoded volume weighting and fails closed."""
+    catalog = default_catalog()
+    engine = MCTSMutationEngine(catalog)
+
+    # 1. When volume is absent, expand_node / generate_step_mutations at step 4 must NOT inject multiply(..., ts_rank(volume, 5))
+    step4_muts = engine.generate_step_mutations("close", step=4)
+    assert not any("volume" in m for m in step4_muts), f"Volume must not be injected in step 4 mutations: {step4_muts}"
+    assert not any("multiply" in m for m in step4_muts), f"Multiply must not be injected in step 4 mutations: {step4_muts}"
+
+    # Group transforms are still generated if group operators are absent
+    assert any("group_neutralize(close,subindustry)" in m or "group_neutralize(close, subindustry)" in m for m in step4_muts)
+
+    # 2. When group operators are already present and volume is absent, step 4 must fail closed (return empty list)
+    grouped_expr = "group_rank(close, subindustry)"
+    grouped_step4 = engine.generate_step_mutations(grouped_expr, step=4)
+    assert grouped_step4 == [], f"Expected fail-closed empty mutations when group transforms already present: {grouped_step4}"
+
+    # 3. Verify expand_node interface behaves consistently
+    node = MCTSNode(expression=grouped_expr, step=3)
+    node_muts = engine.expand_node(node, step=4)
+    assert node_muts == []
+    expr_muts = engine.expand_node("close", step=4)
+    assert not any("volume" in m for m in expr_muts)
 
 
 def test_population_evolution_no_memory_leak() -> None:
