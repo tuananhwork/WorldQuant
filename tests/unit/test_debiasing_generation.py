@@ -421,19 +421,16 @@ def test_correlation_feedback_capping_and_balanced_guidance() -> None:
     assert raw_count <= 3
     assert "additional correlated expressions summarized" in fb
 
-    # Must extract saturated factor themes and tokens
-    assert "Saturated factor themes identified:" in fb
-    assert "Saturated denominator tokens to avoid: cap" in fb
-
-    # Rigid directives must be absent
+    # Keep only evidence-derived denominator feedback; do not infer themes or
+    # suggest named replacement fields/operators.
+    assert "Saturated factor themes identified:" not in fb
+    assert "Saturated denominator tokens to avoid: cap" not in fb
     assert "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead." not in fb
     assert "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'." not in fb
     assert "add(group_rank" not in fb
     assert "if_else" not in fb
-
-    # Balanced guidance must be present
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in fb
-    assert "Encourage orthogonal operator combinations" in fb
+    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in fb
+    assert "Encourage orthogonal operator combinations" not in fb
 
 
 def test_default_fields_do_not_inject_named_operator_recommendations(monkeypatch) -> None:

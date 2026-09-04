@@ -355,8 +355,10 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     assert "Known High Self-Correlation Directives" in corr_feedback
     assert "divide(operating_income, cap)" in corr_feedback
     assert "P07K2WdL" in corr_feedback
-    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" in corr_feedback
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in corr_feedback
+    assert "Saturated denominator tokens to avoid: cap" in corr_feedback
+    assert "choose any other catalog-valid scaling approach independently" in corr_feedback
+    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" not in corr_feedback
+    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in corr_feedback
 
     # 3b. Prior Experiment Metric Feedback (High Turnover remediation warning)
     prior_feedback = _build_prior_feedback(

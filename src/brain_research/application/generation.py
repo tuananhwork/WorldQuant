@@ -818,6 +818,9 @@ def _build_correlation_feedback(
             expr = rec.get("expression") or rec.get("alpha_id", "")
             corr_id = rec.get("correlated_alpha_id") or rec.get("target_alpha_id")
             max_corr = rec.get("max_correlation") or rec.get("correlation")
+            detected_toxic = getattr(known_correlations, "detected_toxic_denominators", [])
+            if rec.get("toxic_denominators"):
+                detected_toxic = [*detected_toxic, *rec["toxic_denominators"]]
         else:
             expr = getattr(rec, "expression", str(rec))
             corr_id = getattr(rec, "correlated_alpha_id", None) or getattr(
@@ -835,30 +838,16 @@ def _build_correlation_feedback(
                 )
             )
 
-    all_expr_str = " ".join(r[0] for r in records)
-
-    # Extract abstract factor themes
-    themes: list[str] = []
-    expr_lower = all_expr_str.lower()
-    if any(k in expr_lower for k in ("close", "open", "high", "low", "returns", "vwap")):
-        themes.append("Price momentum / reversal")
-    if any(k in expr_lower for k in ("volume", "adv20", "turnover", "sharesout")):
-        themes.append("Volume & liquidity dynamics")
-    if any(k in expr_lower for k in ("pe", "pb", "roe", "roa", "assets", "equity", "sales", "ebitda", "operating_income")):
-        themes.append("Fundamental valuation & financial ratios")
-    if any(k in expr_lower for k in ("est_", "estimate")):
-        themes.append("Analyst estimates & revisions")
-    if any(k in expr_lower for k in ("sent_", "news_")):
-        themes.append("Sentiment & news buzz")
-    if any(k in expr_lower for k in ("short_", "borrow_")):
-        themes.append("Short interest & microstructure")
-    if themes:
-        lines.append(f"- Saturated factor themes identified: {', '.join(themes)}")
-
-    # Extract saturated / toxic denominator tokens
-    detected_toxic = list(getattr(known_correlations, "detected_toxic_denominators", []))
-    denom_matches = re.findall(r"divide\s*\([^,]+,\s*(?:add\s*\()?([a-zA-Z_][a-zA-Z0-9_]*)", all_expr_str)
-    combined_denoms = sorted(set(detected_toxic + [d for d in denom_matches if d in {"cap", "adv20", "close", "sharesout"}]))
+    # Only propagate denominators explicitly detected by server feedback.
+    # Do not infer semantic themes or maintain a hand-written field allowlist:
+    # either choice would prime the model toward named factor families.
+    explicit_denoms: list[str] = list(
+        getattr(known_correlations, "detected_toxic_denominators", [])
+    )
+    for rec in known_corrs:
+        if isinstance(rec, dict):
+            explicit_denoms.extend(str(d) for d in rec.get("toxic_denominators", []))
+    combined_denoms = sorted(set(explicit_denoms))
     if combined_denoms:
         lines.append(f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}")
 
@@ -883,18 +872,11 @@ def _build_correlation_feedback(
         "signal structures to the high self-correlation alphas listed above."
     )
     lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
-    lines.append(
-        "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap'). "
-        "Using 'cap' as denominator correlates strongly (>0.70) with active OS portfolio alphas (based on observed server feedback)."
-    )
-    lines.append(
-        "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities') "
-        "and distribution moments rather than relying on saturated denominators."
-    )
-    lines.append(
-        "Encourage orthogonal operator combinations (such as cross-sectional dispersion, "
-        "conditional triggers, or volatility normalization) rather than purely homogeneous formula structures."
-    )
+    if combined_denoms:
+        lines.append(
+            "Avoid reusing the explicitly detected saturated denominator tokens above; "
+            "choose any other catalog-valid scaling approach independently."
+        )
     return "\n".join(lines)
 
 

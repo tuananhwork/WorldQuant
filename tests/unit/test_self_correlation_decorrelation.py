@@ -212,9 +212,11 @@ def test_build_correlation_feedback_negative_constraints() -> None:
         detected_toxic_denominators=["cap"],
     )
     prompt_text = _build_correlation_feedback(feedback)
-    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" in prompt_text
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in prompt_text
-    assert "Encourage orthogonal operator combinations" in prompt_text
+    assert "Saturated denominator tokens to avoid:" in prompt_text
+    assert "choose any other catalog-valid scaling approach independently" in prompt_text
+    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" not in prompt_text
+    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in prompt_text
+    assert "Encourage orthogonal operator combinations" not in prompt_text
     assert "add(group_rank" not in prompt_text
 
 def test_parse_submit_403_array_of_arrays_response() -> None:
