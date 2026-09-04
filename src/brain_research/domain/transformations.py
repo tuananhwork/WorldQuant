@@ -288,9 +288,11 @@ class TransformationLibrary:
             if v.valid:
                 return v.normalized_expression
 
-        target_group_op = group_op or "group_neutralize"
-        target_smooth_op = smoothing_op or "ts_decay_linear"
-        target_decay = decay if decay is not None else 5
+        if group_op is None or smoothing_op is None or decay is None:
+            return expression
+        target_group_op = group_op
+        target_smooth_op = smoothing_op
+        target_decay = decay
         inner_a = (
             expression if expression.startswith("rank(") else f"rank({expression})"
         )
