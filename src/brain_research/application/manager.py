@@ -237,7 +237,8 @@ class ResearchOpportunityEngine:
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
 
             cand_fields = list(meta["candidate_fields"])
-            sugg_ops = list(meta["suggested_operators"])
+            # Recommendations are evidence/catalog derived, never theme hardcoded.
+            sugg_ops: list[str] = []
             if catalog is not None:
                 raw_field_names: Any = getattr(catalog, "field_names", set())
                 avail_fields = set(raw_field_names() if callable(raw_field_names) else raw_field_names)
