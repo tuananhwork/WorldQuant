@@ -20,6 +20,7 @@ from pydantic import Field
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,
+    EVENT_TYPE_FIELDS,
     ExpressionCompiler,
 )
 from brain_research.domain.ledger import (
@@ -541,64 +542,451 @@ class RobustnessAnalyzer:
         )
 
 
+PREFERRED_SMOOTHING_OPERATORS: tuple[str, ...] = (
+    "ts_decay_linear",
+    "ts_decay_exp_window",
+    "ts_mean",
+)
+
+PREFERRED_GROUP_OPERATORS: tuple[str, ...] = (
+    "group_neutralize",
+    "group_scale",
+    "group_zscore",
+    "group_rank",
+)
+
+PREFERRED_GROUP_FIELDS: tuple[str, ...] = (
+    "subindustry",
+    "sector",
+    "industry",
+)
+
+SECONDARY_GROUP_FIELDS: tuple[str, ...] = (
+    "market",
+    "country",
+    "exchange",
+)
+
+LEGACY_DEFAULT_GROUPS: frozenset[str] = frozenset(("subindustry", "sector", "industry"))
+
+DEFAULT_SMOOTHING_WINDOWS: tuple[int, ...] = (3, 5, 10, 20)
+
+
+def derive_compatible_smoothing_operators(
+    catalog: BrainCatalog,
+    operator: str | Sequence[str] | None = None,
+    context: dict[str, Any] | None = None,
+) -> list[str]:
+    """Derive compatible smoothing/decay operators from catalog and context.
+
+    Preserves explicit caller choices while avoiding hardcoded creative priors.
+    """
+    if operator is not None:
+        if isinstance(operator, str):
+            return [operator]
+        return [op for op in operator if op]
+
+    eff_context = context or {}
+    ctx_op = (
+        eff_context.get("smoothing_operator")
+        or eff_context.get("decay_operator")
+        or eff_context.get("operator")
+    )
+    if ctx_op:
+        if isinstance(ctx_op, str):
+            if ctx_op in catalog.operator_map:
+                return [ctx_op]
+        elif isinstance(ctx_op, Sequence) and not isinstance(ctx_op, (str, bytes)):
+            matched = [op for op in ctx_op if op in catalog.operator_map]
+            if matched:
+                return matched
+
+    # 1. Preferred smoothing operators in catalog
+    for op_name in PREFERRED_SMOOTHING_OPERATORS:
+        if op_name in catalog.operator_map:
+            op = catalog.operator_map[op_name]
+            if op.min_args <= 2 <= op.max_args:
+                return [op_name]
+
+    # 2. Generic smoothing/decay operators in catalog
+    for op in catalog.operators:
+        if op.min_args <= 2 <= op.max_args:
+            cat_text = str(op.category or "").lower()
+            name_text = op.name.lower()
+            desc_text = str(op.description or "").lower()
+            if "time" in cat_text or "ts_" in name_text:
+                if any(
+                    k in name_text or k in desc_text
+                    for k in ("decay", "mean", "smooth", "average")
+                ):
+                    return [op.name]
+
+    return ["ts_decay_linear"]
+
+
+def derive_compatible_group_operators(
+    catalog: BrainCatalog,
+    operator: str | Sequence[str] | None = None,
+    context: dict[str, Any] | None = None,
+) -> list[str]:
+    """Derive compatible group neutralization/demorphing operators from catalog and context."""
+    if operator is not None:
+        if isinstance(operator, str):
+            return [operator]
+        return [op for op in operator if op]
+
+    eff_context = context or {}
+    ctx_op = (
+        eff_context.get("neutralization_operator")
+        or eff_context.get("group_operator")
+        or eff_context.get("operator")
+    )
+    if ctx_op:
+        if isinstance(ctx_op, str):
+            if ctx_op in catalog.operator_map:
+                return [ctx_op]
+        elif isinstance(ctx_op, Sequence) and not isinstance(ctx_op, (str, bytes)):
+            matched = [op for op in ctx_op if op in catalog.operator_map]
+            if matched:
+                return matched
+
+    # 1. Preferred group operators in catalog
+    for op_name in PREFERRED_GROUP_OPERATORS:
+        if op_name in catalog.operator_map:
+            op = catalog.operator_map[op_name]
+            if op.min_args <= 2 <= op.max_args:
+                return [op_name]
+
+    # 2. Generic group operators in catalog
+    for op in catalog.operators:
+        if op.min_args <= 2 <= op.max_args:
+            cat_text = str(op.category or "").lower()
+            name_text = op.name.lower()
+            if name_text.startswith("group_") or "group" in cat_text:
+                return [op.name]
+
+    return ["group_neutralize"]
+
+
+def derive_compatible_group_fields(
+    catalog: BrainCatalog,
+    groups: Sequence[str] | str | None = None,
+    context: dict[str, Any] | None = None,
+) -> list[str]:
+    """Derive compatible group classification fields from catalog and context.
+
+    Preserves explicit caller choices while prioritizing active catalog group fields
+    over static creative priors.
+    """
+    if groups is not None:
+        if isinstance(groups, str):
+            candidate_groups = [groups]
+        else:
+            candidate_groups = list(groups)
+
+        # If caller passed exactly legacy default groups ("subindustry", "sector", "industry"),
+        # but none exist in the current catalog, fallback to discovering compatible groups
+        # from catalog to avoid zero-variant generation on restricted catalogs.
+        if set(candidate_groups) == LEGACY_DEFAULT_GROUPS and not any(
+            g in catalog.field_names for g in candidate_groups
+        ):
+            pass
+        else:
+            return [g for g in candidate_groups if g]
+
+    eff_context = context or {}
+
+    # Check explicit group fields in context
+    ctx_groups = eff_context.get("groups") or eff_context.get("group_fields")
+    if ctx_groups:
+        if isinstance(ctx_groups, str):
+            ctx_groups = [ctx_groups]
+        matched = [g for g in ctx_groups if g in catalog.field_names]
+        if matched:
+            return matched
+
+    ctx_single = eff_context.get("group") or eff_context.get("group_field")
+    if ctx_single and isinstance(ctx_single, str) and ctx_single in catalog.field_names:
+        return [ctx_single]
+
+    # Check neutralization in context or settings
+    neut = eff_context.get("neutralization")
+    if not neut and isinstance(eff_context.get("settings"), dict):
+        neut = eff_context["settings"].get("neutralization")
+    prioritized_neut: str | None = None
+    if isinstance(neut, str):
+        neut_lower = neut.strip().lower()
+        if neut_lower in catalog.field_names:
+            prioritized_neut = neut_lower
+
+    # Preferred standard group fields in catalog
+    avail_preferred = [g for g in PREFERRED_GROUP_FIELDS if g in catalog.field_names]
+    if avail_preferred:
+        if prioritized_neut and prioritized_neut in avail_preferred:
+            return [prioritized_neut] + [g for g in avail_preferred if g != prioritized_neut]
+        elif prioritized_neut:
+            return [prioritized_neut] + avail_preferred
+        return avail_preferred
+
+    # Secondary group fields (e.g. market)
+    avail_secondary = [g for g in SECONDARY_GROUP_FIELDS if g in catalog.field_names]
+    if avail_secondary:
+        if prioritized_neut and prioritized_neut in avail_secondary:
+            return [prioritized_neut] + [g for g in avail_secondary if g != prioritized_neut]
+        elif prioritized_neut:
+            return [prioritized_neut] + avail_secondary
+        return avail_secondary
+
+    if prioritized_neut:
+        return [prioritized_neut]
+
+    # Discover group fields from catalog metadata
+    discovered: list[str] = []
+    for field in catalog.fields:
+        if field.name in EVENT_TYPE_FIELDS or getattr(field, "is_event", False):
+            continue
+        cat_lower = str(getattr(field, "category", "") or "").lower()
+        role_lower = str(getattr(field, "field_role", "") or "").lower()
+        dt_lower = str(getattr(field, "data_type", "") or "").lower()
+        if (
+            dt_lower == "group"
+            or cat_lower in ("group", "grouping", "classification", "classifier")
+            or role_lower in ("group", "classifier")
+            or field.name.startswith("group_")
+        ):
+            if field.name not in discovered:
+                discovered.append(field.name)
+
+    if discovered:
+        return discovered
+
+    return ["subindustry", "sector", "industry"]
+
+
+def derive_compatible_windows(
+    catalog: BrainCatalog,
+    candidate: AlphaCandidate | None = None,
+    windows: Sequence[int] | None = None,
+    context: dict[str, Any] | None = None,
+) -> list[int]:
+    """Derive compatible lookback windows for time-series smoothing."""
+    if windows is not None:
+        return [int(w) for w in windows if int(w) > 0]
+
+    eff_context = context or {}
+    ctx_win = (
+        eff_context.get("windows")
+        or eff_context.get("decay_windows")
+        or eff_context.get("smoothing_windows")
+    )
+    if ctx_win:
+        return [int(w) for w in ctx_win if int(w) > 0]
+
+    # Check candidate expression for field-level supported_horizons
+    if candidate is not None:
+        field_names = catalog.field_names
+        candidate_fields = [f for f in field_names if f in candidate.expression]
+        for fname in candidate_fields:
+            field_obj = next((f for f in catalog.fields if f.name == fname), None)
+            if field_obj and field_obj.supported_horizons:
+                valid_horizons = [h for h in field_obj.supported_horizons if h > 0]
+                if valid_horizons:
+                    matched = [w for w in DEFAULT_SMOOTHING_WINDOWS if w in valid_horizons]
+                    if matched:
+                        return matched
+                    return sorted(valid_horizons)[:4]
+
+    return list(DEFAULT_SMOOTHING_WINDOWS)
+
+
 class RobustnessSuite:
     """Generates structured robustness candidate variants."""
 
-    def __init__(self, catalog: BrainCatalog) -> None:
+    def __init__(
+        self,
+        catalog: BrainCatalog,
+        context: dict[str, Any] | None = None,
+    ) -> None:
+        self.catalog = catalog
         self.compiler = ExpressionCompiler(catalog)
+        self.context = dict(context) if context else {}
+
+    def derive_compatible_smoothing_operators(
+        self,
+        operator: str | Sequence[str] | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> list[str]:
+        return derive_compatible_smoothing_operators(
+            catalog=self.catalog,
+            operator=operator,
+            context={**self.context, **(context or {})},
+        )
+
+    def derive_compatible_group_operators(
+        self,
+        operator: str | Sequence[str] | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> list[str]:
+        return derive_compatible_group_operators(
+            catalog=self.catalog,
+            operator=operator,
+            context={**self.context, **(context or {})},
+        )
+
+    def derive_compatible_group_fields(
+        self,
+        groups: Sequence[str] | str | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> list[str]:
+        return derive_compatible_group_fields(
+            catalog=self.catalog,
+            groups=groups,
+            context={**self.context, **(context or {})},
+        )
+
+    def derive_compatible_windows(
+        self,
+        candidate: AlphaCandidate | None = None,
+        windows: Sequence[int] | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> list[int]:
+        return derive_compatible_windows(
+            catalog=self.catalog,
+            candidate=candidate,
+            windows=windows,
+            context={**self.context, **(context or {})},
+        )
+
+    def generate_smoothing_variants(
+        self,
+        candidate: AlphaCandidate,
+        windows: Sequence[int] | None = None,
+        operator: str | Sequence[str] | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> list[AlphaCandidate]:
+        """Generate time-series smoothing variations for decay/smoothing robustness testing.
+
+        Derives compatible smoothing operators and windows from catalog and context
+        while preserving explicit caller choices and robustness safety semantics.
+        """
+        eff_context = {**self.context, **(context or {})}
+        operators = self.derive_compatible_smoothing_operators(
+            operator=operator, context=eff_context
+        )
+        eff_windows = self.derive_compatible_windows(
+            candidate=candidate, windows=windows, context=eff_context
+        )
+
+        variants: list[AlphaCandidate] = []
+        for op in operators:
+            for window in eff_windows:
+                expr = f"{op}({candidate.expression}, {window})"
+                val = self.compiler.validate(expr)
+                if val.valid:
+                    op_tag = "decay" if op == "ts_decay_linear" else op.removeprefix("ts_")
+                    cid = (
+                        f"{candidate.candidate_id}-decay-{window}"
+                        if op == "ts_decay_linear"
+                        else f"{candidate.candidate_id}-decay-{op_tag}-{window}"
+                    )
+                    ltag = (
+                        f"decay-{window}"
+                        if op == "ts_decay_linear"
+                        else f"decay-{op_tag}-{window}"
+                    )
+                    compiled = self.compiler.compile(
+                        candidate_id=cid,
+                        expression=val.normalized_expression,
+                        lineage=[
+                            *candidate.lineage,
+                            candidate.candidate_id,
+                            ltag,
+                        ],
+                    )
+                    variants.append(compiled)
+        return variants
 
     def generate_decay_variants(
         self,
         candidate: AlphaCandidate,
-        windows: Sequence[int] = (3, 5, 10, 20),
+        windows: Sequence[int] | None = None,
+        operator: str | Sequence[str] | None = None,
+        context: dict[str, Any] | None = None,
     ) -> list[AlphaCandidate]:
         """Generate time-series decay variations for decay robustness testing."""
-        variants: list[AlphaCandidate] = []
-        for window in windows:
-            expr = f"ts_decay_linear({candidate.expression}, {window})"
-            val = self.compiler.validate(expr)
-            if val.valid:
-                compiled = self.compiler.compile(
-                    candidate_id=f"{candidate.candidate_id}-decay-{window}",
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *candidate.lineage,
-                        candidate.candidate_id,
-                        f"decay-{window}",
-                    ],
-                )
-                variants.append(compiled)
-        return variants
+        return self.generate_smoothing_variants(
+            candidate=candidate,
+            windows=windows,
+            operator=operator,
+            context=context,
+        )
 
     def generate_neutralization_variants(
         self,
         candidate: AlphaCandidate,
-        groups: Sequence[str] = ("subindustry", "sector", "industry"),
+        groups: Sequence[str] | str | None = None,
+        operator: str | Sequence[str] | None = None,
+        context: dict[str, Any] | None = None,
     ) -> list[AlphaCandidate]:
-        """Generate group neutralization variations."""
+        """Generate group neutralization variations.
+
+        Derives compatible group classification fields and operators from catalog
+        and context while preserving explicit caller choices and robustness safety semantics.
+        """
+        eff_context = {**self.context, **(context or {})}
+        operators = self.derive_compatible_group_operators(
+            operator=operator, context=eff_context
+        )
+        eff_groups = self.derive_compatible_group_fields(
+            groups=groups, context=eff_context
+        )
+
         variants: list[AlphaCandidate] = []
-        for group in groups:
-            expr = f"group_neutralize({candidate.expression}, {group})"
-            val = self.compiler.validate(expr)
-            if val.valid:
-                compiled = self.compiler.compile(
-                    candidate_id=f"{candidate.candidate_id}-neut-{group}",
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *candidate.lineage,
-                        candidate.candidate_id,
-                        f"neut-{group}",
-                    ],
-                )
-                variants.append(compiled)
+        for op in operators:
+            for group in eff_groups:
+                expr = f"{op}({candidate.expression}, {group})"
+                val = self.compiler.validate(expr)
+                if val.valid:
+                    op_tag = (
+                        "neut"
+                        if op == "group_neutralize"
+                        else f"neut-{op.removeprefix('group_')}"
+                    )
+                    cid = (
+                        f"{candidate.candidate_id}-neut-{group}"
+                        if op == "group_neutralize"
+                        else f"{candidate.candidate_id}-{op_tag}-{group}"
+                    )
+                    ltag = (
+                        f"neut-{group}"
+                        if op == "group_neutralize"
+                        else f"{op_tag}-{group}"
+                    )
+                    compiled = self.compiler.compile(
+                        candidate_id=cid,
+                        expression=val.normalized_expression,
+                        lineage=[
+                            *candidate.lineage,
+                            candidate.candidate_id,
+                            ltag,
+                        ],
+                    )
+                    variants.append(compiled)
         return variants
 
     def generate_parameter_perturbations(
         self,
         candidate: AlphaCandidate,
-        perturbation_factors: Sequence[float] = (0.8, 1.2),
+        perturbation_factors: Sequence[float] | None = None,
+        context: dict[str, Any] | None = None,
     ) -> list[AlphaCandidate]:
         """Perturb integer constant lookbacks and numeric parameters."""
+        eff_context = {**self.context, **(context or {})}
+        factors = (
+            perturbation_factors
+            if perturbation_factors is not None
+            else eff_context.get("perturbation_factors", (0.8, 1.2))
+        )
         expr = candidate.expression
         # Find all integer parameters in expression
         matches = list(re.finditer(r"\b(\d+)\b", expr))
@@ -610,7 +998,7 @@ class RobustnessSuite:
             orig_val = int(match.group(1))
             if orig_val <= 1:
                 continue
-            for factor in perturbation_factors:
+            for factor in factors:
                 new_val = max(2, int(round(orig_val * factor)))
                 if new_val == orig_val:
                     continue
@@ -637,6 +1025,7 @@ class RobustnessSuite:
         param_placeholder: str,
         values: Sequence[int | float],
         base_id: str = "sweep",
+        context: dict[str, Any] | None = None,
     ) -> list[AlphaCandidate]:
         """Generate variants across a numeric parameter grid."""
         variants: list[AlphaCandidate] = []
@@ -655,11 +1044,16 @@ class RobustnessSuite:
 
 __all__ = [
     "CapabilityStatus",
+    "DEFAULT_SMOOTHING_WINDOWS",
     "DeflatedSharpeCalculator",
+    "LEGACY_DEFAULT_GROUPS",
     "LocalPortfolioNoveltyHook",
     "PortfolioAssessment",
     "PortfolioEvaluator",
     "PortfolioNoveltyCheck",
+    "PREFERRED_GROUP_FIELDS",
+    "PREFERRED_GROUP_OPERATORS",
+    "PREFERRED_SMOOTHING_OPERATORS",
     "RobustnessAnalyzer",
     "RobustnessEvidence",
     "RobustnessReport",
@@ -667,4 +1061,8 @@ __all__ = [
     "RobustnessStatus",
     "RobustnessSuite",
     "RobustnessTestType",
+    "derive_compatible_group_fields",
+    "derive_compatible_group_operators",
+    "derive_compatible_smoothing_operators",
+    "derive_compatible_windows",
 ]

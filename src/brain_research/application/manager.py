@@ -7,6 +7,7 @@ enforcing hard budget gates, factor cartography, and multi-criteria opportunitie
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -161,6 +162,157 @@ class ResearchOpportunityEngine:
         },
     }
 
+    @classmethod
+    def _derive_theme_candidate_fields(
+        cls, theme: FactorTheme, descriptors: list[Any]
+    ) -> tuple[list[str], list[Any]]:
+        """Derive candidate field names and matched descriptors for a FactorTheme from catalog metadata."""
+        matched_names: list[str] = []
+        matched_descriptors: list[Any] = []
+
+        for f in descriptors:
+            name = str(
+                getattr(f, "name", None)
+                or (f.get("name") if isinstance(f, dict) else str(f))
+            )
+            cat_raw = str(
+                getattr(f, "category", None)
+                or (f.get("category") if isinstance(f, dict) else "")
+                or ""
+            )
+            desc = str(
+                getattr(f, "description", None)
+                or (f.get("description") if isinstance(f, dict) else "")
+                or ""
+            ).lower()
+            role = str(
+                getattr(f, "field_role", None)
+                or (f.get("field_role") if isinstance(f, dict) else "")
+                or ""
+            ).lower()
+            dtype = str(
+                getattr(f, "data_type", None)
+                or (f.get("data_type") if isinstance(f, dict) else "")
+                or ""
+            ).lower()
+
+            if dtype == "group" or cat_raw.upper().replace("-", "_") == "CLASSIFICATION":
+                continue
+
+            cat_norm = cat_raw.upper().replace("-", "_").replace(" ", "_")
+            name_lower = name.lower()
+            text = f"{name_lower} {desc} {role}"
+            tokens = set(re.findall(r"[a-z0-9_]+", text))
+
+            is_match = False
+
+            if theme == FactorTheme.PRICE_MOMENTUM_REVERSAL:
+                if any(c in cat_norm for c in ["PRICE", "MOMENTUM", "REVERSAL", "RETURNS", "TECHNICAL"]) and cat_norm != "PRICE_VOLUME":
+                    is_match = True
+                elif cat_norm == "PRICE_VOLUME":
+                    if any(k in name_lower for k in ["close", "open", "high", "low", "return", "vwap", "price", "split", "dividend"]):
+                        is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["momentum", "reversal", "trend", "drift", "close", "open", "high", "low", "returns", "vwap"]):
+                        is_match = True
+                    elif name_lower in {"close", "open", "high", "low", "returns", "vwap"}:
+                        is_match = True
+                elif any(k in tokens for k in ["momentum", "reversal", "drift"]):
+                    is_match = True
+
+            elif theme == FactorTheme.VOLUME_LIQUIDITY:
+                if any(c in cat_norm for c in ["VOLUME", "LIQUIDITY", "MICROSTRUCTURE", "ORDER_FLOW", "TURNOVER"]) and cat_norm not in {"PRICE_VOLUME", "NEWS_SENTIMENT"}:
+                    is_match = True
+                elif cat_norm == "PRICE_VOLUME":
+                    if any(k in name_lower for k in ["volume", "adv", "turnover", "vwap", "sharesout"]):
+                        is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["volume", "adv", "adv20", "adv60", "turnover", "liquidity", "illiquidity", "vwap", "order_flow", "order", "depth", "spread", "borrow_fee", "short_interest"]):
+                        is_match = True
+                    elif name_lower in {"volume", "adv20", "adv60", "turnover", "vwap", "close"}:
+                        is_match = True
+                elif any(k in tokens for k in ["liquidity", "order_flow", "illiquidity"]):
+                    is_match = True
+
+            elif theme == FactorTheme.FUNDAMENTAL_VALUATION:
+                if any(c in cat_norm for c in ["VALUATION", "BALANCE_SHEET", "CASH_FLOW"]):
+                    is_match = True
+                elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
+                    is_match = True
+                elif cat_norm == "FINANCIAL_RATIOS":
+                    if any(k in name_lower for k in ["pe", "pb", "ev", "ebitda", "book", "debt", "ratio", "equity", "current_ratio", "debt_to_equity"]):
+                        is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["valuation", "book_value", "pe_ratio", "pb_ratio", "ev_ebitda", "cash_flow", "pe", "pb", "ebitda", "sales", "assets", "liabilities", "debt", "equity", "capex", "fcf", "book"]):
+                        is_match = True
+                    elif name_lower in {"pe", "pb", "ev_ebitda", "book_value", "roe", "fcf", "sales", "equity", "capex", "assets", "inventory", "liabilities", "cashflow_op", "net_income", "working_capital", "ebitda"}:
+                        is_match = True
+                elif any(k in tokens for k in ["valuation", "book_value", "pe_ratio", "pb_ratio", "ev_ebitda"]):
+                    is_match = True
+
+            elif theme == FactorTheme.QUALITY_PROFITABILITY:
+                if any(c in cat_norm for c in ["PROFITABILITY", "QUALITY", "EARNINGS_QUALITY", "CAPITAL_EFFICIENCY"]):
+                    is_match = True
+                elif cat_norm == "FINANCIAL_RATIOS":
+                    if any(k in name_lower for k in ["roe", "roic", "roa", "margin", "turnover"]):
+                        is_match = True
+                elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
+                    if any(k in name_lower for k in ["net_income", "sales", "working_capital", "ebitda"]):
+                        is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["quality", "profitability", "gross_margin", "net_margin", "operating_margin", "roic", "roe", "roa", "asset_turnover", "net_income", "gross_profit", "efficiency"]):
+                        is_match = True
+                    elif name_lower in {"gross_margin", "net_income_growth", "roic", "asset_turnover", "roe", "fnd_roe", "fnd_roa", "net_income"}:
+                        is_match = True
+                elif any(k in tokens for k in ["profitability", "capital_efficiency"]):
+                    is_match = True
+
+            elif theme == FactorTheme.ANALYST_SENTIMENT:
+                if any(c in cat_norm for c in ["ANALYST_ESTIMATES", "ANALYST_SENTIMENT", "NEWS_SENTIMENT", "SENTIMENT", "ESTIMATES", "ESG_SUSTAINABILITY", "SOCIAL", "NEWS"]):
+                    is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["analyst", "estimate", "target_price", "recommendation", "revision", "sentiment", "buzz", "consensus", "esg", "rating", "eps"]):
+                        is_match = True
+                    elif name_lower in {"target_price", "eps_est_revisions", "recommendation", "earnings", "est_eps", "est_sales", "est_ebitda", "est_net_income", "est_recommendation", "eps_estimate", "eps_revisions", "sent_buzz", "sent_sentiment_score", "news_volume", "sentiment_score", "news_count"}:
+                        is_match = True
+                elif any(k in tokens for k in ["sentiment", "analyst_consensus", "earnings_drift"]):
+                    is_match = True
+
+            elif theme == FactorTheme.VOLATILITY_RISK:
+                if any(c in cat_norm for c in ["VOLATILITY_RISK", "VOLATILITY", "RISK", "OPTIONS", "DERIVATIVES"]):
+                    is_match = True
+                elif cat_norm == "PRICE_VOLUME" and name_lower == "volume":
+                    is_match = True
+                elif cat_norm == "MACRO_MARKET" and name_lower == "beta":
+                    is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["volatility", "historical_volatility", "iv_skew", "skew", "atr", "stddev", "std_dev", "beta", "risk", "drawdown", "variance", "tail"]):
+                        is_match = True
+                    elif name_lower in {"historical_volatility", "iv_skew", "atr", "beta", "volume", "volatility"}:
+                        is_match = True
+                elif any(k in tokens for k in ["volatility", "tail_risk", "iv_skew"]):
+                    is_match = True
+
+            elif theme == FactorTheme.MACRO_CROSS_ASSET:
+                if any(c in cat_norm for c in ["MACRO_MARKET", "MACRO", "CROSS_ASSET", "COMMODITY", "FIXED_INCOME", "CURRENCY", "ECONOMIC"]):
+                    if cat_norm != "MICROSTRUCTURE_SHORT":
+                        is_match = True
+                elif cat_norm == "PRICE_VOLUME" and name_lower in {"returns", "cap"}:
+                    is_match = True
+                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
+                    if any(k in tokens for k in ["macro", "yield", "yield_spread", "oil", "crude", "sector_etf", "etf", "commodity", "inflation", "interest_rate", "rate", "currency", "cross_asset", "gdp", "market_cap"]):
+                        is_match = True
+                    elif name_lower in {"yield_spread", "crude_oil", "sector_etf_flows", "returns", "market_cap", "beta"}:
+                        is_match = True
+                elif any(k in tokens for k in ["macro", "cross_asset", "regime_shift"]):
+                    is_match = True
+
+            if is_match and name not in matched_names:
+                matched_names.append(name)
+                matched_descriptors.append(f)
+
+        return matched_names, matched_descriptors
+
     def discover_and_rank(
         self,
         *,
@@ -174,11 +326,73 @@ class ResearchOpportunityEngine:
 
         total_exps = sum(cartography.theme_experiment_counts.values())
 
+        avail_fields: set[str] = set()
+        descriptors: list[Any] = []
+        avail_ops: set[str] = set()
+
+        if catalog is not None:
+            # 1. Catalog validity: access field_names / fields without swallowing errors so failures propagate
+            raw_field_names: Any = getattr(catalog, "field_names", None)
+            if callable(raw_field_names):
+                avail_fields = set(raw_field_names())
+            elif isinstance(raw_field_names, (set, list, tuple, frozenset)):
+                avail_fields = set(raw_field_names)
+            elif raw_field_names is not None:
+                try:
+                    avail_fields = set(raw_field_names)
+                except TypeError:
+                    pass
+
+            catalog_fields = getattr(catalog, "fields", None)
+            if callable(catalog_fields):
+                catalog_fields = catalog_fields()
+
+            field_objs: list[Any] = []
+            if catalog_fields:
+                if isinstance(catalog_fields, dict):
+                    field_objs = list(catalog_fields.values())
+                elif isinstance(catalog_fields, (list, tuple, set)):
+                    field_objs = list(catalog_fields)
+                for f in field_objs:
+                    name = getattr(f, "name", None) or (f.get("name") if isinstance(f, dict) else None)
+                    if name:
+                        avail_fields.add(str(name))
+
+            raw_ops: Any = getattr(catalog, "operator_map", {})
+            if callable(raw_ops):
+                raw_ops = raw_ops()
+            avail_ops = set(raw_ops.keys() if isinstance(raw_ops, dict) else raw_ops)
+
+            # Fail-closed if catalog is supplied but empty
+            if not avail_fields:
+                return []
+
+            seen_names: set[str] = set()
+            for f in field_objs:
+                name = getattr(f, "name", None) or (f.get("name") if isinstance(f, dict) else None)
+                if name and str(name) in avail_fields and str(name) not in seen_names:
+                    descriptors.append(f)
+                    seen_names.add(str(name))
+            for name in sorted(avail_fields):
+                if name not in seen_names:
+                    descriptors.append({"name": name})
+                    seen_names.add(name)
+
         for theme, meta in self.THEME_TEMPLATES.items():
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
             portfolio_count = cartography.get_effective_portfolio_count(theme)
+
+            # Derive candidate fields: when catalog is supplied, use catalog field metadata without theme template bias
+            matched_descriptors: list[Any] = []
+            if catalog is not None:
+                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, descriptors)
+            else:
+                cand_fields = list(meta["candidate_fields"])
+
+            if not cand_fields:
+                continue
 
             # 1. Failure Penalty: Penalize repeated structural failures
             failure_penalty = 0.0
@@ -201,7 +415,7 @@ class ResearchOpportunityEngine:
                     a.expression.lower()
                     for a in getattr(portfolio, "portfolio_alphas", [])
                 ]
-                theme_fields = [f.lower() for f in meta["candidate_fields"]]
+                theme_fields = [f.lower() for f in cand_fields]
                 theme_represented = any(
                     any(tf in expr for tf in theme_fields)
                     for expr in existing_expressions
@@ -236,21 +450,18 @@ class ResearchOpportunityEngine:
             )
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
 
-            cand_fields = list(meta["candidate_fields"])
             # Recommendations are evidence/catalog derived, never theme hardcoded.
             sugg_ops: list[str] = []
             if catalog is not None:
-                raw_field_names: Any = getattr(catalog, "field_names", set())
-                avail_fields = set(raw_field_names() if callable(raw_field_names) else raw_field_names)
-                raw_ops: Any = getattr(catalog, "operator_map", {})
-                avail_ops = set(raw_ops.keys() if isinstance(raw_ops, dict) else [])
-                if avail_fields:
-                    cand_fields = [f for f in cand_fields if f in avail_fields]
-                if avail_ops:
-                    sugg_ops = [op for op in sugg_ops if op in avail_ops]
-
-            if not cand_fields:
-                continue
+                for f_desc in matched_descriptors:
+                    rec_ops = (
+                        getattr(f_desc, "recommended_operators", None)
+                        or (f_desc.get("recommended_operators") if isinstance(f_desc, dict) else None)
+                        or []
+                    )
+                    for op in rec_ops:
+                        if (not avail_ops or op in avail_ops) and op not in sugg_ops:
+                            sugg_ops.append(op)
 
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             opportunities.append(
