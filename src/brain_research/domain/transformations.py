@@ -1301,30 +1301,12 @@ class ASTGeneticEngine:
             sub_str = sub.to_expr()
             replacement_candidates: list[str] = []
 
-            # Specific prompt target: ts_mean(close, 10) -> ts_decay_linear(group_rank(close, sector), 15)
-            if sub.value in ("ts_mean", "ts_decay_linear", "ts_rank", "ts_zscore"):
-                first_arg = sub.children[0].to_expr() if sub.children else "close"
-                replacement_candidates.extend([
-                    f"ts_decay_linear(group_rank({first_arg}, sector), 15)",
-                    f"ts_decay_linear(group_rank({first_arg}, subindustry), 10)",
-                    f"group_rank({sub_str}, sector)",
-                    f"group_rank({sub_str}, subindustry)",
-                    f"ts_decay_linear({first_arg}, 10)",
-                    f"ts_zscore({first_arg}, 20)",
-                ])
-            elif sub.node_type == "field" or sub.kind == "field":
-                replacement_candidates.extend([
-                    f"group_rank({sub_str}, sector)",
-                    f"group_rank({sub_str}, subindustry)",
-                    f"ts_decay_linear({sub_str}, 10)",
-                    f"ts_zscore({sub_str}, 20)",
-                ])
-            else:
-                replacement_candidates.extend([
-                    f"group_rank({sub_str}, sector)",
-                    f"ts_decay_linear({sub_str}, 10)",
-                    f"ts_zscore({sub_str}, 20)",
-                ])
+            # Subtree mutation does not invent domain fields, groups, or windows.
+            # Compatible alternatives are derived from the active catalog below.
+            if sub.children:
+                replacement_candidates.extend(
+                    child.to_expr() for child in sub.children
+                )
 
             for rep_str in replacement_candidates:
                 try:
