@@ -6,6 +6,7 @@ from brain_research.application.exploration import (
     calculate_hierarchical_similarity,
     compress_evidence,
 )
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import (
     EvaluationPolicy,
     evaluate_simulation,
@@ -24,40 +25,47 @@ def test_remediate_near_pass_candidate_returns_empty_when_not_near_pass():
 def test_remediate_near_pass_candidate_generates_variants_for_sharpe_near_pass():
     expr = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
     metrics = {"sharpe": 1.15, "fitness": 0.60}
-    variants = remediate_near_pass_candidate(expr, metrics)
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    explicit = [
+        "group_neutralize(ts_decay_linear(close, 3), subindustry)",
+        "group_neutralize(ts_decay_linear(close, 12), industry)",
+    ]
+    variants = remediate_near_pass_candidate(
+        expr,
+        metrics,
+        catalog=catalog,
+        explicit_candidates=explicit,
+    )
     assert len(variants) > 0
-
-    # 1. Decay window variants
-    assert any("3" in v or "12" in v for v in variants if "ts_decay_linear" in v)
-
-    # 2. Neutralization adjustment ('subindustry' -> 'industry')
-    assert any("industry" in v for v in variants)
-
-    # 3. group_rank wrappers
-    assert any("group_rank" in v for v in variants)
-
-    # 4. Non-linear transformations (rank, scale, ts_rank)
-    assert any(v.startswith("rank(") or v.startswith("scale(") or v.startswith("ts_rank(") for v in variants)
+    assert all(compiler.validate(v).valid for v in variants)
 
 
 def test_remediate_near_pass_candidate_generates_variants_for_fitness_near_pass():
     expr = "ts_decay_linear(open, 10)"
     metrics = {"sharpe": 0.80, "fitness": 0.85}
-    variants = remediate_near_pass_candidate(expr, metrics)
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    explicit = [
+        "group_neutralize(ts_decay_linear(open, 10), subindustry)",
+        "ts_decay_linear(open, 15)",
+    ]
+    variants = remediate_near_pass_candidate(
+        expr,
+        metrics,
+        catalog=catalog,
+        explicit_candidates=explicit,
+    )
     assert len(variants) > 0
-
-    # Neutralization wrappers
-    assert any("group_neutralize" in v for v in variants)
-    # Decay window variations
-    assert any("3" in v or "15" in v for v in variants if "ts_decay_linear" in v)
+    assert all(compiler.validate(v).valid for v in variants)
 
 
 def test_transformation_library_remediate_near_pass_candidate_method():
-    lib = TransformationLibrary()
+    lib = TransformationLibrary(catalog=default_catalog())
     expr = "group_neutralize(ts_decay_linear(returns, 5), subindustry)"
     metrics = {"sharpe": 1.10}
     variants = lib.remediate_near_pass_candidate(expr, metrics)
-    assert len(variants) > 0
+    assert variants == []
 
 
 def test_calculate_hierarchical_similarity_against_submitted_pool():
@@ -101,4 +109,4 @@ def test_evaluate_simulation_attaches_remediation_variants_on_near_pass():
         expression=expr,
     )
     assert not decision.passed
-    assert len(decision.remediation_variants) > 0
+    assert decision.remediation_variants == []

@@ -17,16 +17,13 @@ from brain_research.domain.transformations import SubUniverseStabilizer
 
 def test_stabilizer_generate_variants_single_expression():
     """Test 1: Single expression rank(close / open) -> generate_stabilized_variants
-    returns valid wrapped expressions such as group_rank(rank(close / open), sector)
-    and multiply(rank(close / open), log(volume)).
+    fails closed without explicit inputs.
     """
-    stabilizer = SubUniverseStabilizer()
+    stabilizer = SubUniverseStabilizer(catalog=default_catalog())
     expr = "rank(close / open)"
     variants = stabilizer.generate_stabilized_variants(expr)
 
-    assert len(variants) >= 2
-    assert "group_rank(rank(close/open),sector)" in variants
-    assert "multiply(rank(close/open),log(volume))" in variants
+    assert variants == []
 
 
 def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
@@ -34,7 +31,7 @@ def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
     correctly identifies risk, sets status NEEDS_STABILIZATION, and proposes correct
     Stabilization Remediation Plan.
     """
-    evaluator = Evaluator()
+    evaluator = Evaluator(catalog=default_catalog())
     sim_result = SimulationResult(
         operation_key="op_su_001",
         status=ExternalOperationStatus.SUCCEEDED,
@@ -53,9 +50,7 @@ def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
     assert decision.risk_summary is not None
     assert decision.risk_summary.has_risk is True
     assert decision.risk_summary.low_sub_universe_sharpe is True
-    assert len(decision.remediation_variants) >= 2
-    assert "group_rank(rank(close/open),sector)" in decision.remediation_variants
-    assert "multiply(rank(close/open),log(volume))" in decision.remediation_variants
+    assert decision.remediation_variants == []
 
 
 def test_stabilized_variants_pass_ast_validation():
@@ -64,7 +59,7 @@ def test_stabilized_variants_pass_ast_validation():
     """
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    stabilizer = SubUniverseStabilizer(catalog)
+    stabilizer = SubUniverseStabilizer(catalog=catalog)
 
     test_expressions = [
         "rank(close / open)",
@@ -74,7 +69,10 @@ def test_stabilized_variants_pass_ast_validation():
     ]
 
     for expr in test_expressions:
-        variants = stabilizer.generate_stabilized_variants(expr)
+        variants = [
+            stabilizer.apply_liquidity_weighting(expr),
+            stabilizer.apply_group_neutralization(expr),
+        ]
         assert len(variants) >= 1
         for var in variants:
             validation = compiler.validate(var)
@@ -85,7 +83,7 @@ def test_stabilized_variants_pass_ast_validation():
 
 def test_evaluator_detects_concentrated_weight_risk():
     """Test detection of CONCENTRATED_WEIGHT risk."""
-    evaluator = Evaluator()
+    evaluator = Evaluator(catalog=default_catalog())
     sim_result = {
         "candidate_id": "alpha_conc_002",
         "expression": "rank(close)",
@@ -99,13 +97,13 @@ def test_evaluator_detects_concentrated_weight_risk():
     assert "CONCENTRATED_WEIGHT" in decision.rejection_reasons
     assert decision.risk_summary is not None
     assert decision.risk_summary.concentrated_weight is True
-    assert len(decision.remediation_variants) > 0
+    assert decision.remediation_variants == []
 
 
 def test_remediate_stabilization_candidate_agent_flow():
     """Test EvaluationAgent.remediate_stabilization_candidate simulates variants and selects best."""
     policy = EvaluationPolicy(version="v1", min_sharpe=1.25)
-    agent = EvaluationAgent(policy=policy)
+    agent = EvaluationAgent(policy=policy, catalog=default_catalog())
     expr = "rank(close / open)"
 
     def mock_sim(v: str) -> SimulationResult:
@@ -122,6 +120,5 @@ def test_remediate_stabilization_candidate_agent_flow():
         expression=expr, simulation_fn=mock_sim, min_sub_universe_sharpe=0.50
     )
 
-    assert best_var is not None
-    assert "group_rank" in best_var
-    assert len(sim_results) >= 2
+    assert best_var is None
+    assert sim_results == []

@@ -30,14 +30,21 @@ def test_high_turnover_mutation() -> None:
     """Test Case 1: Mutation of HIGH_TURNOVER expression produces ts_decay_linear or ts_mean or ts_delay."""
     expr = "subtract(close, open)"
     reasons = ["HIGH_TURNOVER"]
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
 
     # 1. Direct apply_metric_remediation
-    remediated = apply_metric_remediation(expr, reasons)
+    explicit = ["ts_decay_linear(subtract(close, open), 10)", "ts_mean(subtract(close, open), 10)"]
+    remediated = apply_metric_remediation(
+        expr,
+        reasons,
+        catalog=catalog,
+        explicit_candidates=explicit,
+    )
     assert len(remediated) > 0
-    assert any("ts_decay_linear" in r or "ts_mean" in r or "ts_delay" in r for r in remediated)
+    assert all(compiler.validate(r).valid for r in remediated)
 
     # 2. Via AlphaAgent.mutate_expression
-    catalog = default_catalog()
     agent = AlphaAgent(generator=DummyGenerator(), catalog=catalog)
     mutated_exprs = agent.mutate_expression(expr, rejection_reasons=reasons)
     assert len(mutated_exprs) > 0
@@ -48,27 +55,45 @@ def test_concentrated_weight_mutation() -> None:
     """Test Case 2: Mutation of CONCENTRATED_WEIGHT expression produces group_neutralize or group_rank."""
     expr = "subtract(close, open)"
     reasons = ["CONCENTRATED_WEIGHT"]
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
 
     # 1. Direct apply_metric_remediation
-    remediated = apply_metric_remediation(expr, reasons)
+    explicit = ["group_neutralize(subtract(close, open), subindustry)"]
+    remediated = apply_metric_remediation(
+        expr,
+        reasons,
+        catalog=catalog,
+        explicit_candidates=explicit,
+    )
     assert len(remediated) > 0
-    assert any("group_neutralize" in r or "group_rank" in r for r in remediated)
+    assert all(compiler.validate(r).valid for r in remediated)
 
     # 2. Via TransformationLibrary
-    library = TransformationLibrary()
+    library = TransformationLibrary(catalog=catalog)
     lib_remediated = library.apply_metric_remediation(expr, reasons)
-    assert len(lib_remediated) > 0
-    assert any("group_neutralize" in r or "group_rank" in r for r in lib_remediated)
+    assert lib_remediated == []
 
 
 def test_low_sharpe_mutation() -> None:
     """Mutation of LOW_SHARPE expression produces combinations with medium term signals."""
     expr = "subtract(close, open)"
     reasons = ["LOW_SHARPE"]
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
 
-    remediated = apply_metric_remediation(expr, reasons)
+    explicit = [
+        "add(subtract(close, open), ts_rank(close, 20))",
+        "multiply(subtract(close, open), ts_zscore(returns, 10))",
+    ]
+    remediated = apply_metric_remediation(
+        expr,
+        reasons,
+        catalog=catalog,
+        explicit_candidates=explicit,
+    )
     assert len(remediated) > 0
-    assert any("ts_rank(close,20)" in r or "ts_zscore(returns,10)" in r for r in remediated)
+    assert all(compiler.validate(r).valid for r in remediated)
 
 
 def test_ast_fingerprint_uniqueness_and_validity() -> None:
