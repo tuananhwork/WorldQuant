@@ -205,12 +205,12 @@ def test_positive_negative_feedback_classification() -> None:
     # Negative constraints check
     turnover_item = next((i for i in negatives if i.turnover > 0.70 or "TURNOVER" in " ".join(i.rejection_reasons)), None)
     assert turnover_item is not None
-    assert "ts_decay_linear" in turnover_item.lesson.lower()
+    assert "time-series smoothing" in turnover_item.lesson.lower()
     assert "[FAILED - High Turnover" in turnover_item.summary
 
     weight_item = next((i for i in negatives if "CONCENTRATED_WEIGHT" in " ".join(i.rejection_reasons)), None)
     assert weight_item is not None
-    assert "group_rank" in weight_item.lesson or "group_neutralize" in weight_item.lesson
+    assert "normalization" in weight_item.lesson.lower() or "cross-sectional" in weight_item.lesson.lower()
 
 
 def test_catastrophic_forgetting_prevention() -> None:
