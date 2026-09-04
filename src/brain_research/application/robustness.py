@@ -6,6 +6,7 @@ multi-evidence synthesis for alpha candidate robustness testing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog
@@ -60,17 +61,33 @@ class RobustnessService:
                 return False, "OVERFITTED_UNIVERSE"
         return True, None
 
-    def generate_decay_suite(self, candidate: AlphaCandidate) -> list[AlphaCandidate]:
-        """Generate time-series decay variations (3, 5, 10, 20 days)."""
-        return self.suite.generate_decay_variants(candidate, windows=(3, 5, 10, 20))
+    def generate_decay_suite(
+        self,
+        candidate: AlphaCandidate,
+        windows: Sequence[int] | None = None,
+    ) -> list[AlphaCandidate]:
+        """Generate time-series decay variations for explicit windows.
+
+        Fails closed and returns an empty list when windows are omitted,
+        preventing implicit candidate priors.
+        """
+        if not windows:
+            return []
+        return self.suite.generate_decay_variants(candidate, windows=windows)
 
     def generate_neutralization_suite(
-        self, candidate: AlphaCandidate
+        self,
+        candidate: AlphaCandidate,
+        groups: Sequence[str] | str | None = None,
     ) -> list[AlphaCandidate]:
-        """Generate industry/sector/subindustry neutralization variations."""
-        return self.suite.generate_neutralization_variants(
-            candidate, groups=("subindustry", "sector", "industry")
-        )
+        """Generate group neutralization variations for explicit groups.
+
+        Fails closed and returns an empty list when groups are omitted,
+        preventing implicit candidate priors.
+        """
+        if not groups:
+            return []
+        return self.suite.generate_neutralization_variants(candidate, groups=groups)
 
     def generate_perturbation_suite(
         self, candidate: AlphaCandidate
@@ -80,13 +97,18 @@ class RobustnessService:
             candidate, perturbation_factors=(0.8, 1.2)
         )
 
-    def generate_full_suite(self, candidate: AlphaCandidate) -> list[AlphaCandidate]:
+    def generate_full_suite(
+        self,
+        candidate: AlphaCandidate,
+        windows: Sequence[int] | None = None,
+        groups: Sequence[str] | str | None = None,
+    ) -> list[AlphaCandidate]:
         """Generate comprehensive multi-dimensional robustness candidates."""
         variants: list[AlphaCandidate] = []
         # 1. Decay variations
-        variants.extend(self.generate_decay_suite(candidate)[:2])
+        variants.extend(self.generate_decay_suite(candidate, windows=windows)[:2])
         # 2. Neutralization variations
-        variants.extend(self.generate_neutralization_suite(candidate)[:2])
+        variants.extend(self.generate_neutralization_suite(candidate, groups=groups)[:2])
         # 3. Parameter perturbations
         variants.extend(self.generate_perturbation_suite(candidate)[:2])
         return variants
@@ -104,6 +126,7 @@ class RobustnessService:
         iteration_id: str = "iteration-1",
         trial_sharpes: list[float] | None = None,
         universe_target: str = "TOP1000",
+        decay_windows: Sequence[int] | None = None,
     ) -> tuple[RobustnessReport, list[CandidateExperiment]]:
         """Progressive robustness testing with early stopping.
 
@@ -217,7 +240,7 @@ class RobustnessService:
         early_stopped_variant = False
         stop_reason = ""
         subsequent_stages = [
-            self.generate_decay_suite(candidate)[:2],
+            self.generate_decay_suite(candidate, windows=decay_windows)[:2],
             self.generate_perturbation_suite(candidate)[:2],
         ]
         for stage_variants in subsequent_stages:

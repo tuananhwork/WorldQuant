@@ -358,6 +358,7 @@ def test_robustness_continues_when_universe_test_passes():
         browser=browser,
         base_sharpe=1.50,
         evaluation_policy=EvaluationPolicy(version="p-rob", min_sharpe=1.0),
+        decay_windows=(3, 5),
     )
 
     # 1. Universe test (1) + first failing variant (1) = 2 calls total
@@ -365,6 +366,35 @@ def test_robustness_continues_when_universe_test_passes():
     assert browser.simulate.call_count == 2
     assert report.details.get("early_stopped") is True
     assert report.passed is False
+
+
+def test_robustness_progressive_suite_omits_decay_when_windows_omitted():
+    """When decay_windows is omitted, progressive suite fails closed on decay variants."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    # Candidate with no lookback parameters -> no perturbation variants either
+    candidate = compiler.compile(candidate_id="c-no-params", expression="rank(close)")
+
+    browser = MagicMock()
+    browser.simulate.return_value = SimulationResult(
+        operation_key="op-univ-ok",
+        candidate_id="c-no-params-univ-TOP1000",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 1.40, "turnover": 0.30, "fitness": 1.1},
+    )
+
+    service = RobustnessService(catalog=catalog, early_stop_on_first_failure=True)
+    report, experiments = service.run_progressive_suite(
+        candidate=candidate,
+        browser=browser,
+        base_sharpe=1.50,
+    )
+
+    # Only universe test executed; no implicit decay or perturbation variants invented
+    assert browser.simulate.call_count == 1
+    assert len(experiments) == 1
+    assert experiments[0].experiment_config["variant_type"] == "universe_sensitivity"
 
 
 # ==============================================================================

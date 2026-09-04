@@ -4,6 +4,7 @@ and Multi-evidence Robustness & Promotion gating.
 
 from __future__ import annotations
 
+from brain_research.application.robustness import RobustnessService
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -309,3 +310,112 @@ def test_promotion_policy_rejects_on_parameter_cliff() -> None:
         "PARAMETER_CLIFF" in r or "ROBUSTNESS_FAILED" in r
         for r in decision.rejection_reasons
     )
+
+
+# ==============================================================================
+# 6. RobustnessService Explicit-Only Suite Generation Tests
+# ==============================================================================
+def test_generate_decay_suite_fails_closed_when_windows_omitted() -> None:
+    """generate_decay_suite returns empty list when windows are omitted or empty."""
+    catalog = default_catalog()
+    service = RobustnessService(catalog=catalog)
+    cand = AlphaCandidate(
+        candidate_id="c-decay",
+        expression="rank(close)",
+        fingerprint="fp-decay",
+    )
+
+    # 1. Omitted windows (default None)
+    assert service.generate_decay_suite(cand) == []
+    # 2. Explicit None
+    assert service.generate_decay_suite(cand, windows=None) == []
+    # 3. Empty sequences
+    assert service.generate_decay_suite(cand, windows=[]) == []
+    assert service.generate_decay_suite(cand, windows=()) == []
+
+
+def test_generate_decay_suite_with_explicit_windows() -> None:
+    """generate_decay_suite generates variants when explicit windows are provided."""
+    catalog = default_catalog()
+    service = RobustnessService(catalog=catalog)
+    cand = AlphaCandidate(
+        candidate_id="c-decay",
+        expression="rank(close)",
+        fingerprint="fp-decay",
+    )
+
+    variants = service.generate_decay_suite(cand, windows=(3, 5, 10))
+    assert len(variants) == 3
+    assert all("rank(close)" in v.expression for v in variants)
+    assert all(v.candidate_id.startswith("c-decay-decay-") for v in variants)
+    # Check that each explicit window is present in generated expressions
+    expr_text = " ".join(v.expression for v in variants)
+    assert ",3)" in expr_text or ", 3)" in expr_text
+    assert ",5)" in expr_text or ", 5)" in expr_text
+    assert ",10)" in expr_text or ", 10)" in expr_text
+
+
+def test_generate_neutralization_suite_fails_closed_when_groups_omitted() -> None:
+    """generate_neutralization_suite returns empty list when groups are omitted or empty."""
+    catalog = default_catalog()
+    service = RobustnessService(catalog=catalog)
+    cand = AlphaCandidate(
+        candidate_id="c-neut",
+        expression="rank(close)",
+        fingerprint="fp-neut",
+    )
+
+    # 1. Omitted groups (default None)
+    assert service.generate_neutralization_suite(cand) == []
+    # 2. Explicit None
+    assert service.generate_neutralization_suite(cand, groups=None) == []
+    # 3. Empty sequences / string
+    assert service.generate_neutralization_suite(cand, groups=[]) == []
+    assert service.generate_neutralization_suite(cand, groups=()) == []
+    assert service.generate_neutralization_suite(cand, groups="") == []
+
+
+def test_generate_neutralization_suite_with_explicit_groups() -> None:
+    """generate_neutralization_suite generates variants when explicit groups are provided."""
+    catalog = default_catalog()
+    service = RobustnessService(catalog=catalog)
+    cand = AlphaCandidate(
+        candidate_id="c-neut",
+        expression="rank(close)",
+        fingerprint="fp-neut",
+    )
+
+    variants = service.generate_neutralization_suite(
+        cand, groups=("subindustry", "sector")
+    )
+    assert len(variants) == 2
+    assert all("rank(close)" in v.expression for v in variants)
+    assert all(v.candidate_id.startswith("c-neut-neut-") for v in variants)
+    assert any("subindustry" in v.expression for v in variants)
+    assert any("sector" in v.expression for v in variants)
+
+
+def test_generate_full_suite_explicit_behavior() -> None:
+    """generate_full_suite respects explicit windows/groups and fails closed for omitted ones."""
+    catalog = default_catalog()
+    service = RobustnessService(catalog=catalog)
+    cand = AlphaCandidate(
+        candidate_id="c-full",
+        expression="ts_rank(close, 20)",
+        fingerprint="fp-full",
+    )
+
+    # When windows and groups omitted, only perturbation variants are returned
+    variants_default = service.generate_full_suite(cand)
+    assert len(variants_default) > 0
+    assert all("p-" in v.candidate_id for v in variants_default)
+    assert not any("decay" in v.candidate_id for v in variants_default)
+    assert not any("neut" in v.candidate_id for v in variants_default)
+
+    # When explicit windows and groups are provided, decay and neutralization are included
+    variants_explicit = service.generate_full_suite(
+        cand, windows=(5, 10), groups=("subindustry",)
+    )
+    assert any("decay" in v.candidate_id for v in variants_explicit)
+    assert any("neut" in v.candidate_id for v in variants_explicit)
+    assert any("p-" in v.candidate_id for v in variants_explicit)
