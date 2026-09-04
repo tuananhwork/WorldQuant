@@ -1,101 +1,236 @@
 # WorldQuant Brain Alpha Factory
 
-Nền tảng Python/LangGraph cho research → generate → static validate → simulate
-→ evaluate → submit có checkpoint, idempotency, quota, audit và emergency stop.
+Nền tảng tự hành nghiên cứu và phát triển tín hiệu định lượng (Alpha) cho WorldQuant BRAIN dựa trên Python 3.14 và LangGraph:
+**Research → Generate → AST / Static Validate → Deduplicate → Simulate → Evaluate → Reconcile → Gated Submit**
 
-Các lớp chính:
+Hệ thống tích hợp vòng lặp học hỏi tự hoàn thiện (Self-Improving Feedback Loop), bộ nhớ phát hiện định lượng dài hạn (Findings Memory), quản lý tương quan danh mục (Portfolio Correlation), dual-persistence (PostgreSQL / SQLite), Web Dashboard thời gian thực và hệ thống ngắt mạch khẩn cấp (Emergency Stop & Soft Pause).
 
-- Research packet có citation, hash nguồn và leakage check.
-- Catalog-bound FASTEXPR compiler, fingerprint và dedupe.
-- Structured-output LLM adapter cho OpenAI-compatible `cli-proxy-api`.
-- LangGraph fixture workflow và autonomous workflow đầy đủ.
-- SQLAlchemy projection + Alembic migration, SQLite local/PostgreSQL Compose.
-- Browser-use subprocess/built-in CDP adapter trên phiên Chrome đã đăng nhập;
-  timeout sau action luôn là `UNKNOWN_EXTERNAL_RESULT`, không retry mù.
-- FastAPI control plane và CLI (`doctor`, `run`, `emergency-stop`).
+---
 
-## Chạy local
+## Tính năng cốt lõi
+
+- **Research Agent**: Thu thập dữ liệu từ các nguồn nghiên cứu được phê duyệt (arXiv, SEC, NBER, OECD, St. Louis FRED, WQ Platform...), gắn thẻ metadata chống look-ahead / data leakage, băm nội dung nguồn và xuất research packet có trích dẫn đầy đủ.
+- **Alpha Agent & FASTEXPR Compiler**: Chuyển đổi giả thuyết định lượng thành biểu thức FASTEXPR, đối chiếu catalog trường dữ liệu và toán tử, thẩm định cú pháp AST tĩnh, tính fingerprint băm cấu trúc và loại bỏ alpha trùng lặp.
+- **Simulation & Direct API / CDP Adapter**: Hỗ trợ cả Direct API và Headless Chrome/CDP thông qua phiên trình duyệt đã xác thực. Tự động kiểm tra trạng thái sau thao tác, phân định rõ ràng giữa `SIMULATED`, `REAL` và `UNKNOWN_EXTERNAL_RESULT`, không retry mù khi timeout.
+- **Evaluation Agent & Multi-Metric Policy**: Đánh giá đa chiều theo policy có phiên bản: Sharpe ratio, fitness, turnover, correlation với danh mục hiện có, khoảng cách Sharpe giữa tập train và test (`is/os` Sharpe gap).
+- **Self-Improving Memory & Portfolio Manager**: Tự động lưu lại các pattern thành công/thất bại vào bộ nhớ dài hạn (`findings`) để làm cơ sở điều chỉnh prompt cho các vòng lặp tiếp theo.
+- **Dual Persistence & Checkpointing**: Quản lý trạng thái đồ thị qua LangGraph Checkpointer (SQLite `.local/checkpoints.sqlite` cho local hoặc PostgreSQL cho Docker/production), mô hình dữ liệu SQLAlchemy 2.0 và Alembic migrations.
+- **Web UI Dashboard**: Giao diện trực quan hiện đại (React, TypeScript, Tailwind CSS, Vite) tích hợp sẵn trong FastAPI: theo dõi luồng đồ thị DAG, biểu đồ telemetry, SSE realtime stream, truy vết phả hệ alpha (lineage tree), catalog explorer và bảng điều khiển an toàn.
+- **Quan sát & Giám sát (Langfuse Tracing)**: Hỗ trợ tích hợp sâu Langfuse để trace chi tiết toàn bộ các lời gọi LLM, agent reasoning và kết quả tool execution.
+- **Cơ chế kiểm soát an toàn kép**:
+  - `emergency-stop`: Ngắt mạch cứng tức thời toàn bộ tiến trình và hủy các tác vụ nền.
+  - `pause` / `resume`: Dừng mềm việc khởi tạo các tương tác bên ngoài mới, cho phép các tác vụ đang chạy hoàn tất và reconcile an toàn.
+  - Live Submit Gate: Mặc định tắt hoàn toàn (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false`), yêu cầu quota dương, kết quả simulation đạt chuẩn, policy approval và submit approval tường minh.
+
+---
+
+## Yêu cầu môi trường & Cài đặt
+
+Dự án yêu cầu **Python >= 3.14** và trình quản lý gói **uv**.
 
 ```bash
+# 1. Cài đặt và đồng bộ dependencies
 uv sync --frozen --extra dev
-uv run pytest -q
-uv run ruff check src tests main.py
-uv run mypy src/brain_research main.py
+
+# 2. Cấu hình biến môi trường
+cp .env.example .env
+# Chỉnh sửa .env: đặt LLM_API_KEY_FILE tới file cấu hình của local CLIProxyAPI (http://127.0.0.1:8317/v1)
+# Đặt quyền bảo mật cho file cấu hình: chmod 600 .env
+
+# 3. Kiểm tra chẩn đoán hệ thống
 uv run python main.py doctor
-uv run python main.py run --loop --max-iterations 10
-# Continuous bounded worker; stops on policy/auth/quota/unknown-result gates.
-RESEARCH_LOOP_ENABLED=true uv run python main.py worker
-# Chỉ sau khi đã kiểm tra account, policy và live metrics:
-uv run python main.py approve-policy --confirm
 ```
 
-Copy `.env.example` thành `.env` rồi đặt `LLM_API_KEY_FILE` tới config của
-CLIProxyAPI local đang chạy. Host dùng `http://127.0.0.1:8317/v1`; không copy
-raw key vào repo, và nên đặt quyền file config/proxy secret là `600`. Mặc định
-browser automation và autonomous submission đều tắt. Muốn chạy browser thật
-cần phiên Chrome/browser-use hoặc built-in CDP runner trên phiên Chrome đã đăng
-nhập; không lưu cookie, token, password
-hoặc API key vào repo.
+---
+
+## Kiểm thử & Chất lượng mã nguồn
+
+Tuân thủ quy chuẩn TDD (Test-Driven Development, coverage >= 80%):
 
 ```bash
+# Chạy nhanh unit tests (bỏ qua slow tests)
+uv run pytest tests/unit -m "not slow" -q
+
+# Chạy toàn bộ test suite
+uv run pytest -q
+
+# Kiểm tra độ phủ test (coverage)
+uv run pytest --cov=src --cov-report=term-missing
+
+# Linting toàn repo (.claude được tự động exclude trong pyproject.toml)
+uv run ruff check .
+
+# Type checking nghiêm ngặt với mypy
+uv run mypy src/brain_research main.py
+```
+
+---
+
+## Vận hành qua CLI (`main.py`)
+
+`main.py` cung cấp đầy đủ các lệnh vận hành và giám sát:
+
+### 1. Thực thi nghiên cứu (Research Runs)
+```bash
+# Chạy nghiên cứu đơn lẻ hoặc theo vòng lặp có giới hạn
+uv run python main.py run --loop --max-iterations 10
+
+# Chạy worker tự hành nền (Continuous Bounded Worker)
+RESEARCH_LOOP_ENABLED=true uv run python main.py worker
+```
+
+### 2. Quản lý dừng / khẩn cấp (Emergency & Pause Controls)
+```bash
+# Kích hoạt ngắt mạch khẩn cấp (ngừng toàn bộ tiến trình)
+uv run python main.py emergency-stop
+
+# Gỡ bỏ ngắt mạch khẩn cấp
+uv run python main.py clear-emergency-stop
+
+# Tạm dừng mềm (không nhận job mới, chờ job hiện tại settle)
+uv run python main.py pause
+
+# Tiếp tục hoạt động sau khi pause
+uv run python main.py resume
+```
+
+### 3. Báo cáo, Trạng thái & Hàng đợi
+```bash
+# Xem trạng thái tổng thể
+uv run python main.py status
+
+# Xem hàng đợi của một run cụ thể
+uv run python main.py queue --run-id <run-id>
+
+# Xem báo cáo chi tiết từ database projection
+uv run python main.py report --run-id <run-id>
+
+# Xuất báo cáo ra file (JSON/MD, không ghi đè file có sẵn)
+uv run python main.py export-report --run-id <run-id> --output report.json
+```
+
+### 4. Quản lý Cổng phê duyệt (Safety Approvals)
+```bash
+# Phê duyệt chính sách cục bộ cho submit tự hành
+uv run python main.py approve-policy --confirm
+
+# Phê duyệt thủ công một alpha cụ thể để submit
+uv run python main.py approve-submit <alpha-id>
+```
+
+### 5. Quản lý Data Catalog & Probes
+```bash
+# Kiểm tra phiên bản / delta dữ liệu và toán tử mới trên platform
+uv run python main.py catalog check --check-operators
+
+# Đồng bộ snapshot metadata giàu thông tin cho trường dữ liệu và toán tử
+uv run python main.py catalog sync --delay 0.6
+
+# Kiểm tra live contract probe với endpoint bên ngoài
+uv run python main.py probe --live
+```
+
+### 6. Bảo trì Checkpoints
+```bash
+# Dọn dẹp checkpoint SQLite cũ và tối ưu dung lượng đĩa (vacuum)
+uv run python main.py prune-checkpoints --older-than-days 7
+```
+
+---
+
+## Web Dashboard & REST API
+
+Hệ thống tích hợp sẵn giao diện Dashboard hiện đại tại cổng 8000:
+
+```bash
+# Khởi động Web API & Dashboard UI
 uv run uvicorn brain_research.api:app --reload
 ```
 
-## Docker/PostgreSQL
+Truy cập trình duyệt tại: `http://127.0.0.1:8000` (hoặc `http://127.0.0.1:8000/ui`).
+
+### Tính năng Web UI:
+- **Workflow DAG Visualizer**: Hiển thị trạng thái các nút trong LangGraph pipeline.
+- **Realtime SSE Stream**: Theo dõi tiến độ từng run theo thời gian thực tại `/api/runs/{run_id}/stream`.
+- **Alpha Lineage Explorer**: Truy vết từ tài liệu trích dẫn nguồn đến biểu thức alpha, kết quả mô phỏng và đánh giá.
+- **Catalog Explorer**: Tìm kiếm và lọc hàng nghìn dataset fields và operators.
+- **Portfolio & Findings Analytics**: Theo dõi ma trận tương quan và các bài học định lượng đã tích lũy.
+
+### Build giao diện UI từ mã nguồn:
+```bash
+cd ui
+npm install
+npm run build
+cd ..
+```
+*(Bản build được đóng gói trực tiếp vào `src/brain_research/ui_dist` và phục vụ bởi FastAPI)*.
+
+---
+
+## Chạy với Docker & PostgreSQL
 
 ```bash
+# Khởi động PostgreSQL 17 và FastAPI backend
 docker compose up --build -d
+
+# Kiểm tra trạng thái dịch vụ
 docker compose ps
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/readyz
-```
 
-Compose đọc `POSTGRES_PASSWORD` và `LLM_API_KEY_FILE` từ `.env`, mount config
-proxy vào API ở chế độ read-only, dùng `host.docker.internal:8317` để gọi proxy
-trên host và chạy Alembic migration trước khi API khởi động. Compose khởi động
-PostgreSQL và API với browser write tắt. Worker browser nên
-chạy trên host có Chrome profile được cấp quyền; không bật submit chỉ bằng cách
-đổi Docker default. Khi chạy migration thủ công:
-
-Worker Compose là profile riêng, để không tự tạo LLM/browser activity sau khi
-`docker compose up`:
-
-```bash
-RESEARCH_LOOP_ENABLED=true docker compose --profile worker up --build -d worker
-docker compose logs -f worker
-```
-
-```bash
+# Chạy migrations cơ sở dữ liệu nếu cần
 uv run alembic upgrade head
+
+# Chạy container autonomous worker (profile riêng biệt)
+RESEARCH_LOOP_ENABLED=true docker compose --profile worker up --build -d worker
 ```
 
-## Live-operation gate
+### Tích hợp Langfuse Observability Stack (Tùy chọn)
 
-`WQB_AUTONOMOUS_SUBMIT_ENABLED=true` chỉ hợp lệ khi đồng thời bật browser
-automation và quota submission dương. Trước external write, graph yêu cầu
-simulation evidence, evaluation pass, alpha id đã reconcile, emergency stop
-clear và durable idempotency key. Evaluation live yêu cầu metric source chính
-thức, cả train/test (adapter tự chuẩn hóa `is/os`) và train–test Sharpe gap nằm
-trong policy (`EVALUATION_MAX_TRAIN_TEST_SHARPE_GAP`). Nếu UI hiện CAPTCHA, MFA, consent, rate-limit,
-login wall hoặc trạng thái không rõ, adapter dừng và giữ trạng thái cần review.
+Dự án cung cấp cấu hình đầy đủ cho Langfuse (ClickHouse, MinIO, Redis, PostgreSQL, Langfuse Worker & Web UI):
 
-Loop dài hạn chỉ chạy khi `RESEARCH_LOOP_ENABLED=true`; `--max-iterations` vẫn
-bị chặn bởi `RESEARCH_MAX_ITERATIONS`, quota và các trạng thái terminal của
-graph. API local nhận cùng contract qua `POST /runs` với `{"loop": true}`.
-Mỗi iteration lấy một profile tuần tự từ `WQB_SIMULATION_MATRIX`; matrix được
-giới hạn tối đa 64 profile và token budget mỗi run nằm trong `RESEARCH_MAX_TOKENS`.
+```bash
+docker compose -f docker-compose.langfuse.yml up -d
+```
 
-Dừng mềm/resume: `uv run python main.py pause` và `uv run python main.py resume`
-hoặc `POST/DELETE /control/pause`. Pause chỉ chặn external action mới; emergency
-stop vẫn là circuit breaker riêng.
+Truy cập Langfuse Web UI tại: `http://127.0.0.1:3000`.
 
-Durable report: `uv run python main.py report --run-id <run-id>` hoặc
-`uv run python main.py export-report --run-id <run-id> --output <path>` hoặc
-`GET /runs/<run-id>/report` để xem/export counts/rates/evaluations/submissions/
-audit từ database projection. Export không ghi đè file đã tồn tại.
-`uv run python main.py status` và `queue --run-id <run-id>` dùng cho vận hành;
-notification terminal được ghi ở `NOTIFICATION_PATH`.
+---
 
-Tài liệu PRD, plan, specs, policy và probe API nằm dưới `docs/`. Fixtures trong
-`tests/fixtures/` chỉ kiểm tra contract, không đại diện cho kết quả thật của
-WorldQuant.
+## Cấu trúc thư mục dự án
+
+```
+.
+├── src/brain_research/             # Mã nguồn ứng dụng chính
+│   ├── adapters/                   # Browser CDP, Direct API, Live Probe, LLM client
+│   ├── agents/                     # Supervisor, Research, Alpha, Browser, Evaluation agents
+│   ├── application/                # Contracts, artifacts, worker, submission, audit, tracing
+│   ├── benchmark/                  # Memory findings, portfolio metrics, protocols
+│   ├── domain/                     # Expressions, parser, AST compiler, policy, models
+│   ├── graph/                      # LangGraph DAG state, workflow builder, pipeline nodes
+│   ├── persistence/                # SQLAlchemy models, SQLite & Postgres checkpointers
+│   ├── ui_dist/                    # Bản build production của Web Dashboard
+│   ├── api.py                      # FastAPI routes, SSE streaming, control endpoints
+│   └── config.py                   # Pydantic settings loader và policy config
+├── ui/                             # Mã nguồn giao diện Web (React, Vite, Tailwind CSS)
+├── tests/                          # Bộ kiểm thử (unit, acceptance, contract, fixtures)
+│   ├── unit/                       # Unit tests cô lập (đáp ứng tiêu chuẩn TDD)
+│   ├── acceptance/                 # Acceptance tests theo luồng workflow
+│   └── fixtures/                   # Dữ liệu mẫu kiểm thử hợp đồng (không phải data thật WQ)
+├── migrations/                     # Kịch bản di chuyển cơ sở dữ liệu (Alembic)
+├── scripts/                        # Script tiện ích (prune_checkpoints, etc.)
+├── docs/                           # Tài liệu kỹ thuật dự án (PRDs, specs, decisions)
+├── .claude/                        # Vendored ECC tooling (v2.2.0, không chỉnh sửa)
+├── main.py                         # CLI entrypoint toàn diện của hệ thống
+├── docker-compose.yml              # Cấu hình Docker cho Postgres, API và Worker
+├── docker-compose.langfuse.yml     # Cấu hình Docker cho cụm Langfuse Tracing
+└── pyproject.toml                  # Cấu hình dependencies (Python 3.14, uv, ruff, mypy, pytest)
+```
+
+---
+
+## Nguyên tắc An toàn & Tuân thủ (Safety Gates)
+
+1. **Opt-in Submission**: Việc nộp alpha thật lên WorldQuant hoàn toàn bị khóa theo mặc định (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false`). Chỉ được mở khi quota dương, hợp đồng write API được xác thực và có policy approval.
+2. **Không Bypass Bot/Auth**: Hệ thống tuyệt đối không tự động vượt CAPTCHA, MFA, xác thực bổ sung hoặc vi phạm rate-limit. Khi phát hiện màn hình đăng nhập hoặc thử thách bảo mật, hệ thống sẽ dừng lại và chuyển trạng thái sang `HUMAN_REVIEW`.
+3. **Reconciliation trước Write**: Mọi hành động submit đều yêu cầu xác thực kết quả mô phỏng, đối chiếu ID alpha đã sinh, khóa chống trùng lặp (idempotency key) và xác nhận emergency stop ở trạng thái thông suốt.

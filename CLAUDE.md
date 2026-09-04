@@ -4,104 +4,157 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-- This is a Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
-- The implementation contains the contract-first autonomous vertical slice under `src/brain_research/` and acceptance/unit tests under `tests/`.
-- `main.py` is the active local CLI (`doctor`, `run`, pause/resume, reports and controls). Live WorldQuant Submit remains gated because the write contract is still unverified.
-- `.claude/` contains the vendored ECC agent/skill/plugin surface. It is repository tooling, not application code; broad commands such as `ruff check .` currently inspect it too.
+- **Python & Packaging**: Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
+- **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph, FastAPI control plane, and dual SQLite/PostgreSQL persistence.
+- **Frontend Dashboard**: Web UI built with Vite, React, TypeScript, and Tailwind CSS under `ui/`, served production-ready from `src/brain_research/ui_dist/`.
+- **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `probe`, `catalog`, `prune-checkpoints`).
+- **Safety Gates**: Real WorldQuant Submit is strictly policy-gated (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false` by default, requiring explicit verification and quota).
+- **ECC Tooling**: `.claude/` contains the vendored Everything Claude Code (ECC) agent/skill/plugin surface (`v2.2.0`). It is excluded from linting in `pyproject.toml` (`extend-exclude = [".claude"]`). Do not modify vendored ECC files.
 
 ## Development commands
 
-Run commands from the repository root. Use the project-managed interpreter through `uv run` rather than relying on a system Python.
+Run commands from the repository root using the project-managed interpreter through `uv run`.
 
+### Core application & checks
 ```bash
-# Install/synchronize dependencies after changing pyproject.toml
+# Install and synchronize dependencies
 uv sync --frozen --extra dev
 
-# Check the selected interpreter and run the current entry point
-uv run python --version
-uv run python main.py
-
-# Run fast unit tests (excluding slow)
+# Run fast unit tests (excluding slow tests)
 uv run pytest tests/unit -m "not slow" -q
 
-# Run the full test suite in parallel
-uv run pytest -n auto -q
-
-# Run the full test suite sequentially
+# Run the complete test suite
 uv run pytest -q
 
-# Run one test file, one class, or one test function
-uv run pytest tests/path/to/test_file.py -q
-uv run pytest tests/path/to/test_file.py::TestClass::test_name -q
-uv run pytest tests/path/to/test_file.py::test_name -q
-
-# Coverage
+# Test with coverage (minimum 80% threshold target)
 uv run pytest --cov=src --cov-report=term-missing
 
-# Type checking
-uv run mypy src/brain_research
-
-# Lint
+# Linting (repository-wide, .claude is automatically excluded)
 uv run ruff check .
-# Application-only linting while .claude/ tooling remains in the tree
+# Or target application files explicitly
 uv run ruff check src tests main.py
+
+# Strict type checking
+uv run mypy src/brain_research main.py
 
 # Syntax check
 uv run python -m compileall -q src tests main.py
 ```
 
-Current baseline observations:
-
-- `uv run pytest -q` runs the local contract/acceptance suite; the current
-  development extra declares pytest, Ruff and mypy in `pyproject.toml`.
-- `uv run ruff check .` reports existing violations in `.claude/skills/continuous-learning-v2/scripts/`; do not modify vendored ECC files merely to make the repository-wide check green.
-- Application checks should target `src`, `tests` and the active root `main.py` CLI.
-
-The project rules also describe these checks for the planned application and container runtime; use them only after the corresponding files/services exist:
-
+### CLI operations
 ```bash
-docker compose config --quiet
-docker compose up --build -d
-docker compose exec -T api uv run alembic current
-docker compose exec -T api uv run python -m compileall -q src
-curl -fsS http://127.0.0.1:8000/healthz
-curl -fsS http://127.0.0.1:8000/readyz
+# Run system preflight diagnostics
+uv run python main.py doctor
+
+# Run single or loop research execution
+uv run python main.py run --loop --max-iterations 10
+
+# Run continuous background autonomous worker
+RESEARCH_LOOP_ENABLED=true uv run python main.py worker
+
+# Circuit breaker & pause controls
+uv run python main.py emergency-stop
+uv run python main.py clear-emergency-stop
+uv run python main.py pause
+uv run python main.py resume
+
+# Reports, queue & status
+uv run python main.py status
+uv run python main.py queue --run-id <run-id>
+uv run python main.py report --run-id <run-id>
+uv run python main.py export-report --run-id <run-id> --output <path>
+
+# Policy and submission approvals (safety gates)
+uv run python main.py approve-policy --confirm
+uv run python main.py approve-submit <alpha-id>
+
+# Contract probes & catalog synchronization
+uv run python main.py probe --live
+uv run python main.py catalog check --check-operators
+uv run python main.py catalog sync --delay 0.6
+
+# Maintenance: prune old SQLite checkpoints and vacuum
+uv run python main.py prune-checkpoints --older-than-days 7
 ```
 
-The production image intentionally omits development tools; run pytest, Ruff
-and mypy from the host environment after `uv sync --frozen --extra dev`.
+### Web Dashboard & API
+```bash
+# Start FastAPI backend & dashboard UI
+uv run uvicorn brain_research.api:app --reload
 
-## Intended architecture
+# Build UI assets (Vite/React/Tailwind) into src/brain_research/ui_dist
+cd ui && npm install && npm run build && cd ..
+```
 
-The repository is planned as a local, Docker-first WorldQuant BRAIN autonomous alpha research system. The target architecture is specified in:
+### Docker, PostgreSQL & Langfuse Observability
+```bash
+# Launch PostgreSQL and FastAPI API
+docker compose up --build -d
+docker compose ps
 
-- `docs/prds/worldquant-brain-alpha.md` — product scope, safety boundaries, state flow, and runtime contracts.
-- `docs/plans/worldquant-brain-alpha.md` — implementation phases, target tree, gates, acceptance criteria, and verification commands.
-- `docs/worldquant_api/worldquant-brain-ui-api.md` — read-only UI/network observations; this is not a public or stable write-API contract.
+# Health & readiness checks
+curl -fsS http://127.0.0.1:8000/healthz
+curl -fsS http://127.0.0.1:8000/readyz
 
-The planned application layout is `src/brain_research/` with these boundaries:
+# Run Alembic database migrations
+uv run alembic upgrade head
 
-The current implementation includes source collection with an allowlist and
-snapshot artifacts, structured LLM generation, catalog-bound expression
-validation, evaluation policy, browser-use simulation/reconciliation, durable
-projection/checkpointing, API/CLI controls and submission preflight. Real
-WorldQuant Submit is still policy-gated because its account/UI write contract
-has not been verified.
+# Run autonomous worker container profile
+RESEARCH_LOOP_ENABLED=true docker compose --profile worker up --build -d worker
 
-- **Supervisor / LangGraph** orchestrates typed state through policy loading, catalog loading, research, expression generation, static validation, deduplication, browser simulation, evaluation, preflight, submission, reconciliation, and persistence.
-- **Research Agent** collects allowlisted sources and emits cited, timestamped research packets with leakage/look-ahead metadata. It must not submit or call browser write tools.
-- **Alpha Agent** turns research packets into hypotheses and expressions, resolves account field/operator catalogs, performs AST/static validation, and fingerprints candidates for deduplication.
-- **Brain Browser Agent** owns the Chrome/CDP adapter, catalog reading, simulation, result extraction, and (only after gates) submission. Browser actions require state verification and reconciliation rather than blind retries.
-- **Evaluation Agent** scores simulation evidence against versioned policy and records rejection or review reasons. Static validity is not performance evidence.
-- **Persistence / evidence** uses PostgreSQL for durable checkpoints, leases, experiment history, idempotency records, and append-only audit events; artifacts retain source, prompt/model, expression, settings, result, and policy hashes.
+# Optional: Launch Langfuse observability stack (ClickHouse, MinIO, Redis, Postgres, Langfuse UI)
+docker compose -f docker-compose.langfuse.yml up -d
+```
 
-The graph must distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`, and must stop or require review for blocked/auth-required/rate-limited/ambiguous states. Autonomous submission is opt-in (`AUTONOMOUS_SUBMIT_ENABLED=true`) and remains disabled until the documented gates pass. Do not bypass CAPTCHA, MFA, consent, rate limits, or anti-bot controls.
+## ECC and TDD rules
 
-External integration assumptions are intentionally provisional: the local
-OpenAI-compatible `cli-proxy-api` is wired through `.env` and verified by a
-structured smoke call, while the WorldQuant Submit route remains an
-unverified write contract. Validate permissions, quotas and schemas before
-enabling browser automation or external writes.
+### Everything Claude Code (ECC) guidelines
+
+- **Tooling boundary**: `.claude/` contains the vendored ECC plugin/skills/agents ecosystem (`v2.2.0`). Treat it as external repository tooling. Never edit files in `.claude/` merely to satisfy linters.
+- **Targeted validation**: Application checks must strictly target `src`, `tests`, and `main.py` (e.g. `uv run ruff check src tests main.py`).
+- **Agent orchestration**: Apply specialized agent mindsets proactively:
+  - Complex feature planning or refactoring: plan phases and risks before execution.
+  - Architectural decisions: adhere to contracts and bounded vertical slices.
+  - Quality and security checks: review diffs for vulnerabilities, boundary validation, and leaked secrets before committing.
+- **Core design principles**:
+  - *Immutability*: Always create and return new objects or state structures; never mutate in-place parameters or shared state.
+  - *Security-first*: Validate all inputs at domain boundaries, enforce rate limits/auth boundaries, and never hardcode secrets.
+  - *Surgical execution*: Touch only what is strictly required to satisfy the goal; avoid speculative abstractions.
+- **Workflow surface**: `skills/` is the canonical workflow surface; `commands/` is retained only for legacy compatibility.
+
+### Test-Driven Development (TDD) rules
+
+- **Mandatory Red-Green-Refactor cycle**:
+  1. **Red**: Write the test first before writing any implementation code. Run the test and verify it fails with the expected failure (`uv run pytest tests/path/to/test.py -q`).
+  2. **Green**: Write the minimal application code in `src/` necessary to make the test pass.
+  3. **Refactor**: Clean up and simplify the implementation, maintain immutability and readability, and verify all tests continue to pass.
+- **Coverage standard**: Maintain >= 80% test coverage on application code (`uv run pytest --cov=src --cov-report=term-missing`).
+- **Test layers and integrity**:
+  - Separate unit tests (`tests/unit/`, marked for fast execution via `-m "not slow"`) from end-to-end/acceptance tests.
+  - Never weaken, disable, or mock away failing assertions to force tests to pass; fix the underlying implementation unless the specification/contract has explicitly changed.
+  - Explicitly verify external interaction boundaries: distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`.
+
+## Architecture & Codebase Map
+
+The system is organized into modular vertical components under `src/brain_research/`:
+
+- **Supervisor / LangGraph (`src/brain_research/graph/`)**: Orchestrates typed state through policy loading, catalog loading, research, expression generation, AST validation, deduplication, browser simulation, evaluation, preflight, submission, reconciliation, self-improving memory updates, and persistence.
+- **Research Agent (`src/brain_research/agents/research_agent.py`)**: Ingests allowlisted external sources (arXiv, SEC, NBER, OECD, etc.), computes content hashes, validates look-ahead/leakage metadata, and produces cited research packets.
+- **Alpha Agent (`src/brain_research/agents/alpha_agent.py`)**: Formulates investment hypotheses, maps field/operator catalogs, compiles AST FASTEXPR expressions, generates fingerprint hashes, and removes semantic duplicates.
+- **Brain Browser Agent (`src/brain_research/agents/brain_browser_agent.py`)**: Manages headless Chrome/CDP adapters, handles simulation execution and polling, extracts simulation results, and performs gated submission with post-action state verification (distinguishes `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`).
+- **Evaluation Agent (`src/brain_research/agents/evaluation_agent.py`)**: Evaluates simulation metrics against versioned policy (Sharpe, fitness, turnover, portfolio correlation, train/test Sharpe gap) and logs audit rejection reasons.
+- **Memory & Portfolio Management (`src/brain_research/benchmark/`, `src/brain_research/domain/`)**: Tracks long-term findings across research loops, monitors multi-alpha correlation, and updates adaptive prompt guidance.
+- **Control Plane & Web UI (`src/brain_research/api.py`, `ui/`)**: FastAPI app delivering REST APIs, Server-Sent Events (SSE) live updates, DAG workflow visualization, candidate lineage tracing, telemetry, and manual override controls.
+- **Persistence Layer (`src/brain_research/persistence/`)**: SQLAlchemy 2.0 models and migrations (`migrations/`), durable checkpointing with SQLite (`.local/checkpoints.sqlite`) or PostgreSQL, and append-only audit trail.
+- **Observability (`src/brain_research/application/tracing.py`)**: Native Langfuse trace logging for all LLM calls, agent decisions, and tool executions.
+
+## Safety & Operational Boundaries
+
+- **Opt-in Autonomous Submission**: Autonomous submission is disabled by default (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false`). It requires valid simulation evidence, evaluation approval, clear emergency stop, positive submission quota, and confirmed submission contract.
+- **Anti-Bot & Auth Safeguards**: Never attempt to bypass CAPTCHA, MFA, user consent, rate limits, or anti-bot protections. If external state is ambiguous or authentication is required, halt execution and flag for human review.
+- **Dual Circuit Breakers**:
+  - `emergency-stop`: Immediate hard shutdown across all background and scheduled jobs.
+  - `pause`: Soft pause preventing initiation of new external actions while allowing in-flight tasks to reconcile gracefully.
 
 ## Documentation conventions
 
