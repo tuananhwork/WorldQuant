@@ -796,7 +796,7 @@ def derive_compatible_windows(
                         return matched
                     return sorted(valid_horizons)[:4]
 
-    return list(DEFAULT_SMOOTHING_WINDOWS)
+    raise ValueError("no catalog-supported positive robustness horizon is available")
 
 
 class RobustnessSuite:
