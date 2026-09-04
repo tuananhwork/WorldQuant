@@ -1088,7 +1088,11 @@ class ExperimentPlanner:
                 break
 
         if partner_expr is None:
-            partner_expr = "group_rank(close / open, sector)"
+            fallback_pool = _catalog_fallback_expressions(self.catalog, 8)
+            fallback_pool = [expr for expr in fallback_pool if expr != target_expr]
+            if not fallback_pool:
+                raise ValueError("crossover requires a distinct prior expression or catalog fallback")
+            partner_expr = fallback_pool[0]
 
         offspring = ast_crossover(
             target_expr, partner_expr, catalog=self.catalog, max_offspring=3
