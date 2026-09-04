@@ -8,7 +8,6 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     EvaluationDecision,
     EvidenceProvenance,
@@ -276,9 +275,7 @@ def evaluate_simulation(
 
     remediation_variants: list[str] = []
     if expression:
-        remediation_variants = remediate_near_pass_candidate(
-            expression, finite_metrics, catalog=default_catalog()
-        )
+        remediation_variants = []
 
     if not orig_reasons:
         return EvaluationDecision(
