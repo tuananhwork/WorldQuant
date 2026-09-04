@@ -139,11 +139,63 @@ class TransformationLibrary:
         self.catalog = catalog or default_catalog()
         self.compiler = ExpressionCompiler(self.catalog)
 
+    def _group_fields(self) -> list[str]:
+        """Return catalog fields usable as cross-sectional grouping keys."""
+        return [
+            field.name
+            for field in self.catalog.fields
+            if str(field.category or "").lower() in {"group", "grouping", "classification"}
+        ]
+
+    def _group_operators(self) -> list[str]:
+        """Return catalog-backed two-argument group operators."""
+        return [
+            op.name
+            for op in sorted(self.catalog.operators, key=lambda item: item.name)
+            if op.min_args <= 2 <= op.max_args
+            and "group" in f"{op.name} {op.category or ''} {op.description or ''}".lower()
+        ]
+
+    def _smoothing_operators(self) -> list[str]:
+        """Return catalog-backed operators whose metadata describes smoothing."""
+        terms = ("moving average", "weighted average", "exponential average", "smoothing")
+        return [
+            op.name
+            for op in sorted(self.catalog.operators, key=lambda item: item.name)
+            if op.min_args <= 2 <= op.max_args
+            and "time series" in f"{op.category or ''}".lower()
+            and any(term in f"{op.name} {op.description or ''}".lower() for term in terms)
+        ]
+
+    def _default_group(self, requested: str | None = None) -> str | None:
+        groups = self._group_fields()
+        if requested and requested in groups:
+            return requested
+        return groups[0] if groups else requested
+
+    def _default_group_operator(self, requested: str | None = None) -> str | None:
+        operators = self._group_operators()
+        if requested and requested in operators:
+            return requested
+        return operators[0] if operators else requested
+
+    def _default_smoothing_operator(self, requested: str | None = None) -> str | None:
+        operators = self._smoothing_operators()
+        if requested and requested in operators:
+            return requested
+        return operators[0] if operators else requested
+
+    def _default_second_factor(self, requested: str | None, expression: str) -> str | None:
+        if requested:
+            return requested
+        fields = [field.name for field in self.catalog.fields if field.name not in expression]
+        return fields[0] if fields else None
+
     def apply_factor_interaction(
         self,
         expression: str,
-        second_factor: str = "ts_rank(volume, 5)",
-        group: str = "subindustry",
+        second_factor: str | None = None,
+        group: str | None = None,
         *,
         smoothing_op: str | None = None,
         group_op: str | None = None,
@@ -156,6 +208,13 @@ class TransformationLibrary:
         """
         val = self.compiler.validate(expression)
         if not val.valid:
+            return expression
+
+        second_factor = self._default_second_factor(second_factor, expression)
+        if second_factor is None:
+            return expression
+        group = self._default_group(group)
+        if group is None:
             return expression
 
         group_call = _detect_group_call(expression)
@@ -253,8 +312,8 @@ class TransformationLibrary:
     def apply_double_rank(
         self,
         expression: str,
-        second_factor: str = "ts_rank(volume, 5)",
-        group: str = "subindustry",
+        second_factor: str | None = None,
+        group: str | None = None,
         *,
         smoothing_op: str | None = None,
         group_op: str | None = None,
@@ -306,7 +365,7 @@ class TransformationLibrary:
         self,
         expression: str,
         window: int = 5,
-        group: str = "subindustry",
+        group: str | None = None,
         *,
         smoothing_op: str | None = None,
         group_op: str | None = None,
@@ -383,7 +442,7 @@ class TransformationLibrary:
         self,
         expression: str,
         window: int = 20,
-        group: str = "subindustry",
+        group: str | None = None,
         *,
         smoothing_op: str | None = None,
         group_op: str | None = None,
