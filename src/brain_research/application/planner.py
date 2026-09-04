@@ -583,36 +583,37 @@ class ExperimentPlanner:
         failures = latest_exp.rejection_reasons if latest_exp else []
         failure_str = " ".join(failures).upper()
 
+        if decision in {
+            ExperimentDecision.ROBUSTNESS_TEST,
+            ExperimentDecision.PORTFOLIO_TEST,
+            ExperimentDecision.CROSSOVER,
+            ExperimentDecision.EXPLORATION_JUMP,
+        } and target_expr is None:
+            raise ValueError(
+                f"{decision.value} requires an explicit candidate expression; "
+                "planner will not invent a baseline expression"
+            )
+
         if decision == ExperimentDecision.ROBUSTNESS_TEST:
             return _finalize(
-                self._plan_robustness_test(
-                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
-                )
+                self._plan_robustness_test(plan_id, hypothesis, latest_exp, target_expr)
             )
 
         if decision == ExperimentDecision.PORTFOLIO_TEST:
             return _finalize(
-                self._plan_portfolio_test(
-                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
-                )
+                self._plan_portfolio_test(plan_id, hypothesis, latest_exp, target_expr)
             )
 
         if decision == ExperimentDecision.CROSSOVER:
             return _finalize(
                 self._plan_crossover(
-                    plan_id,
-                    hypothesis,
-                    latest_exp,
-                    target_expr or "rank(close)",
-                    prior_experiments,
+                    plan_id, hypothesis, latest_exp, target_expr, prior_experiments
                 )
             )
 
         if decision == ExperimentDecision.EXPLORATION_JUMP:
             return _finalize(
-                self._plan_exploration_jump(
-                    plan_id, hypothesis, latest_exp, target_expr or "rank(close)"
-                )
+                self._plan_exploration_jump(plan_id, hypothesis, latest_exp, target_expr)
             )
 
         # Portfolio redundancy & factor theme saturation feedback loop
