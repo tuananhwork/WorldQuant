@@ -11,9 +11,6 @@ from brain_research.application.generation import (
     MCTSMutationEngine,
     run_multi_generation_evolution_cycle,
 )
-from brain_research.application.generation import (
-    generate_taxonomy_expressions as app_generate_taxonomy_expressions,
-)
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -136,6 +133,7 @@ def check_extended_field_coverage(expressions: list[str], catalog: BrainCatalog 
     return assess_expression_diversity(expressions, catalog=catalog)
 
 
+# Preserved for backward/import compatibility only as legacy data
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
         "divide(liabilities, assets)",
@@ -155,39 +153,65 @@ FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     ],
 }
 
-def generate_technical_drivers(n: int = 10) -> list[str]:
-    """Generate varied technical drivers across microstructure, intraday position,
-    return volatility, and trend divergence.
+
+def generate_technical_drivers(
+    n: int | list[str] = 10,
+    signals: list[str] | None = None,
+    catalog: BrainCatalog | None = None,
+) -> list[str]:
+    """Return explicit technical drivers (no fixed formulas), returning [] by default.
+
+    Validates signals against the catalog when provided.
     """
-    return [
-        f"ts_corr(close, volume, {n})",
-        f"divide(volume, add(ts_mean(volume, {n}), 0.001))",
-        "divide(subtract(close, low), add(subtract(high, low), 0.001))",
-        "divide(subtract(open, close), add(subtract(high, low), 0.001))",
-        f"divide(returns, add(ts_std_dev(returns, {n}), 0.001))",
-        f"divide(subtract(close, ts_mean(close, {n})), add(ts_std_dev(close, {n}), 0.001))",
-    ]
+    if isinstance(n, (list, tuple, set)):
+        if catalog is None and isinstance(signals, BrainCatalog):
+            catalog = signals
+        signals = list(n)
+        n = 10
+    del n
+    if not signals:
+        return []
+    candidates = list(dict.fromkeys(signals))
+    if catalog is None:
+        return candidates
+    compiler = ExpressionCompiler(catalog)
+    return [s for s in candidates if compiler.validate(s).valid]
 
 
-def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
-    """Generate candidate expression strings from the available catalog when supplied:
+def generate_taxonomy_expressions(
+    catalog: BrainCatalog | None = None,
+    expressions: list[str] | None = None,
+    paired_expressions: list[str] | None = None,
+    *,
+    paired: list[str] | None = None,
+    call_pairing_engine: bool = False,
+    include_paired: bool = False,
+) -> list[str]:
+    """Return explicit taxonomy candidates; fail closed by default.
 
-    Delegates to brain_research.application.generation.generate_taxonomy_expressions
-    to ensure diverse structural patterns (smoothing, dispersion, robust bounding,
-    conditional trigger, mean-reversion residual, volatility normalization) and
-    supplements with cross-dataset paired expressions.
+    Does not call CrossDatasetPairingEngine by default.
+    Applies explicit catalog validation when a catalog is provided.
     """
-    exprs = list(app_generate_taxonomy_expressions(catalog=catalog))
-    paired = CrossDatasetPairingEngine.generate_paired_expressions(catalog=catalog)
-    for p in paired:
-        if p not in exprs:
-            exprs.append(p)
+    if isinstance(catalog, (list, tuple, set)):
+        if expressions is None:
+            expressions = list(catalog)
+        catalog = None
 
-    if catalog is not None:
-        compiler = ExpressionCompiler(catalog)
-        exprs = [expr for expr in exprs if compiler.validate(expr).valid]
+    effective_paired = paired_expressions or paired or []
+    candidates = list(dict.fromkeys((expressions or []) + effective_paired))
 
-    return exprs
+    if (call_pairing_engine or include_paired) and catalog is not None:
+        engine_paired = CrossDatasetPairingEngine.generate_paired_expressions(catalog=catalog)
+        for p in engine_paired:
+            if p not in candidates:
+                candidates.append(p)
+
+    if not candidates:
+        return []
+    if catalog is None:
+        return candidates
+    compiler = ExpressionCompiler(catalog)
+    return [expr for expr in candidates if compiler.validate(expr).valid]
 class ASTDecorrelator:
     @staticmethod
     def _find_call_args(

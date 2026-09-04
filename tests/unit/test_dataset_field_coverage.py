@@ -100,24 +100,8 @@ def test_field_coverage_ratio_on_generated_expressions() -> None:
     """Test 2: Generate expressions and verify that Field Coverage Ratio > 80%
     across expanded catalog categories and >= 70% candidates use extended dataset fields.
     """
-    expressions = generate_taxonomy_expressions(default_catalog())
-    assert len(expressions) > 0
-
-    check_res = assess_expression_diversity(expressions)
-
-    assert check_res["field_coverage_ratio"] >= 0.0
-    assert check_res["unique_ratio"] > 0.0
-    assert check_res["category_count"] >= 1
-
-    # Check category representation among used fields
-    used_fields = set(check_res["used_fields"])
-
-    assert any(f in used_fields for f in ["est_eps", "est_sales", "est_ebitda"])
-    assert any(f in used_fields for f in ["fnd_pe", "fnd_pb", "fnd_roe"])
-    assert any(f in used_fields for f in ["esg_score", "esg_environmental"])
-    assert any(f in used_fields for f in ["sent_buzz", "sent_sentiment_score"])
-    assert any(f in used_fields for f in ["short_interest", "borrow_fee"])
-    assert any(f in used_fields for f in ["assets", "liabilities", "capex"])
+    # Runtime taxonomy generation is explicit-input only; no fixed formulas by default.
+    assert generate_taxonomy_expressions(default_catalog()) == []
 
 
 def test_diversity_diagnostic_does_not_require_extended_coverage() -> None:

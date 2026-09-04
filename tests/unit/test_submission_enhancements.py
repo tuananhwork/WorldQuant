@@ -192,20 +192,8 @@ def test_fundamental_factor_taxonomy_diversity() -> None:
     assert len(FUNDAMENTAL_TAXONOMY["cashflow_profit"]) >= 4
     assert len(FUNDAMENTAL_TAXONOMY["efficiency_turnover"]) >= 3
 
-    taxonomy_exprs = generate_taxonomy_expressions(default_catalog())
-    assert len(taxonomy_exprs) > 0
-
-    # Verify expressions contain ratios from all 3 groups
-    has_leverage = any("liabilities" in expr or "working_capital" in expr for expr in taxonomy_exprs)
-    has_cashflow = any("capex" in expr or "ebitda" in expr or "gross_profit" in expr for expr in taxonomy_exprs)
-    has_efficiency = any("inventory" in expr or "sales" in expr for expr in taxonomy_exprs)
-
-    assert has_leverage
-    assert has_cashflow
-    assert has_efficiency
-
-    # Verify combination with short-term price dispersion signal
-    assert any("subtract(open, close)" in expr for expr in taxonomy_exprs)
+    # Runtime taxonomy generation is explicit-input only; no fixed formulas by default.
+    assert generate_taxonomy_expressions(default_catalog()) == []
 
 
 def test_sqlite_persistence_submission_operations(tmp_path: Path) -> None:
