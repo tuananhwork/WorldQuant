@@ -1234,8 +1234,8 @@ def _build_correlation_feedback(
         "and distribution moments rather than relying on saturated denominators."
     )
     lines.append(
-        "Encourage orthogonal operator combinations (e.g. additive dispersion with add(group_rank(...), ...), "
-        "conditional triggers with if_else, or volatility normalization) rather than purely homogeneous formula structures."
+        "Encourage orthogonal operator combinations (such as cross-sectional dispersion, "
+        "conditional triggers, or volatility normalization) rather than purely homogeneous formula structures."
     )
     return "\n".join(lines)
 
@@ -1383,7 +1383,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
                         "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
-                        "or sensitivity while preserving the hypothesis."
+                        "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1402,7 +1402,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
                         "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
-                        "or cross-sectional sensitivity without assuming a particular operator."
+                        "or cross-sectional sensitivity using available Group, Cross Sectional, or Transformational options in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1417,7 +1417,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
                         "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
-                        "and test structurally distinct catalog-valid expressions."
+                        "and explore diverse operator categories available in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1431,7 +1431,8 @@ def _build_prior_feedback(
                 elif fitness < 1.0:
                     lines.append(
                         f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        f"Reason: Fitness below 1.0. Fix: Switch to fundamentals or use volatility normalization."
+                        "Reason: Fitness below the policy threshold. Fix: explore alternative catalog field categories "
+                        "(e.g. fundamental or ratio domains) and normalization options available in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1529,7 +1530,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
                         "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
-                        "or sensitivity while preserving the hypothesis."
+                        "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1548,7 +1549,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
                         "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
-                        "or cross-sectional sensitivity without assuming a particular operator."
+                        "or cross-sectional sensitivity using available Group, Cross Sectional, or Transformational options in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1563,7 +1564,7 @@ def _build_prior_feedback(
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
                         "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
-                        "and test structurally distinct catalog-valid expressions."
+                        "and explore diverse operator categories available in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1577,7 +1578,8 @@ def _build_prior_feedback(
                 elif fitness < 1.0:
                     lines.append(
                         f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        f"Reason: Fitness below 1.0. Fix: Switch to fundamentals or use volatility normalization."
+                        "Reason: Fitness below the policy threshold. Fix: explore alternative catalog field categories "
+                        "(e.g. fundamental or ratio domains) and normalization options available in context."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
