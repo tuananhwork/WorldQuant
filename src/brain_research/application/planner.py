@@ -851,15 +851,6 @@ class ExperimentPlanner:
 
                 # 3. Time-series rank persistence
                 if "ts_rank" in self.catalog.operator_map:
-                    if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
-                        interaction_candidates.append((
-                            "ts_rank",
-                            f"multiply({ranked_t}, ts_rank(volume, 20))",
-                            {"interaction": "ts_rank"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volume time-series ranking emphasizes persistent liquidity.",
-                        ))
-                    else:
                         interaction_candidates.append((
                             "ts_rank",
                             f"ts_rank({clean_t}, 20)",
@@ -867,16 +858,6 @@ class ExperimentPlanner:
                             "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
                             f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
                         ))
-
-                # 4. Standard volume weighting
-                if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
-                    interaction_candidates.append((
-                        "volume_weighting",
-                        f"multiply({ranked_t}, rank(volume))",
-                        {"interaction": "volume_weighting"},
-                        "Enhance signal-to-noise ratio and Sharpe ratio via liquidity/volume weighting",
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volume weighting amplifies conviction on liquid names.",
-                    ))
 
                 if not interaction_candidates:
                     raise ValueError(
