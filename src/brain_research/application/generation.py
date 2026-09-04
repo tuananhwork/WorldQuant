@@ -236,13 +236,18 @@ def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[s
             smoothing_ops = [
                 op.name for op in catalog.operators
                 if op.category and "time" in op.category.lower() and any(k in op.name for k in ("decay", "mean", "smooth"))
-            ] or ["ts_decay_linear"]
+            ]
+        if not smoothing_ops:
+            return []
 
-        # Catalog-derived group operators
-        group_neut = next((op for op in ("group_neutralize", "group_scale", "group_zscore", "group_rank") if op in avail_ops), "group_neutralize")
-        group_z = next((op for op in ("group_zscore", "group_scale", "group_rank") if op in avail_ops), "group_zscore")
-        group_sc = next((op for op in ("group_scale", "group_zscore", "group_rank") if op in avail_ops), "group_scale")
-        group_rk = next((op for op in ("group_rank", "group_zscore", "group_scale") if op in avail_ops), "group_rank")
+        # Select only operators actually present in the supplied catalog.
+        group_ops = [
+            op for op in ("group_neutralize", "group_scale", "group_zscore", "group_rank")
+            if op in avail_ops
+        ]
+        if not group_ops:
+            return []
+        group_neut, group_z, group_sc, group_rk = (group_ops * 4)[:4]
 
         # Robust bounding
         has_clip = "clip" in avail_ops
