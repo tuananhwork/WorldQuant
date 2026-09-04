@@ -157,4 +157,4 @@ def test_feedback_loop_prompt_generation() -> None:
     feedback = _build_prior_feedback([exp])
     assert "subtract(close, open)" in feedback
     assert "Turnover=0.82" in feedback
-    assert "ts_decay_linear" in feedback or "ts_mean" in feedback
+    assert "giảm turnover" in feedback
