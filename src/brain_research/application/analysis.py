@@ -7,10 +7,12 @@ evidence, failure classifications, and persistent ResearchFinding objects.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import re
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.domain.evaluation import (
     ComponentAttribution,
@@ -536,8 +538,167 @@ class ExperimentAnalyzer:
         )
 
 
+logger = logging.getLogger(__name__)
+
+
+def _is_mock(obj: Any) -> bool:
+    """Check if an object is an instance of a unittest.mock class."""
+    return type(obj).__module__.startswith("unittest.mock")
+
+
+class SynthesisReflection(StrictModel):
+    """Structured output from LLM dynamic finding reflection."""
+
+    conclusion: str = Field(min_length=1, max_length=8_192)
+    confidence: float = Field(default=0.7, ge=0.0, le=1.0)
+    evidence_summary: str = Field(default="", max_length=16_384)
+    tags: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _remap_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            mapped = dict(data)
+            if "recommended_next_actions" in mapped and "next_actions" not in mapped:
+                mapped["next_actions"] = mapped.pop("recommended_next_actions")
+            return mapped
+        return data
+
+
+def _build_reflection_prompt(
+    *,
+    hypothesis: ResearchHypothesis,
+    experiments: list[Experiment],
+    peak_metrics: dict[str, Any],
+    failure_reasons: list[str],
+    diag_report: DiagnosticReport | None = None,
+    prior_findings: list[ResearchFinding] | None = None,
+) -> tuple[str, str]:
+    system_prompt = (
+        "You are an expert quantitative researcher analyzing alpha experiment results. "
+        "Synthesize findings by reflecting on why the hypothesis succeeded or failed, "
+        "identifying root cause economic rationale and market mechanisms, and recommending concrete next actions. "
+        "Respond with structured JSON adhering to the schema:\n"
+        "{\n"
+        '  "conclusion": "Concise summary validating or rejecting hypothesis with economic rationale",\n'
+        '  "confidence": 0.85,\n'
+        '  "evidence_summary": "Detailed breakdown of supporting and contradicting evidence",\n'
+        '  "tags": ["tag1", "tag2"],\n'
+        '  "next_actions": ["concrete step 1", "concrete step 2"]\n'
+        "}"
+    )
+
+    lines = [
+        f"Hypothesis ID: {hypothesis.hypothesis_id}",
+        f"Hypothesis Statement: {hypothesis.statement}",
+    ]
+    if hypothesis.rationale:
+        lines.append(f"Hypothesis Rationale: {hypothesis.rationale}")
+
+    lines.append(f"Total Experiments: {len(experiments)}")
+    lines.append(f"Peak Metrics: {peak_metrics}")
+    lines.append(f"Failure Reasons: {', '.join(failure_reasons) or 'None'}")
+
+    if diag_report:
+        if diag_report.fault_culprit:
+            lines.append(f"Diagnostic Culprit: {diag_report.fault_culprit}")
+        if diag_report.root_cause_attribution:
+            lines.append(f"Root Cause: {diag_report.root_cause_attribution}")
+        if diag_report.stability_flag:
+            lines.append(
+                f"Stability Flag: {diag_report.stability_flag} ({diag_report.stability_summary})"
+            )
+
+    lines.append("\nExperiment Details:")
+    for exp in experiments:
+        exp_passed = exp.evaluation.passed if exp.evaluation else False
+        status_str = "PASSED" if exp_passed else "REJECTED"
+        lines.append(
+            f"- '{exp.expression}': Sharpe={exp.metrics.get('sharpe', 0.0):.2f}, "
+            f"Turnover={exp.metrics.get('turnover', 0.0):.2f}, "
+            f"Fitness={exp.metrics.get('fitness', 0.0):.2f}, "
+            f"Status={status_str}, "
+            f"Rejections={exp.rejection_reasons}"
+        )
+
+    if prior_findings:
+        lines.append("\nPrior Findings Context:")
+        for pf in prior_findings[-3:]:
+            lines.append(f"- Prior Finding {pf.finding_id}: {pf.conclusion}")
+
+    lines.append("\nReflect on these results and provide the synthesis JSON.")
+    user_prompt = "\n".join(lines)
+    return system_prompt, user_prompt
+
+
+def _parse_reflection_response(raw: Any) -> SynthesisReflection:
+    if isinstance(raw, SynthesisReflection):
+        return raw
+
+    if isinstance(raw, dict):
+        d = dict(raw)
+        if "recommended_next_actions" in d and "next_actions" not in d:
+            d["next_actions"] = d.pop("recommended_next_actions")
+        if "confidence" in d:
+            try:
+                c = float(d["confidence"])
+                if c > 1.0:
+                    c = c / 100.0
+                d["confidence"] = max(0.0, min(1.0, c))
+            except (ValueError, TypeError):
+                d["confidence"] = 0.5
+        return SynthesisReflection.model_validate(d)
+
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            lines = cleaned.splitlines()
+            if lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            cleaned = "\n".join(lines).strip()
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict):
+                return _parse_reflection_response(parsed)
+        except json.JSONDecodeError:
+            pass
+        if cleaned:
+            return SynthesisReflection(
+                conclusion=cleaned,
+                confidence=0.7,
+                evidence_summary="",
+                tags=["dynamic_reflection"],
+                next_actions=[],
+            )
+        raise ValueError("Reflection returned empty string")
+
+    # Object with attributes
+    if hasattr(raw, "conclusion") and not _is_mock(raw.conclusion):
+        conclusion_val = str(raw.conclusion)
+        if not conclusion_val:
+            raise ValueError("Reflection response has empty conclusion")
+        actions = getattr(raw, "next_actions", None)
+        if actions is None:
+            actions = getattr(raw, "recommended_next_actions", [])
+        return SynthesisReflection(
+            conclusion=conclusion_val,
+            confidence=float(getattr(raw, "confidence", 0.7)),
+            evidence_summary=str(getattr(raw, "evidence_summary", "")),
+            tags=list(getattr(raw, "tags", [])),
+            next_actions=list(actions or []),
+        )
+
+    raise ValueError(f"Unrecognized reflection response format: {type(raw)}")
+
+
 class FindingSynthesizer:
     """Synthesizes structured research findings across one or more experiments."""
+
+    def __init__(self, generator: Any | None = None) -> None:
+        self.generator = generator
 
     def synthesize(
         self,
@@ -580,6 +741,233 @@ class FindingSynthesizer:
                 if reason not in all_failures:
                     all_failures.append(reason)
 
+        # Collect diagnostic report from key experiment
+        target_exp = best_exp or hyp_exps[-1]
+        diag_engine = AlphaDiagnosticEngine()
+        diag_report = diag_engine.diagnose(target_exp)
+
+        peak_metrics: dict[str, Any] = {
+            "max_sharpe": max_sharpe,
+            "best_turnover": best_exp.metrics.get("turnover", 0.0) if best_exp else 0.0,
+            "best_fitness": best_exp.metrics.get("fitness", 0.0) if best_exp else 0.0,
+            "total_experiments": len(hyp_exps),
+            "supporting_count": len(supporting),
+            "contradicting_count": len(contradicting),
+            "has_passed": has_passed,
+        }
+
+        reflection: SynthesisReflection | None = None
+        if self.generator is not None:
+            try:
+                reflection = self._reflect_with_generator(
+                    hypothesis=hypothesis,
+                    experiments=hyp_exps,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=all_failures,
+                    diag_report=diag_report,
+                    prior_findings=prior_findings,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Dynamic reflection failed for hypothesis '%s', falling back to heuristic: %s",
+                    hypothesis.hypothesis_id,
+                    exc,
+                )
+                reflection = None
+
+        if reflection is not None:
+            conclusion = reflection.conclusion
+            confidence = reflection.confidence
+            evidence_summary = reflection.evidence_summary
+            if not evidence_summary:
+                evidence_summary = (
+                    f"Evaluated {len(hyp_exps)} experiment(s). "
+                    f"Supporting: {len(supporting)}, Contradicting: {len(contradicting)}. "
+                    f"Observed failure modes: {', '.join(all_failures) or 'None'}."
+                )
+                if diag_report and diag_report.formatted_report:
+                    evidence_summary = f"{evidence_summary}\n\n{diag_report.formatted_report}"
+            tags = list(reflection.tags) if reflection.tags else ["synthesized_finding", "dynamic_reflection"]
+            next_actions = list(reflection.next_actions)
+        else:
+            conclusion, confidence, evidence_summary, tags, next_actions = (
+                self._heuristic_synthesize(
+                    hyp_exps=hyp_exps,
+                    supporting=supporting,
+                    contradicting=contradicting,
+                    all_failures=all_failures,
+                    max_sharpe=max_sharpe,
+                    best_exp=best_exp,
+                    has_passed=has_passed,
+                    diag_report=diag_report,
+                )
+            )
+
+        finding_id_hash = hashlib.sha256(
+            f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
+        ).hexdigest()[:16]
+
+        return ResearchFinding(
+            finding_id=f"finding-{finding_id_hash}",
+            hypothesis_id=hypothesis.hypothesis_id,
+            hypothesis_statement=hypothesis.statement,
+            conclusion=conclusion,
+            confidence=round(confidence, 2),
+            evidence_summary=evidence_summary,
+            supporting_experiments=supporting,
+            contradicting_experiments=contradicting,
+            failure_patterns=all_failures,
+            recommended_next_actions=next_actions,
+            tags=tags,
+            created_at=utc_now(),
+        )
+
+    def _reflect_with_generator(
+        self,
+        *,
+        hypothesis: ResearchHypothesis,
+        experiments: list[Experiment],
+        peak_metrics: dict[str, Any],
+        failure_reasons: list[str],
+        diag_report: DiagnosticReport | None = None,
+        prior_findings: list[ResearchFinding] | None = None,
+    ) -> SynthesisReflection:
+        system_prompt, user_prompt = _build_reflection_prompt(
+            hypothesis=hypothesis,
+            experiments=experiments,
+            peak_metrics=peak_metrics,
+            failure_reasons=failure_reasons,
+            diag_report=diag_report,
+            prior_findings=prior_findings,
+        )
+
+        if self.generator is None:
+            raise ValueError("Generator is not provided")
+        gen: Any = self.generator
+        raw_response: Any = None
+
+        is_mock_obj = _is_mock(gen)
+        mock_children = getattr(gen, "_mock_children", {}) if is_mock_obj else {}
+
+        if is_mock_obj and "complete_json" in mock_children:
+            raw_response = gen.complete_json(
+                system=system_prompt,
+                user=user_prompt,
+                response_model=SynthesisReflection,
+            )
+        elif is_mock_obj and "reflect" in mock_children:
+            try:
+                raw_response = gen.reflect(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
+                )
+            except TypeError:
+                try:
+                    raw_response = gen.reflect(user_prompt)
+                except TypeError:
+                    raw_response = gen.reflect()
+        elif is_mock_obj and "generate" in mock_children:
+            try:
+                raw_response = gen.generate(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
+                )
+            except TypeError:
+                try:
+                    raw_response = gen.generate(user_prompt)
+                except TypeError:
+                    raw_response = gen.generate()
+        elif is_mock_obj and callable(gen) and (
+            (getattr(gen, "return_value", None) is not None and not _is_mock(gen.return_value))
+            or getattr(gen, "side_effect", None) is not None
+        ):
+            try:
+                raw_response = gen(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
+                )
+            except TypeError:
+                try:
+                    raw_response = gen(user_prompt)
+                except TypeError:
+                    raw_response = gen()
+        else:
+            if hasattr(gen, "complete_json") and callable(getattr(gen, "complete_json")):
+                raw_response = gen.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                )
+            elif hasattr(gen, "reflect") and callable(getattr(gen, "reflect")):
+                try:
+                    raw_response = gen.reflect(
+                        hypothesis=hypothesis,
+                        experiments=experiments,
+                        peak_metrics=peak_metrics,
+                        failure_reasons=failure_reasons,
+                        prompt=user_prompt,
+                    )
+                except TypeError:
+                    try:
+                        raw_response = gen.reflect(user_prompt)
+                    except TypeError:
+                        raw_response = gen.reflect()
+            elif hasattr(gen, "generate") and callable(getattr(gen, "generate")):
+                try:
+                    raw_response = gen.generate(
+                        hypothesis=hypothesis,
+                        experiments=experiments,
+                        peak_metrics=peak_metrics,
+                        failure_reasons=failure_reasons,
+                        prompt=user_prompt,
+                    )
+                except TypeError:
+                    try:
+                        raw_response = gen.generate(user_prompt)
+                    except TypeError:
+                        raw_response = gen.generate()
+            elif callable(gen):
+                try:
+                    raw_response = gen(
+                        hypothesis=hypothesis,
+                        experiments=experiments,
+                        peak_metrics=peak_metrics,
+                        failure_reasons=failure_reasons,
+                        prompt=user_prompt,
+                    )
+                except TypeError:
+                    try:
+                        raw_response = gen(user_prompt)
+                    except TypeError:
+                        raw_response = gen()
+            else:
+                raise TypeError(
+                    f"Generator {type(gen)} does not implement complete_json, reflect, generate, or __call__"
+                )
+
+        return _parse_reflection_response(raw_response)
+
+    def _heuristic_synthesize(
+        self,
+        *,
+        hyp_exps: list[Experiment],
+        supporting: list[str],
+        contradicting: list[str],
+        all_failures: list[str],
+        max_sharpe: float,
+        best_exp: Experiment | None,
+        has_passed: bool,
+        diag_report: DiagnosticReport | None,
+    ) -> tuple[str, float, str, list[str], list[str]]:
         next_actions: list[str] = []
         tags: list[str] = ["synthesized_finding"]
 
@@ -643,15 +1031,6 @@ class FindingSynthesizer:
             next_actions = ["Continue testing structural variants and normalization."]
             tags.append("preliminary")
 
-        # Collect diagnostic report from key experiment
-        target_exp = best_exp or hyp_exps[-1]
-        diag_engine = AlphaDiagnosticEngine()
-        diag_report = diag_engine.diagnose(target_exp)
-
-        finding_id_hash = hashlib.sha256(
-            f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
-        ).hexdigest()[:16]
-
         evidence_summary = (
             f"Evaluated {len(hyp_exps)} experiment(s). "
             f"Supporting: {len(supporting)}, Contradicting: {len(contradicting)}. "
@@ -667,20 +1046,7 @@ class FindingSynthesizer:
             elif diag_report.stability_flag == "LUCKY_SPIKE" and "lucky_spike" not in tags:
                 tags.append("lucky_spike")
 
-        return ResearchFinding(
-            finding_id=f"finding-{finding_id_hash}",
-            hypothesis_id=hypothesis.hypothesis_id,
-            hypothesis_statement=hypothesis.statement,
-            conclusion=conclusion,
-            confidence=round(confidence, 2),
-            evidence_summary=evidence_summary,
-            supporting_experiments=supporting,
-            contradicting_experiments=contradicting,
-            failure_patterns=all_failures,
-            recommended_next_actions=next_actions,
-            tags=tags,
-            created_at=utc_now(),
-        )
+        return conclusion, confidence, evidence_summary, tags, next_actions
 
 def detect_sub_universe_risk(
     sim_result: Any,

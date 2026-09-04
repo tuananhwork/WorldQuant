@@ -321,18 +321,45 @@ def extract_actionable_lesson(
     return "Experiment failed or unverified. Check expression formulation."
 
 
+_COMPILER_INSTANCE: Any = None
+
+
+def _get_default_compiler() -> Any:
+    global _COMPILER_INSTANCE
+    if _COMPILER_INSTANCE is None:
+        from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+
+        _COMPILER_INSTANCE = ExpressionCompiler(default_catalog())
+    return _COMPILER_INSTANCE
+
+
+def normalize_expression_ast(expr: str) -> str:
+    """Normalize alpha expression via AST compiler if valid, else return original."""
+    if not expr or not isinstance(expr, str):
+        return expr
+    try:
+        compiler = _get_default_compiler()
+        res = compiler.validate(expr)
+        return res.normalized_expression if res.valid and res.normalized_expression else expr
+    except Exception:
+        return expr
+
+
 def build_memory_signature(
     theme: str,
     fields: list[str],
     hypothesis: str,
     expression: str,
     outcome: str,
+    *,
+    normalize_ast: bool = False,
 ) -> str:
     """Construct standard text representation signature for an experiment or finding."""
+    norm_expr = normalize_expression_ast(expression) if normalize_ast else expression
     fields_str = ", ".join(fields) if fields else "None"
     return (
         f"Theme: {theme} | Fields: {fields_str} | Hypothesis: {hypothesis} | "
-        f"Expression: {expression} | Outcome: {outcome}"
+        f"Expression: {norm_expr} | Outcome: {outcome}"
     )
 
 
@@ -429,7 +456,8 @@ class SemanticMemoryIndex:
         passed_override: bool | None = None,
     ) -> None:
         expr = exp.expression
-        fields = extract_expression_fields(expr)
+        norm_expr = normalize_expression_ast(expr)
+        fields = extract_expression_fields(norm_expr or expr)
         metrics = exp.metrics
         sharpe = float(metrics.get("sharpe", 0.0))
         turnover = float(metrics.get("turnover", 0.0))
@@ -449,7 +477,7 @@ class SemanticMemoryIndex:
         )
         th = theme
         if th is None:
-            th = infer_theme_from_expression_and_fields(expr, fields)
+            th = infer_theme_from_expression_and_fields(norm_expr or expr, fields)
         theme_str = th.value if isinstance(th, FactorTheme) else str(th or "")
         norm_th = normalize_theme_str(theme_str)
         reasons_str = ", ".join(reasons)
@@ -466,13 +494,13 @@ class SemanticMemoryIndex:
             theme=theme_str,
             fields=fields,
             hypothesis=statement or exp.hypothesis_id or "",
-            expression=expr,
+            expression=norm_expr,
             outcome=outcome_str,
         )
         tokens = _tokenize(signature)
         vec = compute_dense_embedding(signature, dim=self.dim)
         lesson = extract_actionable_lesson(
-            expression=expr,
+            expression=norm_expr or expr,
             passed=passed,
             sharpe=sharpe,
             turnover=turnover,
@@ -523,10 +551,11 @@ class SemanticMemoryIndex:
         theme: str | FactorTheme | None = None,
     ) -> None:
         expr = getattr(finding, "expression", "") or ""
-        fields = list(finding.tags) if finding.tags else extract_expression_fields(expr)
+        norm_expr = normalize_expression_ast(expr)
+        fields = list(finding.tags) if finding.tags else extract_expression_fields(norm_expr or expr)
         th = theme
         if th is None:
-            th = infer_theme_from_expression_and_fields(expr, fields)
+            th = infer_theme_from_expression_and_fields(norm_expr or expr, fields)
         theme_str = th.value if isinstance(th, FactorTheme) else str(th or "")
         norm_th = normalize_theme_str(theme_str)
         outcome_str = f"FINDING: {finding.conclusion}"
@@ -534,7 +563,7 @@ class SemanticMemoryIndex:
             theme=theme_str,
             fields=fields,
             hypothesis=finding.hypothesis_statement,
-            expression=expr,
+            expression=norm_expr,
             outcome=outcome_str,
         )
         tokens = _tokenize(signature)
@@ -954,6 +983,8 @@ class ResearchMemory(StrictModel):
         max_correlation: float,
         correlated_alpha_id: str | None = None,
         fingerprint: str | None = None,
+        toxic_denominators: list[str] | None = None,
+        toxic_operators: list[str] | None = None,
     ) -> None:
         """Record verified actual server self-correlation from WorldQuant BRAIN submission check."""
         entry = {
@@ -961,6 +992,8 @@ class ResearchMemory(StrictModel):
             "fingerprint": fingerprint,
             "max_correlation": max_correlation,
             "correlated_alpha_id": correlated_alpha_id,
+            "toxic_denominators": list(toxic_denominators or []),
+            "toxic_operators": list(toxic_operators or []),
             "recorded_at": utc_now().isoformat(),
         }
         self.known_correlations.append(entry)
@@ -985,18 +1018,23 @@ class ResearchMemory(StrictModel):
             max_corr = float(record.get("max_correlation") or 0.0)
             corr_id = record.get("correlated_alpha_id")
 
+            # Exact expression / fingerprint match is an identity match (corr = 1.0).
+            # Must immediately return True with correlation 1.0 regardless of threshold or stored max_corr.
+            if rec_fp and rec_fp == target_fp:
+                return True, 1.0, corr_id or "exact_match"
+            if rec_expr:
+                rec_val = compiler.validate(str(rec_expr))
+                rec_norm = (
+                    rec_val.normalized_expression
+                    if rec_val.valid
+                    else str(rec_expr)
+                )
+                if rec_norm == target_norm:
+                    return True, 1.0, corr_id or "exact_match"
+
+            # Non-exact structural similarity checks compare max_corr >= threshold
             if max_corr >= threshold:
-                if rec_fp and rec_fp == target_fp:
-                    return True, max_corr, corr_id
-                if rec_expr:
-                    rec_val = compiler.validate(str(rec_expr))
-                    rec_norm = (
-                        rec_val.normalized_expression
-                        if rec_val.valid
-                        else str(rec_expr)
-                    )
-                    if rec_norm == target_norm:
-                        return True, max_corr, corr_id
+                pass
         return False, None, None
 
     def hydrate_from_submitted_alphas(self, alphas: list[Any]) -> int:
@@ -1023,13 +1061,52 @@ class ResearchMemory(StrictModel):
             )
 
             # Record into known_correlations so generator avoids near-identical structures
-            fp = getattr(item, "candidate_fingerprint", None)
-            self.record_actual_correlation(
-                expression=expr,
-                max_correlation=float(self_corr) if self_corr is not None else 0.85,
-                correlated_alpha_id=aid or "WQB_OS_Alpha",
-                fingerprint=fp,
+            fp = getattr(item, "candidate_fingerprint", None) or (
+                item.get("candidate_fingerprint") if isinstance(item, dict) else None
             )
+            if not fp:
+                try:
+                    from brain_research.domain.alpha import (
+                        ExpressionCompiler,
+                        default_catalog,
+                    )
+
+                    compiler = ExpressionCompiler(default_catalog())
+                    val = compiler.validate(expr)
+                    norm = val.normalized_expression if val.valid else expr
+                    fp = compiler.fingerprint(
+                        expression=norm,
+                        catalog_version=compiler.catalog.catalog_version,
+                    )
+                except Exception:
+                    fp = None
+
+            already_recorded = False
+            for rec in self.known_correlations:
+                if (rec.get("fingerprint") and fp and rec.get("fingerprint") == fp) or rec.get("expression") == expr:
+                    already_recorded = True
+                    rec["max_correlation"] = 1.0
+                    if aid and not rec.get("correlated_alpha_id"):
+                        rec["correlated_alpha_id"] = aid
+                    if self_corr is not None:
+                        try:
+                            rec["portfolio_self_correlation"] = float(self_corr)
+                        except (ValueError, TypeError):
+                            pass
+                    break
+
+            if not already_recorded:
+                self.record_actual_correlation(
+                    expression=expr,
+                    max_correlation=1.0,
+                    correlated_alpha_id=aid or "WQB_OS_Alpha",
+                    fingerprint=fp,
+                )
+                if self_corr is not None and self.known_correlations:
+                    try:
+                        self.known_correlations[-1]["portfolio_self_correlation"] = float(self_corr)
+                    except (ValueError, TypeError):
+                        pass
 
             # Add to promising_alphas as verified historical winners
             if expr not in self.promising_alphas:
