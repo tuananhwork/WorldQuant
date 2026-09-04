@@ -309,18 +309,9 @@ def extract_actionable_lesson(
     """Generate concise, actionable synthesis and fix advice for a simulation outcome."""
     reasons_upper = " ".join([r.upper() for r in rejection_reasons])
     catalog_ops = list(catalog_operators) if catalog_operators else []
-    smooth_ops = [
-        op for op in catalog_ops
-        if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
-    ]
-    group_ops = [
-        op for op in catalog_ops
-        if op in ("group_rank", "group_neutralize", "group_scale", "group_zscore", "winsorize", "clip") or op.startswith("group_")
-    ]
-    ts_ops = [
-        op for op in catalog_ops
-        if op in ("ts_rank", "ts_zscore", "ts_scale", "ts_delta", "ts_av_diff")
-    ]
+    smooth_ops = [op for op in catalog_ops if "time" in op.lower() or "smooth" in op.lower() or "decay" in op.lower()]
+    group_ops = [op for op in catalog_ops if "group" in op.lower() or "normal" in op.lower() or "scale" in op.lower()]
+    ts_ops = [op for op in catalog_ops if "time" in op.lower() or op.startswith("ts_")]
 
     if turnover > 0.70 or "TURNOVER" in reasons_upper:
         if smooth_ops:
@@ -328,7 +319,7 @@ def extract_actionable_lesson(
         return "Turnover exceeded 0.70. Fix: Apply time-series smoothing or extend lookback window to reduce turnover while preserving signal."
     if "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper:
         if group_ops:
-            return f"Concentrated weight violation. Fix: Use group normalization or scaling ({', '.join(group_ops)}) with sector/subindustry."
+            return f"Concentrated weight violation. Fix: choose a catalog-valid transformation from available options ({', '.join(group_ops)}) without assuming a specific group."
         return "Concentrated weight violation. Fix: Apply cross-sectional group normalization or bounding to redistribute weights."
     if sharpe < 1.25 or "LOW_SHARPE" in reasons_upper:
         if ts_ops:
