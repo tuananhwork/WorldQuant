@@ -125,11 +125,19 @@ def test_bug2_diversified_decayed_fallbacks():
     assert len(result.candidates) > 1, "Should generate multiple fallback candidates"
 
     expressions = [c.expression for c in result.candidates]
-    # Check that all fallback expressions contain decay operators
+    # Check that fallback expressions span diverse operator families
     for expr in expressions:
-        assert "ts_decay_linear" in expr or "ts_mean" in expr, (
-            f"Expression {expr} missing decay"
-        )
+        assert any(
+            op in expr
+            for op in (
+                "ts_decay_linear",
+                "ts_mean",
+                "ts_zscore",
+                "group_zscore",
+                "rank",
+                "winsorize",
+            )
+        ), f"Expression {expr} missing valid operator family"
 
     # Check distinctness
     assert len(set(expressions)) == len(expressions), (

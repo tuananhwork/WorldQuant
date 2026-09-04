@@ -56,11 +56,16 @@ qua security gate.
 # Kiểm tra môi trường và trạng thái Catalog snapshot
 uv run python main.py doctor
 
-# Kiểm tra dữ liệu mới từ sàn (chỉ tốn 1 request siêu nhẹ)
+# Kiểm tra dữ liệu mới từ sàn (fields siêu nhẹ 1 request, thêm --check-operators để kiểm tra delta toán tử)
 uv run python main.py catalog check
+uv run python main.py catalog check --check-operators
 
-# Đồng bộ thủ công dữ liệu trường phong phú (có kiểm soát tốc độ & backoff)
+# Đồng bộ thủ công dữ liệu trường và toán tử (local-first, TTL 7 ngày, có backoff chống 429)
 uv run python main.py catalog sync --delay 0.6
+# Chỉ cập nhật riêng snapshot 66 toán tử không cần phân trang data-fields
+uv run python main.py catalog sync --operators-only
+# Ép buộc tải lại toán tử từ /operators bất kể cache local còn hiệu lực
+uv run python main.py catalog sync --force-operators
 
 # Chạy nghiên cứu alpha tự động (mặc định nạp catalog từ local snapshot <50ms)
 uv run python main.py run --source https://worldquantbrain.com/alpha-examples

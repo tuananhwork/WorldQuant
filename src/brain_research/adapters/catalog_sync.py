@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Literal
 
 import httpx
@@ -17,21 +20,33 @@ from brain_research.application.contracts import (
     BrowserContractError,
 )
 from brain_research.config import Settings
-from brain_research.domain.alpha import BrainCatalog, CatalogField
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+    OperatorsSnapshot,
+)
 
 logger = logging.getLogger(__name__)
+
+OPERATORS_SNAPSHOT_FILENAME = "operators_snapshot.json"
+DEFAULT_OPERATORS_TTL_SECONDS = 7 * 86400  # 7 days
 
 
 @dataclass(frozen=True)
 class CatalogDelta:
     """Represents the difference between local snapshot and live WorldQuant catalog."""
 
-    status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY"]
+    status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY", "NEW_OPERATORS_AVAILABLE"]
     local_count: int
     live_count: int
     new_fields: list[str]
     removed_fields: list[str]
     observed_at: str
+    local_operators_count: int = 0
+    live_operators_count: int = 0
+    new_operators: list[str] = field(default_factory=list)
+    removed_operators: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -42,48 +57,115 @@ class CatalogDelta:
             "new_fields": self.new_fields[:50],
             "removed_fields_count": len(self.removed_fields),
             "removed_fields": self.removed_fields[:50],
+            "local_operators_count": self.local_operators_count,
+            "live_operators_count": self.live_operators_count,
+            "new_operators_count": len(self.new_operators),
+            "new_operators": self.new_operators[:50],
+            "removed_operators_count": len(self.removed_operators),
+            "removed_operators": self.removed_operators[:50],
             "observed_at": self.observed_at,
         }
 
 
-def _map_recommended_operators(data_type: str, category: str) -> list[str]:
-    """Map sensible mathematical/FASTEXPR operators by verified field metadata."""
-    dt = (data_type or "").lower().strip()
-    cat = (category or "").lower().strip()
+def load_operators_snapshot(
+    settings: Settings,
+    *,
+    ttl_seconds: float | None = DEFAULT_OPERATORS_TTL_SECONDS,
+    force_refresh: bool = False,
+) -> tuple[list[CatalogOperator], dict[str, Any]] | None:
+    """Load operator snapshot from local artifact store if valid and within TTL."""
+    if force_refresh:
+        return None
+    snapshot_path = settings.artifact_root / OPERATORS_SNAPSHOT_FILENAME
+    if not snapshot_path.is_file():
+        return None
+    try:
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+        fetched_at_str = data.get("fetched_at")
+        if not fetched_at_str:
+            logger.warning("Operator snapshot missing fetched_at timestamp; invalidating cache")
+            return None
 
-    if dt in {"matrix", "vector"}:
-        if "analyst" in cat:
-            return ["group_neutralize", "group_rank", "ts_zscore", "ts_decay_linear"]
-        if "fundamental" in cat:
-            return ["group_rank", "group_neutralize", "divide", "subtract"]
-        if "sentiment" in cat or "social" in cat:
-            return ["ts_decay_linear", "group_rank", "ts_mean"]
-        return ["group_rank", "ts_decay_linear", "ts_zscore", "ts_rank"]
+        if ttl_seconds is not None:
+            fetched_at = datetime.fromisoformat(fetched_at_str)
+            if fetched_at.tzinfo is None:
+                fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - fetched_at).total_seconds()
+            if age > ttl_seconds:
+                logger.info(
+                    "Local operator snapshot expired (age=%.1fs > ttl=%.1fs)",
+                    age,
+                    ttl_seconds,
+                )
+                return None
 
-    if dt == "group":
-        return ["group_rank", "group_neutralize"]
+        raw_ops = data.get("operators", [])
+        if not isinstance(raw_ops, list) or not raw_ops:
+            logger.warning("Local operator snapshot contains no operators")
+            return None
 
-    return ["group_rank", "ts_decay_linear", "ts_zscore"]
+        operators = [CatalogOperator.model_validate(op) for op in raw_ops]
+        return operators, data
+    except Exception as exc:
+        logger.warning("Failed to parse local operators snapshot: %s", exc)
+        return None
 
 
-def check_catalog_delta(
+def save_operators_snapshot(
+    settings: Settings,
+    operators: list[CatalogOperator],
+    *,
+    raw_payload: str | bytes | None = None,
+) -> Path:
+    """Atomically persist rich operator catalog to local snapshot."""
+    snapshot_path = settings.artifact_root / OPERATORS_SNAPSHOT_FILENAME
+    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if raw_payload is not None:
+        raw_bytes = raw_payload.encode("utf-8") if isinstance(raw_payload, str) else raw_payload
+        payload_hash = hashlib.sha256(raw_bytes).hexdigest()
+    else:
+        canonical = json.dumps([op.model_dump() for op in operators], sort_keys=True)
+        payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    snapshot = OperatorsSnapshot(
+        source="worldquant_brain_api",
+        endpoint="/operators",
+        fetched_at=datetime.now(timezone.utc).isoformat(),
+        record_count=len(operators),
+        sha256=payload_hash,
+        operators=operators,
+    )
+
+    tmp_path = snapshot_path.with_suffix(".json.tmp")
+    tmp_path.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
+    tmp_path.replace(snapshot_path)
+    logger.info(
+        "Saved %d operators to local snapshot: %s (hash=%s)",
+        len(operators),
+        snapshot_path,
+        payload_hash[:12],
+    )
+    return snapshot_path
+
+
+def sync_operators(
     settings: Settings,
     *,
     http_client: httpx.Client | None = None,
     auth_session: BrainAuthSession | None = None,
-) -> CatalogDelta:
-    """Inspect whether the live WorldQuant platform exposes new fields without paging."""
-    catalog_path = settings.artifact_root / "catalog_snapshot.json"
-    local_ids: set[str] = set()
-
-    if catalog_path.is_file():
-        try:
-            local_cat = BrainCatalog.model_validate_json(
-                catalog_path.read_text(encoding="utf-8")
-            )
-            local_ids = {f.name for f in local_cat.fields}
-        except Exception as exc:
-            logger.warning("Failed to parse local catalog snapshot for delta check: %s", exc)
+    force_refresh: bool = False,
+    ttl_seconds: float | None = DEFAULT_OPERATORS_TTL_SECONDS,
+) -> list[CatalogOperator]:
+    """Fetch operators from local snapshot or live API with robust parsing and TTL."""
+    if not force_refresh:
+        cached = load_operators_snapshot(
+            settings, ttl_seconds=ttl_seconds, force_refresh=False
+        )
+        if cached is not None:
+            operators, _ = cached
+            logger.info("Loaded %d operators from local snapshot (cache hit)", len(operators))
+            return operators
 
     auth = auth_session or BrainAuthSession(settings)
     client = http_client or httpx.Client(timeout=settings.wqb_request_timeout_seconds)
@@ -96,7 +178,203 @@ def check_catalog_delta(
             "Accept": "application/json",
             "User-Agent": "WorldQuantBrainResearch/0.2",
         }
-        url = settings.wqb_api_base_url.rstrip("/") + "/data-fields/summary"
+        base = settings.wqb_api_base_url.rstrip("/")
+        url = f"{base}/operators"
+
+        resp = None
+        for attempt in range(3):
+            try:
+                resp = client.get(url, headers=headers)
+            except httpx.RequestError as exc:
+                if attempt == 2:
+                    raise BrowserContractError(
+                        f"Network error fetching /operators: {exc}"
+                    ) from exc
+                time.sleep(2.0 * (attempt + 1))
+                continue
+
+            if resp.status_code in {401, 403} and attempt == 0:
+                has_creds = bool(
+                    settings.wqb_email
+                    and settings.wqb_password
+                    and settings.wqb_email.get_secret_value().strip()
+                    and settings.wqb_password.get_secret_value().strip()
+                )
+                if has_creds:
+                    headers["Cookie"] = auth.get_cookie_header(
+                        force_refresh=True, client=client
+                    )
+                    continue
+            if resp.status_code == 429 and attempt < 2:
+                time.sleep(3.0 * (attempt + 1))
+                continue
+            break
+
+        if resp is None:
+            raise BrowserContractError("No response received from /operators")
+        if resp.status_code in {401, 403}:
+            raise BrowserAuthenticationRequiredError(
+                f"WorldQuant BRAIN authentication failed (HTTP {resp.status_code})"
+            )
+        if resp.status_code != 200:
+            raise BrowserContractError(
+                f"Failed to fetch /operators (HTTP {resp.status_code}): {resp.text[:200]}"
+            )
+
+        raw_payload = resp.text
+        operators = _operator_specs(resp.json())
+        if not operators:
+            raise BrowserContractError("No valid operators returned from /operators")
+
+        save_operators_snapshot(settings, operators, raw_payload=raw_payload)
+        return operators
+    finally:
+        if should_close_client:
+            client.close()
+
+
+def _map_recommended_operators(data_type: str, category: str) -> list[str]:
+    """Map sensible mathematical/FASTEXPR operators by verified field metadata across 66 BRAIN operators."""
+    dt = (data_type or "").lower().strip()
+    cat = (category or "").lower().strip()
+
+    if dt == "vector" or "vector" in cat:
+        return ["vec_avg", "vec_sum", "ts_mean", "group_rank"]
+
+    if dt == "matrix":
+        if "analyst" in cat:
+            return [
+                "group_rank",
+                "group_zscore",
+                "group_neutralize",
+                "ts_regression",
+                "ts_delta",
+                "ts_decay_linear",
+                "ts_mean",
+                "divide",
+                "subtract",
+                "winsorize",
+                "if_else",
+            ]
+        if "fundamental" in cat or "ratio" in cat:
+            return [
+                "group_rank",
+                "group_zscore",
+                "group_scale",
+                "group_neutralize",
+                "divide",
+                "subtract",
+                "signed_power",
+                "winsorize",
+                "ts_mean",
+                "ts_decay_linear",
+                "ts_av_diff",
+            ]
+        if "sentiment" in cat or "social" in cat or "news" in cat:
+            return [
+                "ts_decay_linear",
+                "ts_decay_exp_window",
+                "ts_mean",
+                "group_rank",
+                "group_zscore",
+                "trade_when",
+                "if_else",
+                "greater",
+                "ts_zscore",
+                "winsorize",
+            ]
+        if "microstructure" in cat or "short" in cat:
+            return [
+                "ts_rank",
+                "ts_zscore",
+                "ts_std_dev",
+                "ts_av_diff",
+                "group_rank",
+                "group_scale",
+                "trade_when",
+                "divide",
+                "clip",
+            ]
+        if "price" in cat or "volume" in cat or "market" in cat:
+            return [
+                "ts_regression",
+                "ts_corr",
+                "ts_covariance",
+                "ts_skewness",
+                "ts_kurtosis",
+                "ts_av_diff",
+                "ts_std_dev",
+                "ts_decay_linear",
+                "group_neutralize",
+                "group_rank",
+                "trade_when",
+                "signed_power",
+            ]
+        return [
+            "group_rank",
+            "group_zscore",
+            "group_neutralize",
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_zscore",
+            "winsorize",
+            "signed_power",
+        ]
+
+    if dt == "group":
+        return ["group_rank", "group_neutralize"]
+
+    return [
+        "group_rank",
+        "group_zscore",
+        "group_neutralize",
+        "ts_decay_linear",
+        "ts_mean",
+        "ts_zscore",
+        "winsorize",
+    ]
+
+
+def check_catalog_delta(
+    settings: Settings,
+    *,
+    http_client: httpx.Client | None = None,
+    auth_session: BrainAuthSession | None = None,
+    check_operators: bool = False,
+) -> CatalogDelta:
+    """Inspect whether the live WorldQuant platform exposes new fields without paging."""
+    catalog_path = settings.artifact_root / "catalog_snapshot.json"
+    local_ids: set[str] = set()
+    local_op_names: set[str] = set()
+
+    if catalog_path.is_file():
+        try:
+            local_cat = BrainCatalog.model_validate_json(
+                catalog_path.read_text(encoding="utf-8")
+            )
+            local_ids = {f.name for f in local_cat.fields}
+            local_op_names = {op.name for op in local_cat.operators}
+        except Exception as exc:
+            logger.warning("Failed to parse local catalog snapshot for delta check: %s", exc)
+
+    # Also inspect operators snapshot if present
+    cached_ops = load_operators_snapshot(settings, ttl_seconds=None)
+    if cached_ops is not None:
+        local_op_names.update(op.name for op in cached_ops[0])
+
+    auth = auth_session or BrainAuthSession(settings)
+    client = http_client or httpx.Client(timeout=settings.wqb_request_timeout_seconds)
+    should_close_client = http_client is None
+
+    try:
+        cookie_header = auth.get_cookie_header(client=client)
+        headers = {
+            "Cookie": cookie_header,
+            "Accept": "application/json",
+            "User-Agent": "WorldQuantBrainResearch/0.2",
+        }
+        base = settings.wqb_api_base_url.rstrip("/")
+        url = base + "/data-fields/summary"
         resp = None
         for attempt in range(3):
             resp = client.get(url, headers=headers)
@@ -145,11 +423,34 @@ def check_catalog_delta(
         removed_fields = sorted(local_ids - live_ids)
         now_iso = datetime.now(timezone.utc).isoformat()
 
-        status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY"]
+        # Optional operator delta check
+        live_op_names: set[str] = set()
+        new_operators: list[str] = []
+        removed_operators: list[str] = []
+
+        if check_operators:
+            try:
+                resp_ops = client.get(f"{base}/operators", headers=headers)
+                if resp_ops.status_code == 200:
+                    ops_raw = resp_ops.json()
+                    if isinstance(ops_raw, list):
+                        for item in ops_raw:
+                            if isinstance(item, dict) and "name" in item:
+                                live_op_names.add(str(item["name"]).strip())
+                            elif isinstance(item, str):
+                                live_op_names.add(item.strip())
+                    new_operators = sorted(live_op_names - local_op_names)
+                    removed_operators = sorted(local_op_names - live_op_names)
+            except Exception as exc:
+                logger.warning("Failed to check operators delta: %s", exc)
+
+        status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY", "NEW_OPERATORS_AVAILABLE"]
         if not live_ids and local_ids:
             status = "LOCAL_ONLY"
         elif new_fields:
             status = "NEW_FIELDS_AVAILABLE"
+        elif new_operators:
+            status = "NEW_OPERATORS_AVAILABLE"
         else:
             status = "UP_TO_DATE"
 
@@ -160,6 +461,10 @@ def check_catalog_delta(
             new_fields=new_fields,
             removed_fields=removed_fields,
             observed_at=now_iso,
+            local_operators_count=len(local_op_names),
+            live_operators_count=len(live_op_names) if check_operators else 0,
+            new_operators=new_operators,
+            removed_operators=removed_operators,
         )
     finally:
         if should_close_client:
@@ -173,6 +478,7 @@ def sync_rich_catalog(
     auth_session: BrainAuthSession | None = None,
     delay_seconds: float = 0.6,
     max_retries: int = 3,
+    force_refresh_operators: bool = False,
     progress_callback: Callable[[int, int, int], None] | None = None,
 ) -> BrainCatalog:
     """Manually page through WorldQuant /data-fields to build a comprehensive rich snapshot."""
@@ -189,30 +495,13 @@ def sync_rich_catalog(
         }
         base = settings.wqb_api_base_url.rstrip("/")
 
-        # 1. Fetch operators
-        resp_ops = client.get(f"{base}/operators", headers=headers)
-        if resp_ops.status_code in {401, 403}:
-            has_creds = bool(
-                settings.wqb_email
-                and settings.wqb_password
-                and settings.wqb_email.get_secret_value().strip()
-                and settings.wqb_password.get_secret_value().strip()
-            )
-            if has_creds:
-                headers["Cookie"] = auth.get_cookie_header(force_refresh=True, client=client)
-                resp_ops = client.get(f"{base}/operators", headers=headers)
-
-        if resp_ops.status_code in {401, 403}:
-            raise BrowserAuthenticationRequiredError(
-                f"WorldQuant BRAIN authentication failed (HTTP {resp_ops.status_code})"
-            )
-        if resp_ops.status_code != 200:
-            raise BrowserContractError(
-                f"Failed to fetch /operators (HTTP {resp_ops.status_code})"
-            )
-        operators = _operator_specs(resp_ops.json())
-        if not operators:
-            raise BrowserContractError("No operators returned from /operators")
+        # 1. Fetch operators (local-first via sync_operators with TTL/force refresh)
+        operators = sync_operators(
+            settings,
+            http_client=client,
+            auth_session=auth,
+            force_refresh=force_refresh_operators,
+        )
 
         # 2. Paged fetch of rich data fields
         page_limit = 50

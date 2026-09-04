@@ -348,7 +348,7 @@ def test_prompt_feedback_formatting() -> None:
     )
 
     assert "Relevant Historical Experiments for this Signal Theme:" in feedback_text
-    assert "[FAILED - High Turnover (0.85)]: 'ts_rank(volume, 5)' -> Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear." in feedback_text
+    assert "[FAILED - High Turnover (0.85)]: 'ts_rank(volume, 5)' -> Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)." in feedback_text
     assert "[PASSED - Sharpe 1.65]: 'ts_decay_linear(group_rank(close / open, sector), 10)'" in feedback_text
 
 
@@ -460,5 +460,12 @@ def test_planner_proactive_intervention_via_semantic_memory() -> None:
     )
 
     # Proactive smoothing intervention should be triggered!
-    assert "ts_decay_linear" in plan.proposed_expression
-    assert plan.parameters.get("operator") == "ts_decay_linear"
+    assert any(
+        op in plan.proposed_expression
+        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+    )
+    assert plan.parameters.get("operator") in (
+        "ts_decay_linear",
+        "ts_mean",
+        "ts_decay_exp_window",
+    )

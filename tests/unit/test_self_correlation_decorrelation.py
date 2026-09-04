@@ -192,7 +192,7 @@ def test_build_correlation_feedback_negative_constraints() -> None:
     )
     prompt_text = _build_correlation_feedback(feedback)
     assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" in prompt_text
-    assert "MUST use 'equity', 'assets', or 'liabilities'" in prompt_text
+    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in prompt_text
     assert "add(group_rank" in prompt_text
 
 def test_parse_submit_403_array_of_arrays_response() -> None:

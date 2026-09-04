@@ -356,7 +356,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     assert "divide(operating_income, cap)" in corr_feedback
     assert "P07K2WdL" in corr_feedback
     assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" in corr_feedback
-    assert "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators" in corr_feedback
+    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in corr_feedback
 
     # 3b. Prior Experiment Metric Feedback (High Turnover remediation warning)
     prior_feedback = _build_prior_feedback(

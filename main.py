@@ -80,15 +80,37 @@ def build_parser() -> argparse.ArgumentParser:
     catalog_cmd = subparsers.add_parser("catalog", help="manage local rich data catalog snapshot")
     catalog_sub = catalog_cmd.add_subparsers(dest="catalog_action", required=True)
 
-    catalog_check = catalog_sub.add_parser("check", help="check if WorldQuant platform has new data fields")
+    catalog_check = catalog_sub.add_parser(
+        "check", help="check if WorldQuant platform has new data fields or operators"
+    )
+    catalog_check.add_argument(
+        "--check-operators",
+        action="store_true",
+        default=False,
+        help="also query /operators to inspect operator delta",
+    )
     catalog_check.set_defaults(handler=_catalog_check)
 
-    catalog_sync_parser = catalog_sub.add_parser("sync", help="manually sync rich metadata for all data fields")
+    catalog_sync_parser = catalog_sub.add_parser(
+        "sync", help="manually sync rich metadata for all data fields and operators"
+    )
     catalog_sync_parser.add_argument(
         "--delay",
         type=float,
         default=0.6,
         help="seconds to pause between pagination requests (default: 0.6)",
+    )
+    catalog_sync_parser.add_argument(
+        "--force-operators",
+        action="store_true",
+        default=False,
+        help="force refresh operators from /operators even if local snapshot is valid",
+    )
+    catalog_sync_parser.add_argument(
+        "--operators-only",
+        action="store_true",
+        default=False,
+        help="only sync operators snapshot without paging data fields",
     )
     catalog_sync_parser.set_defaults(handler=_catalog_sync)
 
@@ -173,21 +195,56 @@ def _doctor(_: argparse.Namespace) -> int:
     else:
         info["catalog_status"] = {"snapshot_exists": False}
 
+    op_path = settings.artifact_root / "operators_snapshot.json"
+    if op_path.is_file():
+        try:
+            op_data = json.loads(op_path.read_text(encoding="utf-8"))
+            info["operators_snapshot_status"] = {
+                "snapshot_exists": True,
+                "fetched_at": op_data.get("fetched_at"),
+                "record_count": op_data.get("record_count"),
+                "sha256": op_data.get("sha256"),
+            }
+        except Exception as exc:
+            info["operators_snapshot_status"] = {"snapshot_exists": True, "error": str(exc)}
+    else:
+        info["operators_snapshot_status"] = {"snapshot_exists": False}
+
     print(json.dumps(info, sort_keys=True, default=str))
     return 0
 
 
-def _catalog_check(_: argparse.Namespace) -> int:
-    from brain_research.adapters.catalog_sync import check_catalog_delta
+def _catalog_check(args: argparse.Namespace) -> int:
+    from brain_research.adapters.catalog_sync import (
+        check_catalog_delta,
+        load_operators_snapshot,
+    )
 
     settings = load_settings()
     try:
-        delta = check_catalog_delta(settings)
-        print(json.dumps(delta.to_dict(), indent=2, sort_keys=True))
+        check_ops = getattr(args, "check_operators", False)
+        delta = check_catalog_delta(settings, check_operators=check_ops)
+        output = delta.to_dict()
+        cached_ops = load_operators_snapshot(settings, ttl_seconds=None)
+        if cached_ops is not None:
+            _, op_meta = cached_ops
+            output["operators_snapshot"] = {
+                "exists": True,
+                "fetched_at": op_meta.get("fetched_at"),
+                "record_count": op_meta.get("record_count"),
+                "sha256": op_meta.get("sha256"),
+            }
+        print(json.dumps(output, indent=2, sort_keys=True))
         if delta.status == "NEW_FIELDS_AVAILABLE":
             print(
                 f"\n[NOTICE] {len(delta.new_fields)} new field(s) available on WorldQuant BRAIN platform. "
                 "Run 'python main.py catalog sync' to download rich metadata.",
+                flush=True,
+            )
+        elif delta.status == "NEW_OPERATORS_AVAILABLE":
+            print(
+                f"\n[NOTICE] {len(delta.new_operators)} new operator(s) available on WorldQuant BRAIN platform. "
+                "Run 'python main.py catalog sync --operators-only' to update operators.",
                 flush=True,
             )
         return 0
@@ -197,9 +254,32 @@ def _catalog_check(_: argparse.Namespace) -> int:
 
 
 def _catalog_sync(args: argparse.Namespace) -> int:
-    from brain_research.adapters.catalog_sync import sync_rich_catalog
+    from brain_research.adapters.catalog_sync import sync_operators, sync_rich_catalog
 
     settings = load_settings()
+    if getattr(args, "operators_only", False):
+        print(
+            f"Starting operators catalog sync from {settings.wqb_api_base_url}...",
+            flush=True,
+        )
+        try:
+            ops = sync_operators(settings, force_refresh=True)
+            print(
+                json.dumps(
+                    {
+                        "status": "SUCCESS",
+                        "operators_count": len(ops),
+                        "endpoint": "/operators",
+                    },
+                    indent=2,
+                ),
+                flush=True,
+            )
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
+            return 1
+
     print(
         f"Starting rich catalog sync from {settings.wqb_api_base_url} (delay={args.delay}s)...",
         flush=True,
@@ -213,9 +293,11 @@ def _catalog_sync(args: argparse.Namespace) -> int:
         )
 
     try:
+        force_ops = getattr(args, "force_operators", False)
         catalog = sync_rich_catalog(
             settings,
             delay_seconds=args.delay,
+            force_refresh_operators=force_ops,
             progress_callback=on_progress,
         )
         print(

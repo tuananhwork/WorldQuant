@@ -11,6 +11,9 @@ from brain_research.application.generation import (
     MCTSMutationEngine,
     run_multi_generation_evolution_cycle,
 )
+from brain_research.application.generation import (
+    generate_taxonomy_expressions as app_generate_taxonomy_expressions,
+)
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
@@ -165,33 +168,12 @@ def generate_technical_drivers(n: int = 10) -> list[str]:
 def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
     """Generate candidate expression strings from the available catalog when supplied:
 
-    the static taxonomy remains a compatibility/default source, while a live catalog
-    is always used to remove unavailable fields and operators before returning.
+    Delegates to brain_research.application.generation.generate_taxonomy_expressions
+    to ensure diverse structural patterns (smoothing, dispersion, robust bounding,
+    conditional trigger, mean-reversion residual, volatility normalization) and
+    supplements with cross-dataset paired expressions.
     """
-
-    groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
-    max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
-
-    decay_windows = [5, 8, 10, 15]
-    neutralizations = ["subindustry", "industry"]
-    tech_signals = generate_technical_drivers(10)
-
-    exprs: list[str] = []
-    step = 0
-
-    for i in range(max_len):
-        for g in groups:
-            ratios = FUNDAMENTAL_TAXONOMY[g]
-            if i < len(ratios):
-                ratio = ratios[i]
-                for t_idx, tech_signal in enumerate(tech_signals):
-                    decay = decay_windows[(step + t_idx) % len(decay_windows)]
-                    neut = neutralizations[(step + t_idx) % len(neutralizations)]
-                    expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
-                    if expr not in exprs:
-                        exprs.append(expr)
-                step += 1
-
+    exprs = list(app_generate_taxonomy_expressions(catalog=catalog))
     paired = CrossDatasetPairingEngine.generate_paired_expressions(catalog=catalog)
     for p in paired:
         if p not in exprs:
@@ -480,7 +462,7 @@ class AlphaAgent:
         )
 
         if has_self_corr:
-            expr_pool.extend(self.mutate_decorrelate(expression))
+            expr_pool = self.mutate_decorrelate(expression) + expr_pool
 
         # 1. Combined failure: both HIGH_TURNOVER and LOW_FITNESS
         if has_turnover and has_fitness:
@@ -488,13 +470,19 @@ class AlphaAgent:
                 [
                     f"ts_decay_linear(multiply(rank({expression}), "
                     f"ts_rank(volume, 10)), 10)",
-                    f"ts_decay_linear(multiply(group_rank({expression}, "
-                    f"{target_group}), ts_rank(volume, 10)), 15)",
+                    f"ts_mean(multiply(rank({expression}), ts_rank(volume, 10)), 15)",
+                    f"ts_decay_exp_window(multiply(group_rank({expression}, "
+                    f"{target_group}), ts_rank(volume, 10)), 10, 0.5)",
                     f"ts_decay_linear(divide({expression}, "
                     f"ts_std_dev(returns, 20)), 10)",
-                    f"ts_decay_linear(group_neutralize(divide({expression}, "
+                    f"ts_mean(group_neutralize(divide({expression}, "
                     f"ts_std_dev(returns, 20)), {target_group}), 15)",
-                    f"ts_decay_linear(divide({expression}, vwap), 20)",
+                    f"group_zscore(divide({expression}, "
+                    f"add(ts_std_dev(returns, 20), 0.001)), {target_group})",
+                    f"group_scale(ts_decay_exp_window({expression}, 15, 0.5), {target_group})",
+                    f"clip(ts_decay_linear(divide({expression}, vwap), 20), -2.5, 2.5)",
+                    f"winsorize(ts_decay_linear(multiply(rank({expression}), "
+                    f"ts_rank(volume, 10)), 10), 3)",
                     f"ts_decay_linear(multiply(rank({expression}), "
                     f"ts_rank(volume, 20)), 20)",
                     f"ts_mean(multiply(rank({expression}), ts_rank(volume, 10)), 20)",
@@ -507,11 +495,17 @@ class AlphaAgent:
                 [
                     f"ts_decay_linear({expression}, 10)",
                     f"ts_decay_linear({expression}, 20)",
-                    f"ts_decay_linear(rank({expression}), 10)",
                     f"ts_mean({expression}, 10)",
                     f"ts_mean({expression}, 20)",
-                    f"rank(ts_decay_linear({expression}, 10))",
+                    f"ts_decay_exp_window({expression}, 10, 0.5)",
+                    f"ts_decay_exp_window({expression}, 20, 0.5)",
+                    f"ts_decay_linear(rank({expression}), 10)",
                     f"ts_decay_linear(group_neutralize({expression}, {target_group}), 15)",
+                    f"group_scale(ts_decay_linear({expression}, 10), {target_group})",
+                    f"group_zscore(ts_mean({expression}, 10), {target_group})",
+                    f"winsorize(ts_decay_linear({expression}, 10), 3)",
+                    f"clip(ts_mean({expression}, 15), -2.5, 2.5)",
+                    f"rank(ts_decay_linear({expression}, 10))",
                     f"ts_decay_linear({expression}, 5)",
                 ]
             )
@@ -520,17 +514,24 @@ class AlphaAgent:
         elif has_fitness:
             expr_pool.extend(
                 [
+                    f"multiply(rank({expression}), ts_rank(volume, 10))",
+                    f"divide({expression}, add(ts_std_dev(returns, 20), 0.001))",
                     f"ts_decay_linear(multiply(rank({expression}), "
                     f"ts_rank(volume, 10)), 10)",
-                    f"multiply(rank({expression}), ts_rank(volume, 10))",
+                    f"ts_decay_exp_window(multiply(group_rank({expression}, "
+                    f"{target_group}), ts_rank(volume, 20)), 10, 0.5)",
+                    f"ts_mean(divide({expression}, add(ts_std_dev(returns, 20), 0.001)), 10)",
+                    f"group_zscore({expression}, {target_group})",
+                    f"group_scale(multiply(rank({expression}), ts_rank(volume, 10)), {target_group})",
                     f"ts_decay_linear(divide({expression}, "
                     f"ts_std_dev(returns, 20)), 15)",
-                    f"divide({expression}, ts_std_dev(returns, 20))",
                     f"group_neutralize(divide({expression}, "
                     f"ts_std_dev(returns, 20)), {target_group})",
-                    f"multiply(group_rank({expression}, {target_group}), "
-                    f"ts_rank(volume, 20))",
                     f"divide({expression}, vwap)",
+                    f"winsorize(divide({expression}, vwap), 3)",
+                    f"clip(group_zscore({expression}, {target_group}), -2.5, 2.5)",
+                    f"divide(subtract({expression}, ts_mean({expression}, 20)), "
+                    f"add(ts_std_dev({expression}, 20), 0.001))",
                     f"group_rank({expression}, {target_group})",
                     f"ts_rank({expression}, 22)",
                     f"rank({expression})",
@@ -543,8 +544,13 @@ class AlphaAgent:
                 [
                     f"group_rank({expression}, {target_group})",
                     f"group_zscore({expression}, {target_group})",
+                    f"group_scale({expression}, {target_group})",
+                    f"winsorize(group_zscore({expression}, {target_group}), 3)",
+                    f"clip(group_neutralize({expression}, {target_group}), -2.5, 2.5)",
                     f"group_neutralize(rank({expression}), {target_group})",
                     f"ts_decay_linear(group_neutralize({expression}, {target_group}), 10)",
+                    f"ts_mean(group_scale({expression}, {target_group}), 10)",
+                    f"ts_decay_exp_window(group_zscore({expression}, {target_group}), 10, 0.5)",
                 ]
             )
 
@@ -553,8 +559,13 @@ class AlphaAgent:
             [
                 f"rank({expression})",
                 f"zscore({expression})",
+                f"group_scale({expression}, {target_group})",
+                f"group_zscore({expression}, {target_group})",
+                f"winsorize({expression}, 3)",
+                f"clip({expression}, -2.5, 2.5)",
                 f"abs({expression})",
                 f"ts_mean({expression}, 10)",
+                f"ts_decay_exp_window({expression}, 10, 0.5)",
                 f"ts_decay_linear({expression}, 10)",
             ]
         )

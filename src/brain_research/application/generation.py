@@ -33,6 +33,93 @@ from brain_research.domain.models import (
 from brain_research.domain.predictive import score_candidate
 from brain_research.domain.transformations import ASTGeneticEngine
 
+OPERATOR_FAMILIES: dict[str, set[str]] = {
+    "smoothing_decay": {
+        "ts_decay_linear",
+        "ts_decay_exp_window",
+        "ts_mean",
+        "ts_sum",
+        "ts_product",
+    },
+    "time_series_stats": {
+        "ts_zscore",
+        "ts_std_dev",
+        "ts_rank",
+        "ts_regression",
+        "ts_corr",
+        "ts_covariance",
+        "ts_skewness",
+        "ts_kurtosis",
+        "ts_av_diff",
+        "ts_delta",
+        "ts_delay",
+        "ts_scale",
+        "ts_quantile",
+        "ts_theilsen",
+        "ts_argmax",
+        "ts_argmin",
+        "ts_min",
+        "ts_max",
+        "days_from_last_change",
+    },
+    "group_cross_sectional": {
+        "group_rank",
+        "group_neutralize",
+        "group_zscore",
+        "group_scale",
+        "group_mean",
+        "group_median",
+        "group_std_dev",
+        "group_sum",
+        "group_max",
+        "group_min",
+        "rank",
+        "zscore",
+        "scale",
+        "normalize",
+        "quantile",
+        "vector_neut",
+    },
+    "robust_bounding": {
+        "winsorize",
+        "clip",
+        "bucket",
+        "signed_power",
+        "densify",
+        "purify",
+        "round",
+        "truncate",
+        "sign",
+    },
+    "logical_conditional": {
+        "trade_when",
+        "if_else",
+        "greater",
+        "less",
+        "greater_equal",
+        "less_equal",
+        "equal",
+        "not_equal",
+        "is_nan",
+        "is_finite",
+    },
+    "arithmetic": {
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "sqrt",
+        "log",
+        "exp",
+        "abs",
+        "power",
+        "min",
+        "max",
+        "reverse",
+        "inverse",
+    },
+}
+
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
         "divide(liabilities, assets)",
@@ -70,9 +157,9 @@ def generate_technical_drivers(n: int = 10) -> list[str]:
 def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
     """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
     leverage_assets, cashflow_profit, efficiency_turnover.
-    Combines fundamental ratios with varied technical signals across microstructure,
-    intraday position, return volatility, and trend divergence, varying decay windows
-    ([5, 8, 10, 15]) and group neutralizations (subindustry, industry).
+    Combines fundamental ratios with varied technical signals across diverse archetypes:
+    multiplicative smoothing, additive dispersion, robust bounding, conditional trigger,
+    mean-reversion residual, and volatility normalization.
     """
     groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
     max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
@@ -92,7 +179,20 @@ def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[s
                 for t_idx, tech_signal in enumerate(tech_signals):
                     decay = decay_windows[(step + t_idx) % len(decay_windows)]
                     neut = neutralizations[(step + t_idx) % len(neutralizations)]
-                    expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
+                    pattern_idx = (step + t_idx) % 6
+                    if pattern_idx == 0:
+                        expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
+                    elif pattern_idx == 1:
+                        expr = f"add(group_zscore({ratio}, {neut}), group_scale({tech_signal}, {neut}))"
+                    elif pattern_idx == 2:
+                        expr = f"clip(winsorize(group_neutralize(subtract({ratio}, {tech_signal}), {neut}), 3), -2.5, 2.5)"
+                    elif pattern_idx == 3:
+                        expr = f"if_else(greater({tech_signal}, 0), group_rank({ratio}, {neut}), subtract(0, group_rank({ratio}, {neut})))"
+                    elif pattern_idx == 4:
+                        expr = f"ts_mean(subtract(group_rank({ratio}, {neut}), group_rank({tech_signal}, {neut})), {decay})"
+                    else:
+                        expr = f"group_neutralize(divide({ratio}, add(ts_std_dev({tech_signal}, {decay}), 0.001)), {neut})"
+
                     if expr not in exprs:
                         exprs.append(expr)
                 step += 1
@@ -106,7 +206,12 @@ def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[s
 def estimate_turnover_risk(expression: str) -> str:
     """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
     low = expression.lower()
-    has_decay = "ts_decay_linear" in low or "ts_mean" in low
+    has_decay = (
+        "ts_decay_linear" in low
+        or "ts_mean" in low
+        or "ts_decay_exp_window" in low
+        or "trade_when" in low
+    )
 
     # Extract decay window if present
     decay_window = 0
@@ -134,7 +239,11 @@ def estimate_turnover_risk(expression: str) -> str:
                     max_w = max(max_w, int(last_arg))
         return max_w
 
-    decay_window = max(_extract_window("ts_decay_linear"), _extract_window("ts_mean"))
+    decay_window = max(
+        _extract_window("ts_decay_linear"),
+        _extract_window("ts_mean"),
+        _extract_window("ts_decay_exp_window"),
+    )
 
     # High-frequency signals without smoothing
     raw_price_signals = any(
@@ -193,44 +302,223 @@ FIELD_MAPPINGS: dict[str, str] = {
 
 class CrossDatasetPairingEngine:
     """Combines alternative, analyst estimates, financial ratios, ESG, news sentiment,
-    and microstructure fields with technical signals (price, volume, vwap, returns, adv20).
+    and microstructure fields with technical signals across multiple mathematical archetypes.
     """
 
     @staticmethod
+    def _prioritize(candidates: list[str], priority_list: list[str]) -> list[str]:
+        res: list[str] = []
+        for p in priority_list:
+            if p in candidates and p not in res:
+                res.append(p)
+        for c in candidates:
+            if c not in res:
+                res.append(c)
+        return res
+
+    @staticmethod
     def generate_paired_expressions(catalog: BrainCatalog | None = None) -> list[str]:
-        expressions = [
-            # Analyst Estimates + Technical/Fundamental
-            "ts_decay_linear(group_neutralize(divide(est_eps, add(close, 0.001)), subindustry), 10)",
-            "ts_decay_linear(group_rank(multiply(est_sales, ts_rank(volume, 10)), subindustry), 15)",
-            "ts_decay_linear(group_neutralize(divide(subtract(est_ebitda, ebitda), add(assets, 0.001)), subindustry), 12)",
-            "ts_decay_linear(group_rank(divide(est_net_income, add(assets, 0.001)), subindustry), 20)",
-            "ts_decay_linear(group_neutralize(multiply(est_recommendation, returns), subindustry), 8)",
-            # Financial Ratios + Technical
-            "ts_decay_linear(group_rank(divide(1, add(fnd_pe, 0.001)), subindustry), 15)",
-            "ts_decay_linear(group_neutralize(multiply(fnd_pb, divide(subtract(open, close), add(subtract(high, low), 0.001))), subindustry), 10)",
-            "ts_decay_linear(group_rank(multiply(fnd_roe, ts_rank(volume, 20)), subindustry), 15)",
-            "ts_decay_linear(group_neutralize(divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001)), subindustry), 10)",
-            "ts_decay_linear(group_rank(divide(1, add(fnd_debt_to_equity, 0.001)), subindustry), 20)",
-            "ts_decay_linear(group_neutralize(multiply(fnd_current_ratio, vwap), subindustry), 12)",
-            # ESG + Technical
-            "ts_decay_linear(group_neutralize(divide(esg_score, add(ts_std_dev(returns, 20), 0.001)), subindustry), 10)",
-            "ts_decay_linear(group_rank(multiply(esg_environmental, returns), subindustry), 15)",
-            "ts_decay_linear(group_neutralize(multiply(esg_social, ts_rank(volume, 10)), subindustry), 12)",
-            "ts_decay_linear(group_rank(divide(esg_governance, add(close, 0.001)), subindustry), 20)",
-            # News Sentiment + Technical
-            "ts_decay_linear(group_neutralize(multiply(sent_buzz, divide(subtract(close, open), add(subtract(high, low), 0.001))), subindustry), 5)",
-            "ts_decay_linear(group_rank(divide(sent_sentiment_score, add(ts_std_dev(returns, 10), 0.001)), subindustry), 8)",
-            "ts_decay_linear(group_neutralize(multiply(news_volume, returns), subindustry), 10)",
-            # Microstructure + Technical
-            "ts_decay_linear(group_rank(multiply(short_interest, divide(volume, add(adv20, 0.001))), subindustry), 5)",
-            "ts_decay_linear(group_neutralize(divide(borrow_fee, add(ts_std_dev(returns, 20), 0.001)), subindustry), 8)",
-            "ts_decay_linear(group_rank(multiply(turnover_ratio, returns), subindustry), 10)",
-            "ts_decay_linear(group_neutralize(divide(illiquidity, add(adv20, 0.001)), subindustry), 12)",
+        if catalog is None:
+            # Diverse baseline covering multiple mathematical archetypes and operator families
+            return [
+                # 1. Smoothing / Decay (ts_decay_linear, ts_mean, ts_decay_exp_window)
+                "ts_decay_linear(group_neutralize(divide(est_eps, add(close, 0.001)), subindustry), 10)",
+                "ts_mean(group_rank(multiply(est_sales, ts_rank(volume, 10)), subindustry), 15)",
+                "ts_decay_exp_window(group_neutralize(multiply(sent_sentiment_score, returns), subindustry), 10, 0.5)",
+                "ts_decay_linear(group_rank(divide(fnd_roe, add(assets, 0.001)), subindustry), 12)",
+                "ts_mean(group_neutralize(divide(short_interest, add(adv20, 0.001)), subindustry), 10)",
+                # 2. Additive / Dispersion: add(group_zscore(f1, group), group_scale(f2, group))
+                "add(group_zscore(est_eps, subindustry), group_scale(returns, subindustry))",
+                "add(group_zscore(fnd_roa, subindustry), group_scale(volume, subindustry))",
+                "add(group_zscore(short_interest, subindustry), group_scale(vwap, subindustry))",
+                "add(group_zscore(esg_score, subindustry), group_scale(adv20, subindustry))",
+                "add(group_zscore(sent_buzz, subindustry), group_scale(returns, subindustry))",
+                # 3. Robust Bounding: clip(winsorize(multiply(f1, f2), group), -2.5, 2.5)
+                "clip(winsorize(multiply(est_sales, volume), subindustry), -2.5, 2.5)",
+                "clip(winsorize(multiply(fnd_pb, returns), subindustry), -2.5, 2.5)",
+                "clip(winsorize(multiply(short_interest, divide(volume, add(adv20, 0.001))), subindustry), -2.5, 2.5)",
+                "clip(winsorize(multiply(esg_environmental, returns), subindustry), -2.5, 2.5)",
+                "clip(winsorize(multiply(sent_sentiment_score, vwap), subindustry), -2.5, 2.5)",
+                # 4. Conditional Trigger: if_else(greater(tech, 0), group_rank(fnd, group), subtract(0, group_rank(fnd, group)))
+                "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
+                "if_else(greater(subtract(close, vwap), 0), group_rank(fnd_pe, subindustry), subtract(0, group_rank(fnd_pe, subindustry)))",
+                "if_else(greater(volume, adv20), group_rank(short_interest, subindustry), subtract(0, group_rank(short_interest, subindustry)))",
+                "if_else(greater(returns, 0), group_rank(esg_score, subindustry), subtract(0, group_rank(esg_score, subindustry)))",
+                "if_else(greater(sent_buzz, 0), group_rank(sent_sentiment_score, subindustry), subtract(0, group_rank(sent_sentiment_score, subindustry)))",
+                # 5. Volatility / Ratio: divide(fnd, add(ts_std_dev(returns, 20), 0.001))
+                "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
+                "group_neutralize(divide(est_ebitda, add(ts_std_dev(returns, 20), 0.001)), subindustry)",
+                "group_rank(divide(borrow_fee, add(ts_std_dev(returns, 20), 0.001)), subindustry)",
+                "group_neutralize(divide(esg_score, add(ts_std_dev(returns, 20), 0.001)), subindustry)",
+                "group_rank(divide(sent_sentiment_score, add(ts_std_dev(returns, 10), 0.001)), subindustry)",
+            ]
+
+        compiler = ExpressionCompiler(catalog)
+        fields = set(catalog.field_names)
+        operators = set(catalog.operator_map.keys())
+
+        group_candidates = [g for g in ("subindustry", "sector", "industry", "market") if g in fields]
+        group = group_candidates[0] if group_candidates else "subindustry"
+
+        analyst_fields = CrossDatasetPairingEngine._prioritize(
+            [f for f in fields if f.startswith("est_") or "estimate" in f or "target" in f],
+            ["est_eps", "est_sales", "est_ebitda", "est_net_income", "est_recommendation", "target_price"],
+        )
+        fnd_fields = CrossDatasetPairingEngine._prioritize(
+            [
+                f
+                for f in fields
+                if f.startswith("fnd_")
+                or f
+                in {
+                    "ebitda",
+                    "net_income",
+                    "operating_income",
+                    "sales",
+                    "assets",
+                    "equity",
+                    "roe",
+                    "roa",
+                    "roic",
+                    "pe",
+                    "pb",
+                }
+            ],
+            [
+                "fnd_pe",
+                "fnd_pb",
+                "fnd_roe",
+                "fnd_roa",
+                "fnd_debt_to_equity",
+                "fnd_current_ratio",
+                "ebitda",
+                "net_income",
+                "operating_income",
+            ],
+        )
+        micro_fields = CrossDatasetPairingEngine._prioritize(
+            [f for f in fields if f in {"short_interest", "borrow_fee", "turnover_ratio", "illiquidity"}],
+            ["short_interest", "borrow_fee", "turnover_ratio", "illiquidity"],
+        )
+        esg_fields = CrossDatasetPairingEngine._prioritize(
+            [f for f in fields if f.startswith("esg")],
+            ["esg_score", "esg_environmental", "esg_social", "esg_governance"],
+        )
+        sent_fields = CrossDatasetPairingEngine._prioritize(
+            [f for f in fields if f.startswith("sent_") or "sentiment" in f or "news_" in f],
+            ["sent_sentiment_score", "sent_buzz", "news_volume", "sentiment_score"],
+        )
+        mkt_fields = CrossDatasetPairingEngine._prioritize(
+            [f for f in fields if f in {"returns", "volume", "close", "vwap", "adv20", "open", "high", "low"}],
+            ["returns", "volume", "close", "vwap", "adv20"],
+        )
+
+        category_buckets = [
+            ("analyst", analyst_fields),
+            ("fundamental", fnd_fields),
+            ("microstructure", micro_fields),
+            ("esg", esg_fields),
+            ("sentiment", sent_fields),
         ]
-        if catalog is not None:
-            compiler = ExpressionCompiler(catalog)
-            expressions = [expr for expr in expressions if compiler.validate(expr).valid]
-        return expressions
+
+        ret_field = "returns" if "returns" in fields else (mkt_fields[0] if mkt_fields else None)
+        vol_field = "volume" if "volume" in fields else (mkt_fields[0] if mkt_fields else None)
+        close_field = "close" if "close" in fields else (mkt_fields[0] if mkt_fields else None)
+        adv_field = "adv20" if "adv20" in fields else (mkt_fields[0] if mkt_fields else None)
+
+        generated: list[str] = []
+
+        # Archetype 1: Smoothing / Decay (ts_decay_linear, ts_mean, ts_decay_exp_window)
+        decay_ops = [op for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") if op in operators]
+        if decay_ops:
+            for idx, (_, cat_list) in enumerate(category_buckets):
+                if not cat_list:
+                    continue
+                f = cat_list[0]
+                op = decay_ops[idx % len(decay_ops)]
+                if op == "ts_decay_linear":
+                    if "group_neutralize" in operators and "divide" in operators and close_field and "add" in operators:
+                        expr = f"ts_decay_linear(group_neutralize(divide({f}, add({close_field}, 0.001)), {group}), 10)"
+                    else:
+                        expr = f"ts_decay_linear({f}, 10)"
+                elif op == "ts_mean":
+                    if "group_rank" in operators:
+                        expr = f"ts_mean(group_rank({f}, {group}), 15)"
+                    else:
+                        expr = f"ts_mean({f}, 15)"
+                else:  # ts_decay_exp_window
+                    if "group_neutralize" in operators:
+                        expr = f"ts_decay_exp_window(group_neutralize({f}, {group}), 10, 0.5)"
+                    else:
+                        expr = f"ts_decay_exp_window({f}, 10, 0.5)"
+                generated.append(expr)
+
+        # Archetype 2: Additive / Dispersion: add(group_zscore(f1, group), group_scale(f2, group))
+        if "add" in operators and "group_zscore" in operators and "group_scale" in operators and mkt_fields:
+            for idx, (_, cat_list) in enumerate(category_buckets):
+                if not cat_list:
+                    continue
+                f1 = cat_list[min(idx, len(cat_list) - 1)]
+                f2 = mkt_fields[idx % len(mkt_fields)]
+                generated.append(f"add(group_zscore({f1}, {group}), group_scale({f2}, {group}))")
+
+        # Archetype 3: Robust Bounding: clip(winsorize(multiply(f1, f2), group), -2.5, 2.5)
+        if "clip" in operators and "winsorize" in operators and "multiply" in operators and mkt_fields:
+            for idx, (_, cat_list) in enumerate(category_buckets):
+                if not cat_list:
+                    continue
+                f1 = cat_list[min(idx, len(cat_list) - 1)]
+                f2 = mkt_fields[(idx + 1) % len(mkt_fields)]
+                generated.append(f"clip(winsorize(multiply({f1}, {f2}), {group}), -2.5, 2.5)")
+
+        # Archetype 4: Conditional Trigger: if_else(greater(tech, 0), group_rank(fnd, group), subtract(0, group_rank(fnd, group)))
+        if "if_else" in operators and "greater" in operators and "group_rank" in operators and "subtract" in operators:
+            tech = ret_field or (mkt_fields[0] if mkt_fields else None)
+            if tech:
+                for idx, (_, cat_list) in enumerate(category_buckets):
+                    if not cat_list:
+                        continue
+                    fnd = cat_list[0]
+                    cond_expr = (
+                        f"subtract({vol_field}, {adv_field})"
+                        if (idx == 2 and vol_field and adv_field and "subtract" in operators)
+                        else tech
+                    )
+                    generated.append(
+                        f"if_else(greater({cond_expr}, 0), group_rank({fnd}, {group}), subtract(0, group_rank({fnd}, {group})))"
+                    )
+
+        # Archetype 5: Volatility / Ratio: divide(fnd, add(ts_std_dev(returns, 20), 0.001))
+        if "divide" in operators and "ts_std_dev" in operators and "add" in operators and ret_field:
+            for idx, (_, cat_list) in enumerate(category_buckets):
+                if not cat_list:
+                    continue
+                fnd = cat_list[0]
+                if idx % 2 == 0 and "group_rank" in operators:
+                    generated.append(f"group_rank(divide({fnd}, add(ts_std_dev({ret_field}, 20), 0.001)), {group})")
+                elif "group_neutralize" in operators:
+                    generated.append(f"group_neutralize(divide({fnd}, add(ts_std_dev({ret_field}, 20), 0.001)), {group})")
+                else:
+                    generated.append(f"divide({fnd}, add(ts_std_dev({ret_field}, 20), 0.001))")
+
+        valid_exprs: list[str] = []
+        seen: set[str] = set()
+        for expr in generated:
+            if expr not in seen:
+                validation = compiler.validate(expr)
+                if validation.valid:
+                    seen.add(expr)
+                    valid_exprs.append(validation.normalized_expression)
+
+        if not valid_exprs:
+            for _, cat_list in category_buckets:
+                for f in cat_list:
+                    val = compiler.validate(f)
+                    if val.valid:
+                        valid_exprs.append(val.normalized_expression)
+                        break
+
+        return valid_exprs
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
     # Group fields (essential for grouping & neutralization)
@@ -341,21 +629,24 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
         key=lambda name: (not any(marker in name.lower() for marker in diversity_markers), name),
     )
     # Round-robin category hints ensures small fallback batches still cover
-    # fundamental, earnings, market-dynamics and horizon dimensions.
+    # fundamental, earnings, market-dynamics, microstructure, and horizon dimensions.
     groups = [
         [name for name in preferred_fields if any(marker in name.lower() for marker in ("pb", "pe", "roic", "fnd_"))],
         [name for name in preferred_fields if any(marker in name.lower() for marker in ("roe", "ebitda", "eps", "est_"))],
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("adv", "volume", "returns", "vwap"))],
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("adv20", "volume", "returns"))],
+        [name for name in preferred_fields if any(marker in name.lower() for marker in ("vwap", "turnover"))],
         [name for name in preferred_fields if any(marker in name.lower() for marker in ("close", "open", "high", "low"))],
     ]
-    grouped = list(dict.fromkeys(name for group in groups for name in group))
-    preferred_fields = grouped + [name for name in preferred_fields if name not in set(grouped)]
-    dynamics = [name for name in ("adv20", "volume", "returns", "vwap") if name in fields]
-    if dynamics:
-        # Put one dynamics field near the front so bounded batches retain it.
-        preferred_fields = dynamics[:1] + [
-            name for name in preferred_fields if name not in dynamics
-        ] + dynamics[1:]
+    max_group_len = max((len(g) for g in groups), default=0)
+    interleaved: list[str] = []
+    for i in range(max_group_len):
+        for g in groups:
+            if i < len(g) and g[i] not in interleaved:
+                interleaved.append(g[i])
+    for f in preferred_fields:
+        if f not in interleaved:
+            interleaved.append(f)
+    preferred_fields = interleaved
 
     def add(expression: str) -> None:
         if len(candidates) >= limit or expression in candidates:
@@ -364,24 +655,35 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
         if validation.valid:
             candidates.append(validation.normalized_expression)
 
-    if "ts_decay_linear" in operators and "adv20" in fields:
-        for window in (5, 20, 60):
-            add(f"ts_decay_linear(adv20, {window})")
-    for micro_field in ("vwap", "turnover_ratio", "turnover"):
-        if micro_field in fields:
-            add(f"ts_decay_linear({micro_field}, 10)")
+    group_candidates = [g for g in ("subindustry", "sector", "industry", "market") if g in fields]
+    group_field = group_candidates[0] if group_candidates else None
 
-    for field_name in preferred_fields:
-        if "ts_decay_linear" in operators:
-            add(f"ts_decay_linear({field_name}, 10)")
-        elif "ts_mean" in operators:
-            add(f"ts_mean({field_name}, 10)")
-        elif "rank" in operators:
-            add(f"rank({field_name})")
-        elif "zscore" in operators:
-            add(f"zscore({field_name})")
-        if len(candidates) >= limit:
-            break
+    windows = (5, 20, 60)
+    generators = []
+    if "ts_decay_linear" in operators:
+        generators.append(lambda f, idx: f"ts_decay_linear({f}, {windows[idx % len(windows)]})")
+    if "ts_mean" in operators:
+        generators.append(lambda f, idx: f"ts_mean({f}, {windows[(idx + 1) % len(windows)]})")
+    if "ts_zscore" in operators:
+        generators.append(lambda f, idx: f"ts_zscore({f}, {windows[(idx + 2) % len(windows)]})")
+    if "group_zscore" in operators and group_field:
+        generators.append(lambda f, idx: f"group_zscore({f}, {group_field})")
+    if "rank" in operators:
+        generators.append(lambda f, idx: f"rank({f})")
+    if "winsorize" in operators:
+        generators.append(lambda f, idx: f"winsorize({f}, 3)")
+
+    if generators:
+        for round_idx in range(len(generators)):
+            for idx, field_name in enumerate(preferred_fields):
+                gen_idx = (idx + round_idx) % len(generators)
+                expr = generators[gen_idx](field_name, idx + round_idx)
+                add(expr)
+                if len(candidates) >= limit:
+                    break
+            if len(candidates) >= limit:
+                break
+
     if not candidates:
         for field_name in fields:
             add(field_name)
@@ -653,8 +955,10 @@ def _build_correlation_feedback(
 
     lines: list[str] = [
         "Known High Self-Correlation Directives (Server Feedback):",
-        "The following expressions/alphas exhibited high self-correlation on the WQB server:",
+        "The following factor themes and expressions exhibited high self-correlation on the WQB server:",
     ]
+
+    records: list[tuple[str, str | None, float | None]] = []
     for rec in known_corrs:
         if isinstance(rec, dict):
             expr = rec.get("expression") or rec.get("alpha_id", "")
@@ -668,16 +972,57 @@ def _build_correlation_feedback(
             max_corr = getattr(rec, "max_correlation", None) or getattr(
                 rec, "correlation", None
             )
-
         if expr:
-            corr_str = (
-                f" (correlated with {corr_id or 'WQB Alpha'}, r={float(max_corr):.4f})"
-                if max_corr is not None
-                else ""
+            records.append(
+                (
+                    str(expr),
+                    str(corr_id) if corr_id else None,
+                    float(max_corr) if max_corr is not None else None,
+                )
             )
-            lines.append(
-                f"- AVOID expressions structurally similar to: '{expr}'{corr_str}"
-            )
+
+    all_expr_str = " ".join(r[0] for r in records)
+
+    # Extract abstract factor themes
+    themes: list[str] = []
+    expr_lower = all_expr_str.lower()
+    if any(k in expr_lower for k in ("close", "open", "high", "low", "returns", "vwap")):
+        themes.append("Price momentum / reversal")
+    if any(k in expr_lower for k in ("volume", "adv20", "turnover", "sharesout")):
+        themes.append("Volume & liquidity dynamics")
+    if any(k in expr_lower for k in ("pe", "pb", "roe", "roa", "assets", "equity", "sales", "ebitda", "operating_income")):
+        themes.append("Fundamental valuation & financial ratios")
+    if any(k in expr_lower for k in ("est_", "estimate")):
+        themes.append("Analyst estimates & revisions")
+    if any(k in expr_lower for k in ("sent_", "news_")):
+        themes.append("Sentiment & news buzz")
+    if any(k in expr_lower for k in ("short_", "borrow_")):
+        themes.append("Short interest & microstructure")
+    if themes:
+        lines.append(f"- Saturated factor themes identified: {', '.join(themes)}")
+
+    # Extract saturated / toxic denominator tokens
+    detected_toxic = list(getattr(known_correlations, "detected_toxic_denominators", []))
+    denom_matches = re.findall(r"divide\s*\([^,]+,\s*(?:add\s*\()?([a-zA-Z_][a-zA-Z0-9_]*)", all_expr_str)
+    combined_denoms = sorted(set(detected_toxic + [d for d in denom_matches if d in {"cap", "adv20", "close", "sharesout"}]))
+    if combined_denoms:
+        lines.append(f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}")
+
+    # Cap raw examples to at most 2-3 to avoid priming / prompt saturation
+    max_raw_examples = 3
+    for expr, corr_id, max_corr in records[:max_raw_examples]:
+        corr_str = (
+            f" (correlated with {corr_id or 'WQB Alpha'}, r={max_corr:.4f})"
+            if max_corr is not None
+            else (f" (correlated with {corr_id})" if corr_id else "")
+        )
+        lines.append(f"- AVOID expressions structurally similar to: '{expr}'{corr_str}")
+
+    if len(records) > max_raw_examples:
+        remaining = len(records) - max_raw_examples
+        lines.append(
+            f"- Note: {remaining} additional correlated expressions summarized above to prevent prompt saturation."
+        )
 
     lines.append(
         "CRITICAL DIRECTIVE: DO NOT generate expressions with identical or near-identical "
@@ -689,10 +1034,12 @@ def _build_correlation_feedback(
         "Using 'cap' as denominator correlates strongly (>0.70) with active OS portfolio alphas (based on observed server feedback)."
     )
     lines.append(
-        "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead."
+        "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities') "
+        "and distribution moments rather than relying on saturated denominators."
     )
     lines.append(
-        "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'."
+        "Encourage orthogonal operator combinations (e.g. additive dispersion with add(group_rank(...), ...), "
+        "conditional triggers with if_else, or volatility normalization) rather than purely homogeneous formula structures."
     )
     return "\n".join(lines)
 
@@ -817,7 +1164,9 @@ def _build_prior_feedback(
                     f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
                     f"Rejections: None"
                 )
-                lines.append("  => Positive Pattern: Keep this structural pattern.")
+                lines.append(
+                    "  => Positive Pattern: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations, alternate operator families, and diverse time horizons."
+                )
             else:
                 if item.sim_status == "FAILED" or item.error_code:
                     reason = item.error_code or (
@@ -837,7 +1186,7 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                        f"Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -846,7 +1195,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                        "Hãy áp dụng các họ toán tử làm mịn đa dạng (ts_decay_linear, ts_mean, ts_decay_exp_window, mở rộng cửa sổ quan sát, hoặc trade_when) để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -855,7 +1204,7 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        f"Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                        f"Reason: Concentrated weight. Fix: Use group_scale, group_zscore, group_rank, group_neutralize, or winsorize."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -864,12 +1213,12 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
+                        "Hãy áp dụng các họ toán tử phân bổ/chuẩn hóa đa dạng (group_scale, group_zscore, group_rank, group_neutralize, winsorize, hoặc clip) để phân bổ lại trọng số."
                     )
                 elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                        f"Reason: Sharpe below 1.25. Fix: Explore diverse operator families (e.g. ts_rank, ts_zscore, ts_delta, or group_rank conditioning)."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -878,7 +1227,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+                        "Hãy nâng cao chất lượng tín hiệu bằng cách thử nghiệm các họ toán tử đa dạng (động lượng chuỗi thời gian như ts_rank/ts_zscore/ts_delta, chuẩn hóa biến động với ts_std_dev, hoặc phân vị chéo group_rank)."
                     )
                 elif fitness < 1.0:
                     lines.append(
@@ -980,7 +1329,7 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded 0.70. Fix: Use ts_decay_linear."
+                        f"Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -989,7 +1338,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy áp dụng toán tử ts_decay_linear hoặc ts_mean để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                        "Hãy áp dụng các họ toán tử làm mịn đa dạng (ts_decay_linear, ts_mean, ts_decay_exp_window, mở rộng cửa sổ quan sát, hoặc trade_when) để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -998,7 +1347,7 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        f"Reason: Concentrated weight. Fix: Use group_rank or group_neutralize."
+                        f"Reason: Concentrated weight. Fix: Use group_scale, group_zscore, group_rank, group_neutralize, or winsorize."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1007,12 +1356,12 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy áp dụng toán tử group_rank hoặc group_neutralize (ví dụ: group_rank(expr, subindustry) hoặc group_neutralize(expr, subindustry)) để phân bổ lại trọng số."
+                        "Hãy áp dụng các họ toán tử phân bổ/chuẩn hóa đa dạng (group_scale, group_zscore, group_rank, group_neutralize, winsorize, hoặc clip) để phân bổ lại trọng số."
                     )
                 elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below 1.25. Fix: Combine with ts_rank or ts_zscore."
+                        f"Reason: Sharpe below 1.25. Fix: Explore diverse operator families (e.g. ts_rank, ts_zscore, ts_delta, or group_rank conditioning)."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1021,7 +1370,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy kết hợp tín hiệu ngắn hạn với tín hiệu trung hạn bằng cách cộng/nhân với ts_rank(close, 20) hoặc ts_zscore(returns, 10)."
+                        "Hãy nâng cao chất lượng tín hiệu bằng cách thử nghiệm các họ toán tử đa dạng (động lượng chuỗi thời gian như ts_rank/ts_zscore/ts_delta, chuẩn hóa biến động với ts_std_dev, hoặc phân vị chéo group_rank)."
                     )
                 elif fitness < 1.0:
                     lines.append(
@@ -1044,7 +1393,9 @@ def _build_prior_feedback(
                         f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
                         f"Rejections: {reasons_str}{checks_str}"
                     )
-                    lines.append("  => Positive Pattern: Keep this structural pattern.")
+                    lines.append(
+                        "  => Positive Pattern: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations, alternate operator families, and diverse time horizons."
+                    )
             elif reasons:
                 reason = reasons[0]
                 lines.append(
@@ -1193,29 +1544,29 @@ class AlphaGenerator:
             "Use only catalog-resolved fields/operators. "
             "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
             "FASTEXPR Syntax Rules:\n"
-            "- Use time-series smoothing (e.g. ts_decay_linear, ts_mean) matching the signal horizon and catalog semantics "
+            "- Use time-series smoothing (e.g. ts_decay_linear, ts_mean, ts_decay_exp_window) matching the signal horizon and catalog semantics "
             "to maintain turnover within platform limits without diluting signal efficacy.\n"
             "- Group operators take group argument: group_rank(expr, subindustry), "
-            "group_neutralize(expr, subindustry), group_zscore(expr, subindustry).\n"
+            "group_neutralize(expr, subindustry), group_zscore(expr, subindustry), group_scale(expr, subindustry).\n"
             "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20, 40, 60} "
             "matching signal frequency.\n"
             "- Operators available in FASTEXPR include time-series operations (ts_zscore, ts_delta, ts_regression, "
-            "ts_rank, ts_decay_linear, ts_std_dev, ts_mean, ts_corr), cross-sectional/group operations (group_rank, "
-            "group_neutralize, group_zscore, rank), and arithmetic (divide, multiply, add, subtract, signed_power).\n"
+            "ts_rank, ts_decay_linear, ts_std_dev, ts_mean, ts_corr, ts_covariance, ts_skewness, ts_kurtosis, ts_av_diff, ts_decay_exp_window), "
+            "cross-sectional/group operations (group_rank, group_neutralize, group_zscore, group_scale, group_mean, group_median, rank, quantile, scale, winsorize, clip, bucket), "
+            "conditional/logic operations (trade_when, if_else, greater, less, and, or), and arithmetic (divide, multiply, add, subtract, signed_power).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
-            "ECONOMIC INTUITIONS & MULTI-FACTOR MATHEMATICAL FORMULATIONS:\n"
-            "Generate high-Sharpe, high-Fitness expressions using exact FASTEXPR functional syntax (divide, multiply, add, subtract, group_rank, group_neutralize, ts_decay_linear). "
-            "Combine a structural/fundamental quality signal with a volume/momentum timing signal and neutralize to subindustry:\n"
-            "1. Multi-Factor Capital Efficiency & Volume Surge: "
-            "group_neutralize(ts_decay_linear(multiply(group_rank(subtract(divide(sales, add(equity, 0.001)), divide(operating_income, add(assets, 0.001))), subindustry), group_rank(divide(ts_mean(volume, 10), add(ts_mean(volume, 60), 0.001)), subindustry)), 10), subindustry)\n"
-            "2. Analyst Revisions / Earnings Surprise Interaction: "
-            "group_neutralize(ts_decay_linear(multiply(group_rank(divide(est_eps, add(close, 0.001)), subindustry), group_rank(ts_rank(volume, 15), subindustry)), 10), subindustry)\n"
-            "3. Cash Flow / Profitability Quality: "
-            "group_neutralize(ts_decay_linear(multiply(group_rank(divide(subtract(sales, capex), add(equity, 0.001)), subindustry), group_rank(ts_decay_linear(divide(volume, add(adv20, 0.001)), 5), subindustry)), 10), subindustry)\n"
-            "4. Liquidity & Volatility Imbalance: "
-            "group_neutralize(ts_decay_linear(multiply(group_rank(reverse(ts_zscore(returns, 20)), subindustry), group_rank(divide(adv20, add(adv60, 0.001)), subindustry)), 10), subindustry)\n"
-            "5. Balance Sheet Health & Intraday Pressure: "
-            "group_neutralize(ts_decay_linear(multiply(group_rank(subtract(divide(sales, add(equity, 0.001)), divide(debt, add(assets, 0.001))), subindustry), group_rank(subtract(1, divide(close, add(open, 0.001))), subindustry)), 15), subindustry)\n\n"
+            "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:\n"
+            "Generate high-Sharpe, high-Fitness expressions spanning diverse quantitative alpha archetypes across the 66 BRAIN operators:\n"
+            "1. Archetype 1: Conditional Trigger & Regime Switching (trade_when, if_else, greater, less):\n"
+            "trade_when(greater(volume, ts_mean(volume, 20)), if_else(less(close, open), group_rank(sales, subindustry), subtract(0, group_rank(liabilities, subindustry))), -1)\n"
+            "2. Archetype 2: Residual & Market Orthogonalization (ts_regression, ts_corr, ts_covariance):\n"
+            "group_neutralize(ts_regression(returns, ts_covariance(close, volume, 20), 40), subindustry)\n"
+            "3. Archetype 3: High-Order Moments & Distribution (ts_skewness, ts_kurtosis, ts_av_diff, ts_std_dev):\n"
+            "group_rank(divide(subtract(ts_av_diff(close, 20), ts_skewness(returns, 20)), add(ts_std_dev(returns, 20), 0.001)), subindustry)\n"
+            "4. Archetype 4: Robust Transformation & Bounding (winsorize, bucket, clip, quantile, signed_power):\n"
+            "bucket(clip(winsorize(signed_power(group_zscore(divide(operating_income, add(assets, 0.001)), subindustry), 2), 3), -2.5, 2.5), 10)\n"
+            "5. Archetype 5: Multi-Factor Additive / Dispersion (group_zscore, group_scale, group_median, group_mean, add):\n"
+            "add(group_zscore(divide(sales, add(assets, 0.001)), subindustry), group_scale(subtract(close, group_mean(close, subindustry)), subindustry))\n\n"
             "CRITICAL RULES TO AVOID COMMON FAILURES:\n"
             "- DO NOT use close-open as the SOLE primary signal (overcrowded, "
             "always gets INFERIOR grade on WQ platform).\n"
@@ -1295,36 +1646,59 @@ class AlphaGenerator:
                 for pat in packet.formula_patterns
             ):
                 score += 100
-            # Strong bonus for decay/mean smoothing (critical for turnover reduction)
-            if "ts_decay_linear" in low or "ts_mean" in low:
-                score += 15
-            elif "ts_decay" in low or "ts_ema" in low:
-                score += 10
-            else:
-                score -= 10
+            # Operator Family Coverage & Entropy
+            tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
+            family_counts: dict[str, int] = {}
+            for fam, ops in OPERATOR_FAMILIES.items():
+                cnt = sum(1 for op in ops if op in tokens)
+                if cnt > 0:
+                    family_counts[fam] = cnt
 
-            # Bonus for time-series transformations and statistical operators
+            # Operator Family Coverage bonus (+5 per distinct family represented)
+            family_coverage = len(family_counts)
+            score += family_coverage * 5
+
+            # Operator Family Entropy bonus (rewards balanced multi-family combinations)
+            total_ops = sum(family_counts.values())
+            if total_ops > 0 and family_coverage > 1:
+                entropy = 0.0
+                for cnt in family_counts.values():
+                    p = cnt / total_ops
+                    entropy -= p * math.log(p)
+                score += int(entropy * 8)
+
+            # AST Novelty bonus: reward advanced, non-monotonous mathematical archetypes
+            novelty_bonus = 0
+            if "logical_conditional" in family_counts:
+                novelty_bonus += 8
+            if "robust_bounding" in family_counts:
+                novelty_bonus += 8
             if any(
-                op in low
+                op in tokens
                 for op in (
-                    "ts_zscore",
-                    "ts_delta",
+                    "ts_skewness",
+                    "ts_kurtosis",
+                    "ts_av_diff",
                     "ts_regression",
-                    "ts_std_dev",
-                    "ts_rank",
+                    "ts_covariance",
                     "ts_corr",
-                    "stddev",
+                    "ts_theilsen",
                 )
             ):
-                score += 10
+                novelty_bonus += 8
+            if any(
+                op in tokens
+                for op in ("group_scale", "group_zscore", "group_median", "group_mean")
+            ):
+                novelty_bonus += 6
+            score += novelty_bonus
 
-            # Bonus for group neutralization / ranking
-            if "group_neutralize" in low:
-                score += 8
-            elif "group_rank" in low:
-                score += 5
-            elif "group_zscore" in low or "zscore" in low:
-                score += 4
+            # Turnover / Smoothing hygiene without hardcoded bias towards a single operator
+            turnover_risk = estimate_turnover_risk(expr)
+            if "smoothing_decay" in family_counts or "trade_when" in tokens or turnover_risk == "LOW":
+                score += 10
+            elif turnover_risk == "HIGH":
+                score -= 10
 
             # Bonus for fundamental data diversity
             fundamental_fields = {
@@ -1531,13 +1905,15 @@ class MCTSMutationEngine:
             score -= 0.15
 
         # Decay / Smoothing filter evaluation
-        if "ts_decay_linear" in expr or "ts_mean" in expr:
+        if any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
             score += 0.20
 
-        # Sector / Industry Neutralization & Group Rank evaluation
+        # Sector / Industry Neutralization & Group / Robust transform evaluation
         if "group_neutralize" in expr:
             score += 0.20
-        elif "group_rank" in expr:
+        elif any(op in expr for op in ("group_rank", "group_scale", "group_zscore")):
+            score += 0.18
+        elif any(op in expr for op in ("winsorize", "clip", "bucket")):
             score += 0.15
 
         # Microstructure / Volatility / Volume scaling evaluation
@@ -1558,16 +1934,29 @@ class MCTSMutationEngine:
         expr = val.normalized_expression
         candidates: list[str] = []
 
-        # Step 1: Operator substitution (ts_rank -> ts_zscore, group_rank -> group_neutralize, subtract -> divide)
+        # Step 1: Operator substitution across expanded families
         if step == 1 or step == 0:
             substitutions = [
                 ("ts_rank", "ts_zscore"),
                 ("ts_zscore", "ts_rank"),
                 ("group_neutralize", "group_rank"),
                 ("group_rank", "group_neutralize"),
+                ("group_neutralize", "group_zscore"),
+                ("group_rank", "group_scale"),
+                ("group_zscore", "group_scale"),
+                ("group_scale", "group_zscore"),
                 ("subtract", "divide"),
+                ("divide", "subtract"),
                 ("ts_mean", "ts_decay_linear"),
                 ("ts_decay_linear", "ts_mean"),
+                ("ts_decay_linear", "ts_decay_exp_window"),
+                ("ts_decay_exp_window", "ts_decay_linear"),
+                ("ts_std_dev", "ts_av_diff"),
+                ("ts_av_diff", "ts_std_dev"),
+                ("ts_skewness", "ts_kurtosis"),
+                ("ts_kurtosis", "ts_skewness"),
+                ("ts_corr", "ts_covariance"),
+                ("ts_covariance", "ts_corr"),
             ]
             for old_op, new_op in substitutions:
                 if old_op in expr:
@@ -1589,22 +1978,27 @@ class MCTSMutationEngine:
                         if c_val.valid and c_val.normalized_expression != expr:
                             candidates.append(c_val.normalized_expression)
 
-        # Step 3: Add smoothing filter (ts_decay_linear, ts_mean)
+        # Step 3: Add smoothing filter or robust transform
         if step == 3 or step == 0:
-            if "ts_decay_linear" not in expr and "ts_mean" not in expr:
+            if not any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
                 for d in [5, 10, 15]:
-                    c1 = f"ts_decay_linear({expr}, {d})"
-                    c_val = self.compiler.validate(c1)
-                    if c_val.valid:
-                        candidates.append(c_val.normalized_expression)
+                    for smooth_op in ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]:
+                        c1 = f"{smooth_op}({expr}, {d})"
+                        c_val = self.compiler.validate(c1)
+                        if c_val.valid:
+                            candidates.append(c_val.normalized_expression)
+            if "winsorize" not in expr and "clip" not in expr:
+                c1 = f"winsorize({expr}, 3)"
+                c_val = self.compiler.validate(c1)
+                if c_val.valid:
+                    candidates.append(c_val.normalized_expression)
 
-        # Step 4: Sector neutralization or capital/volume weighting
+        # Step 4: Sector neutralization or group transforms / capital / volume weighting
         if step == 4 or step == 0:
-            if "group_neutralize" not in expr and "group_rank" not in expr:
+            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore")):
                 for grp in ["subindustry", "industry"]:
-                    c1 = f"group_neutralize({expr}, {grp})"
-                    c2 = f"group_rank({expr}, {grp})"
-                    for c in [c1, c2]:
+                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale"]:
+                        c = f"{grp_op}({expr}, {grp})"
                         c_val = self.compiler.validate(c)
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)

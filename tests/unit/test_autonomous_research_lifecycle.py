@@ -203,7 +203,10 @@ def test_experiment_planner_proposes_targeted_changes():
 
     assert plan.experiment_type == ExperimentType.SMOOTHING
     assert plan.proposed_expression is not None
-    assert "ts_decay_linear" in plan.proposed_expression
+    assert any(
+        op in plan.proposed_expression
+        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+    )
     assert plan.parent_experiment_id == exp_high_turnover.experiment_id
 
 

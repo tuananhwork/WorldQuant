@@ -6,6 +6,7 @@ targeted experiment design based on evidence, failure patterns, and memory.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from typing import Any
@@ -90,9 +91,9 @@ def _select_decay_window(
     """Select dynamic decay window d based on signal horizon and failure feedback."""
     curr_w: int | None = None
     if target_expr:
-        match = re.search(r"(?:ts_decay_linear|ts_mean)(.+,s*(d+))", target_expr)
+        match = re.search(r"(?:ts_decay_linear|ts_mean|ts_decay_exp_window)\((.+?),\s*(\d+)", target_expr)
         if match:
-            curr_w = int(match.group(1))
+            curr_w = int(match.group(2))
 
     if is_high_turnover:
         if curr_w is not None:
@@ -454,7 +455,7 @@ class ExperimentPlanner:
             hyp_exps, hypothesis_id=hypothesis.hypothesis_id
         )
         latest_exp = best_leaf or (hyp_exps[-1] if hyp_exps else None)
-        target_expr = base_expression or (latest_exp.expression if latest_exp else None)
+        target_expr = base_expression if base_expression is not None else (latest_exp.expression if latest_exp else None)
 
         # 1. Initial experiment if none exist
         if not hyp_exps and decision not in (
@@ -507,28 +508,53 @@ class ExperimentPlanner:
                     )
                 )
 
-                if has_turnover_failure and "ts_decay_linear" not in target_expr:
-                    smoothed_expr = f"ts_decay_linear({target_expr}, 5)"
-                    val = self.compiler.validate(smoothed_expr)
-                    prop = val.normalized_expression if val.valid else smoothed_expr
+                has_smoothing = any(
+                    op in target_expr
+                    for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+                )
+                if has_turnover_failure and not has_smoothing:
+                    smooth_ops = [
+                        op
+                        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+                        if op in self.catalog.operator_map
+                    ] or ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]
+                    h_seed = int(
+                        hashlib.md5(f"{target_expr}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                        16,
+                    )
+                    start_idx = h_seed % len(smooth_ops)
+                    ordered_smooth = smooth_ops[start_idx:] + smooth_ops[:start_idx]
+                    chosen_op = ordered_smooth[0]
+                    prop = None
+                    for op in ordered_smooth:
+                        cand = f"{op}({target_expr}, 5)"
+                        val = self.compiler.validate(cand)
+                        if val.valid:
+                            chosen_op = op
+                            prop = val.normalized_expression
+                            break
+                    if prop is None:
+                        chosen_op = ordered_smooth[0]
+                        prop = f"{chosen_op}({target_expr}, 5)"
+
                     return _finalize(
                         ExperimentPlan(
                             plan_id=plan_id,
                             hypothesis_id=hypothesis.hypothesis_id,
                             objective=(
-                                "Cross-run learned intervention: apply time-series decay "
+                                f"Cross-run learned intervention: apply time-series {chosen_op} "
                                 "smoothing to avoid known high-turnover failure"
                             ),
                             experiment_type=ExperimentType.SMOOTHING,
                             proposed_expression=prop,
                             parameters={
-                                "operator": "ts_decay_linear",
+                                "operator": chosen_op,
                                 "window": 5,
                                 "source": "cross_run_memory",
                             },
                             rationale=(
                                 "Cross-run memory indicates raw formulation suffers "
-                                "from excessive turnover. Proactively smoothed."
+                                f"from excessive turnover. Proactively smoothed with {chosen_op}."
                             ),
                             expected_information_gain=0.85,
                             expected_cost=1.0,
@@ -612,12 +638,33 @@ class ExperimentPlanner:
             or is_saturated
         ):
             base_exp = target_expr or "rank(close)"
-            if "group_neutralize" not in base_exp:
-                prop_expr = f"group_neutralize({base_exp}, subindustry)"
-            else:
-                prop_expr = f"multiply({base_exp}, rank(volume))"
-            val = self.compiler.validate(prop_expr)
-            prop_expr = val.normalized_expression if val.valid else prop_expr
+            orthogonal_candidates: list[tuple[str, str, dict[str, Any]]] = [
+                ("group_neutralize", f"group_neutralize({base_exp}, subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
+                ("group_zscore", f"group_zscore({base_exp}, subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
+                ("group_scale", f"group_scale({base_exp}, subindustry)", {"operator": "group_scale", "group": "subindustry"}),
+                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3}),
+            ]
+            supported_ortho = [
+                cand for cand in orthogonal_candidates if cand[0] in self.catalog.operator_map
+            ] or orthogonal_candidates
+            fresh_ortho = [
+                cand for cand in supported_ortho if cand[0] not in base_exp
+            ]
+            pool = fresh_ortho or supported_ortho
+            h_seed = int(
+                hashlib.md5(f"{base_exp}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                16,
+            )
+            start_idx = h_seed % len(pool)
+            ordered_pool = pool[start_idx:] + pool[:start_idx]
+
+            chosen_op, prop_expr, extra_params = ordered_pool[0]
+            for op, cand_expr, params in ordered_pool:
+                val = self.compiler.validate(cand_expr)
+                if val.valid:
+                    chosen_op, prop_expr, extra_params = op, val.normalized_expression, params
+                    break
+
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
@@ -631,11 +678,11 @@ class ExperimentPlanner:
                     parameters={
                         "portfolio_feedback_applied": True,
                         "source": "portfolio_cartography",
+                        **extra_params,
                     },
                     rationale=(
                         "Prior experiment indicated high correlation redundancy "
-                        "or factor saturation. "
-                        "Refactoring for orthogonal alpha discovery."
+                        f"or factor saturation. Refactoring with {chosen_op} for orthogonal alpha discovery."
                     ),
                     expected_information_gain=0.85,
                     expected_cost=1.0,
@@ -646,29 +693,61 @@ class ExperimentPlanner:
 
         # 3. Targeted adjustments for specific failure modes
         if "HIGH_TURNOVER" in failure_str or "TURNOVER" in failure_str:
-            decay_window = 5 if "ts_decay_linear" not in (target_expr or "") else 10
-            smoothed = f"ts_decay_linear({target_expr}, {decay_window})"
-            val = self.compiler.validate(smoothed)
-            prop = (
-                val.normalized_expression
-                if val.valid
-                else f"ts_decay_linear(rank({target_expr}), 10)"
+            decay_window = _select_decay_window(
+                hypothesis=hypothesis,
+                target_expr=target_expr,
+                is_high_turnover=True,
             )
+            available_smooth = [
+                op
+                for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+                if op in self.catalog.operator_map
+            ] or ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]
+            fresh_smooth = [
+                op for op in available_smooth if op not in (target_expr or "")
+            ]
+            smooth_pool = fresh_smooth or available_smooth
+            h_seed = int(
+                hashlib.md5(f"{target_expr}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                16,
+            )
+            start_idx = h_seed % len(smooth_pool)
+            ordered_smooth = smooth_pool[start_idx:] + smooth_pool[:start_idx]
+
+            chosen_smooth = ordered_smooth[0]
+            prop = None
+            for op in ordered_smooth:
+                val = self.compiler.validate(f"{op}({target_expr}, {decay_window})")
+                if val.valid:
+                    chosen_smooth = op
+                    prop = val.normalized_expression
+                    break
+            if prop is None:
+                for op in ordered_smooth:
+                    val = self.compiler.validate(f"{op}(rank({target_expr}), {decay_window})")
+                    if val.valid:
+                        chosen_smooth = op
+                        prop = val.normalized_expression
+                        break
+            if prop is None:
+                chosen_smooth = ordered_smooth[0]
+                prop = f"{chosen_smooth}({target_expr}, {decay_window})"
+
             p_turnover = latest_exp.metrics.get("turnover", 0.0) if latest_exp else 0.0
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
                     objective=(
-                        "Mitigate excessive turnover (< 0.70) "
-                        "via time-series linear decay smoothing"
+                        f"Mitigate excessive turnover (< {self.max_turnover:.2f}) "
+                        f"via time-series {chosen_smooth} smoothing"
                     ),
                     experiment_type=ExperimentType.SMOOTHING,
                     proposed_expression=prop,
-                    parameters={"operator": "ts_decay_linear", "window": decay_window},
+                    parameters={"operator": chosen_smooth, "window": decay_window},
                     rationale=(
-                        f"Prior turnover {p_turnover:.2f} exceeded threshold 0.70. "
-                        "Decay smoothing reduces position churn."
+                        f"Prior turnover {p_turnover:.2f} exceeded threshold {self.max_turnover:.2f}. "
+                        f"{chosen_smooth} smoothing reduces position churn."
                     ),
                     expected_information_gain=0.75,
                     expected_cost=1.0,
@@ -678,26 +757,56 @@ class ExperimentPlanner:
             )
 
         if "CONCENTRATED_WEIGHT" in failure_str or "SUB_UNIVERSE" in failure_str:
-            grouped = f"group_rank({target_expr}, subindustry)"
-            val = self.compiler.validate(grouped)
-            prop = (
-                val.normalized_expression
-                if val.valid
-                else f"group_neutralize(rank({target_expr}), subindustry)"
+            clean_target = (target_expr or "close").strip()
+            weight_candidates: list[tuple[str, str, str, dict[str, Any]]] = [
+                ("group_scale", f"group_scale({clean_target}, subindustry)", f"group_scale(rank({clean_target}), subindustry)", {"operator": "group_scale", "group": "subindustry"}),
+                ("group_zscore", f"group_zscore({clean_target}, subindustry)", f"group_zscore(rank({clean_target}), subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
+                ("winsorize", f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": "winsorize", "std_dev_limit": 3}),
+                ("group_rank", f"group_rank({clean_target}, subindustry)", f"group_rank(rank({clean_target}), subindustry)", {"operator": "group_rank", "group": "subindustry"}),
+                ("group_neutralize", f"group_neutralize({clean_target}, subindustry)", f"group_neutralize(rank({clean_target}), subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
+            ]
+            supported_weights = [
+                cand for cand in weight_candidates if cand[0] in self.catalog.operator_map
+            ] or weight_candidates
+            fresh_weights = [
+                cand for cand in supported_weights if cand[0] not in clean_target
+            ]
+            w_pool = fresh_weights or supported_weights
+            h_seed = int(
+                hashlib.md5(f"{clean_target}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                16,
+            )
+            start_idx = h_seed % len(w_pool)
+            ordered_w = w_pool[start_idx:] + w_pool[:start_idx]
+
+            chosen_op, prop, chosen_params = ordered_w[0][0], None, ordered_w[0][3]
+            for op, c_expr, f_expr, p_dict in ordered_w:
+                val = self.compiler.validate(c_expr)
+                if val.valid:
+                    chosen_op, prop, chosen_params = op, val.normalized_expression, p_dict
+                    break
+                val_fb = self.compiler.validate(f_expr)
+                if val_fb.valid:
+                    chosen_op, prop, chosen_params = op, val_fb.normalized_expression, p_dict
+                    break
+            if prop is None:
+                prop = ordered_w[0][1]
+
+            obj = (
+                "Eliminate sub-universe concentration risk via winsorization"
+                if chosen_op == "winsorize"
+                else f"Eliminate sub-universe concentration risk via cross-sectional {chosen_op}"
             )
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
-                    objective=(
-                        "Eliminate sub-universe concentration risk "
-                        "via cross-sectional group ranking"
-                    ),
+                    objective=obj,
                     experiment_type=ExperimentType.NEUTRALIZATION,
                     proposed_expression=prop,
-                    parameters={"operator": "group_rank", "group": "subindustry"},
+                    parameters=chosen_params,
                     rationale=(
-                        "Concentrated weight failed. Normalizing signal cross-sectionally "
+                        f"Concentrated weight failed. Normalizing signal with {chosen_op} "
                         "distributes portfolio weights safely."
                     ),
                     expected_information_gain=0.70,
@@ -713,6 +822,7 @@ class ExperimentPlanner:
             or "THRESHOLD_FAILED:SHARPE" in failure_str
             or "THRESHOLD_FAILED:FITNESS" in failure_str
         ):
+            p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
             if _is_overly_nested(target_expr or ""):
                 val = self.compiler.validate(
                     f"group_neutralize({target_expr}, subindustry)"
@@ -721,30 +831,123 @@ class ExperimentPlanner:
                     prop = val.normalized_expression
                 else:
                     prop = f"ts_decay_linear({target_expr}, 10)"
+                prop_params: dict[str, Any] = {"interaction": "neutralization_flattening"}
+                obj = "Enhance signal-to-noise ratio by simplifying overly nested alpha"
+                rat = f"Prior Sharpe {p_sharpe:.2f} was weak with excessive nesting. Flattening improves stability."
             else:
-                interacted = f"multiply(rank({target_expr}), rank(volume))"
-                val = self.compiler.validate(interacted)
-                prop = (
-                    val.normalized_expression
-                    if val.valid
-                    else f"group_rank({target_expr}, subindustry)"
+                clean_t = (target_expr or "close").strip()
+                ranked_t = clean_t if clean_t.startswith("rank(") else f"rank({clean_t})"
+
+                interaction_candidates: list[tuple[str, str, dict[str, Any], str, str]] = []
+
+                # 1. Volatility normalization
+                if (
+                    "returns" in self.catalog.field_names
+                    and "ts_std_dev" in self.catalog.operator_map
+                    and "divide" in self.catalog.operator_map
+                ):
+                    interaction_candidates.append((
+                        "vol_normalization",
+                        f"divide({ranked_t}, add(ts_std_dev(returns, 20), 0.001))",
+                        {"interaction": "volatility_normalization"},
+                        "Enhance signal-to-noise ratio and Sharpe ratio via volatility normalization",
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volatility normalization scales down high-volatility positions.",
+                    ))
+
+                # 2. Time-series z-score scaling
+                if "ts_zscore" in self.catalog.operator_map:
+                    if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
+                        interaction_candidates.append((
+                            "ts_zscore",
+                            f"multiply({ranked_t}, ts_zscore(volume, 20))",
+                            {"interaction": "ts_zscore"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score scaling",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volume z-score standardizes signal conviction over time.",
+                        ))
+                    else:
+                        interaction_candidates.append((
+                            "ts_zscore",
+                            f"ts_zscore({clean_t}, 20)",
+                            {"interaction": "ts_zscore"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
+                        ))
+
+                # 3. Time-series rank persistence
+                if "ts_rank" in self.catalog.operator_map:
+                    if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
+                        interaction_candidates.append((
+                            "ts_rank",
+                            f"multiply({ranked_t}, ts_rank(volume, 20))",
+                            {"interaction": "ts_rank"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volume time-series ranking emphasizes persistent liquidity.",
+                        ))
+                    else:
+                        interaction_candidates.append((
+                            "ts_rank",
+                            f"ts_rank({clean_t}, 20)",
+                            {"interaction": "ts_rank"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
+                        ))
+
+                # 4. Standard volume weighting
+                if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
+                    interaction_candidates.append((
+                        "volume_weighting",
+                        f"multiply({ranked_t}, rank(volume))",
+                        {"interaction": "volume_weighting"},
+                        "Enhance signal-to-noise ratio and Sharpe ratio via liquidity/volume weighting",
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volume weighting amplifies conviction on liquid names.",
+                    ))
+
+                if not interaction_candidates:
+                    interaction_candidates.append((
+                        "volume_weighting",
+                        f"multiply({ranked_t}, rank(volume))",
+                        {"interaction": "volume_weighting"},
+                        "Enhance signal-to-noise ratio and Sharpe ratio via liquidity/volume weighting",
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volume weighting amplifies conviction on liquid names.",
+                    ))
+
+                h_seed = int(
+                    hashlib.md5(f"{clean_t}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                    16,
                 )
-            p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
+                start_idx = h_seed % len(interaction_candidates)
+                ordered_interactions = interaction_candidates[start_idx:] + interaction_candidates[:start_idx]
+
+                prop = None
+                prop_params = ordered_interactions[0][2]
+                obj = ordered_interactions[0][3]
+                rat = ordered_interactions[0][4]
+
+                for name, expr_str, params, o_text, r_text in ordered_interactions:
+                    val = self.compiler.validate(expr_str)
+                    if val.valid:
+                        prop = val.normalized_expression
+                        prop_params = params
+                        obj = o_text
+                        rat = r_text
+                        break
+
+                if prop is None:
+                    val = self.compiler.validate(f"group_rank({clean_t}, subindustry)")
+                    prop = val.normalized_expression if val.valid else clean_t
+                    prop_params = {"interaction": "fallback_group_rank"}
+                    obj = "Enhance signal stability via cross-sectional group ranking"
+                    rat = f"Prior Sharpe {p_sharpe:.2f} was weak. Cross-sectional ranking stabilizes dispersion."
+
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
-                    objective=(
-                        "Enhance signal-to-noise ratio and Sharpe ratio "
-                        "via liquidity/volume weighting"
-                    ),
+                    objective=obj,
                     experiment_type=ExperimentType.MUTATION,
                     proposed_expression=prop,
-                    parameters={"interaction": "volume_weighting"},
-                    rationale=(
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. "
-                        "Volume weighting amplifies conviction on liquid names."
-                    ),
+                    parameters=prop_params,
+                    rationale=rat,
                     expected_information_gain=0.65,
                     expected_cost=1.0,
                     priority=3,
@@ -755,20 +958,31 @@ class ExperimentPlanner:
         # Fallback structural variant
         clean_target = (target_expr or "").strip()
         if not clean_target:
-            fallback = _catalog_fallback_expressions(self.catalog, 1)[0]
+            fallbacks = _catalog_fallback_expressions(self.catalog, 1)
+            fallback = (
+                fallbacks[0]
+                if fallbacks
+                else (next(iter(self.catalog.field_names)) if self.catalog.field_names else "close")
+            )
         else:
             fallback = (
                 f"rank({clean_target})"
                 if not clean_target.startswith("rank")
-                else f"zscore({clean_target})"
+                else (
+                    f"zscore({clean_target})"
+                    if "zscore" in self.catalog.operator_map
+                    else f"group_zscore({clean_target}, subindustry)"
+                )
             )
+        val = self.compiler.validate(fallback)
+        final_fallback = val.normalized_expression if val.valid else fallback
         return _finalize(
             ExperimentPlan(
                 plan_id=plan_id,
                 hypothesis_id=hypothesis.hypothesis_id,
                 objective="Explore normalized structural variation of alpha expression",
                 experiment_type=ExperimentType.MUTATION,
-                proposed_expression=fallback,
+                proposed_expression=final_fallback,
                 parameters={"operator": "normalization"},
                 rationale=(
                     "Testing structural variation to improve overall fitness and stability."

@@ -40,11 +40,49 @@ class CatalogField(StrictModel):
 
 
 class CatalogOperator(StrictModel):
-    """An operator and its supported positional argument count."""
+    """An operator and its supported positional argument count and rich metadata."""
 
     name: str = Field(min_length=1, max_length=128)
-    min_args: int = Field(ge=0, le=16)
-    max_args: int = Field(ge=0, le=16)
+    min_args: int = Field(default=0, ge=0, le=16)
+    max_args: int = Field(default=16, ge=0, le=16)
+    # Rich metadata from WorldQuant BRAIN /operators API
+    category: str | None = None
+    scope: list[str] = Field(default_factory=list)
+    definition: str | None = None
+    description: str | None = None
+    documentation: str | None = None
+    level: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_operator_payload(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            # Normalize scope: e.g. "REGULAR" -> ["REGULAR"]
+            scope = data.get("scope")
+            if isinstance(scope, str):
+                data["scope"] = [scope.strip()]
+            elif isinstance(scope, list):
+                data["scope"] = [str(s).strip() for s in scope if str(s).strip()]
+
+            # Normalize documentation: if dict or list, serialize to str
+            doc = data.get("documentation")
+            if doc is not None and not isinstance(doc, str):
+                try:
+                    data["documentation"] = json.dumps(doc)
+                except Exception:
+                    data["documentation"] = str(doc)
+        return data
+
+
+class OperatorsSnapshot(StrictModel):
+    """Local snapshot container for WorldQuant BRAIN operators catalog."""
+
+    source: str = "worldquant_brain_api"
+    endpoint: str = "/operators"
+    fetched_at: str
+    record_count: int = Field(ge=0)
+    sha256: str
+    operators: list[CatalogOperator]
 
 
 class BrainCatalog(StrictModel):

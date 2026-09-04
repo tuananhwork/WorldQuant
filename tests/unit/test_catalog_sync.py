@@ -258,3 +258,36 @@ def test_direct_api_enriches_bare_fields_when_no_rich_cache(tmp_path: Path):
     unk_f = next(f for f in cat.fields if f.name == "unknown_future_field")
     assert unk_f.category == "unknown"
     assert unk_f.description == ""
+
+def test_check_catalog_delta_detects_new_operators(tmp_path: Path):
+    settings = _mock_settings(tmp_path)
+    snapshot = BrainCatalog(
+        catalog_version="test-v1",
+        fields=[CatalogField(name="close", category="price", description="Closing price")],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    cache_path = settings.artifact_root / "catalog_snapshot.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(snapshot.model_dump_json(), encoding="utf-8")
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/data-fields/summary"):
+            return httpx.Response(200, json=[{"id": "close"}])
+        if request.url.path.endswith("/operators"):
+            return httpx.Response(
+                200,
+                json=[
+                    {"name": "rank", "definition": "rank(x)"},
+                    {"name": "densify", "definition": "densify(x)"},
+                ],
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    delta = check_catalog_delta(settings, http_client=client, check_operators=True)
+
+    assert delta.status == "NEW_OPERATORS_AVAILABLE"
+    assert delta.local_count == 1
+    assert delta.live_count == 1
+    assert delta.new_fields == []
+    assert delta.new_operators == ["densify"]

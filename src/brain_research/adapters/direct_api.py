@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Sequence
@@ -256,6 +257,73 @@ def _is_rich_catalog(catalog: BrainCatalog) -> bool:
     )
 
 
+def _parse_signature_arity(op_name: str, definition: str | None) -> tuple[int, int] | None:
+    """Conservatively parse positional argument bounds from a function signature in definition.
+
+    Returns (min_args, max_args) if definition cleanly matches op_name(args...),
+    otherwise returns None (signaling unknown arity).
+    """
+    if not definition or not isinstance(definition, str):
+        return None
+    raw = definition.strip()
+    match = re.match(r"^([A-Za-z0-9_]+)\s*\((.*)\)$", raw, re.DOTALL)
+    if not match:
+        return None
+    sig_name, args_str = match.group(1), match.group(2).strip()
+    if sig_name.lower() != op_name.lower():
+        return None
+    if not args_str:
+        return (0, 0)
+
+    # Split commas while respecting quotes and nested brackets
+    parts: list[str] = []
+    cur: list[str] = []
+    depth = 0
+    in_quote = False
+    for char in args_str:
+        if char in ('"', "'", "“", "”") and not depth:
+            in_quote = not in_quote
+            cur.append(char)
+        elif char in ("(", "[") and not in_quote:
+            depth += 1
+            cur.append(char)
+        elif char in (")", "]") and not in_quote:
+            depth -= 1
+            cur.append(char)
+        elif char == "," and not depth and not in_quote:
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(char)
+    if cur:
+        parts.append("".join(cur).strip())
+    parts = [p for p in parts if p]
+    if not parts:
+        return (0, 0)
+
+    min_args = 0
+    max_args = 0
+    varargs = False
+
+    for part in parts:
+        if "..." in part or part.startswith("*"):
+            varargs = True
+            continue
+        is_optional = ("=" in part) or (part.startswith("[") and part.endswith("]"))
+        if is_optional:
+            max_args += 1
+        else:
+            min_args += 1
+            max_args += 1
+
+    if varargs:
+        max_args = 16
+
+    min_args = max(0, min(min_args, 16))
+    max_args = max(min_args, min(max_args, 16))
+    return (min_args, max_args)
+
+
 def _operator_specs(value: object) -> list[CatalogOperator]:
     specs: list[CatalogOperator] = []
     if isinstance(value, list):
@@ -273,22 +341,81 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
     if not isinstance(name, str) or not name.strip():
         return specs
     op_name = name.strip()
+
+    # Rich metadata extraction
+    cat_val = value.get("category")
+    category = str(cat_val).strip() if cat_val is not None else None
+
+    scope_val = value.get("scope")
+    if isinstance(scope_val, list):
+        scope = [str(s).strip() for s in scope_val if str(s).strip()]
+    elif isinstance(scope_val, str) and scope_val.strip():
+        scope = [scope_val.strip()]
+    else:
+        scope = []
+
+    def_val = value.get("definition")
+    definition = str(def_val).strip() if def_val is not None else None
+
+    desc_val = value.get("description")
+    description = str(desc_val).strip() if desc_val is not None else None
+
+    doc_val = value.get("documentation")
+    documentation = str(doc_val).strip() if doc_val is not None else None
+
+    level_val = value.get("level")
+    level = str(level_val).strip() if level_val is not None else None
+
+    # Determine positional arity bounds
+    min_args: int | None = None
+    max_args: int | None = None
+
+    if isinstance(value.get("min_args"), int):
+        min_args = max(0, min(int(value["min_args"]), 16))
+    elif isinstance(value.get("minArgs"), int):
+        min_args = max(0, min(int(value["minArgs"]), 16))
+
+    if isinstance(value.get("max_args"), int):
+        max_args = max(0, min(int(value["max_args"]), 16))
+    elif isinstance(value.get("maxArgs"), int):
+        max_args = max(0, min(int(value["maxArgs"]), 16))
+
     arity = value.get("arity") or value.get("argCount") or value.get("args")
-    min_args = 0
-    max_args = 16
-    if isinstance(arity, int) and arity >= 0:
-        min_args = arity
-        max_args = arity
-    elif isinstance(arity, list) and arity:
+    if min_args is None and isinstance(arity, int) and arity >= 0:
+        min_args = max(0, min(arity, 16))
+        max_args = min_args
+    elif min_args is None and isinstance(arity, list) and arity:
         int_arities = [item for item in arity if isinstance(item, int) and item >= 0]
         if int_arities:
-            min_args = min(int_arities)
-            max_args = max(int_arities)
-    elif isinstance(value.get("minArgs"), int):
-        min_args = int(value["minArgs"])
-        if isinstance(value.get("maxArgs"), int):
-            max_args = int(value["maxArgs"])
-    return [CatalogOperator(name=op_name, min_args=min_args, max_args=max_args)]
+            min_args = max(0, min(min(int_arities), 16))
+            max_args = max(0, min(max(int_arities), 16))
+
+    # If arity not explicit, attempt conservative parsing from definition signature
+    if min_args is None:
+        parsed = _parse_signature_arity(op_name, definition)
+        if parsed is not None:
+            min_args, max_args = parsed
+        else:
+            # Conservative fallback: unknown arity allows 0..16 to avoid rejecting valid calls
+            min_args = 0
+            max_args = 16
+
+    if max_args is None:
+        max_args = max(min_args, 16)
+
+    return [
+        CatalogOperator(
+            name=op_name,
+            min_args=min_args,
+            max_args=max_args,
+            category=category,
+            scope=scope,
+            definition=definition,
+            description=description,
+            documentation=documentation,
+            level=level,
+        )
+    ]
 
 
 class _PoolRateLimiter:
@@ -1235,20 +1362,33 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         try:
             client_ctx = self._client()
+            operators: list[CatalogOperator] = []
             try:
-                operators_data = self._api_get(client_ctx, "/operators")
+                from brain_research.adapters.catalog_sync import (
+                    load_operators_snapshot,
+                    save_operators_snapshot,
+                )
+
+                cached_ops = load_operators_snapshot(self.settings)
+                if cached_ops is not None:
+                    operators, _ = cached_ops
+                else:
+                    operators_data = self._api_get(client_ctx, "/operators")
+                    operators = _operator_specs(operators_data)
+                    if not operators:
+                        operators = [
+                            CatalogOperator(name=name, min_args=0, max_args=16)
+                            for name in _names(operators_data)
+                        ]
+                    if operators:
+                        save_operators_snapshot(self.settings, operators)
+
                 fields_data = self._api_get(client_ctx, "/data-fields/summary")
             finally:
                 if self._http_client is None:
                     client_ctx.close()
 
             fields = _field_specs(fields_data)
-            operators = _operator_specs(operators_data)
-            if not operators:
-                operators = [
-                    CatalogOperator(name=name, min_args=0, max_args=16)
-                    for name in _names(operators_data)
-                ]
             if not fields or not operators:
                 raise BrowserContractError(
                     "live catalog response did not contain fields/operators"

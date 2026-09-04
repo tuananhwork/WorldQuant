@@ -310,9 +310,15 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
     )
 
     assert plan.parameters.get("portfolio_feedback_applied") is True
-    assert (
-        "group_neutralize" in plan.proposed_expression
-        or "multiply" in plan.proposed_expression
+    assert any(
+        op in plan.proposed_expression
+        for op in (
+            "group_neutralize",
+            "group_zscore",
+            "group_scale",
+            "winsorize",
+            "multiply",
+        )
     )
     assert (
         "redundancy" in plan.rationale.lower()

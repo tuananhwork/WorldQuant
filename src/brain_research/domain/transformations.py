@@ -6,6 +6,9 @@ Provides generic, samplable expression transformation strategies for local optim
 from __future__ import annotations
 
 import copy
+import math
+import random
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -56,6 +59,69 @@ def _find_call(expr: str, func_name: str) -> tuple[int, int, list[str]] | None:
     return None
 
 
+SUPPORTED_GROUP_OPERATORS: tuple[str, ...] = (
+    "group_neutralize",
+    "group_zscore",
+    "group_scale",
+    "group_rank",
+)
+
+SUPPORTED_SMOOTHING_OPERATORS: tuple[str, ...] = (
+    "ts_decay_linear",
+    "ts_mean",
+    "ts_decay_exp_window",
+)
+
+
+def _detect_group_call(expr: str) -> tuple[str, int, int, list[str]] | None:
+    """Detect top-level supported group operator call in expr."""
+    trimmed = expr.strip()
+    for op in SUPPORTED_GROUP_OPERATORS:
+        prefix = op + "("
+        if trimmed.startswith(prefix):
+            res = _find_call(expr, op)
+            if res is not None and len(res[2]) == 2:
+                return op, res[0], res[1], res[2]
+    return None
+
+
+def _detect_top_smoothing_call(expr: str) -> tuple[str, int, int, list[str]] | None:
+    """Detect top-level supported smoothing operator call in expr."""
+    trimmed = expr.strip()
+    for op in SUPPORTED_SMOOTHING_OPERATORS:
+        prefix = op + "("
+        if trimmed.startswith(prefix):
+            res = _find_call(expr, op)
+            if res is not None and len(res[2]) >= 2:
+                return op, res[0], res[1], res[2]
+    return None
+
+
+def _find_smoothing_call(expr: str) -> tuple[str, int, int, list[str]] | None:
+    """Find the earliest occurrence of any supported smoothing operator in expr."""
+    best: tuple[str, int, int, list[str]] | None = None
+    best_pos = len(expr) + 1
+    for op in SUPPORTED_SMOOTHING_OPERATORS:
+        res = _find_call(expr, op)
+        if res is not None and len(res[2]) >= 2:
+            if res[0] < best_pos:
+                best_pos = res[0]
+                best = (op, res[0], res[1], res[2])
+    return best
+
+
+def _format_smoothing(core: str, smoothing_op: str, decay: int | str) -> str:
+    """Format smoothing operator expression."""
+    if smoothing_op == "ts_decay_exp_window":
+        return f"ts_decay_exp_window({core}, {decay}, 0.5)"
+    return f"{smoothing_op}({core}, {decay})"
+
+
+def _format_group_op(core: str, group_op: str, group: str) -> str:
+    """Format group operator expression."""
+    return f"{group_op}({core}, {group})"
+
+
 class TransformationResult(StrictModel):
     """Result of an applied expression transformation."""
 
@@ -73,27 +139,36 @@ class TransformationLibrary:
         self.catalog = catalog or default_catalog()
         self.compiler = ExpressionCompiler(self.catalog)
 
-    def apply_double_rank(
+    def apply_factor_interaction(
         self,
         expression: str,
         second_factor: str = "ts_rank(volume, 5)",
         group: str = "subindustry",
+        *,
+        smoothing_op: str | None = None,
+        group_op: str | None = None,
+        decay: int | str | None = None,
     ) -> str:
         """Combine signal with a second factor using rank multiplication.
 
-        e.g. group_neutralize(ts_decay_linear(X, d), subindustry)
-        -> group_neutralize(ts_decay_linear(multiply(rank(X), rank(second_factor)), d), subindustry)
+        Supports alternative smoothing (ts_decay_linear, ts_mean, ts_decay_exp_window)
+        and group operators (group_neutralize, group_scale, group_zscore, group_rank).
         """
         val = self.compiler.validate(expression)
         if not val.valid:
             return expression
 
-        gn_call = _find_call(expression, "group_neutralize")
-        if gn_call is not None and len(gn_call[2]) == 2:
-            inner_expr, group = gn_call[2]
-            decay_call = _find_call(inner_expr, "ts_decay_linear")
-            if decay_call is not None and len(decay_call[2]) == 2:
-                core, decay = decay_call[2]
+        group_call = _detect_group_call(expression)
+        if group_call is not None:
+            detected_group_op, _, _, (inner_expr, detected_group) = group_call
+            target_group_op = group_op or detected_group_op
+            target_group = group if group != "subindustry" else detected_group
+            smoothing_call = _find_smoothing_call(inner_expr)
+            if smoothing_call is not None:
+                detected_smooth_op, _, _, smooth_args = smoothing_call
+                core = smooth_args[0]
+                target_decay = decay if decay is not None else smooth_args[1]
+                target_smooth_op = smoothing_op or detected_smooth_op
                 inner_a = core if core.startswith("rank(") else f"rank({core})"
                 inner_b = (
                     second_factor
@@ -103,20 +178,100 @@ class TransformationLibrary:
                     )
                     else f"rank({second_factor})"
                 )
-                transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, {inner_b}), {decay}), {group})"
+                smoothed = _format_smoothing(
+                    f"multiply({inner_a}, {inner_b})", target_smooth_op, target_decay
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
+                v = self.compiler.validate(transformed)
+                if v.valid:
+                    return v.normalized_expression
+            else:
+                target_smooth_op = smoothing_op or "ts_decay_linear"
+                target_decay = decay if decay is not None else 5
+                inner_a = (
+                    inner_expr if inner_expr.startswith("rank(") else f"rank({inner_expr})"
+                )
+                inner_b = (
+                    second_factor
+                    if (
+                        second_factor.startswith("rank(")
+                        or second_factor.startswith("ts_rank(")
+                    )
+                    else f"rank({second_factor})"
+                )
+                smoothed = _format_smoothing(
+                    f"multiply({inner_a}, {inner_b})", target_smooth_op, target_decay
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
                 v = self.compiler.validate(transformed)
                 if v.valid:
                     return v.normalized_expression
 
+        smoothing_call = _detect_top_smoothing_call(expression)
+        if smoothing_call is not None and group_op is None:
+            detected_smooth_op, _, _, smooth_args = smoothing_call
+            core = smooth_args[0]
+            target_decay = decay if decay is not None else smooth_args[1]
+            target_smooth_op = smoothing_op or detected_smooth_op
+            inner_a = core if core.startswith("rank(") else f"rank({core})"
+            inner_b = (
+                second_factor
+                if (
+                    second_factor.startswith("rank(")
+                    or second_factor.startswith("ts_rank(")
+                )
+                else f"rank({second_factor})"
+            )
+            transformed = _format_smoothing(
+                f"multiply({inner_a}, {inner_b})", target_smooth_op, target_decay
+            )
+            v = self.compiler.validate(transformed)
+            if v.valid:
+                return v.normalized_expression
+
+        target_group_op = group_op or "group_neutralize"
+        target_smooth_op = smoothing_op or "ts_decay_linear"
+        target_decay = decay if decay is not None else 5
         inner_a = (
             expression if expression.startswith("rank(") else f"rank({expression})"
         )
-        transformed = f"group_neutralize(ts_decay_linear(multiply({inner_a}, rank({second_factor})), 5), subindustry)"
+        inner_b = (
+            second_factor
+            if (
+                second_factor.startswith("rank(")
+                or second_factor.startswith("ts_rank(")
+            )
+            else f"rank({second_factor})"
+        )
+        smoothed = _format_smoothing(
+            f"multiply({inner_a}, {inner_b})", target_smooth_op, target_decay
+        )
+        transformed = _format_group_op(smoothed, target_group_op, group)
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
+    def apply_double_rank(
+        self,
+        expression: str,
+        second_factor: str = "ts_rank(volume, 5)",
+        group: str = "subindustry",
+        *,
+        smoothing_op: str | None = None,
+        group_op: str | None = None,
+        decay: int | str | None = None,
+    ) -> str:
+        """Combine signal with a second factor using rank multiplication (alias for apply_factor_interaction)."""
+        return self.apply_factor_interaction(
+            expression,
+            second_factor=second_factor,
+            group=group,
+            smoothing_op=smoothing_op,
+            group_op=group_op,
+            decay=decay,
+        )
+
     def apply_decay_tuning(self, expression: str, target_decay: int) -> str:
-        """Tune time-series decay window parameter in ts_decay_linear.
+        """Tune time-series decay window parameter in ts_decay_linear, ts_mean, or ts_decay_exp_window.
 
         e.g. ts_decay_linear(expr, 10) -> ts_decay_linear(expr, target_decay)
         """
@@ -124,25 +279,38 @@ class TransformationLibrary:
         if not val.valid:
             return expression
 
-        decay_call = _find_call(expression, "ts_decay_linear")
-        if decay_call is not None and len(decay_call[2]) == 2:
-            start_idx, end_idx, args = decay_call
-            core = args[0]
-            transformed = (
-                f"{expression[:start_idx]}"
-                f"ts_decay_linear({core}, {target_decay})"
-                f"{expression[end_idx:]}"
-            )
-            v = self.compiler.validate(transformed)
-            if v.valid:
-                return v.normalized_expression
+        smooth_call = _find_smoothing_call(expression)
+        if smooth_call is not None:
+            op_name, start_idx, end_idx, args = smooth_call
+            if len(args) >= 2:
+                core = args[0]
+                if op_name == "ts_decay_exp_window" and len(args) == 3:
+                    factor = args[2]
+                    replacement = f"{op_name}({core}, {target_decay}, {factor})"
+                else:
+                    replacement = f"{op_name}({core}, {target_decay})"
+                transformed = (
+                    f"{expression[:start_idx]}"
+                    f"{replacement}"
+                    f"{expression[end_idx:]}"
+                )
+                v = self.compiler.validate(transformed)
+                if v.valid:
+                    return v.normalized_expression
 
         transformed = f"ts_decay_linear({expression}, {target_decay})"
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
     def apply_volume_weighting(
-        self, expression: str, window: int = 5, group: str = "subindustry"
+        self,
+        expression: str,
+        window: int = 5,
+        group: str = "subindustry",
+        *,
+        smoothing_op: str | None = None,
+        group_op: str | None = None,
+        decay: int | str | None = None,
     ) -> str:
         """Multiply signal by time-series volume rank weighting."""
         val = self.compiler.validate(expression)
@@ -154,33 +322,72 @@ class TransformationLibrary:
         if vol_pattern in norm_expr or f"ts_rank(volume, {window})" in expression:
             return norm_expr
 
-        gn_call = _find_call(expression, "group_neutralize")
-        if gn_call is not None and len(gn_call[2]) == 2:
-            inner_expr, group = gn_call[2]
-            decay_call = _find_call(inner_expr, "ts_decay_linear")
-            if decay_call is not None and len(decay_call[2]) == 2:
-                core, decay = decay_call[2]
-                transformed = f"group_neutralize(ts_decay_linear(multiply({core}, ts_rank(volume, {window})), {decay}), {group})"
+        group_call = _detect_group_call(expression)
+        if group_call is not None:
+            detected_group_op, _, _, (inner_expr, detected_group) = group_call
+            target_group_op = group_op or detected_group_op
+            target_group = group if group != "subindustry" else detected_group
+            smoothing_call = _find_smoothing_call(inner_expr)
+            if smoothing_call is not None:
+                detected_smooth_op, _, _, smooth_args = smoothing_call
+                core = smooth_args[0]
+                target_decay = decay if decay is not None else smooth_args[1]
+                target_smooth_op = smoothing_op or detected_smooth_op
+                smoothed = _format_smoothing(
+                    f"multiply({core}, ts_rank(volume, {window}))",
+                    target_smooth_op,
+                    target_decay,
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
             else:
-                transformed = f"group_neutralize(ts_decay_linear(multiply({inner_expr}, ts_rank(volume, {window})), 5), {group})"
+                target_smooth_op = smoothing_op or "ts_decay_linear"
+                target_decay = decay if decay is not None else 5
+                smoothed = _format_smoothing(
+                    f"multiply({inner_expr}, ts_rank(volume, {window}))",
+                    target_smooth_op,
+                    target_decay,
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        decay_call = _find_call(expression, "ts_decay_linear")
-        if decay_call is not None and len(decay_call[2]) == 2:
-            core, decay = decay_call[2]
-            transformed = f"ts_decay_linear(multiply({core}, ts_rank(volume, {window})), {decay})"
+        smoothing_call = _detect_top_smoothing_call(expression)
+        if smoothing_call is not None and group_op is None:
+            detected_smooth_op, _, _, smooth_args = smoothing_call
+            core = smooth_args[0]
+            target_decay = decay if decay is not None else smooth_args[1]
+            target_smooth_op = smoothing_op or detected_smooth_op
+            transformed = _format_smoothing(
+                f"multiply({core}, ts_rank(volume, {window}))",
+                target_smooth_op,
+                target_decay,
+            )
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        transformed = f"group_neutralize(ts_decay_linear(multiply({expression}, ts_rank(volume, {window})), 5), {group})"
+        target_group_op = group_op or "group_neutralize"
+        target_smooth_op = smoothing_op or "ts_decay_linear"
+        target_decay = decay if decay is not None else 5
+        smoothed = _format_smoothing(
+            f"multiply({expression}, ts_rank(volume, {window}))",
+            target_smooth_op,
+            target_decay,
+        )
+        transformed = _format_group_op(smoothed, target_group_op, group)
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
     def apply_volatility_normalization(
-        self, expression: str, window: int = 20, group: str = "subindustry"
+        self,
+        expression: str,
+        window: int = 20,
+        group: str = "subindustry",
+        *,
+        smoothing_op: str | None = None,
+        group_op: str | None = None,
+        decay: int | str | None = None,
     ) -> str:
         """Divide signal by return volatility to stabilize risk exposure."""
         val = self.compiler.validate(expression)
@@ -192,28 +399,60 @@ class TransformationLibrary:
         if vol_pattern in norm_expr or f"ts_std_dev(returns, {window})" in expression:
             return norm_expr
 
-        gn_call = _find_call(expression, "group_neutralize")
-        if gn_call is not None and len(gn_call[2]) == 2:
-            inner_expr, group = gn_call[2]
-            decay_call = _find_call(inner_expr, "ts_decay_linear")
-            if decay_call is not None and len(decay_call[2]) == 2:
-                core, decay = decay_call[2]
-                transformed = f"group_neutralize(ts_decay_linear(divide({core}, ts_std_dev(returns, {window})), {decay}), {group})"
+        group_call = _detect_group_call(expression)
+        if group_call is not None:
+            detected_group_op, _, _, (inner_expr, detected_group) = group_call
+            target_group_op = group_op or detected_group_op
+            target_group = group if group != "subindustry" else detected_group
+            smoothing_call = _find_smoothing_call(inner_expr)
+            if smoothing_call is not None:
+                detected_smooth_op, _, _, smooth_args = smoothing_call
+                core = smooth_args[0]
+                target_decay = decay if decay is not None else smooth_args[1]
+                target_smooth_op = smoothing_op or detected_smooth_op
+                smoothed = _format_smoothing(
+                    f"divide({core}, ts_std_dev(returns, {window}))",
+                    target_smooth_op,
+                    target_decay,
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
             else:
-                transformed = f"group_neutralize(ts_decay_linear(divide({inner_expr}, ts_std_dev(returns, {window})), 5), {group})"
+                target_smooth_op = smoothing_op or "ts_decay_linear"
+                target_decay = decay if decay is not None else 5
+                smoothed = _format_smoothing(
+                    f"divide({inner_expr}, ts_std_dev(returns, {window}))",
+                    target_smooth_op,
+                    target_decay,
+                )
+                transformed = _format_group_op(smoothed, target_group_op, target_group)
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        decay_call = _find_call(expression, "ts_decay_linear")
-        if decay_call is not None and len(decay_call[2]) == 2:
-            core, decay = decay_call[2]
-            transformed = f"ts_decay_linear(divide({core}, ts_std_dev(returns, {window})), {decay})"
+        smoothing_call = _detect_top_smoothing_call(expression)
+        if smoothing_call is not None and group_op is None:
+            detected_smooth_op, _, _, smooth_args = smoothing_call
+            core = smooth_args[0]
+            target_decay = decay if decay is not None else smooth_args[1]
+            target_smooth_op = smoothing_op or detected_smooth_op
+            transformed = _format_smoothing(
+                f"divide({core}, ts_std_dev(returns, {window}))",
+                target_smooth_op,
+                target_decay,
+            )
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        transformed = f"group_neutralize(ts_decay_linear(divide({expression}, ts_std_dev(returns, {window})), 5), {group})"
+        target_group_op = group_op or "group_neutralize"
+        target_smooth_op = smoothing_op or "ts_decay_linear"
+        target_decay = decay if decay is not None else 5
+        smoothed = _format_smoothing(
+            f"divide({expression}, ts_std_dev(returns, {window}))",
+            target_smooth_op,
+            target_decay,
+        )
+        transformed = _format_group_op(smoothed, target_group_op, group)
         v = self.compiler.validate(transformed)
         return v.normalized_expression if v.valid else expression
 
@@ -236,10 +475,10 @@ class TransformationLibrary:
         # 1. High Turnover diagnosis -> Increase decay smoothing
         if turnover > 0.60 or "HIGH_TURNOVER" in failure_modes:
             curr_decay = 5
-            decay_call = _find_call(expression, "ts_decay_linear")
-            if decay_call is not None and len(decay_call[2]) == 2:
+            smooth_call = _find_smoothing_call(expression)
+            if smooth_call is not None and len(smooth_call[3]) >= 2:
                 try:
-                    curr_decay = int(decay_call[2][1])
+                    curr_decay = int(smooth_call[3][1])
                 except ValueError:
                     pass
             new_decay = min(20, curr_decay + 4)
@@ -275,10 +514,10 @@ class TransformationLibrary:
             # 2b. Decay reduction if turnover allows (turnover < 0.40)
             if turnover < 0.40 and turnover > 0.0:
                 curr_decay = 8
-                decay_call = _find_call(expression, "ts_decay_linear")
-                if decay_call is not None and len(decay_call[2]) == 2:
+                smooth_call = _find_smoothing_call(expression)
+                if smooth_call is not None and len(smooth_call[3]) >= 2:
                     try:
-                        curr_decay = int(decay_call[2][1])
+                        curr_decay = int(smooth_call[3][1])
                     except ValueError:
                         pass
                 if curr_decay > 4:
@@ -544,12 +783,17 @@ def apply_metric_remediation(
             f"ts_decay_linear({clean_expr}, 10)",
             f"ts_decay_linear({clean_expr}, 5)",
             f"ts_mean({clean_expr}, 10)",
+            f"ts_decay_exp_window({clean_expr}, 10, 0.5)",
         ])
 
     if has_weight or "LOW_SUB_UNIVERSE_SHARPE" in reasons_str or "SUB_UNIVERSE" in reasons_str:
         candidates_raw.extend([
             f"group_rank({clean_expr}, {target_group})",
             f"group_neutralize({clean_expr}, {target_group})",
+            f"group_scale({clean_expr}, {target_group})",
+            f"group_zscore({clean_expr}, {target_group})",
+            f"winsorize({clean_expr}, 3)",
+            f"clip({clean_expr}, -2.5, 2.5)",
         ])
         stabilizer = SubUniverseStabilizer(cat)
         candidates_raw.extend(stabilizer.generate_stabilized_variants(clean_expr))
@@ -570,15 +814,28 @@ def apply_metric_remediation(
         vol_var = lib.apply_volume_weighting(clean_expr, window=10)
         if vol_var != clean_expr:
             candidates_raw.append(vol_var)
-        diff_expr_sales = "group_neutralize(ts_decay_linear(add(group_rank(subtract(divide(sales, equity), divide(liabilities, assets)), subindustry), group_rank(divide(subtract(open, close), add(subtract(high, low), 0.001)), subindustry)), 5), subindustry)"
-        diff_expr_cf = "group_neutralize(ts_decay_linear(add(group_rank(subtract(divide(cashflow_op, equity), divide(liabilities, assets)), subindustry), group_rank(divide(subtract(open, close), add(subtract(high, low), 0.001)), subindustry)), 5), subindustry)"
-        candidates_raw.extend([diff_expr_sales, diff_expr_cf])
+        vol_norm = lib.apply_volatility_normalization(clean_expr, window=20)
+        if vol_norm != clean_expr:
+            candidates_raw.append(vol_norm)
+        # Real dynamic AST transformations to escape self-correlation without hardcoded alpha bias
+        perturbed = lib.ast_operator_perturbation(clean_expr)
+        candidates_raw.extend(perturbed[:3])
+        subtrees = lib.ast_subtree_mutation(clean_expr, max_variants=3)
+        candidates_raw.extend(subtrees[:3])
+        try:
+            jump_expr = lib.exploration_jump(clean_expr)
+            if jump_expr and jump_expr != clean_expr:
+                candidates_raw.append(jump_expr)
+        except Exception:
+            pass
 
     if not candidates_raw and failure_reasons:
         candidates_raw.extend([
             f"ts_decay_linear({clean_expr}, 5)",
+            f"ts_mean({clean_expr}, 10)",
             f"group_neutralize({clean_expr}, {target_group})",
             f"group_rank({clean_expr}, {target_group})",
+            f"group_zscore({clean_expr}, {target_group})",
         ])
 
     results: list[str] = []
@@ -1027,18 +1284,55 @@ class ASTGeneticEngine:
         seen = {clean_expr}
 
         op_substitutions = {
-            "ts_rank": ["ts_zscore", "ts_decay_linear"],
-            "ts_zscore": ["ts_rank", "ts_decay_linear"],
-            "ts_mean": ["ts_decay_linear"],
-            "ts_decay_linear": ["ts_mean"],
-            "group_rank": ["group_neutralize"],
-            "group_neutralize": ["group_rank"],
+            # Time Series
+            "ts_rank": ["ts_zscore", "ts_quantile", "ts_scale", "ts_decay_linear"],
+            "ts_zscore": ["ts_rank", "ts_scale", "ts_av_diff", "ts_decay_linear"],
+            "ts_scale": ["ts_zscore", "ts_rank"],
+            "ts_quantile": ["ts_rank", "ts_scale"],
+            "ts_mean": ["ts_decay_linear", "ts_decay_exp_window", "ts_sum"],
+            "ts_decay_linear": ["ts_mean", "ts_decay_exp_window"],
+            "ts_decay_exp_window": ["ts_decay_linear", "ts_mean"],
+            "ts_sum": ["ts_mean", "ts_product"],
+            "ts_product": ["ts_sum"],
+            "ts_std_dev": ["ts_av_diff", "ts_skewness", "ts_kurtosis"],
+            "ts_av_diff": ["ts_std_dev", "ts_delta"],
+            "ts_skewness": ["ts_kurtosis", "ts_std_dev"],
+            "ts_kurtosis": ["ts_skewness", "ts_std_dev"],
+            "ts_corr": ["ts_covariance", "ts_regression"],
+            "ts_covariance": ["ts_corr", "ts_regression"],
+            "ts_delta": ["ts_delay", "ts_av_diff"],
+            "ts_delay": ["ts_delta"],
+            "ts_min": ["ts_max", "ts_argmin"],
+            "ts_max": ["ts_min", "ts_argmax"],
+            # Group & Cross-Sectional
+            "group_rank": ["group_neutralize", "group_zscore", "group_scale"],
+            "group_neutralize": ["group_rank", "group_zscore", "group_scale"],
+            "group_zscore": ["group_scale", "group_rank", "group_neutralize"],
+            "group_scale": ["group_zscore", "group_rank", "group_neutralize"],
+            "group_mean": ["group_median"],
+            "group_median": ["group_mean"],
+            "rank": ["zscore", "scale", "quantile"],
+            "zscore": ["rank", "scale", "normalize"],
+            "scale": ["normalize", "zscore", "rank"],
+            "normalize": ["scale", "zscore"],
+            "quantile": ["rank", "scale"],
+            # Robust & Bounding
+            "winsorize": ["clip"],
+            "clip": ["winsorize"],
+            # Logical & Conditional
+            "greater": ["less", "greater_equal"],
+            "less": ["greater", "less_equal"],
+            "greater_equal": ["greater", "equal"],
+            "less_equal": ["less", "equal"],
+            "equal": ["not_equal"],
+            "not_equal": ["equal"],
+            # Arithmetic
             "add": ["subtract", "multiply"],
             "subtract": ["add", "divide"],
             "multiply": ["divide", "add"],
             "divide": ["multiply", "subtract"],
-            "ts_min": ["ts_max"],
-            "ts_max": ["ts_min"],
+            "min": ["max"],
+            "max": ["min"],
         }
 
         for sub in subtrees:
@@ -1285,3 +1579,283 @@ def classify_component_role(component: str, *, is_denominator: bool = False) -> 
 
     # 3. Core Alpha Driver
     return "Core Alpha Driver"
+
+
+def estimate_turnover_risk(expression: str) -> str:
+    """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
+    low = expression.lower()
+
+    def _extract_window(func_name: str) -> int:
+        max_w = 0
+        for m in re.finditer(rf"\b{func_name}\s*\(", low):
+            depth = 1
+            comma_idx = None
+            i = m.end()
+            while i < len(low) and depth:
+                if low[i] == "(":
+                    depth += 1
+                elif low[i] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif low[i] == "," and depth == 1:
+                    comma_idx = i
+                i += 1
+            if comma_idx is not None:
+                last_arg = low[comma_idx + 1 : i].strip()
+                if last_arg.isdigit():
+                    max_w = max(max_w, int(last_arg))
+        return max_w
+
+    decay_window = max(
+        _extract_window("ts_decay_linear"),
+        _extract_window("ts_mean"),
+        _extract_window("ts_decay_exp_window"),
+        _extract_window("ts_regression"),
+        _extract_window("ts_covariance"),
+        _extract_window("ts_corr"),
+        _extract_window("ts_std_dev"),
+        _extract_window("ts_av_diff"),
+        _extract_window("ts_skewness"),
+        _extract_window("ts_kurtosis"),
+    )
+
+    has_decay = (
+        "ts_decay_linear" in low
+        or "ts_mean" in low
+        or "ts_decay_exp_window" in low
+        or "trade_when" in low
+    )
+
+    # High-frequency signals without smoothing
+    raw_price_signals = any(
+        p in low
+        for p in [
+            "close-open",
+            "close - open",
+            "open-close",
+            "subtract(close,open)",
+            "subtract(close, open)",
+        ]
+    )
+    uses_ts_delay = "ts_delay" in low
+
+    if not has_decay:
+        if raw_price_signals or uses_ts_delay:
+            return "HIGH"  # Expected turnover > 0.80
+        return "HIGH"  # Any unsmoothed signal is risky
+
+    if decay_window >= 10 or "trade_when" in low:
+        return "LOW"  # Expected turnover < 0.40
+    if decay_window >= 5:
+        return "MEDIUM"  # Expected turnover 0.30-0.60
+    return "MEDIUM"  # Short decay windows still help
+
+
+@dataclass
+class MCTSNode:
+    """Node representation in Monte Carlo Tree Search for expression mutation."""
+
+    expression: str
+    parent: MCTSNode | None = None
+    children: list[MCTSNode] = field(default_factory=list)
+    visits: int = 0
+    value_sum: float = 0.0
+    step: int = 0
+    action: str = ""
+
+    @property
+    def mean_value(self) -> float:
+        return self.value_sum / self.visits if self.visits > 0 else 0.0
+
+    def ucb1(self, exploration: float = 1.414) -> float:
+        if self.visits == 0:
+            return float("inf")
+        parent_visits = self.parent.visits if self.parent else 1
+        return self.mean_value + exploration * math.sqrt(
+            math.log(parent_visits) / self.visits
+        )
+
+
+class MCTSMutationEngine:
+    """Multi-Step Monte Carlo Tree Search Mutation Engine for deep multi-step Alpha transformation."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog or default_catalog()
+        self.compiler = ExpressionCompiler(self.catalog)
+
+    def evaluate_value(self, expression: str) -> float:
+        """Value Function / Rollout Policy estimating expected Sharpe / quality score."""
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return 0.0
+
+        expr = val.normalized_expression
+        score = 0.50
+
+        # Estimated turnover risk evaluation
+        risk = estimate_turnover_risk(expr)
+        if risk == "LOW":
+            score += 0.30
+        elif risk == "MEDIUM":
+            score += 0.10
+        else:
+            score -= 0.15
+
+        # Decay / Smoothing filter evaluation
+        if any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+            score += 0.20
+
+        # Sector / Industry Neutralization & Group / Robust transform evaluation
+        if "group_neutralize" in expr:
+            score += 0.20
+        elif any(op in expr for op in ("group_rank", "group_scale", "group_zscore")):
+            score += 0.18
+        elif any(op in expr for op in ("winsorize", "clip", "bucket")):
+            score += 0.15
+
+        # Microstructure / Volatility / Volume scaling evaluation
+        if "volume" in expr or "ts_std_dev" in expr or "returns" in expr:
+            score += 0.15
+
+        # Penalize excessive depth or nested rank overload
+        if val.operator_depth > 6 or val.rank_nesting_count > 2:
+            score -= 0.25
+
+        return max(0.0, score)
+
+    def generate_step_mutations(self, expression: str, step: int) -> list[str]:
+        """Generate candidate transformations targeted at a specific sequential mutation step."""
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return []
+        expr = val.normalized_expression
+        candidates: list[str] = []
+
+        # Step 1: Operator substitution across expanded families
+        if step == 1 or step == 0:
+            substitutions = [
+                ("ts_rank", "ts_zscore"),
+                ("ts_zscore", "ts_rank"),
+                ("group_neutralize", "group_rank"),
+                ("group_rank", "group_neutralize"),
+                ("group_neutralize", "group_zscore"),
+                ("group_rank", "group_scale"),
+                ("group_zscore", "group_scale"),
+                ("group_scale", "group_zscore"),
+                ("subtract", "divide"),
+                ("divide", "subtract"),
+                ("ts_mean", "ts_decay_linear"),
+                ("ts_decay_linear", "ts_mean"),
+                ("ts_decay_linear", "ts_decay_exp_window"),
+                ("ts_decay_exp_window", "ts_decay_linear"),
+                ("ts_std_dev", "ts_av_diff"),
+                ("ts_av_diff", "ts_std_dev"),
+                ("ts_skewness", "ts_kurtosis"),
+                ("ts_kurtosis", "ts_skewness"),
+                ("ts_corr", "ts_covariance"),
+                ("ts_covariance", "ts_corr"),
+            ]
+            for old_op, new_op in substitutions:
+                if old_op in expr:
+                    cand = expr.replace(old_op, new_op)
+                    c_val = self.compiler.validate(cand)
+                    if c_val.valid and c_val.normalized_expression != expr:
+                        candidates.append(c_val.normalized_expression)
+
+        # Step 2: Lookback period tuning (10 -> 20, 5 -> 10, etc.)
+        if step == 2 or step == 0:
+            windows = ["5", "10", "15", "20"]
+            for w in windows:
+                for target_w in ["10", "20", "15", "5"]:
+                    if w != target_w and (f",{w})" in expr or f", {w})" in expr):
+                        cand = expr.replace(f",{w})", f",{target_w})").replace(
+                            f", {w})", f",{target_w})"
+                        )
+                        c_val = self.compiler.validate(cand)
+                        if c_val.valid and c_val.normalized_expression != expr:
+                            candidates.append(c_val.normalized_expression)
+
+        # Step 3: Add smoothing filter or robust transform
+        if step == 3 or step == 0:
+            if not any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+                for d in [5, 10, 15]:
+                    for smooth_op in ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]:
+                        c1 = f"{smooth_op}({expr}, {d})"
+                        c_val = self.compiler.validate(c1)
+                        if c_val.valid:
+                            candidates.append(c_val.normalized_expression)
+            if "winsorize" not in expr and "clip" not in expr:
+                c1 = f"winsorize({expr}, 3)"
+                c_val = self.compiler.validate(c1)
+                if c_val.valid:
+                    candidates.append(c_val.normalized_expression)
+
+        # Step 4: Sector neutralization or group transforms / capital / volume weighting
+        if step == 4 or step == 0:
+            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore")):
+                for grp in ["subindustry", "industry"]:
+                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale"]:
+                        c = f"{grp_op}({expr}, {grp})"
+                        c_val = self.compiler.validate(c)
+                        if c_val.valid:
+                            candidates.append(c_val.normalized_expression)
+
+            if "volume" not in expr:
+                c1 = f"multiply({expr}, ts_rank(volume, 5))"
+                c_val = self.compiler.validate(c1)
+                if c_val.valid:
+                    candidates.append(c_val.normalized_expression)
+
+        return list(dict.fromkeys(candidates))
+
+    def mutate(
+        self, expression: str, depth: int = 3, iterations: int = 30, *, random_seed: int = 0
+    ) -> str:
+        """Perform MCTS search for a 3-5 step deep sequential mutation."""
+        root_val = self.compiler.validate(expression)
+        init_expr = root_val.normalized_expression if root_val.valid else expression
+        root_score = self.evaluate_value(init_expr)
+
+        root = MCTSNode(expression=init_expr, visits=1, value_sum=root_score, step=0)
+        rng = random.Random(random_seed)
+
+        for _ in range(iterations):
+            # 1. Selection
+            node = root
+            while node.children:
+                node = max(node.children, key=lambda c: c.ucb1())
+
+            # 2. Expansion
+            if node.step < depth:
+                next_step = node.step + 1
+                mutations = self.generate_step_mutations(node.expression, step=next_step)
+                for mut in mutations:
+                    if not any(c.expression == mut for c in node.children):
+                        child = MCTSNode(expression=mut, parent=node, step=next_step)
+                        node.children.append(child)
+
+                if node.children:
+                    ranked = sorted(node.children, key=lambda c: (-c.ucb1(), c.expression))
+                    node = ranked[rng.randrange(len(ranked))]
+
+            # 3. Rollout / Simulation
+            val_score = self.evaluate_value(node.expression)
+
+            # 4. Backpropagation
+            curr: MCTSNode | None = node
+            while curr is not None:
+                curr.visits += 1
+                curr.value_sum += val_score
+                curr = curr.parent
+
+        all_nodes: list[MCTSNode] = []
+
+        def _collect(n: MCTSNode) -> None:
+            all_nodes.append(n)
+            for c in n.children:
+                _collect(c)
+
+        _collect(root)
+        best_node = max(all_nodes, key=lambda n: self.evaluate_value(n.expression))
+        return best_node.expression
