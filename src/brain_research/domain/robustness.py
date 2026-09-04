@@ -601,13 +601,7 @@ def derive_compatible_smoothing_operators(
             if matched:
                 return matched
 
-    # 1. Preferred smoothing operators in catalog
-    for op_name in PREFERRED_SMOOTHING_OPERATORS:
-        if op_name in catalog.operator_map:
-            op = catalog.operator_map[op_name]
-            if op.min_args <= 2 <= op.max_args:
-                return [op_name]
-
+    # Catalog metadata and explicit context are the only sources of selection.
     # 2. Generic smoothing/decay operators in catalog
     for op in catalog.operators:
         if op.min_args <= 2 <= op.max_args:
@@ -649,13 +643,6 @@ def derive_compatible_group_operators(
             matched = [op for op in ctx_op if op in catalog.operator_map]
             if matched:
                 return matched
-
-    # 1. Preferred group operators in catalog
-    for op_name in PREFERRED_GROUP_OPERATORS:
-        if op_name in catalog.operator_map:
-            op = catalog.operator_map[op_name]
-            if op.min_args <= 2 <= op.max_args:
-                return [op_name]
 
     # 2. Generic group operators in catalog
     for op in catalog.operators:
@@ -719,23 +706,15 @@ def derive_compatible_group_fields(
         if neut_lower in catalog.field_names:
             prioritized_neut = neut_lower
 
-    # Preferred standard group fields in catalog
-    avail_preferred = [g for g in PREFERRED_GROUP_FIELDS if g in catalog.field_names]
-    if avail_preferred:
-        if prioritized_neut and prioritized_neut in avail_preferred:
-            return [prioritized_neut] + [g for g in avail_preferred if g != prioritized_neut]
-        elif prioritized_neut:
-            return [prioritized_neut] + avail_preferred
-        return avail_preferred
-
-    # Secondary group fields (e.g. market)
-    avail_secondary = [g for g in SECONDARY_GROUP_FIELDS if g in catalog.field_names]
-    if avail_secondary:
-        if prioritized_neut and prioritized_neut in avail_secondary:
-            return [prioritized_neut] + [g for g in avail_secondary if g != prioritized_neut]
-        elif prioritized_neut:
-            return [prioritized_neut] + avail_secondary
-        return avail_secondary
+    catalog_groups = sorted(
+        field.name
+        for field in catalog.fields
+        if (field.data_type or '').lower() in {'group', 'classification'}
+    )
+    if catalog_groups:
+        if prioritized_neut and prioritized_neut in catalog_groups:
+            return [prioritized_neut] + [g for g in catalog_groups if g != prioritized_neut]
+        return catalog_groups
 
     if prioritized_neut:
         return [prioritized_neut]
