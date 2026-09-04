@@ -369,13 +369,10 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     assert "Prior Simulation Results & Metric Feedback" in prior_feedback
     assert "Turnover" in prior_feedback or "HIGH_TURNOVER" in prior_feedback or "ts_decay_linear" in prior_feedback
 
-    # 4. AST Decorrelator check: verify it swaps 'cap' with 'equity', 'assets', 'liabilities'
+    # 4. Decorrelator has no implicit formula/field substitutions.
     from brain_research.agents.alpha_agent import ASTDecorrelator
     decorrelated_variants = ASTDecorrelator.decorrelate_expression("divide(operating_income, cap)")
-    assert len(decorrelated_variants) >= 3
-    assert "divide(operating_income, equity)" in decorrelated_variants
-    assert "divide(operating_income, assets)" in decorrelated_variants
-    assert "divide(operating_income, liabilities)" in decorrelated_variants
+    assert decorrelated_variants == []
 
 def test_alembic_migration_0003_upgrade_downgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Empirical verification of Alembic migration 0003 upgrade and downgrade."""
