@@ -832,24 +832,23 @@ class ExperimentPlanner:
 
                 # 2. Time-series z-score scaling
                 if "ts_zscore" in self.catalog.operator_map:
-                    if "multiply" in self.catalog.operator_map:
-                        interaction_candidates.append((
-                            "ts_zscore",
-                            f"ts_zscore({clean_t}, 20)",
-                            {"interaction": "ts_zscore"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
-                        ))
+                    interaction_candidates.append((
+                        "ts_zscore",
+                        f"ts_zscore({clean_t}, 20)",
+                        {"interaction": "ts_zscore"},
+                        "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
+                    ))
 
                 # 3. Time-series rank persistence
                 if "ts_rank" in self.catalog.operator_map:
-                        interaction_candidates.append((
-                            "ts_rank",
-                            f"ts_rank({clean_t}, 20)",
-                            {"interaction": "ts_rank"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
-                        ))
+                    interaction_candidates.append((
+                        "ts_rank",
+                        f"ts_rank({clean_t}, 20)",
+                        {"interaction": "ts_rank"},
+                        "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
+                        f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
+                    ))
 
                 if not interaction_candidates:
                     raise ValueError(
