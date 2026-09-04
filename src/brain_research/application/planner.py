@@ -832,15 +832,7 @@ class ExperimentPlanner:
 
                 # 2. Time-series z-score scaling
                 if "ts_zscore" in self.catalog.operator_map:
-                    if "volume" in self.catalog.field_names and "multiply" in self.catalog.operator_map:
-                        interaction_candidates.append((
-                            "ts_zscore",
-                            f"multiply({ranked_t}, ts_zscore(volume, 20))",
-                            {"interaction": "ts_zscore"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score scaling",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volume z-score standardizes signal conviction over time.",
-                        ))
-                    else:
+                    if "multiply" in self.catalog.operator_map:
                         interaction_candidates.append((
                             "ts_zscore",
                             f"ts_zscore({clean_t}, 20)",
