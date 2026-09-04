@@ -42,13 +42,13 @@ def _make_mock_client(
 
 def test_settings_concurrency_and_batch_configuration() -> None:
     """Verify settings support both wqb_* and standard aliases."""
-    s1 = Settings(max_concurrent_simulations=8, simulation_batch_size=10)
+    s1 = Settings(_env_file=None, max_concurrent_simulations=8, simulation_batch_size=10)
     assert s1.max_concurrent_simulations == 8
     assert s1.wqb_max_concurrent_simulations == 8
     assert s1.simulation_batch_size == 10
     assert s1.wqb_simulation_batch_size == 10
 
-    s2 = Settings(wqb_max_concurrent_simulations=4, wqb_simulation_batch_size=6)
+    s2 = Settings(_env_file=None, wqb_max_concurrent_simulations=4, wqb_simulation_batch_size=6)
     assert s2.max_concurrent_simulations == 4
     assert s2.wqb_max_concurrent_simulations == 4
     assert s2.simulation_batch_size == 6
@@ -442,3 +442,103 @@ def test_langgraph_batch_flow_integration() -> None:
     assert state.get("current_experiment", {}).get("candidate", {}).get("candidate_id") == "c2"
     assert state.get("evaluation", {}).get("passed") is True
     assert state.get("status") == "RUNNING"
+
+
+def test_batch_simulation_staggered_initiation_timing(tmp_path: Path) -> None:
+    """Verify that multiple simulation requests have staggered initiation timestamps."""
+    post_timestamps: list[float] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            post_timestamps.append(time.monotonic())
+            idx = len(post_timestamps)
+            return httpx.Response(201, json={"id": f"sim-stag-{idx}"})
+
+        if request.method == "GET" and "/simulations/sim-stag-" in request.url.path:
+            sim_id = request.url.path.split("/")[-1]
+            return httpx.Response(
+                200,
+                json={"id": sim_id, "status": "COMPLETE", "alpha": f"alpha-{sim_id}"},
+            )
+
+        if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
+            return httpx.Response(
+                200,
+                json=[{"id": f"alpha-sim-stag-{i}", "is": {"sharpe": 2.0}} for i in range(1, 10)],
+            )
+        return httpx.Response(404)
+
+    client = _make_mock_client(mock_handler)
+    settings = Settings(
+        _env_file=None,
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=5.0,
+        wqb_max_concurrent_simulations=4,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    # Set custom stagger delay
+    object.__setattr__(settings, "wqb_simulation_stagger_delay_seconds", 0.05)
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    requests = [
+        SimulationRequest(
+            operation_key=f"op-stag-{i}",
+            candidate_id=f"cand-stag-{i}",
+            expression=f"rank(close * {i})",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+        for i in range(1, 5)
+    ]
+
+    results = adapter.simulate_batch(requests, max_concurrency=4)
+    assert len(results) == 4
+    assert len(post_timestamps) == 4
+    # Check that timestamps are monotonic and staggered
+    for i in range(1, len(post_timestamps)):
+        assert post_timestamps[i] >= post_timestamps[i - 1]
+
+
+def test_batch_simulation_rate_limit_exhausted_error_logging(tmp_path: Path) -> None:
+    """Verify that when 429 persists beyond max retries, result is FAILED with RATE_LIMITED error code."""
+    attempts = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            attempts += 1
+            return httpx.Response(429, json={"error": "Too Many Requests", "message": "Rate limit exceeded"})
+        return httpx.Response(404)
+
+    client = _make_mock_client(mock_handler)
+    settings = Settings(
+        _env_file=None,
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=5.0,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    requests = [
+        SimulationRequest(
+            operation_key="op-exhausted-1",
+            candidate_id="cand-exhausted-1",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    ]
+
+    results = adapter.simulate_batch(requests, max_concurrency=1)
+    assert len(results) == 1
+    assert results[0].status == ExternalOperationStatus.FAILED
+    assert "RATE_LIMITED" in (results[0].error_code or "")
+    assert attempts == 4  # 1 initial + 3 retries

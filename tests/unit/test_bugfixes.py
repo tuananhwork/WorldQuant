@@ -410,7 +410,7 @@ def test_submit_verification_two_step_and_failed_status():
 
 def test_issue_4_research_max_candidates_setting():
     """Verify research_max_candidates setting default and validation bounds."""
-    s_default = Settings()
+    s_default = Settings(_env_file=None)
     assert s_default.research_max_candidates == 4
 
     s_custom = Settings(research_max_candidates=6)

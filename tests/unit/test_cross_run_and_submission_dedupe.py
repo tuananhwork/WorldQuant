@@ -335,3 +335,118 @@ def test_autonomous_dedupe_node_legacy_2_arg_check():
     res2 = dedupe_node(state2)
     events = [e["event_type"] for e in res2["audit_events"]]
     assert "CANDIDATE_UNIQUE" in events
+
+def test_batch_dedupe_does_not_block_subsequent_queued_candidates_from_same_batch():
+    """Verify that candidate_queue items are not blocked as duplicates of the batch they originated from."""
+    from brain_research.graph.autonomous import _static_validate
+
+    dedupe_node = _dedupe(duplicate_check=None)
+
+    cand1 = AlphaCandidate(
+        candidate_id="cand_b1",
+        expression="rank(close)",
+        fingerprint="fp_b1",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand_b2",
+        expression="rank(open)",
+        fingerprint="fp_b2",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+    cand3 = AlphaCandidate(
+        candidate_id="cand_b3",
+        expression="rank(high)",
+        fingerprint="fp_b3",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+
+    # 1. Turn 1: Initial batch dedupe
+    state1 = initial_state(
+        run_id="run_batch_dedupe",
+        candidate=cand1,
+    )
+    state1["candidate_batch"] = [cand1.model_dump(mode="json"), cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+    state1["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+
+    res1 = dedupe_node(state1)
+    assert res1["candidate"]["candidate_id"] == "cand_b1"
+    assert res1["candidate"]["status"] == CandidateStatus.STATIC_VALID.value
+
+    # 2. Turn 2: cand2 popped from candidate_queue (as done by research_decision)
+    state2 = {**state1, **res1}
+    state2["candidate"] = cand2.model_dump(mode="json")
+    state2["candidate_id"] = cand2.candidate_id
+    state2["candidate_batch"] = []
+    state2["candidate_queue"] = [cand3.model_dump(mode="json")]
+    state2["next_candidate_queued"] = True
+
+    val_res2 = _static_validate(state2)
+    state2 = {**state2, **val_res2}
+    res2 = dedupe_node(state2)
+
+    # cand2 MUST NOT be marked as duplicate!
+    assert res2["candidate"]["candidate_id"] == "cand_b2"
+    assert res2["candidate"]["status"] == CandidateStatus.STATIC_VALID.value
+    events2 = [e["event_type"] for e in res2["audit_events"]]
+    assert "CANDIDATE_UNIQUE" in events2
+
+    # 3. Turn 3: cand3 popped from candidate_queue
+    state3 = {**state2, **res2}
+    state3["candidate"] = cand3.model_dump(mode="json")
+    state3["candidate_id"] = cand3.candidate_id
+    state3["candidate_batch"] = []
+    state3["candidate_queue"] = []
+    state3["next_candidate_queued"] = True
+
+    val_res3 = _static_validate(state3)
+    state3 = {**state3, **val_res3}
+    res3 = dedupe_node(state3)
+
+    assert res3["candidate"]["candidate_id"] == "cand_b3"
+    assert res3["candidate"]["status"] == CandidateStatus.STATIC_VALID.value
+    events3 = [e["event_type"] for e in res3["audit_events"]]
+    assert "CANDIDATE_UNIQUE" in events3
+
+
+def test_batch_dedupe_intra_batch_duplicates():
+    """Verify that duplicates within the same batch are pruned during batch deduplication."""
+    dedupe_node = _dedupe(duplicate_check=None)
+
+    cand1 = AlphaCandidate(
+        candidate_id="cand_i1",
+        expression="rank(close)",
+        fingerprint="fp_i1",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+    cand1_dup = AlphaCandidate(
+        candidate_id="cand_i1_dup",
+        expression="rank(close)",
+        fingerprint="fp_i1",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand_i2",
+        expression="rank(open)",
+        fingerprint="fp_i2",
+        status=CandidateStatus.STATIC_VALID,
+        lineage=[],
+    )
+
+    state = initial_state(run_id="run_intra_dup", candidate=cand1)
+    state["candidate_batch"] = [
+        cand1.model_dump(mode="json"),
+        cand1_dup.model_dump(mode="json"),
+        cand2.model_dump(mode="json"),
+    ]
+    res = dedupe_node(state)
+
+    unique_batch = res.get("candidate_batch", [])
+    assert len(unique_batch) == 2
+    unique_ids = [c["candidate_id"] for c in unique_batch]
+    assert unique_ids == ["cand_i1", "cand_i2"]

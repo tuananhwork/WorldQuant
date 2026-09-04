@@ -20,8 +20,10 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     EvaluationDecision,
+    EvidenceProvenance,
     ExecutionMode,
     ExternalOperationStatus,
+    FitnessMode,
     HypothesisStatus,
     PolicySnapshot,
     ResearchClaim,
@@ -474,6 +476,12 @@ def test_promotion_requires_robustness() -> None:
         passed=True,
         scorecard={"sharpe": 1.60, "fitness": 1.40, "turnover": 0.35},
         rejection_reasons=[],
+        provenance=EvidenceProvenance.AUTHORITATIVE,
+        metrics_source="worldquant_api",
+        fitness_mode=FitnessMode.EMPIRICAL,
+        metric_sets={"train": {"sharpe": 1.60}, "test": {"sharpe": 1.40}},
+        train_dataset_id="train-manager",
+        test_dataset_id="test-manager",
     )
 
     # Case A: No robustness report -> HELD AT PROMISING

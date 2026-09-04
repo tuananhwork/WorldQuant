@@ -63,7 +63,16 @@ def test_portfolio_diversity_discovery_and_satiation_shift() -> None:
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 1.65, "turnover": 0.28, "fitness": 1.45},
+        metric_sets={
+            "train": {"sharpe": 1.65, "fitness": 1.45, "turnover": 0.28},
+            "test": {"sharpe": 1.40, "fitness": 1.20, "turnover": 0.28},
+        },
         metrics_source="worldquant_api",
+        evidence_refs=["fixture://simulation/op-sim-div"],
+        provenance="AUTHORITATIVE",
+        fitness_mode="EMPIRICAL",
+        train_dataset_id="diversity-train-v1",
+        test_dataset_id="diversity-test-v1",
     )
 
     sub_res = SubmissionRecord(

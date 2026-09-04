@@ -18,7 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from brain_research.application.generation import (
@@ -421,4 +421,149 @@ def test_alembic_migration_0003_upgrade_downgrade(tmp_path: Path, monkeypatch: p
     assert "known_correlations" in tables
     assert "research_memory_snapshots" in tables
     eng.dispose()
+
+
+def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
+    """Verify that initialize_database auto-adds missing columns and indexes to existing databases without OperationalError."""
+    test_db_file = tmp_path / "legacy_existing.db"
+    test_url = f"sqlite:///{test_db_file}"
+    raw_engine = create_engine(test_url)
+
+    # 1. Manually create legacy tables missing newer columns
+    with raw_engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE runs (
+                    run_id VARCHAR(128) PRIMARY KEY,
+                    status VARCHAR(64) NOT NULL,
+                    policy_version VARCHAR(128) NOT NULL,
+                    state_json JSON NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE candidates (
+                    candidate_id VARCHAR(128) PRIMARY KEY,
+                    run_id VARCHAR(128) NOT NULL,
+                    iteration_id VARCHAR(128) NOT NULL,
+                    expression TEXT NOT NULL,
+                    fingerprint VARCHAR(128) NOT NULL,
+                    status VARCHAR(64) NOT NULL,
+                    lineage JSON NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE research_findings (
+                    finding_id VARCHAR(128) PRIMARY KEY,
+                    run_id VARCHAR(128) NOT NULL,
+                    hypothesis_id VARCHAR(128) NOT NULL,
+                    conclusion TEXT NOT NULL,
+                    confidence FLOAT DEFAULT 0.5 NOT NULL,
+                    evidence_summary TEXT DEFAULT '' NOT NULL,
+                    finding_json JSON DEFAULT '{}' NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE experiments (
+                    experiment_id VARCHAR(128) PRIMARY KEY,
+                    run_id VARCHAR(128) NOT NULL,
+                    hypothesis_id VARCHAR(128) NOT NULL,
+                    candidate_id VARCHAR(128) NOT NULL,
+                    parent_experiment_id VARCHAR(128),
+                    experiment_type VARCHAR(64) NOT NULL,
+                    decision VARCHAR(64),
+                    metrics JSON DEFAULT '{}' NOT NULL,
+                    rejection_reasons JSON DEFAULT '[]' NOT NULL,
+                    analysis TEXT DEFAULT '' NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE submission_operations (
+                    operation_key VARCHAR(256) PRIMARY KEY,
+                    candidate_id VARCHAR(128),
+                    candidate_fingerprint VARCHAR(128) NOT NULL,
+                    request_hash VARCHAR(128) NOT NULL,
+                    status VARCHAR(64) NOT NULL,
+                    external_id VARCHAR(256),
+                    evidence_refs JSON NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+
+    # Verify initial legacy state: theme, failure_mode, target_fields are missing
+    insp_before = inspect(raw_engine)
+    rf_cols_before = {c["name"] for c in insp_before.get_columns("research_findings")}
+    assert "theme" not in rf_cols_before
+    assert "failure_mode" not in rf_cols_before
+    assert "target_fields" not in rf_cols_before
+
+    # 2. Call initialize_database on the existing DB
+    initialize_database(raw_engine)
+
+    # Verify columns were automatically added
+    insp_after = inspect(raw_engine)
+    rf_cols_after = {c["name"] for c in insp_after.get_columns("research_findings")}
+    assert "theme" in rf_cols_after
+    assert "failure_mode" in rf_cols_after
+    assert "target_fields" in rf_cols_after
+
+    exp_cols_after = {c["name"] for c in insp_after.get_columns("experiments")}
+    assert "theme" in exp_cols_after
+
+    sub_cols_after = {c["name"] for c in insp_after.get_columns("submission_operations")}
+    assert "pnl_series" in sub_cols_after
+
+    # 3. Perform CRUD using DomainStateRepository and Session without OperationalError: no such column
+    repo = DomainStateRepository(raw_engine)
+    repo.save_finding(
+        run_id="run-legacy-1",
+        finding_id="find-legacy-1",
+        hypothesis_id="hyp-legacy-1",
+        conclusion="Auto-migration test finding",
+        confidence=0.88,
+        evidence_summary="Verified auto column addition",
+        theme="VOLATILITY_BREAKOUT",
+        failure_mode="LOW_SHARPE",
+        target_fields=["close", "high", "low"],
+    )
+
+    with Session(raw_engine) as session:
+        row = session.execute(
+            select(ResearchFindingRecord).where(ResearchFindingRecord.finding_id == "find-legacy-1")
+        ).scalar_one()
+        assert row.theme == "VOLATILITY_BREAKOUT"
+        assert row.failure_mode == "LOW_SHARPE"
+        assert row.target_fields == ["close", "high", "low"]
+
+    mem = repo.load_research_memory()
+    findings = mem.get("findings", [])
+    assert len(findings) == 1
+    assert findings[0]["theme"] == "VOLATILITY_BREAKOUT"
+    assert findings[0]["failure_mode"] == "LOW_SHARPE"
+    assert findings[0]["target_fields"] == ["close", "high", "low"]
+    raw_engine.dispose()
 

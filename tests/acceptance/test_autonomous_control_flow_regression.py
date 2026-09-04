@@ -107,7 +107,9 @@ def test_1_static_invalid_candidate_drains_queue(sqlite_saver):
     assert "rank(close)" in browser.simulated_expressions
     assert "INVALID_FUNC(close)" not in browser.simulated_expressions
     assert res["candidate"]["candidate_id"] == "c2-valid"
-    assert res["status"] == RunStatus.BLOCKED.value
+    # The invalid candidate is blocked, but the run remains exploratory while
+    # the queued candidate is evaluated.
+    assert res["status"] == RunStatus.RUNNING.value
 
 
 def test_2_duplicate_candidate_drains_queue(sqlite_saver):

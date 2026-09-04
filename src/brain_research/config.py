@@ -258,9 +258,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def safe_submission_defaults(self) -> "Settings":
-        if self.max_concurrent_simulations != self.wqb_max_concurrent_simulations:
+        if "max_concurrent_simulations" in self.model_fields_set and "wqb_max_concurrent_simulations" not in self.model_fields_set:
+            object.__setattr__(self, "wqb_max_concurrent_simulations", self.max_concurrent_simulations)
+        elif "wqb_max_concurrent_simulations" in self.model_fields_set and "max_concurrent_simulations" not in self.model_fields_set:
             object.__setattr__(self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations)
-        if self.simulation_batch_size != self.wqb_simulation_batch_size:
+        elif self.max_concurrent_simulations != self.wqb_max_concurrent_simulations:
+            object.__setattr__(self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations)
+
+        if "simulation_batch_size" in self.model_fields_set and "wqb_simulation_batch_size" not in self.model_fields_set:
+            object.__setattr__(self, "wqb_simulation_batch_size", self.simulation_batch_size)
+        elif "wqb_simulation_batch_size" in self.model_fields_set and "simulation_batch_size" not in self.model_fields_set:
+            object.__setattr__(self, "simulation_batch_size", self.wqb_simulation_batch_size)
+        elif self.simulation_batch_size != self.wqb_simulation_batch_size:
             object.__setattr__(self, "simulation_batch_size", self.wqb_simulation_batch_size)
         if (
             self.wqb_autonomous_submit_enabled
@@ -310,5 +319,9 @@ class Settings(BaseSettings):
 
 def load_settings() -> Settings:
     """Load settings without printing or persisting credentials."""
+    import os
+
+    if "SSL_CERT_FILE" not in os.environ and Path("/etc/ssl/certs/ca-certificates.crt").is_file():
+        os.environ["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
 
     return Settings()

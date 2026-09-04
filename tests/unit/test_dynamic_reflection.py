@@ -8,6 +8,8 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from brain_research.application.analysis import FindingSynthesizer, SynthesisReflection
+from brain_research.application.generation import AlphaGenerator
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
@@ -361,3 +363,54 @@ def test_fallback_on_unconfigured_mock(
     assert expected is not None
     assert finding.conclusion == expected.conclusion
     assert finding.confidence == expected.confidence
+
+
+def test_mocked_llm_reflection_with_alpha_generator_instance(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+) -> None:
+    """AlphaGenerator instance delegates dynamic reflection to its client.complete_json."""
+    mock_client = MagicMock()
+    mock_reflection = SynthesisReflection(
+        conclusion="Dynamic insight from AlphaGenerator: High turnover requires longer decay window.",
+        confidence=0.88,
+        evidence_summary="Sub-component ts_rank(volume, 5) generates 85% turnover.",
+        tags=["alpha_generator_reflection", "turnover_smoothing"],
+        next_actions=["Apply ts_decay_linear with window 10"],
+    )
+    mock_client.complete_json.return_value = mock_reflection
+
+    generator = AlphaGenerator(client=mock_client, catalog=default_catalog())
+    synthesizer = FindingSynthesizer(generator=generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.conclusion == mock_reflection.conclusion
+    assert finding.confidence == 0.88
+    assert finding.evidence_summary == mock_reflection.evidence_summary
+    assert finding.tags == mock_reflection.tags
+    assert finding.recommended_next_actions == mock_reflection.next_actions
+    mock_client.complete_json.assert_called_once()
+
+
+def test_mocked_llm_reflection_with_mock_generator_having_client(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+) -> None:
+    """Mock generator with a client attribute delegates to client.complete_json."""
+    mock_generator = MagicMock()
+    mock_generator.client.complete_json.return_value = SynthesisReflection(
+        conclusion="Reflection via mock.client.complete_json.",
+        confidence=0.84,
+        evidence_summary="Summary.",
+        tags=["client_reflection"],
+        next_actions=["Action 1"],
+    )
+
+    synthesizer = FindingSynthesizer(generator=mock_generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.conclusion == "Reflection via mock.client.complete_json."
+    assert finding.confidence == 0.84
+    mock_generator.client.complete_json.assert_called_once()

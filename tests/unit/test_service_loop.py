@@ -211,7 +211,8 @@ def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):
     assert packet is not None
     assert packet.hypothesis == "Testing tolerant fallback packet"
     assert len(packet.claims) > 0
-    assert "Fallback synthetic research content" in packet.claims[0].text
+    assert "Synthetic fallback exploration scaffold" in packet.claims[0].text
+    assert packet.claims[0].evidence_quality.value == "synthetic_fallback"
 
 
 # --- Round 3 Real Catalog Fail-Closed Contract Test ---
