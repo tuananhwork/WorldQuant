@@ -19,8 +19,8 @@ from pydantic import Field
 
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
-    BrainCatalog,
     EVENT_TYPE_FIELDS,
+    BrainCatalog,
     ExpressionCompiler,
 )
 from brain_research.domain.ledger import (
