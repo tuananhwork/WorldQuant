@@ -31,6 +31,8 @@ def test_data_model_creates_expected_tables_and_constraints():
         "research_findings",
         "experiments",
         "experiment_ledger",
+        "known_correlations",
+        "research_memory_snapshots",
     }
 
     unique_constraints = inspect(engine).get_unique_constraints("candidates")

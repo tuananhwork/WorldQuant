@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import (
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -173,6 +174,9 @@ class SubmissionOperationRecord(Base):
     raw_payload: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict
     )
+    pnl_series: Mapped[list[float]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -256,6 +260,9 @@ class ResearchFindingRecord(Base):
     finding_json: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict
     )
+    theme: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    failure_mode: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    target_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -282,6 +289,7 @@ class ExperimentRecord(Base):
         JSON, nullable=False, default=list
     )
     analysis: Mapped[str] = mapped_column(Text, default="")
+    theme: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -324,4 +332,42 @@ class LedgerRecord(Base):
     __table_args__ = (
         Index("idx_ledger_run_event", "run_id", "event_type"),
         Index("idx_ledger_cand_event", "candidate_id", "event_type"),
+    )
+
+
+class KnownCorrelationRecord(Base):
+    __tablename__ = "known_correlations"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    alpha_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    expression: Mapped[str] = mapped_column(Text, nullable=False)
+    fingerprint: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    correlated_alpha_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    max_correlation: Mapped[float] = mapped_column(Float, nullable=False, index=True)
+    toxic_denominators: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    toxic_operators: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class ResearchMemorySnapshotRecord(Base):
+    __tablename__ = "research_memory_snapshots"
+
+    snapshot_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("runs.run_id"), nullable=False, index=True
+    )
+    cartography_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    patterns_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
     )

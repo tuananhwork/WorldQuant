@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_name: str = "worldquant-brain-research"
     environment: str = "local"
     database_url: str = "sqlite:///./.local/brain-research.db"
+    enable_sqlite_foreign_keys: bool = False
     artifact_root: Path = Path(".local/artifacts")
     llm_base_url: str = "http://127.0.0.1:8317/v1"
     llm_model_name: str = "gpt-5.6-luna"

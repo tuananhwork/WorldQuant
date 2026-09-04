@@ -378,6 +378,7 @@ class SubmissionRecord(StrictModel):
     self_correlation: float | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
     raw_payload: dict[str, Any] = Field(default_factory=dict)
+    pnl_series: list[float] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -533,6 +534,9 @@ class ResearchFinding(StrictModel):
     failure_patterns: list[str] = Field(default_factory=list)
     recommended_next_actions: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    theme: str | None = None
+    failure_mode: str | None = None
+    target_fields: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -570,6 +574,7 @@ class CandidateExperiment(StrictModel):
     metrics: dict[str, float] = Field(default_factory=dict)
     rejection_reasons: list[str] = Field(default_factory=list)
     analysis: str = ""
+    theme: str | None = None
     decision: ExperimentDecision | None = None
     passed: bool | None = Field(default=None)
     lineage: list[str] = Field(default_factory=list)

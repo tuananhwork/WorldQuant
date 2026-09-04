@@ -326,6 +326,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     runtime_settings = settings or load_settings()
     bootstrap_engine = create_runtime_engine(runtime_settings)
     initialize_database(bootstrap_engine)
+    DomainStateRepository(bootstrap_engine).reconcile_stale_simulations(
+        stale_threshold_seconds=runtime_settings.wqb_simulation_poll_timeout_seconds
+    )
     bootstrap_engine.dispose()
     app = FastAPI(title=runtime_settings.app_name, version="0.2.0")
     if UI_DIST_DIR.exists() and (UI_DIST_DIR / "assets").exists():

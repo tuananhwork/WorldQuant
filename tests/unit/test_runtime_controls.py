@@ -229,3 +229,135 @@ def test_run_report_scopes_repeated_iteration_labels_per_run(tmp_path):
     assert repository.run_report("run-one")["iterations"] == 1
     assert repository.run_report("run-two")["iterations"] == 1
     engine.dispose()
+
+
+def test_reconcile_stale_simulations(tmp_path):
+    from datetime import timedelta
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from brain_research.persistence.models import SimulationRecord
+    from brain_research.persistence.runtime import (
+        DomainStateRepository,
+        RuntimeDatabase,
+        create_runtime_engine,
+        initialize_database,
+    )
+
+    assert RuntimeDatabase is DomainStateRepository
+
+    engine = create_runtime_engine(
+        Settings(database_url=f"sqlite:///{tmp_path / 'reconcile.db'}")
+    )
+    initialize_database(engine)
+    repo = RuntimeDatabase(engine)
+
+    base_time = datetime(2026, 9, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    # 1. Stale pending simulation (observed 1000s ago)
+    repo.save_candidate(
+        run_id="run-rec",
+        iteration_id="iteration-1",
+        candidate=AlphaCandidate(
+            candidate_id="cand-stale",
+            expression="rank(close)",
+            fingerprint="fp-stale",
+        ),
+    )
+    repo.reserve_simulation(
+        operation_key="op-stale",
+        candidate_id="cand-stale",
+        settings={"region": "USA"},
+    )
+    with Session(engine) as session, session.begin():
+        rec = session.execute(
+            select(SimulationRecord).where(SimulationRecord.operation_key == "op-stale")
+        ).scalar_one()
+        rec.observed_at = base_time - timedelta(seconds=1000)
+
+    # 2. Fresh pending simulation (observed 10s ago)
+    repo.save_candidate(
+        run_id="run-rec",
+        iteration_id="iteration-1",
+        candidate=AlphaCandidate(
+            candidate_id="cand-fresh",
+            expression="rank(open)",
+            fingerprint="fp-fresh",
+        ),
+    )
+    repo.reserve_simulation(
+        operation_key="op-fresh",
+        candidate_id="cand-fresh",
+        settings={"region": "USA"},
+    )
+    with Session(engine) as session, session.begin():
+        rec = session.execute(
+            select(SimulationRecord).where(SimulationRecord.operation_key == "op-fresh")
+        ).scalar_one()
+        rec.observed_at = base_time - timedelta(seconds=10)
+
+    # 3. Already SUCCEEDED simulation
+    repo.save_candidate(
+        run_id="run-rec",
+        iteration_id="iteration-1",
+        candidate=AlphaCandidate(
+            candidate_id="cand-succeeded",
+            expression="rank(volume)",
+            fingerprint="fp-succeeded",
+        ),
+    )
+    repo.save_simulation(
+        simulation_id="sim-succeeded",
+        candidate_id="cand-succeeded",
+        operation_key="op-succeeded",
+        result=SimulationResult(
+            operation_key="op-succeeded",
+            candidate_id="cand-succeeded",
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            settings={"region": "USA"},
+            metrics={"sharpe": 1.5},
+            observed_at=base_time - timedelta(seconds=2000),
+        ),
+        settings={"region": "USA"},
+    )
+
+    # Negative threshold should raise ValueError
+    with pytest.raises(ValueError, match="stale_threshold_seconds"):
+        repo.reconcile_stale_simulations(-1.0)
+
+    # Run reconciliation with threshold 300s
+    reconciled = repo.reconcile_stale_simulations(
+        stale_threshold_seconds=300.0,
+        now=base_time,
+    )
+
+    assert len(reconciled) == 1
+    assert reconciled[0].operation_key == "op-stale"
+    assert reconciled[0].status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+    assert reconciled[0].execution_mode == ExecutionMode.UNKNOWN_EXTERNAL_RESULT
+    assert reconciled[0].error_code == "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION"
+
+    # Verify DB state
+    stale_in_db = repo.get_simulation("op-stale")
+    assert stale_in_db is not None
+    assert stale_in_db.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+    assert stale_in_db.execution_mode == ExecutionMode.UNKNOWN_EXTERNAL_RESULT
+
+    fresh_in_db = repo.get_simulation("op-fresh")
+    assert fresh_in_db is not None
+    assert fresh_in_db.status == ExternalOperationStatus.PENDING
+
+    succeeded_in_db = repo.get_simulation("op-succeeded")
+    assert succeeded_in_db is not None
+    assert succeeded_in_db.status == ExternalOperationStatus.SUCCEEDED
+
+    # Second call is idempotent
+    second_run = repo.reconcile_stale_simulations(
+        stale_threshold_seconds=300.0,
+        now=base_time,
+    )
+    assert second_run == []
+
+    engine.dispose()

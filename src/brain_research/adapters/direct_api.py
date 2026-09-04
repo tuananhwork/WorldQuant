@@ -711,7 +711,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         self.simulation_store.complete_simulation(updated)
                         return updated
                     return existing
-                return existing.model_copy(
+                updated_existing = existing.model_copy(
                     update={
                         "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
                         "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
@@ -719,6 +719,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
                     }
                 )
+                self.simulation_store.complete_simulation(updated_existing)
+                return updated_existing
 
         # Check AST fingerprint cache before reserving quota or calling API
         ast_fp = compute_ast_fingerprint(request.expression)
@@ -770,13 +772,15 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     )
                 if reserved.status.value == "SUCCEEDED":
                     return reserved
-                return reserved.model_copy(
+                updated_reserved = reserved.model_copy(
                     update={
                         "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
                         "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
                         "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
                     }
                 )
+                self.simulation_store.complete_simulation(updated_reserved)
+                return updated_reserved
 
         client_ctx = self._client()
         try:

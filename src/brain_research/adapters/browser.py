@@ -192,7 +192,7 @@ class InMemorySubmissionStore(SubmissionStore):
         memory = SignalCorrelationMemory()
         records = self.list_submitted()
         for rec in records:
-            aid = rec.alpha_id or rec.external_id or rec.candidate_id
+            aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
             expr = rec.expression or ""
             rets: list[float] = []
             if hasattr(rec, "returns_series") and rec.returns_series:
