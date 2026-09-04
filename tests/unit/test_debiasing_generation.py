@@ -376,18 +376,20 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     to_exp = _make_exp("to-1", "rank(close)", sharpe=1.3, turnover=0.85, fitness=1.0, passed=False, reasons=["HIGH_TURNOVER"])
     fb_to = _build_prior_feedback([to_exp])
     assert "giảm turnover" in fb_to
+    assert "ts_decay_linear" not in fb_to and "ts_mean" not in fb_to
 
     # Test Concentrated Weight failure lesson
     cw_exp = _make_exp("cw-1", "ts_decay_linear(close, 10)", sharpe=1.4, turnover=0.4, fitness=1.0, passed=False, reasons=["CONCENTRATED_WEIGHT"])
     fb_cw = _build_prior_feedback([cw_exp])
     assert "giảm concentration" in fb_cw
-    assert "operator" not in fb_cw.lower() or "particular operator" in fb_cw.lower()
+    assert "group_scale" not in fb_cw and "winsorize" not in fb_cw
 
     # Test Low Sharpe failure lesson
     ls_exp = _make_exp("ls-1", "close", sharpe=0.8, turnover=0.2, fitness=0.5, passed=False, reasons=["LOW_SHARPE"])
     fb_ls = _build_prior_feedback([ls_exp])
     assert "Combine with ts_rank or ts_zscore." not in fb_ls
     assert "giả thiết độc lập" in fb_ls
+    assert "ts_rank" not in fb_ls and "ts_zscore" not in fb_ls
 
     # Test Low Fitness failure lesson
     fit_exp = _make_exp("fit-1", "close", sharpe=1.3, turnover=0.3, fitness=0.7, passed=False, reasons=["LOW_FITNESS"])
