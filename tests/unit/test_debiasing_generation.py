@@ -232,31 +232,9 @@ def test_taxonomy_expressions_diversity_and_validity() -> None:
 
 
 def test_catalog_sync_recommended_operators_diversity() -> None:
-    """Verify _map_recommended_operators exposes diverse operators across categories."""
-    analyst_ops = _map_recommended_operators("matrix", "analyst")
-    assert "ts_regression" in analyst_ops
-    assert "winsorize" in analyst_ops
-    assert "group_zscore" in analyst_ops
-
-    fundamental_ops = _map_recommended_operators("matrix", "fundamental")
-    assert "group_scale" in fundamental_ops
-    assert "signed_power" in fundamental_ops
-    assert "ts_av_diff" in fundamental_ops
-
-    sentiment_ops = _map_recommended_operators("matrix", "sentiment")
-    assert "ts_decay_exp_window" in sentiment_ops
-    assert "trade_when" in sentiment_ops
-    assert "if_else" in sentiment_ops
-
-    price_ops = _map_recommended_operators("matrix", "price")
-    assert "ts_regression" in price_ops
-    assert "ts_corr" in price_ops
-    assert "ts_covariance" in price_ops
-    assert "ts_skewness" in price_ops
-    assert "ts_kurtosis" in price_ops
-
-    vector_ops = _map_recommended_operators("vector", "market")
-    assert "vec_avg" in vector_ops or "vec_sum" in vector_ops
+    """Coarse metadata produces no unverified operator preference."""
+    for data_type, category in (("matrix", "analyst"), ("matrix", "fundamental"), ("matrix", "sentiment"), ("matrix", "price"), ("vector", "market")):
+        assert _map_recommended_operators(data_type, category) == []
 
 
 def test_transformation_engines_extended_operator_mutations() -> None:

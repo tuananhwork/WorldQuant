@@ -30,22 +30,11 @@ def _mock_settings(tmp_path: Path) -> Settings:
 
 
 def test_map_recommended_operators():
-    # Matrix / analyst
-    ops_analyst = _map_recommended_operators("matrix", "Analyst")
-    assert "group_neutralize" in ops_analyst
-    assert "group_rank" in ops_analyst
-
-    # Matrix / fundamental
-    ops_fnd = _map_recommended_operators("matrix", "Fundamental")
-    assert "divide" in ops_fnd
-
-    # Group
-    ops_group = _map_recommended_operators("group", "Classification")
-    assert ops_group == ["group_rank", "group_neutralize"]
-
-    # Fallback
-    ops_def = _map_recommended_operators("unknown", "unknown")
-    assert "group_rank" in ops_def
+    # Coarse metadata must not create operator preferences.
+    assert _map_recommended_operators("matrix", "Analyst") == []
+    assert _map_recommended_operators("matrix", "Fundamental") == []
+    assert _map_recommended_operators("group", "Classification") == []
+    assert _map_recommended_operators("unknown", "unknown") == []
 
 
 def test_check_catalog_delta_up_to_date(tmp_path: Path):
@@ -185,7 +174,7 @@ def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path):
 
     analyst_field = next(f for f in catalog.fields if f.name == "analyst_target")
     assert analyst_field.category == "Analyst"
-    assert "group_neutralize" in analyst_field.recommended_operators
+    assert analyst_field.recommended_operators == []
 
     # Verify atomic write
     cache_path = settings.artifact_root / "catalog_snapshot.json"

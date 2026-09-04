@@ -234,105 +234,14 @@ def sync_operators(
 
 
 def _map_recommended_operators(data_type: str, category: str) -> list[str]:
-    """Map sensible mathematical/FASTEXPR operators by verified field metadata across 66 BRAIN operators."""
-    dt = (data_type or "").lower().strip()
-    cat = (category or "").lower().strip()
+    """Return neutral recommendations until operator compatibility is verified.
 
-    if dt == "vector" or "vector" in cat:
-        return ["vec_avg", "vec_sum", "ts_mean", "group_rank"]
+    Coarse field type/category metadata cannot establish a preferred operator;
+    leaving this empty prevents catalog synchronization from biasing generation.
+    """
+    _ = data_type, category
+    return []
 
-    if dt == "matrix":
-        if "analyst" in cat:
-            return [
-                "group_rank",
-                "group_zscore",
-                "group_neutralize",
-                "ts_regression",
-                "ts_delta",
-                "ts_decay_linear",
-                "ts_mean",
-                "divide",
-                "subtract",
-                "winsorize",
-                "if_else",
-            ]
-        if "fundamental" in cat or "ratio" in cat:
-            return [
-                "group_rank",
-                "group_zscore",
-                "group_scale",
-                "group_neutralize",
-                "divide",
-                "subtract",
-                "signed_power",
-                "winsorize",
-                "ts_mean",
-                "ts_decay_linear",
-                "ts_av_diff",
-            ]
-        if "sentiment" in cat or "social" in cat or "news" in cat:
-            return [
-                "ts_decay_linear",
-                "ts_decay_exp_window",
-                "ts_mean",
-                "group_rank",
-                "group_zscore",
-                "trade_when",
-                "if_else",
-                "greater",
-                "ts_zscore",
-                "winsorize",
-            ]
-        if "microstructure" in cat or "short" in cat:
-            return [
-                "ts_rank",
-                "ts_zscore",
-                "ts_std_dev",
-                "ts_av_diff",
-                "group_rank",
-                "group_scale",
-                "trade_when",
-                "divide",
-                "clip",
-            ]
-        if "price" in cat or "volume" in cat or "market" in cat:
-            return [
-                "ts_regression",
-                "ts_corr",
-                "ts_covariance",
-                "ts_skewness",
-                "ts_kurtosis",
-                "ts_av_diff",
-                "ts_std_dev",
-                "ts_decay_linear",
-                "group_neutralize",
-                "group_rank",
-                "trade_when",
-                "signed_power",
-            ]
-        return [
-            "group_rank",
-            "group_zscore",
-            "group_neutralize",
-            "ts_decay_linear",
-            "ts_mean",
-            "ts_zscore",
-            "winsorize",
-            "signed_power",
-        ]
-
-    if dt == "group":
-        return ["group_rank", "group_neutralize"]
-
-    return [
-        "group_rank",
-        "group_zscore",
-        "group_neutralize",
-        "ts_decay_linear",
-        "ts_mean",
-        "ts_zscore",
-        "winsorize",
-    ]
 
 
 def check_catalog_delta(
