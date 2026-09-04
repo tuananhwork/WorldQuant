@@ -67,6 +67,9 @@ class SubmittedAlphaSyncService:
                 code = reg.get("code") if isinstance(reg, dict) else str(reg or "")
                 if not code and isinstance(item.get("regular"), dict):
                     code = item["regular"].get("code", "")
+                if not code:
+                    code = detail.get("code") or item.get("code") or ""
+                code = code.strip() if isinstance(code, str) else str(code or "").strip()
 
                 is_block = detail.get("is") or {}
                 sharpe = is_block.get("sharpe")
@@ -89,9 +92,12 @@ class SubmittedAlphaSyncService:
                 fp = compute_ast_fingerprint(code) if code else f"fp_{alpha_id}"
                 req_hash = _compute_str_hash(f"{code}:{alpha_id}")
 
+                # Migrated/synced alphas from platform do not originate from local candidate
+                # generation in the current run, so candidate_id must be None to satisfy
+                # foreign key constraints on candidates table.
                 record = SubmissionRecord(
                     operation_key=f"wqb-migrated-{alpha_id}",
-                    candidate_id=f"cand-{alpha_id}",
+                    candidate_id=None,
                     candidate_fingerprint=fp,
                     request_hash=req_hash,
                     status=SubmissionStatus.SUCCEEDED,

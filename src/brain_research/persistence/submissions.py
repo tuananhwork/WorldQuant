@@ -47,6 +47,7 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             self_correlation=row.self_correlation if hasattr(row, "self_correlation") else None,
             settings=dict(row.settings_json) if hasattr(row, "settings_json") and row.settings_json else {},
             raw_payload=dict(row.raw_payload) if hasattr(row, "raw_payload") and row.raw_payload else {},
+            pnl_series=list(row.pnl_series) if hasattr(row, "pnl_series") and row.pnl_series else [],
             created_at=utc_aware(row.created_at),
             updated_at=utc_aware(row.updated_at),
         )
@@ -87,7 +88,7 @@ class SqlAlchemySubmissionStore(SubmissionStore):
         memory = SignalCorrelationMemory()
         records = self.list_submitted()
         for rec in records:
-            aid = rec.alpha_id or rec.external_id or rec.candidate_id
+            aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
             expr = rec.expression or ""
             rets: list[float] = []
             if hasattr(rec, "returns_series") and rec.returns_series:
@@ -138,6 +139,7 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             self_correlation=record.self_correlation,
             settings_json=record.settings,
             raw_payload=record.raw_payload,
+            pnl_series=record.pnl_series,
             created_at=record.created_at,
             updated_at=record.updated_at,
         )
@@ -254,6 +256,8 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                 row.stage = record.stage or row.stage
                 if ds_val is not None:
                     row.date_submitted = ds_val
+                if record.candidate_fingerprint:
+                    row.candidate_fingerprint = record.candidate_fingerprint
                 if record.sharpe is not None:
                     row.sharpe = record.sharpe
                 if record.fitness is not None:

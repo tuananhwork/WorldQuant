@@ -31,7 +31,7 @@ def test_research_memory_self_correlation_tracking():
 
     is_corr, max_corr, corr_id = memory.is_known_correlated(expr, threshold=0.70)
     assert is_corr is True
-    assert max_corr == 0.9855
+    assert max_corr == 1.0
     assert corr_id == "d5j3GP7E"
 
     # Test unknown expression

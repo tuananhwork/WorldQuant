@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
+import random
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal, cast
@@ -97,7 +99,7 @@ from brain_research.persistence.runtime import (
 
 ResearchProvider = Callable[[str], ResearchPacket]
 PersistCallback = Callable[[GraphStateModel], None]
-DuplicateCheck = Callable[[str, str], bool]
+DuplicateCheck = Callable[..., bool]
 
 
 def _load_catalog(
@@ -181,16 +183,34 @@ def _research_manager(
                 f"Autonomous quantitative research for '{current.research_topic}'"
             ),
         )
-        memory_exps_count = 0
-        if current.research_memory and isinstance(current.research_memory, dict):
-            raw_exps = current.research_memory.get("experiments", [])
-            if isinstance(raw_exps, list):
-                memory_exps_count = len(raw_exps)
         prior_consumed = (
             current.research_budget.experiments_consumed
             if current.research_budget
             else 0
         )
+        memory_exps_count = 0
+        if current.research_memory and isinstance(current.research_memory, dict):
+            raw_exps = current.research_memory.get("experiments", [])
+            if isinstance(raw_exps, list):
+                current_run_matches = [
+                    e
+                    for e in raw_exps
+                    if (isinstance(e, dict) and e.get("run_id") == current.run_id)
+                    or (hasattr(e, "run_id") and getattr(e, "run_id") == current.run_id)
+                ]
+                other_run_matches = [
+                    e
+                    for e in raw_exps
+                    if (isinstance(e, dict) and e.get("run_id") and e.get("run_id") != current.run_id)
+                    or (hasattr(e, "run_id") and getattr(e, "run_id") and getattr(e, "run_id") != current.run_id)
+                ]
+                if current_run_matches:
+                    memory_exps_count = len(current_run_matches)
+                elif other_run_matches:
+                    memory_exps_count = 0
+                else:
+                    memory_exps_count = len(raw_exps)
+
         consumed_exps = max(
             len(current.experiments),
             memory_exps_count,
@@ -726,6 +746,26 @@ def _dedupe(
                         return True
             return False
 
+        def _check_external_duplicate(cand: AlphaCandidate) -> bool:
+            if duplicate_check is None:
+                return False
+            try:
+                sig = inspect.signature(duplicate_check)
+                params = list(sig.parameters.values())
+                has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+                pos_params = [
+                    p for p in params
+                    if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                ]
+                if has_varargs or len(pos_params) >= 3:
+                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
+                return duplicate_check(current.run_id, cand.fingerprint)
+            except (ValueError, TypeError):
+                try:
+                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
+                except TypeError:
+                    return duplicate_check(current.run_id, cand.fingerprint)
+
         def _is_duplicate(cand: AlphaCandidate) -> bool:
             key = (current.run_id, cand.fingerprint)
             return (
@@ -735,10 +775,7 @@ def _dedupe(
                     for exp in current.experiments
                 )
                 or _is_in_audit(cand.fingerprint)
-                or (
-                    duplicate_check is not None
-                    and duplicate_check(current.run_id, cand.fingerprint)
-                )
+                or _check_external_duplicate(cand)
             )
 
         has_active_batch = (
@@ -1387,7 +1424,9 @@ def _evaluate(
     return output
 
 
-def _analyze(state: GraphState) -> GraphState:
+def _analyze(
+    state: GraphState, generator: AlphaGenerator | None = None
+) -> GraphState:
     current = GraphStateModel.from_state(state)
     if not current.experiments:
         return _with_event(
@@ -1404,7 +1443,7 @@ def _analyze(state: GraphState) -> GraphState:
 
     findings = list(current.findings)
     if current.current_hypothesis:
-        synthesizer = FindingSynthesizer()
+        synthesizer = FindingSynthesizer(generator=generator)
         new_finding = synthesizer.synthesize(
             hypothesis=current.current_hypothesis,
             experiments=current.experiments,
@@ -1446,6 +1485,13 @@ def _analyze(state: GraphState) -> GraphState:
     if analysis_res.diagnostic_report is not None:
         output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
     return output
+
+
+def _analyze_node(
+    generator: AlphaGenerator | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """Factory creating the analysis node with generator injected for dynamic reflection."""
+    return lambda state: _analyze(state, generator=generator)
 
 
 def _research_decision(
@@ -1663,6 +1709,22 @@ def _research_decision(
                 if exp.expression and exp.expression != current.candidate.expression:
                     parent_b_expr = exp.expression
                     break
+
+            if parent_b_expr is None and current.research_memory:
+                # Fallback to promising_alphas in research_memory!
+                try:
+                    mem_obj = ResearchMemory.model_validate(current.research_memory)
+                    if mem_obj.promising_alphas:
+                        # Pick a promising alpha (different from current.candidate.expression)
+                        candidates_b = [
+                            p
+                            for p in mem_obj.promising_alphas
+                            if p != current.candidate.expression
+                        ]
+                        if candidates_b:
+                            parent_b_expr = random.choice(candidates_b)
+                except Exception:
+                    pass
 
             if parent_b_expr:
                 genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
@@ -2647,15 +2709,74 @@ def _persist_memory(
         ):
             evidence_refs = current.submission.evidence_refs or []
             refs_str = " ".join(evidence_refs)
-            if "selfCorrelation" in refs_str or "SELF_CORRELATION" in refs_str:
-                c_expr = current.candidate.expression if current.candidate else None
-                c_fp = current.candidate.fingerprint if current.candidate else None
+            is_self_corr = (
+                "selfCorrelation" in refs_str
+                or "SELF_CORRELATION" in refs_str
+                or "self_correlation" in refs_str
+                or any(
+                    chk.get("name") in ("SELF_CORRELATION", "selfCorrelation")
+                    and str(chk.get("result", "")).upper()
+                    in ("FAIL", "FAILED", "ERROR", "WARNING")
+                    for chk in (current.submission.checks or [])
+                    if isinstance(chk, dict)
+                )
+                or (
+                    current.submission.self_correlation is not None
+                    and current.submission.self_correlation >= 0.70
+                )
+            )
+            if is_self_corr:
+                c_expr = (
+                    current.candidate.expression
+                    if current.candidate
+                    else current.submission.expression
+                )
+                c_fp = (
+                    current.candidate.fingerprint
+                    if current.candidate
+                    else current.submission.candidate_fingerprint
+                )
                 if c_expr:
+                    corr_val = (
+                        current.submission.self_correlation
+                        if current.submission.self_correlation is not None
+                        else 0.9855
+                    )
+                    corr_id = (
+                        current.submission.alpha_id
+                        or current.submission.external_id
+                    )
+                    toxic_denoms: list[str] = []
+                    toxic_ops: list[str] = []
+                    raw_payload = current.submission.raw_payload or {}
+                    try:
+                        from brain_research.application.evaluator import (
+                            CorrelationFeedbackParser,
+                        )
+
+                        fb = CorrelationFeedbackParser.parse_submit_response(
+                            alpha_id=corr_id or "unknown",
+                            status_code=403,
+                            response_json=raw_payload,
+                            expression=c_expr,
+                        )
+                        if fb is not None:
+                            if fb.max_correlation > 0:
+                                corr_val = max(corr_val, fb.max_correlation)
+                            toxic_denoms = fb.detected_toxic_denominators
+                            toxic_ops = fb.detected_toxic_operators
+                            if fb.correlated_records and not corr_id:
+                                corr_id = fb.correlated_records[0].target_alpha_id
+                    except Exception:
+                        pass
+
                     memory.record_actual_correlation(
                         expression=c_expr,
-                        max_correlation=0.9855,
-                        correlated_alpha_id=current.submission.external_id,
+                        max_correlation=corr_val,
+                        correlated_alpha_id=corr_id,
                         fingerprint=c_fp,
+                        toxic_denominators=toxic_denoms,
+                        toxic_operators=toxic_ops,
                     )
 
         cand_status = current.candidate.status if current.candidate else None
@@ -2839,7 +2960,7 @@ def build_autonomous_workflow(
     )
     builder.add_node(
         "analyze",
-        cast(Any, traced_graph_node("analyze", "agent")(_analyze)),
+        cast(Any, traced_graph_node("analyze", "agent")(_analyze_node(generator))),
     )
     builder.add_node(
         "research_decision",

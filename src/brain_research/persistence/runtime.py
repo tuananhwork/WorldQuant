@@ -13,7 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy import Engine, create_engine, event, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -41,35 +41,83 @@ from brain_research.persistence.models import (
     EvaluationRecord,
     ExperimentRecord,
     IterationRecord,
+    KnownCorrelationRecord,
     LedgerRecord,
     QuotaCounterRecord,
     ResearchFindingRecord,
     ResearchHypothesisRecord,
+    ResearchMemorySnapshotRecord,
     ResearchPacketRecord,
     RunLeaseRecord,
     RunRecord,
     SimulationRecord,
     SubmissionOperationRecord,
 )
+from brain_research.persistence.simulation_cache import compute_ast_fingerprint
 
 logger = logging.getLogger(__name__)
 
 
-def create_runtime_engine(settings: Settings) -> Engine:
+def enable_sqlite_foreign_keys(engine: Engine) -> None:
+    """Enable SQLite foreign key constraint enforcement on connection."""
+    if engine.url.get_backend_name() == "sqlite":
+        if getattr(engine, "_sqlite_foreign_keys_enabled", False):
+            return
+        setattr(engine, "_sqlite_foreign_keys_enabled", True)
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+
+def create_runtime_engine(
+    settings: Settings,
+    *,
+    enable_foreign_keys: bool | None = None,
+) -> Engine:
     """Create an engine and local parent directory without logging the URL."""
 
     if settings.database_url.startswith("sqlite:///"):
         database_path = settings.database_url.removeprefix("sqlite:///")
         if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
-    return create_engine(settings.database_url, pool_pre_ping=True)
+    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    should_enable = (
+        enable_foreign_keys
+        if enable_foreign_keys is not None
+        else getattr(settings, "enable_sqlite_foreign_keys", False)
+    )
+    if should_enable and engine.url.get_backend_name() == "sqlite":
+        enable_sqlite_foreign_keys(engine)
+    return engine
 
 
-def initialize_database(engine: Engine) -> None:
+def initialize_database(
+    engine: Engine,
+    *,
+    enable_foreign_keys: bool = False,
+) -> None:
     """Initialize SQLite locally; PostgreSQL schema is managed by Alembic."""
 
     if engine.url.get_backend_name() == "sqlite":
         Base.metadata.create_all(engine)
+        if enable_foreign_keys:
+            enable_sqlite_foreign_keys(engine)
+
+
+def initialize_engine(
+    settings: Settings | str,
+    *,
+    enable_foreign_keys: bool = False,
+) -> Engine:
+    """Convenience helper to create an engine and initialize schema with optional FK enforcement."""
+    if isinstance(settings, str):
+        settings = Settings(database_url=settings)
+    engine = create_runtime_engine(settings, enable_foreign_keys=enable_foreign_keys)
+    initialize_database(engine, enable_foreign_keys=enable_foreign_keys)
+    return engine
 
 
 class QuotaExceededError(Exception):
@@ -365,19 +413,67 @@ class DomainStateRepository:
             return False
         return True
 
-    def candidate_fingerprint_exists(self, run_id: str, fingerprint: str) -> bool:
-        """Return whether this run has already observed the candidate fingerprint."""
+    def candidate_fingerprint_exists(
+        self,
+        run_id: str | None = None,
+        fingerprint: str = "",
+        expression: str | None = None,
+        *,
+        cross_run: bool = True,
+        cross_run_dedupe: bool | None = None,
+    ) -> bool:
+        """Return whether candidate fingerprint or expression exists in prior candidates or submissions.
+
+        Performs deduplication:
+        1. Across SubmissionOperationRecord by candidate_fingerprint or exact expression.
+        2. Across CandidateRecord (across all runs if cross_run is True; scoped to run_id if cross_run is False).
+        """
+        if not fingerprint and not expression:
+            return False
+
+        use_cross_run = cross_run if cross_run_dedupe is None else cross_run_dedupe
+        clean_expr = expression.strip() if expression else None
+        ast_fp = compute_ast_fingerprint(clean_expr) if clean_expr else None
+
+        fps = {fp for fp in (fingerprint, ast_fp) if fp}
 
         with Session(self.engine) as session:
-            return (
-                session.execute(
-                    select(CandidateRecord.candidate_id)
-                    .where(CandidateRecord.run_id == run_id)
-                    .where(CandidateRecord.fingerprint == fingerprint)
+            # 1. Check SubmissionOperationRecord (always deduplicate against submitted alphas)
+            sub_conditions: list[Any] = []
+            if fps:
+                sub_conditions.append(
+                    SubmissionOperationRecord.candidate_fingerprint.in_(fps)
+                )
+            if clean_expr:
+                sub_conditions.append(
+                    SubmissionOperationRecord.expression == clean_expr
+                )
+
+            if sub_conditions:
+                stmt_sub = (
+                    select(SubmissionOperationRecord.operation_key)
+                    .where(or_(*sub_conditions))
                     .limit(1)
-                ).first()
-                is not None
-            )
+                )
+                if session.execute(stmt_sub).first() is not None:
+                    return True
+
+            # 2. Check CandidateRecord (across runs if use_cross_run, else within run_id)
+            cand_conditions: list[Any] = []
+            if fps:
+                cand_conditions.append(CandidateRecord.fingerprint.in_(fps))
+            if clean_expr:
+                cand_conditions.append(CandidateRecord.expression == clean_expr)
+
+            if cand_conditions:
+                stmt_cand = select(CandidateRecord.candidate_id)
+                if not use_cross_run and run_id:
+                    stmt_cand = stmt_cand.where(CandidateRecord.run_id == run_id)
+                stmt_cand = stmt_cand.where(or_(*cand_conditions)).limit(1)
+                if session.execute(stmt_cand).first() is not None:
+                    return True
+
+            return False
 
     def save_simulation(
         self,
@@ -509,6 +605,78 @@ class DomainStateRepository:
                 )
         return result
 
+    def reconcile_stale_simulations(
+        self,
+        stale_threshold_seconds: float = 300.0,
+        *,
+        now: datetime | None = None,
+    ) -> list[SimulationResult]:
+        """Transition stale PENDING simulation reservations to UNKNOWN_EXTERNAL_RESULT.
+
+        Per docs/specs/worldquant-brain-alpha-data-model.md:
+        "Simulation record được reserve PENDING trước external action; reservation chưa
+        reconcile khi worker resume phải chuyển thành UNKNOWN_EXTERNAL_RESULT, không bấm lại."
+        """
+        if stale_threshold_seconds < 0:
+            raise ValueError("stale_threshold_seconds must be non-negative")
+
+        current_time = now or utc_now()
+        if current_time.tzinfo is None:
+            current_time = current_time.replace(tzinfo=timezone.utc)
+        else:
+            current_time = current_time.astimezone(timezone.utc)
+
+        cutoff = current_time - timedelta(seconds=stale_threshold_seconds)
+        reconciled: list[SimulationResult] = []
+
+        with Session(self.engine) as session, session.begin():
+            records = session.execute(
+                select(SimulationRecord).where(
+                    SimulationRecord.status.in_([
+                        ExternalOperationStatus.PENDING.value,
+                        ExternalOperationStatus.IN_FLIGHT.value,
+                    ])
+                )
+            ).scalars().all()
+
+            for record in records:
+                observed = record.observed_at
+                if observed is not None:
+                    if observed.tzinfo is None:
+                        observed = observed.replace(tzinfo=timezone.utc)
+                    else:
+                        observed = observed.astimezone(timezone.utc)
+
+                if observed is None or observed <= cutoff:
+                    try:
+                        res = SimulationResult.model_validate(record.result_json)
+                    except Exception:
+                        res = SimulationResult(
+                            operation_key=record.operation_key,
+                            candidate_id=record.candidate_id,
+                            status=ExternalOperationStatus.PENDING,
+                            execution_mode=ExecutionMode.REAL,
+                            settings=record.settings or {},
+                        )
+
+                    updated = res.model_copy(
+                        update={
+                            "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                            "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                            "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                            "observed_at": current_time,
+                        }
+                    )
+                    _update_simulation_record(record, result=updated, settings=record.settings)
+                    reconciled.append(updated)
+
+        if reconciled:
+            logger.info(
+                "Reconciled %d stale simulation reservation(s) to UNKNOWN_EXTERNAL_RESULT",
+                len(reconciled),
+            )
+        return reconciled
+
     def save_evaluation(
         self, *, candidate_id: str, decision: EvaluationDecision
     ) -> None:
@@ -586,6 +754,157 @@ class DomainStateRepository:
                     )
                 )
 
+    def save_known_correlation(
+        self,
+        *,
+        id: str | None = None,
+        alpha_id: str | None = None,
+        expression: str,
+        fingerprint: str,
+        correlated_alpha_id: str | None = None,
+        max_correlation: float,
+        toxic_denominators: list[str] | None = None,
+        toxic_operators: list[str] | None = None,
+        created_at: datetime | None = None,
+    ) -> str:
+        record_id = id or (f"corr-{fingerprint[:64]}" if fingerprint else f"corr-{uuid4().hex[:12]}")
+        now = created_at or utc_now()
+        with Session(self.engine) as session, session.begin():
+            existing = session.get(KnownCorrelationRecord, record_id)
+            if existing is None and fingerprint:
+                existing = session.execute(
+                    select(KnownCorrelationRecord).where(
+                        KnownCorrelationRecord.fingerprint == fingerprint
+                    )
+                ).scalar_one_or_none()
+            if existing is not None:
+                if alpha_id is not None:
+                    existing.alpha_id = alpha_id
+                existing.expression = expression
+                existing.fingerprint = fingerprint
+                if correlated_alpha_id is not None:
+                    existing.correlated_alpha_id = correlated_alpha_id
+                existing.max_correlation = max_correlation
+                if toxic_denominators is not None:
+                    existing.toxic_denominators = toxic_denominators
+                if toxic_operators is not None:
+                    existing.toxic_operators = toxic_operators
+                return existing.id
+            else:
+                session.add(
+                    KnownCorrelationRecord(
+                        id=record_id,
+                        alpha_id=alpha_id,
+                        expression=expression,
+                        fingerprint=fingerprint,
+                        correlated_alpha_id=correlated_alpha_id,
+                        max_correlation=max_correlation,
+                        toxic_denominators=toxic_denominators or [],
+                        toxic_operators=toxic_operators or [],
+                        created_at=now,
+                    )
+                )
+        return record_id
+
+    def load_known_correlations(
+        self,
+        *,
+        limit: int = 100,
+        min_correlation: float | None = None,
+    ) -> list[dict[str, Any]]:
+        with Session(self.engine) as session:
+            stmt = select(KnownCorrelationRecord)
+            if min_correlation is not None:
+                stmt = stmt.where(KnownCorrelationRecord.max_correlation >= min_correlation)
+            stmt = stmt.order_by(
+                KnownCorrelationRecord.max_correlation.desc(),
+                KnownCorrelationRecord.created_at.desc(),
+            ).limit(limit)
+            records = session.execute(stmt).scalars().all()
+            return [
+                {
+                    "id": r.id,
+                    "alpha_id": r.alpha_id,
+                    "expression": r.expression,
+                    "fingerprint": r.fingerprint,
+                    "correlated_alpha_id": r.correlated_alpha_id,
+                    "max_correlation": r.max_correlation,
+                    "toxic_denominators": list(r.toxic_denominators or []),
+                    "toxic_operators": list(r.toxic_operators or []),
+                    "created_at": r.created_at.isoformat(),
+                }
+                for r in records
+            ]
+
+    def save_memory_snapshot(
+        self,
+        *,
+        run_id: str,
+        snapshot_id: str | None = None,
+        cartography_json: dict[str, Any] | None = None,
+        patterns_json: list[dict[str, Any]] | None = None,
+        created_at: datetime | None = None,
+    ) -> str:
+        sid = snapshot_id or f"snap-{uuid4().hex[:12]}"
+        now = created_at or utc_now()
+        with Session(self.engine) as session, session.begin():
+            existing = session.get(ResearchMemorySnapshotRecord, sid)
+            if existing is not None:
+                existing.run_id = run_id
+                existing.cartography_json = cartography_json or {}
+                existing.patterns_json = patterns_json or []
+            else:
+                session.add(
+                    ResearchMemorySnapshotRecord(
+                        snapshot_id=sid,
+                        run_id=run_id,
+                        cartography_json=cartography_json or {},
+                        patterns_json=patterns_json or [],
+                        created_at=now,
+                    )
+                )
+        return sid
+
+    def load_latest_memory_snapshot(
+        self,
+        *,
+        run_id: str | None = None,
+        theme: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any] | None:
+        with Session(self.engine) as session:
+            stmt = select(ResearchMemorySnapshotRecord)
+            if run_id is not None:
+                stmt = stmt.where(ResearchMemorySnapshotRecord.run_id == run_id)
+            stmt = stmt.order_by(ResearchMemorySnapshotRecord.created_at.desc()).limit(1)
+            record = session.execute(stmt).scalar_one_or_none()
+            if record is None:
+                return None
+
+            cartography = dict(record.cartography_json or {})
+            patterns = list(record.patterns_json or [])
+
+            if theme is not None:
+                theme_str = theme.value if hasattr(theme, "value") else str(theme)
+                theme_clean = theme_str.strip().lower()
+                patterns = [
+                    p
+                    for p in patterns
+                    if str(p.get("theme", "")).strip().lower() == theme_clean
+                    or not p.get("theme")
+                ]
+
+            if limit is not None and limit > 0:
+                patterns = patterns[:limit]
+
+            return {
+                "snapshot_id": record.snapshot_id,
+                "run_id": record.run_id,
+                "cartography_json": cartography,
+                "patterns_json": patterns,
+                "created_at": record.created_at.isoformat(),
+            }
+
     def save_finding(
         self,
         *,
@@ -596,11 +915,25 @@ class DomainStateRepository:
         confidence: float = 0.5,
         evidence_summary: str = "",
         finding_json: dict[str, Any] | None = None,
+        theme: str | None = None,
+        failure_mode: str | None = None,
+        target_fields: list[str] | None = None,
     ) -> None:
         now = utc_now()
         with Session(self.engine) as session, session.begin():
             existing = session.get(ResearchFindingRecord, finding_id)
-            if existing is None:
+            if existing is not None:
+                existing.conclusion = conclusion
+                existing.confidence = confidence
+                existing.evidence_summary = evidence_summary
+                existing.finding_json = finding_json or {}
+                if theme is not None:
+                    existing.theme = theme
+                if failure_mode is not None:
+                    existing.failure_mode = failure_mode
+                if target_fields is not None:
+                    existing.target_fields = target_fields
+            else:
                 session.add(
                     ResearchFindingRecord(
                         finding_id=finding_id,
@@ -610,6 +943,9 @@ class DomainStateRepository:
                         confidence=confidence,
                         evidence_summary=evidence_summary,
                         finding_json=finding_json or {},
+                        theme=theme,
+                        failure_mode=failure_mode,
+                        target_fields=target_fields or [],
                         created_at=now,
                     )
                 )
@@ -627,11 +963,20 @@ class DomainStateRepository:
         analysis: str = "",
         decision: str | None = None,
         parent_experiment_id: str | None = None,
+        theme: str | None = None,
     ) -> None:
         now = utc_now()
         with Session(self.engine) as session, session.begin():
             existing = session.get(ExperimentRecord, experiment_id)
-            if existing is None:
+            if existing is not None:
+                if theme is not None:
+                    existing.theme = theme
+                existing.metrics = metrics
+                existing.rejection_reasons = rejection_reasons
+                existing.analysis = analysis
+                if decision is not None:
+                    existing.decision = decision
+            else:
                 session.add(
                     ExperimentRecord(
                         experiment_id=experiment_id,
@@ -644,6 +989,7 @@ class DomainStateRepository:
                         metrics=metrics,
                         rejection_reasons=rejection_reasons,
                         analysis=analysis,
+                        theme=theme,
                         created_at=now,
                     )
                 )
@@ -656,34 +1002,80 @@ class DomainStateRepository:
         theme: str | None = None,
         target_fields: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Load cross-run findings, hypotheses, and experiments into memory with semantic ranking support."""
-        fetch_limit = max(limit * 4, 100) if (query or theme or target_fields) else limit
+        """Load cross-run findings, hypotheses, experiments, correlations, and snapshots with filtering."""
+        effective_limit = max(1, limit)
+        theme_str: str | None = None
+        if theme is not None:
+            raw_theme = theme.value if hasattr(theme, "value") else str(theme)
+            if raw_theme.strip():
+                theme_str = raw_theme.strip()
+
         with Session(self.engine) as session:
-            findings_records = list(
-                session.execute(
-                    select(ResearchFindingRecord)
-                    .order_by(ResearchFindingRecord.created_at.desc())
-                    .limit(fetch_limit)
-                ).scalars()
-            )
-            hyp_records = list(
-                session.execute(
-                    select(ResearchHypothesisRecord)
-                    .order_by(ResearchHypothesisRecord.created_at.desc())
-                    .limit(fetch_limit)
-                ).scalars()
-            )
-            exp_cand_records = list(
-                session.execute(
-                    select(ExperimentRecord, CandidateRecord)
-                    .outerjoin(
-                        CandidateRecord,
-                        ExperimentRecord.candidate_id == CandidateRecord.candidate_id,
+            findings_stmt = select(ResearchFindingRecord)
+            if theme_str:
+                findings_stmt = findings_stmt.where(
+                    (ResearchFindingRecord.theme == theme_str)
+                    | (func.lower(ResearchFindingRecord.theme) == theme_str.lower())
+                    | (ResearchFindingRecord.theme.is_(None))
+                )
+            findings_stmt = findings_stmt.order_by(
+                ResearchFindingRecord.created_at.desc()
+            ).limit(effective_limit)
+            findings_records = list(session.execute(findings_stmt).scalars())
+
+            if target_fields:
+                tf_set = {f.lower() for f in target_fields}
+                findings_records = [
+                    r
+                    for r in findings_records
+                    if ({f.lower() for f in (r.target_fields or [])} & tf_set)
+                    or (
+                        r.finding_json
+                        and (
+                            {
+                                t.lower()
+                                for t in (r.finding_json.get("tags") or [])
+                                if isinstance(t, str)
+                            }
+                            & tf_set
+                        )
                     )
-                    .order_by(ExperimentRecord.created_at.desc())
-                    .limit(fetch_limit)
-                ).all()
+                ]
+
+            hyp_stmt = select(ResearchHypothesisRecord)
+            hyp_stmt = hyp_stmt.order_by(
+                ResearchHypothesisRecord.created_at.desc()
+            ).limit(effective_limit)
+            hyp_records = list(session.execute(hyp_stmt).scalars())
+            if theme_str:
+                theme_lower = theme_str.lower()
+                filtered_hyps = [
+                    r
+                    for r in hyp_records
+                    if (
+                        theme_lower in [str(t).lower() for t in (r.tags or [])]
+                        or theme_lower in r.statement.lower()
+                        or theme_lower in (r.title or "").lower()
+                        or not r.tags
+                    )
+                ]
+                if filtered_hyps:
+                    hyp_records = filtered_hyps
+
+            exp_stmt = select(ExperimentRecord, CandidateRecord).outerjoin(
+                CandidateRecord,
+                ExperimentRecord.candidate_id == CandidateRecord.candidate_id,
             )
+            if theme_str:
+                exp_stmt = exp_stmt.where(
+                    (ExperimentRecord.theme == theme_str)
+                    | (func.lower(ExperimentRecord.theme) == theme_str.lower())
+                    | (ExperimentRecord.theme.is_(None))
+                )
+            exp_stmt = exp_stmt.order_by(ExperimentRecord.created_at.desc()).limit(
+                effective_limit
+            )
+            exp_cand_records = list(session.execute(exp_stmt).all())
             candidate_ids = {
                 exp_rec.candidate_id
                 for exp_rec, _ in exp_cand_records
@@ -713,6 +1105,9 @@ class DomainStateRepository:
                 "confidence": r.confidence,
                 "evidence_summary": r.evidence_summary,
                 **(r.finding_json or {}),
+                "theme": r.theme,
+                "failure_mode": r.failure_mode,
+                "target_fields": list(r.target_fields or []),
                 "created_at": r.created_at.isoformat(),
             }
             for r in findings_records
@@ -782,6 +1177,7 @@ class DomainStateRepository:
                         "metrics": exp_rec.metrics or {},
                         "rejection_reasons": exp_rec.rejection_reasons or [],
                         "analysis": exp_rec.analysis or "",
+                        "theme": exp_rec.theme,
                         "created_at": exp_rec.created_at.isoformat(),
                     }
                 )
@@ -817,7 +1213,7 @@ class DomainStateRepository:
                     current_hypothesis=query or "",
                     target_fields=target_fields,
                     theme=theme,
-                    top_k=limit,
+                    top_k=effective_limit,
                     filter_type="experiment",
                 )
                 if scored:
@@ -836,25 +1232,43 @@ class DomainStateRepository:
                         for e in experiments
                         if e.get("experiment_id") not in ranked_ids
                     ]
-                    experiments = (matched + remaining)[:limit]
+                    experiments = (matched + remaining)[:effective_limit]
                 else:
-                    experiments = experiments[:limit]
+                    experiments = experiments[:effective_limit]
             except Exception as exc:
                 logger.warning(
                     "Semantic ranking in load_research_memory failed: %s", exc
                 )
-                experiments = experiments[:limit]
+                experiments = experiments[:effective_limit]
         else:
-            experiments = experiments[:limit]
+            experiments = experiments[:effective_limit]
 
-        findings = findings[:limit]
-        hypotheses = hypotheses[:limit]
+        findings = findings[:effective_limit]
+        hypotheses = hypotheses[:effective_limit]
+
+        known_correlations = self.load_known_correlations(limit=effective_limit)
+        latest_snapshot = self.load_latest_memory_snapshot(
+            theme=theme_str, limit=effective_limit
+        )
+        cartography = (
+            latest_snapshot.get("cartography_json", {})
+            if latest_snapshot
+            else {}
+        )
+        contextual_patterns = (
+            latest_snapshot.get("patterns_json", [])
+            if latest_snapshot
+            else []
+        )
 
         return {
             "findings": findings,
             "hypotheses": hypotheses,
             "experiments": experiments,
             "raw_experiment_count": len(exp_cand_records),
+            "known_correlations": known_correlations,
+            "cartography": cartography,
+            "contextual_patterns": contextual_patterns,
         }
 
     def query_relevant_experiments(
@@ -1185,3 +1599,6 @@ def _update_simulation_record(
     record.evidence_refs = result.evidence_refs
     record.result_json = result.model_dump(mode="json")
     record.observed_at = result.observed_at
+
+
+RuntimeDatabase = DomainStateRepository

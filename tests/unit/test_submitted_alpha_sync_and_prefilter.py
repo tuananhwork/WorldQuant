@@ -126,3 +126,78 @@ def test_research_memory_hydrate_submitted_alphas():
     # Check that findings contain OS alpha evidence
     assert "A1" in memory.findings[0].conclusion
     assert memory.findings[0].confidence == 0.95
+
+
+def test_submitted_alpha_sync_foreign_key_integrity():
+    """Verify SubmittedAlphaSyncService sets candidate_id=None so SQLite with FK ON does not crash."""
+    from unittest.mock import MagicMock
+
+    from sqlalchemy.exc import IntegrityError
+
+    from brain_research.adapters.direct_api import BrainDirectApiAdapter
+    from brain_research.application.sync import SubmittedAlphaSyncService
+    from brain_research.persistence.runtime import enable_sqlite_foreign_keys
+
+    # Engine with SQLite foreign keys ON
+    engine = create_engine("sqlite:///:memory:")
+    enable_sqlite_foreign_keys(engine)
+    Base.metadata.create_all(engine)
+
+    store = SqlAlchemySubmissionStore(engine)
+
+    # Verify that a non-existent candidate_id indeed violates FK constraint when FK is ON
+    with pytest.raises(IntegrityError):
+        store.upsert_submitted_alpha(
+            SubmissionRecord(
+                operation_key="op-invalid-fk",
+                candidate_id="cand-does-not-exist",
+                candidate_fingerprint="fp-invalid",
+                request_hash="hash-invalid",
+                status=SubmissionStatus.SUCCEEDED,
+                alpha_id="ALPHA_BAD",
+            )
+        )
+
+    # Now test SubmittedAlphaSyncService with real FK enforcement active
+    mock_adapter = MagicMock(spec=BrainDirectApiAdapter)
+    mock_client = MagicMock()
+    mock_adapter._client.return_value = mock_client
+    mock_adapter._http_client = None
+    mock_adapter.fetch_submitted_alphas.return_value = [
+        {"id": "ALPHA_OS_999", "stage": "OS", "dateSubmitted": "2026-01-15T08:30:00"}
+    ]
+    mock_adapter._api_get.return_value = {
+        "id": "ALPHA_OS_999",
+        "stage": "OS",
+        "regular": {"code": "rank(ts_mean(close, 20))"},
+        "is": {
+            "sharpe": 1.95,
+            "fitness": 1.5,
+            "turnover": 0.12,
+            "returns": 0.08,
+            "selfCorrelation": 0.45,
+            "checks": [{"name": "SELF_CORRELATION", "result": "PASS"}],
+        },
+        "settings": {"universe": "TOP3000"},
+        "dateSubmitted": "2026-01-15T08:30:00",
+    }
+
+    sync_service = SubmittedAlphaSyncService(
+        direct_api_adapter=mock_adapter,
+        submission_store=store,
+    )
+    records = sync_service.sync_submitted_alphas(delay_between_requests=0)
+
+    assert len(records) == 1
+    synced = records[0]
+    assert synced.alpha_id == "ALPHA_OS_999"
+    # Crucial assertion: candidate_id must be None to satisfy FK integrity
+    assert synced.candidate_id is None
+    assert synced.operation_key == "wqb-migrated-ALPHA_OS_999"
+
+    # Verify retrieval from DB
+    persisted = store.get_by_alpha_id("ALPHA_OS_999")
+    assert persisted is not None
+    assert persisted.candidate_id is None
+    assert persisted.expression == "rank(ts_mean(close, 20))"
+    assert persisted.sharpe == 1.95

@@ -30,8 +30,9 @@ from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.memory import ContextualPattern, ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
@@ -41,6 +42,8 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunLimits,
     RunStatus,
+    SimulationResult,
+    SubmissionStatus,
 )
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import GraphStateModel, initial_state
@@ -69,6 +72,7 @@ class AutonomousRunService:
         self.engine = create_runtime_engine(settings)
         initialize_database(self.engine)
         self.repository = DomainStateRepository(self.engine)
+        self.reconcile_stale_simulations()
         self.stop = EmergencyStop(settings.emergency_stop_path)
         self.policy_approval = PolicyApproval(settings.policy_approval_path)
         self.artifacts = FileArtifactStore(settings.artifact_root)
@@ -78,6 +82,19 @@ class AutonomousRunService:
             set(settings.research_allowed_hosts),
             artifact_store=self.artifacts,
             packet_builder=ResearchPacketBuilder(),
+        )
+
+    def reconcile_stale_simulations(
+        self, stale_threshold_seconds: float | None = None
+    ) -> list[SimulationResult]:
+        """Reconcile stale simulation reservations that were not completed."""
+        threshold = (
+            stale_threshold_seconds
+            if stale_threshold_seconds is not None
+            else self.settings.wqb_simulation_poll_timeout_seconds
+        )
+        return self.repository.reconcile_stale_simulations(
+            stale_threshold_seconds=threshold
         )
 
     def run_once(
@@ -205,6 +222,34 @@ class AutonomousRunService:
             alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
             evaluation_agent = EvaluationAgent(evaluation_policy)
             memory_data = self.repository.load_research_memory()
+            cartography_data = memory_data.get("cartography")
+            cartography = (
+                FactorCartography.model_validate(cartography_data)
+                if cartography_data
+                else FactorCartography()
+            )
+            contextual_patterns: list[ContextualPattern] = []
+            for p in memory_data.get("contextual_patterns", []):
+                try:
+                    if isinstance(p, dict):
+                        contextual_patterns.append(ContextualPattern.model_validate(p))
+                    elif isinstance(p, ContextualPattern):
+                        contextual_patterns.append(p)
+                except Exception as exc:
+                    logger.warning("Failed to validate contextual pattern: %s", exc)
+
+            known_correlations = [
+                c for c in memory_data.get("known_correlations", [])
+                if isinstance(c, dict)
+            ]
+            promising_alphas = [
+                p for p in memory_data.get("promising_alphas", [])
+                if isinstance(p, str)
+            ]
+            rejected_patterns = [
+                r for r in memory_data.get("rejected_patterns", [])
+                if isinstance(r, str)
+            ]
             memory = ResearchMemory(
                 findings=[
                     ResearchFinding.model_validate(f)
@@ -214,6 +259,11 @@ class AutonomousRunService:
                     ResearchHypothesis.model_validate(h)
                     for h in memory_data.get("hypotheses", [])
                 ],
+                known_correlations=known_correlations,
+                promising_alphas=promising_alphas,
+                rejected_patterns=rejected_patterns,
+                cartography=cartography,
+                contextual_patterns=contextual_patterns,
             )
             for exp_dict in memory_data.get("experiments", []):
                 try:
@@ -224,6 +274,19 @@ class AutonomousRunService:
                         exp_dict.get("experiment_id"),
                         exc,
                     )
+            submission_store = SqlAlchemySubmissionStore(self.engine)
+            try:
+                submitted_alphas = submission_store.list_submitted()
+                hydrated = memory.hydrate_from_submitted_alphas(submitted_alphas)
+                logger.info(
+                    "Hydrated %d submitted alphas into research memory",
+                    hydrated,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Failed to hydrate submitted alphas into research memory: %s",
+                    exc,
+                )
             research_planner = ResearchPlanner(memory=memory)
             experiment_planner = ExperimentPlanner(
                 catalog=selected_catalog, memory=memory
@@ -232,7 +295,7 @@ class AutonomousRunService:
                 graph = build_autonomous_workflow(
                     browser=BrowserAgent(browser),
                     checkpointer=checkpointer,
-                    submission_store=SqlAlchemySubmissionStore(self.engine),
+                    submission_store=submission_store,
                     catalog=selected_catalog,
                     seed_packet=packet,
                     generator=generator,
@@ -261,6 +324,7 @@ class AutonomousRunService:
                 )
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
+                state["research_memory"] = memory.model_dump(mode="json")
                 with LangfuseTracer.trace_iteration(
                     run_id=run_id,
                     iteration_id=iteration_id,
@@ -477,6 +541,22 @@ class AutonomousRunService:
                 tags=hyp.tags,
             )
         for finding in state.findings:
+            f_theme: str | None = None
+            raw_f_theme = getattr(finding, "theme", None)
+            if not raw_f_theme and state.current_hypothesis:
+                raw_f_theme = getattr(state.current_hypothesis, "theme", None)
+            if not raw_f_theme and state.research_allocation:
+                raw_f_theme = state.research_allocation.metadata.get("theme")
+            if raw_f_theme is not None:
+                f_theme = raw_f_theme.value if hasattr(raw_f_theme, "value") else str(raw_f_theme)
+
+            f_failure_mode = getattr(finding, "failure_mode", None)
+            f_target_fields = (
+                getattr(finding, "target_fields", None)
+                or getattr(finding, "tags", None)
+                or []
+            )
+
             self.repository.save_finding(
                 run_id=state.run_id,
                 finding_id=finding.finding_id,
@@ -485,8 +565,20 @@ class AutonomousRunService:
                 confidence=finding.confidence,
                 evidence_summary=finding.evidence_summary,
                 finding_json=finding.model_dump(mode="json"),
+                theme=f_theme,
+                failure_mode=f_failure_mode,
+                target_fields=f_target_fields,
             )
         for exp in experiments:
+            e_theme: str | None = None
+            raw_e_theme = getattr(exp, "theme", None)
+            if not raw_e_theme and state.current_hypothesis:
+                raw_e_theme = getattr(state.current_hypothesis, "theme", None)
+            if not raw_e_theme and state.research_allocation:
+                raw_e_theme = state.research_allocation.metadata.get("theme")
+            if raw_e_theme is not None:
+                e_theme = raw_e_theme.value if hasattr(raw_e_theme, "value") else str(raw_e_theme)
+
             self.repository.save_experiment(
                 run_id=state.run_id,
                 experiment_id=exp.experiment_id,
@@ -498,7 +590,84 @@ class AutonomousRunService:
                 metrics=exp.metrics,
                 rejection_reasons=exp.rejection_reasons,
                 analysis=exp.analysis,
+                theme=e_theme,
             )
+
+        if isinstance(state.research_memory, dict):
+            corrs = state.research_memory.get("known_correlations", [])
+            for c in corrs:
+                if isinstance(c, dict):
+                    expr = c.get("expression")
+                    fp = c.get("fingerprint") or ""
+                    if expr:
+                        self.repository.save_known_correlation(
+                            id=c.get("id"),
+                            alpha_id=c.get("alpha_id"),
+                            expression=expr,
+                            fingerprint=fp,
+                            correlated_alpha_id=c.get("correlated_alpha_id"),
+                            max_correlation=float(c.get("max_correlation") or 0.0),
+                            toxic_denominators=c.get("toxic_denominators") or [],
+                            toxic_operators=c.get("toxic_operators") or [],
+                        )
+
+        if (
+            state.submission is not None
+            and state.submission.status == SubmissionStatus.FAILED
+        ):
+            evidence_refs = state.submission.evidence_refs or []
+            refs_str = " ".join(evidence_refs)
+            is_self_corr = (
+                "selfCorrelation" in refs_str
+                or "SELF_CORRELATION" in refs_str
+                or "self_correlation" in refs_str
+                or any(
+                    chk.get("name") in ("SELF_CORRELATION", "selfCorrelation")
+                    and str(chk.get("result", "")).upper()
+                    in ("FAIL", "FAILED", "ERROR", "WARNING")
+                    for chk in (state.submission.checks or [])
+                    if isinstance(chk, dict)
+                )
+                or (
+                    state.submission.self_correlation is not None
+                    and state.submission.self_correlation >= 0.70
+                )
+            )
+            if is_self_corr:
+                expr = (
+                    state.candidate.expression
+                    if state.candidate
+                    else state.submission.expression
+                )
+                fp = (
+                    state.candidate.fingerprint
+                    if state.candidate
+                    else state.submission.candidate_fingerprint
+                )
+                if expr and fp:
+                    corr_val = (
+                        state.submission.self_correlation
+                        if state.submission.self_correlation is not None
+                        else 0.9855
+                    )
+                    self.repository.save_known_correlation(
+                        expression=expr,
+                        fingerprint=fp,
+                        correlated_alpha_id=state.submission.alpha_id
+                        or state.submission.external_id,
+                        max_correlation=corr_val,
+                    )
+
+        if isinstance(state.research_memory, dict):
+            cart_json = state.research_memory.get("cartography", {})
+            pat_json = state.research_memory.get("contextual_patterns", [])
+            self.repository.save_memory_snapshot(
+                run_id=state.run_id,
+                snapshot_id=f"snap-{state.run_id}-{state.iteration_id}",
+                cartography_json=cart_json if isinstance(cart_json, dict) else {},
+                patterns_json=pat_json if isinstance(pat_json, list) else [],
+            )
+
         self.repository.append_audit(state.audit_events)
         if state.status != RunStatus.RUNNING:
             self.notifications.emit(
