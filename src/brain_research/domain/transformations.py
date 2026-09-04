@@ -359,9 +359,9 @@ class TransformationLibrary:
                 if v.valid:
                     return v.normalized_expression
 
-        transformed = f"ts_decay_linear({expression}, {target_decay})"
-        v = self.compiler.validate(transformed)
-        return v.normalized_expression if v.valid else expression
+        # Do not invent a smoothing operator when the expression has no
+        # catalog-supported temporal call to tune.
+        return expression
 
     def apply_volume_weighting(
         self,
