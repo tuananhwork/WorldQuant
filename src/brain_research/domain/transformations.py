@@ -778,23 +778,9 @@ class SubUniverseStabilizer:
                 seen.add(v_check.normalized_expression)
                 variants.append(v_check.normalized_expression)
 
-        # 1. Group rank with sector
-        add_variant(f"group_rank({expr}, sector)")
-
-        # 2. Liquidity weighting with volume
-        add_variant(f"multiply({expr}, log(volume))")
-
-        # 3. Group rank + liquidity weighting
-        add_variant(f"group_rank(multiply({expr}, log(volume)), sector)")
-
-        # 4. Group neutralize + liquidity weighting
-        add_variant(f"group_neutralize(multiply({expr}, log(volume)), sector)")
-
-        # Fallbacks if needed
-        if len(variants) < 2:
-            add_variant(f"group_rank({expr}, subindustry)")
-        if len(variants) < 2:
-            add_variant(f"multiply({expr}, rank(volume))")
+        # Stabilized variants are intentionally explicit-only. Callers can pass
+        # catalog-valid transformations through the dedicated APIs; this helper
+        # must not invent a preferred group, field, operator, or window.
 
         return variants[:4]
 
