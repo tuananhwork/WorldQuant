@@ -877,11 +877,7 @@ class ExperimentPlanner:
                         break
 
                 if prop is None:
-                    val = self.compiler.validate(f"group_rank({clean_t}, subindustry)")
-                    prop = val.normalized_expression if val.valid else clean_t
-                    prop_params = {"interaction": "fallback_group_rank"}
-                    obj = "Enhance signal stability via cross-sectional group ranking"
-                    rat = f"Prior Sharpe {p_sharpe:.2f} was weak. Cross-sectional ranking stabilizes dispersion."
+                    raise ValueError("no catalog-valid low-performance intervention is available")
 
             return _finalize(
                 ExperimentPlan(
@@ -909,17 +905,11 @@ class ExperimentPlanner:
                 else (next(iter(self.catalog.field_names)) if self.catalog.field_names else "close")
             )
         else:
-            fallback = (
-                f"rank({clean_target})"
-                if not clean_target.startswith("rank")
-                else (
-                    f"zscore({clean_target})"
-                    if "zscore" in self.catalog.operator_map
-                    else f"group_zscore({clean_target}, subindustry)"
-                )
-            )
+            fallback = clean_target
         val = self.compiler.validate(fallback)
-        final_fallback = val.normalized_expression if val.valid else fallback
+        if not val.valid:
+            raise ValueError("no catalog-valid fallback expression is available")
+        final_fallback = val.normalized_expression
         return _finalize(
             ExperimentPlan(
                 plan_id=plan_id,
@@ -1022,8 +1012,8 @@ class ExperimentPlanner:
             hypothesis_id=hypothesis.hypothesis_id,
             objective="Perform multi-decay robustness test on promising candidate",
             experiment_type=ExperimentType.ROBUSTNESS_TEST,
-            proposed_expression=f"ts_decay_linear({target_expr}, 8)",
-            parameters={"test_type": "DECAY", "windows": [3, 5, 8, 12]},
+            proposed_expression=target_expr,
+            parameters={"test_type": "DECAY", "windows": []},
             rationale=(
                 "Candidate passed primary checks; evaluating parameter stability."
             ),
