@@ -77,13 +77,15 @@ class AlphaDiagnosticEngine:
         if any(f in norm for f in ("volume", "sharesout", "turnover", "trades", "adv")):
             score += 2.2
 
-        # Smoothing reduces turnover
-        if "ts_decay_linear" in norm:
-            score = max(0.5, score - 3.0)
-        if "ts_mean" in norm:
-            score = max(0.5, score - 2.0)
-        if norm.startswith("group_rank(") and any(f in norm for f in ("close", "open", "vwap", "price")):
-            score = 1.5
+        # Use catalog metadata for generic temporal smoothing; never privilege a named operator.
+        smoothing_names = {
+            name for name in (self.catalog_operators or [])
+            if name.startswith("ts_") and any(term in name.lower() for term in ("mean", "decay", "smooth", "average"))
+        }
+        for name in smoothing_names:
+            if re.search(rf"\b{re.escape(name)}\s*\(", norm):
+                score = max(0.5, score - 2.0)
+        # Cross-sectional transforms receive no special credit/penalty by name.
 
         return max(0.5, score)
 
