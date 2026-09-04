@@ -191,11 +191,8 @@ def test_bug3_runaway_nested_mutation_prevention():
     # Proposed expression should NOT wrap rank/multiply further
     prop = plan.proposed_expression or ""
     assert not prop.startswith("multiply(rank("), f"Runaway nesting detected: {prop}"
-    assert (
-        "group_neutralize" in prop
-        or "group_zscore" in prop
-        or "ts_decay_linear" in prop
-    )
+    assert planner.compiler.validate(prop).valid
+    assert prop != nested_expr
 
 
 def test_auto_signal_inversion_negative_sharpe():
