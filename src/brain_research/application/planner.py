@@ -1198,9 +1198,13 @@ class ExperimentPlanner:
                     target_expression,
                 )
             else:
-                expr_w = f"ts_decay_linear({target_expression}, {w})"
+                raise ValueError(
+                    "decay sweep requires a target expression already using a catalog-supported temporal operator"
+                )
             val = self.compiler.validate(expr_w)
-            prop = val.normalized_expression if val.valid else expr_w
+            if not val.valid:
+                raise ValueError(f"invalid robustness perturbation: {val.errors}")
+            prop = val.normalized_expression
             p = ExperimentPlan(
                 plan_id=plan_id,
                 hypothesis_id=hypothesis.hypothesis_id,
