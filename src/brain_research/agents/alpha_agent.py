@@ -245,11 +245,11 @@ class ASTDecorrelator:
         if not expression:
             return []
 
-        tox_denoms = toxic_denominators if toxic_denominators is not None else ["cap"]
+        tox_denoms = toxic_denominators if toxic_denominators is not None else []
         tgt_denoms = (
             target_denominators
             if target_denominators is not None
-            else ["equity", "assets", "liabilities"]
+            else []
         )
 
         results: list[str] = []

@@ -112,6 +112,27 @@ def test_ast_decorrelator_swaps_denominator() -> None:
     assert "divide(operating_income, liabilities)" in variants
 
 
+def test_ast_decorrelator_omitted_args_do_not_inject_denominators_or_industry() -> None:
+    """Regression test: omitted toxic/target denominators return no variants
+
+    and do not inject cap/equity/assets/liabilities/industry.
+    """
+    expr = "divide(operating_income, cap)"
+    variants = ASTDecorrelator.decorrelate_expression(expr)
+    assert variants == []
+
+    forbidden = ("cap", "equity", "assets", "liabilities", "industry")
+    for variant in variants:
+        for token in forbidden:
+            assert token not in variant
+
+    slash_variants = ASTDecorrelator.decorrelate_expression("operating_income / cap")
+    assert slash_variants == []
+    for variant in slash_variants:
+        for token in forbidden:
+            assert token not in variant
+
+
 def test_ast_decorrelator_swaps_operator() -> None:
     expr = "multiply(rank(close), rank(volume))"
     variants = ASTDecorrelator.decorrelate_expression(expr)
