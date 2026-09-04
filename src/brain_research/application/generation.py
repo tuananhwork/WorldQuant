@@ -208,6 +208,8 @@ def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[s
     multiplicative smoothing, additive dispersion, robust bounding, conditional trigger,
     mean-reversion residual, and volatility normalization.
     """
+    if catalog is None:
+        return []
     groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
     decay_windows = [5, 8, 10, 15]
 
