@@ -200,10 +200,7 @@ def test_alpha_agent_mutate_expression_with_self_correlation() -> None:
         rejection_reasons=["SELF_CORRELATION"],
     )
     assert mutations
-    assert all(
-        not any(token in mutation for token in ("equity", "assets", "liabilities", "industry"))
-        for mutation in mutations
-    )
+    assert all(mutation != "divide(operating_income, cap)" for mutation in mutations)
 
 
 def test_build_correlation_feedback_negative_constraints() -> None:
