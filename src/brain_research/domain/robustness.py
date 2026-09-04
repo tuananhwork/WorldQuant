@@ -542,36 +542,6 @@ class RobustnessAnalyzer:
         )
 
 
-PREFERRED_SMOOTHING_OPERATORS: tuple[str, ...] = (
-    "ts_decay_linear",
-    "ts_decay_exp_window",
-    "ts_mean",
-)
-
-PREFERRED_GROUP_OPERATORS: tuple[str, ...] = (
-    "group_neutralize",
-    "group_scale",
-    "group_zscore",
-    "group_rank",
-)
-
-PREFERRED_GROUP_FIELDS: tuple[str, ...] = (
-    "subindustry",
-    "sector",
-    "industry",
-)
-
-SECONDARY_GROUP_FIELDS: tuple[str, ...] = (
-    "market",
-    "country",
-    "exchange",
-)
-
-LEGACY_DEFAULT_GROUPS: frozenset[str] = frozenset(("subindustry", "sector", "industry"))
-
-DEFAULT_SMOOTHING_WINDOWS: tuple[int, ...] = (3, 5, 10, 20)
-
-
 def derive_compatible_smoothing_operators(
     catalog: BrainCatalog,
     operator: str | Sequence[str] | None = None,
@@ -671,15 +641,7 @@ def derive_compatible_group_fields(
         else:
             candidate_groups = list(groups)
 
-        # If caller passed exactly legacy default groups ("subindustry", "sector", "industry"),
-        # but none exist in the current catalog, fallback to discovering compatible groups
-        # from catalog to avoid zero-variant generation on restricted catalogs.
-        if set(candidate_groups) == LEGACY_DEFAULT_GROUPS and not any(
-            g in catalog.field_names for g in candidate_groups
-        ):
-            pass
-        else:
-            return [g for g in candidate_groups if g]
+        return [g for g in candidate_groups if g]
 
     eff_context = context or {}
 
@@ -770,9 +732,7 @@ def derive_compatible_windows(
             if field_obj and field_obj.supported_horizons:
                 valid_horizons = [h for h in field_obj.supported_horizons if h > 0]
                 if valid_horizons:
-                    matched = [w for w in DEFAULT_SMOOTHING_WINDOWS if w in valid_horizons]
-                    if matched:
-                        return matched
+                    return sorted(valid_horizons)[:4]
                     return sorted(valid_horizons)[:4]
 
     raise ValueError("no catalog-supported positive robustness horizon is available")
@@ -1023,16 +983,11 @@ class RobustnessSuite:
 
 __all__ = [
     "CapabilityStatus",
-    "DEFAULT_SMOOTHING_WINDOWS",
     "DeflatedSharpeCalculator",
-    "LEGACY_DEFAULT_GROUPS",
     "LocalPortfolioNoveltyHook",
     "PortfolioAssessment",
     "PortfolioEvaluator",
     "PortfolioNoveltyCheck",
-    "PREFERRED_GROUP_FIELDS",
-    "PREFERRED_GROUP_OPERATORS",
-    "PREFERRED_SMOOTHING_OPERATORS",
     "RobustnessAnalyzer",
     "RobustnessEvidence",
     "RobustnessReport",
