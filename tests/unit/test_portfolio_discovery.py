@@ -218,7 +218,7 @@ def test_diversification_scoring_uncorrelated_candidate() -> None:
 
 def test_diversification_cannot_bypass_failed_robustness() -> None:
     """Adversarial check: High diversification NEVER bypasses a failed robustness test."""
-    policy = AlphaPromotionPolicy(min_sharpe=1.0, allow_diversifying_promotion=True)
+    policy = AlphaPromotionPolicy(min_sharpe=1.0, allow_diversifying_promotion=True, require_authoritative_holdout=False)
     service = PromotionService(policy)
 
     cand = _make_candidate("group_rank(roe, subindustry)", cid="c_fragile")

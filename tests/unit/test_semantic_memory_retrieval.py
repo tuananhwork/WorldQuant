@@ -393,6 +393,42 @@ def test_persistence_domain_state_repository_semantic_query(tmp_path: Path) -> N
     assert "ts_rank(volume, 5)" in retrieved_exprs
 
 
+def test_contextual_catalog_settings_and_regime_filters() -> None:
+    """Only matching experiment context is retrieved; legacy records remain compatible."""
+    memory = ResearchMemory()
+    matching = _make_experiment("ctx-match", "ts_rank(volume, 5)")
+    matching.experiment_config = {
+        "catalog_version": "cat-v2",
+        "settings": {"region": "USA", "universe": "TOP"},
+        "regime": "high_vol",
+    }
+    other_catalog = _make_experiment("ctx-catalog", "ts_rank(volume, 5)")
+    other_catalog.experiment_config = {"catalog_version": "cat-v1", "settings": {"region": "USA"}, "regime": "high_vol"}
+    other_settings = _make_experiment("ctx-settings", "ts_rank(volume, 5)")
+    other_settings.experiment_config = {"catalog_version": "cat-v2", "settings": {"region": "EUR"}, "regime": "high_vol"}
+    other_regime = _make_experiment("ctx-regime", "ts_rank(volume, 5)")
+    other_regime.experiment_config = {"catalog_version": "cat-v2", "settings": {"region": "USA", "universe": "TOP"}, "regime": "low_vol"}
+    legacy = _make_experiment("ctx-legacy", "ts_rank(volume, 5)")
+    for exp in [matching, other_catalog, other_settings, other_regime, legacy]:
+        memory.add_experiment(exp)
+
+    results = memory.query_relevant_feedback(
+        current_hypothesis="Volume momentum",
+        target_fields=["volume"],
+        theme="Price-Volume",
+        top_k=10,
+        catalog_version="cat-v2",
+        settings={"region": "USA", "universe": "TOP"},
+        regime="high_vol",
+    )
+    ids = {item.item_id for item in results}
+    assert "mem-rel-exp-ctx-match" in ids
+    assert "mem-rel-exp-ctx-legacy" in ids
+    assert "mem-rel-exp-ctx-catalog" not in ids
+    assert "mem-rel-exp-ctx-settings" not in ids
+    assert "mem-rel-exp-ctx-regime" not in ids
+
+
 def test_planner_proactive_intervention_via_semantic_memory() -> None:
     """Verify ExperimentPlanner detects historical turnover failure via semantic memory and applies smoothing."""
     memory = ResearchMemory()

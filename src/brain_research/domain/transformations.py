@@ -909,8 +909,8 @@ class ASTGeneticEngine:
         offspring: list[str] = []
         seen = {e1_clean, e2_clean}
 
-        subtrees1_sorted = sorted(subtrees1, key=lambda s: len(s.to_expr()), reverse=True)
-        subtrees2_sorted = sorted(subtrees2, key=lambda s: len(s.to_expr()), reverse=True)
+        subtrees1_sorted = sorted(subtrees1, key=lambda s: (-len(s.to_expr()), s.to_expr()))
+        subtrees2_sorted = sorted(subtrees2, key=lambda s: (-len(s.to_expr()), s.to_expr()))
 
         for s1 in subtrees1_sorted:
             for s2 in subtrees2_sorted:

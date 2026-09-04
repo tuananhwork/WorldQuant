@@ -23,6 +23,13 @@ class CatalogField(StrictModel):
     description: str = ""
     data_type: str = "unknown"
     recommended_operators: list[str] = Field(default_factory=list)
+    # Optional rich metadata supplied by live catalogs. Legacy/custom catalogs may omit it.
+    field_role: str | None = None
+    supported_horizons: list[int] = Field(default_factory=list)
+    min_delay: int | None = Field(default=None, ge=0)
+    max_delay: int | None = Field(default=None, ge=0)
+    is_event: bool | None = None
+    denominator_safe: bool | None = None
     field_name: str | None = None
 
     @model_validator(mode="after")
@@ -129,6 +136,17 @@ class _SemanticValidationError(ValueError):
         self.detail = detail
 
 
+def _numeric_literal(value: str) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _single_field(value: str) -> str | None:
+    return value if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", value) else None
+
+
 def _semantic_failure(
     *,
     rule_code: str,
@@ -171,7 +189,7 @@ class _Token:
 def _validate_cached(
     catalog_version: str,
     field_names_frozen: frozenset[str],
-    field_metadata: tuple[tuple[str, str], ...],
+    field_metadata: tuple[tuple[Any, ...], ...],
     operators_frozen: tuple[tuple[str, int, int], ...],
     expression: str,
     max_depth: int = 8,
@@ -183,7 +201,7 @@ def _validate_cached(
     error_details: list[ExpressionValidationError] = []
     fields: list[str] = []
     operators: list[str] = []
-    metadata = dict(field_metadata)
+    metadata = {item[0]: item[1:] for item in field_metadata}
     max_observed_depth = 0
     rank_nesting_count = 0
     operator_map = {
@@ -261,11 +279,65 @@ def _validate_cached(
                         f"{min_args}..{max_args} args, "
                         f"got {count}"
                     )
+                # Rich catalogs may describe horizon/delay and denominator contracts.
+                # Missing metadata remains permissive for backward-compatible custom catalogs.
+                if token.value in TS_OPERATORS and len(arguments) >= 2:
+                    window = _numeric_literal(arguments[1])
+                    if window is not None:
+                        if window <= 0:
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="SEMANTIC_HORIZON_POSITIVE",
+                                message=f"operator '{token.value}' requires a positive horizon",
+                                remediation="Use a positive integer lookback horizon supported by the catalog.",
+                            )
+                        source_field = _single_field(arguments[0])
+                        if source_field is not None:
+                            source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None))
+                            horizons = source_meta[1]
+                            if horizons and int(window) not in set(horizons):
+                                raise _semantic_failure(
+                                    field=source_field,
+                                    operator=token.value,
+                                    rule_code="SEMANTIC_HORIZON_UNSUPPORTED",
+                                    message=f"field '{source_field}' does not support horizon {int(window)}",
+                                    remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in horizons)}.",
+                                )
+                if token.value == "ts_delay" and len(arguments) >= 2:
+                    delay = _numeric_literal(arguments[1])
+                    source_field = _single_field(arguments[0])
+                    if delay is not None and source_field is not None:
+                        source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None))
+                        min_delay, max_delay = source_meta[2], source_meta[3]
+                        if min_delay is not None and delay < min_delay or max_delay is not None and delay > max_delay:
+                            raise _semantic_failure(
+                                field=source_field,
+                                operator=token.value,
+                                rule_code="SEMANTIC_DELAY_UNSUPPORTED",
+                                message=f"field '{source_field}' does not support delay {int(delay)}",
+                                remediation="Use a delay within the field's catalog min_delay/max_delay range.",
+                            )
+                if token.value == "divide" and len(arguments) >= 2:
+                    denominator = _single_field(arguments[1])
+                    if denominator is not None:
+                        denominator_meta = metadata.get(denominator, ("unknown", (), None, None, None, None))
+                        if denominator_meta[5] is False:
+                            raise _semantic_failure(
+                                field=denominator,
+                                operator=token.value,
+                                rule_code="SEMANTIC_DENOMINATOR_UNSAFE",
+                                message=f"field '{denominator}' is not approved as a denominator",
+                                remediation="Use a catalog field marked denominator_safe or add a bounded epsilon guard.",
+                            )
                 return f"{token.value}({','.join(arguments)})"
             if token.value not in field_names_frozen:
                 raise ValueError(f"field is not in catalog: {token.value}")
-            field_type = metadata.get(token.value, "unknown").strip().lower()
-            if inside_ts and field_type in {"event", "event_type", "event-type", "scalar"}:
+            field_meta = metadata.get(token.value, ("unknown", (), None, None, None, None))
+            field_type = str(field_meta[0] or "unknown").strip().lower()
+            is_event = field_type in {"event", "event_type", "event-type"} or token.value in EVENT_TYPE_FIELDS
+            if field_meta[4] is True:
+                is_event = True
+            if inside_ts and (is_event or field_type == "scalar"):
                 raise _semantic_failure(
                     field=token.value,
                     operator="time_series",
@@ -351,7 +423,20 @@ class ExpressionCompiler:
         max_rank_nesting: int = 3,
     ) -> ExpressionValidation:
         field_names_frozen = frozenset(self.catalog.field_names)
-        field_metadata = tuple(sorted((field.name, field.data_type) for field in self.catalog.fields))
+        field_metadata = tuple(
+            sorted(
+                (
+                    field.name,
+                    field.data_type,
+                    tuple(field.supported_horizons),
+                    field.min_delay,
+                    field.max_delay,
+                    field.is_event,
+                    field.denominator_safe,
+                )
+                for field in self.catalog.fields
+            )
+        )
         operators_frozen = tuple(
             sorted((op.name, op.min_args, op.max_args) for op in self.catalog.operators)
         )

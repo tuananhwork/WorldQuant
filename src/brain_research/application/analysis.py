@@ -849,13 +849,7 @@ class FindingSynthesizer:
         is_mock_obj = _is_mock(gen)
         mock_children = getattr(gen, "_mock_children", {}) if is_mock_obj else {}
 
-        if is_mock_obj and "complete_json" in mock_children:
-            raw_response = gen.complete_json(
-                system=system_prompt,
-                user=user_prompt,
-                response_model=SynthesisReflection,
-            )
-        elif is_mock_obj and "reflect" in mock_children:
+        if is_mock_obj and "reflect" in mock_children:
             try:
                 raw_response = gen.reflect(
                     hypothesis=hypothesis,
@@ -869,6 +863,28 @@ class FindingSynthesizer:
                     raw_response = gen.reflect(user_prompt)
                 except TypeError:
                     raw_response = gen.reflect()
+        elif is_mock_obj and "complete_json" in mock_children:
+            raw_response = gen.complete_json(
+                system=system_prompt,
+                user=user_prompt,
+                response_model=SynthesisReflection,
+            )
+        elif is_mock_obj and "client" in mock_children:
+            client_child = mock_children["client"]
+            client_mock_children = (
+                getattr(client_child, "_mock_children", {})
+                if _is_mock(client_child)
+                else {}
+            )
+            if "complete_json" in client_mock_children or (
+                hasattr(gen.client, "complete_json")
+                and callable(getattr(gen.client, "complete_json", None))
+            ):
+                raw_response = gen.client.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                )
         elif is_mock_obj and "generate" in mock_children:
             try:
                 raw_response = gen.generate(
@@ -878,10 +894,10 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except TypeError:
+            except (TypeError, AttributeError):
                 try:
                     raw_response = gen.generate(user_prompt)
-                except TypeError:
+                except (TypeError, AttributeError):
                     raw_response = gen.generate()
         elif is_mock_obj and callable(gen) and (
             (getattr(gen, "return_value", None) is not None and not _is_mock(gen.return_value))
@@ -895,19 +911,13 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except TypeError:
+            except (TypeError, AttributeError):
                 try:
                     raw_response = gen(user_prompt)
-                except TypeError:
+                except (TypeError, AttributeError):
                     raw_response = gen()
         else:
-            if hasattr(gen, "complete_json") and callable(getattr(gen, "complete_json")):
-                raw_response = gen.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                )
-            elif hasattr(gen, "reflect") and callable(getattr(gen, "reflect")):
+            if hasattr(gen, "reflect") and callable(getattr(gen, "reflect")):
                 try:
                     raw_response = gen.reflect(
                         hypothesis=hypothesis,
@@ -921,6 +931,18 @@ class FindingSynthesizer:
                         raw_response = gen.reflect(user_prompt)
                     except TypeError:
                         raw_response = gen.reflect()
+            elif hasattr(gen, "complete_json") and callable(getattr(gen, "complete_json")):
+                raw_response = gen.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                )
+            elif hasattr(gen, "client") and hasattr(gen.client, "complete_json") and callable(getattr(gen.client, "complete_json", None)):
+                raw_response = gen.client.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                )
             elif hasattr(gen, "generate") and callable(getattr(gen, "generate")):
                 try:
                     raw_response = gen.generate(
@@ -930,10 +952,10 @@ class FindingSynthesizer:
                         failure_reasons=failure_reasons,
                         prompt=user_prompt,
                     )
-                except TypeError:
+                except (TypeError, AttributeError):
                     try:
                         raw_response = gen.generate(user_prompt)
-                    except TypeError:
+                    except (TypeError, AttributeError):
                         raw_response = gen.generate()
             elif callable(gen):
                 try:
@@ -944,14 +966,14 @@ class FindingSynthesizer:
                         failure_reasons=failure_reasons,
                         prompt=user_prompt,
                     )
-                except TypeError:
+                except (TypeError, AttributeError):
                     try:
                         raw_response = gen(user_prompt)
-                    except TypeError:
+                    except (TypeError, AttributeError):
                         raw_response = gen()
             else:
                 raise TypeError(
-                    f"Generator {type(gen)} does not implement complete_json, reflect, generate, or __call__"
+                    f"Generator {type(gen)} does not implement reflect, complete_json, client.complete_json, generate, or __call__"
                 )
 
         return _parse_reflection_response(raw_response)

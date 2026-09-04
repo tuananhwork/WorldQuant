@@ -331,6 +331,9 @@ class AdaptiveExplorationPolicy:
         candidate_pool: list[str],
         rng: random.Random,
         pure_exploration: bool = True,
+        *,
+        candidate_costs: dict[str, float] | None = None,
+        candidate_regimes: dict[str, str] | None = None,
     ) -> str:
         """Select next candidate expression maximizing Phase 1 EIG Utility.
 
@@ -343,22 +346,83 @@ class AdaptiveExplorationPolicy:
         untested = [c for c in candidate_pool if c not in self.tested_expressions]
         search_pool = untested if untested else candidate_pool
 
-        best_expr = search_pool[0] if search_pool else "rank(close)"
-        best_score = -1e9
+        if not search_pool:
+            return "rank(close)"
 
+        scored: list[dict[str, Any]] = []
         for expr in search_pool:
             novelty = self.calculate_structural_novelty(expr)
             uncertainty = self.calculate_uncertainty(expr)
             cov_bonus, sat_penalty = self.calculate_coverage_and_saturation(expr)
+            eig = max(0.0, 0.40 * uncertainty + 0.40 * novelty + 0.20 * cov_bonus - sat_penalty)
+            scored.append({
+                "candidate_id": expr,
+                "expression": expr,
+                "expected_information_gain": eig,
+                "uncertainty_score": uncertainty,
+                "cost": (candidate_costs or {}).get(expr, 1.0),
+                "regime": (candidate_regimes or {}).get(expr),
+            })
+        selected = select_cost_aware_candidates(scored, limit=1)
+        return str(selected[0]["expression"]) if selected else "rank(close)"
 
-            score = 0.40 * uncertainty + 0.40 * novelty + 0.20 * cov_bonus - sat_penalty
-            score += rng.uniform(0.0, 0.01)
 
-            if score > best_score:
-                best_score = score
-                best_expr = expr
+def score_expected_information_gain_per_cost(
+    item: dict[str, Any],
+    *,
+    default_cost: float = 1.0,
+) -> float:
+    """Return deterministic exploration EIG per evaluation cost.
 
-        return best_expr
+    Cost is an exploration budget signal only; missing/non-positive costs use a
+    documented neutral unit cost and are never treated as evidence.
+    """
+    eig = item.get("expected_information_gain", item.get("information_gain", item.get("eig", item.get("marginal_information_gain", 0.0))))
+    raw_cost = item.get("cost", item.get("evaluation_cost", item.get("simulation_cost", default_cost)))
+    try:
+        eig_value = float(eig)
+        cost = float(raw_cost)
+    except (TypeError, ValueError):
+        eig_value, cost = 0.0, default_cost
+    if not math.isfinite(eig_value):
+        eig_value = 0.0
+    if not math.isfinite(cost) or cost <= 0.0:
+        cost = default_cost
+    return eig_value / cost
+
+
+def select_cost_aware_candidates(
+    candidates: list[dict[str, Any]],
+    *,
+    limit: int | None = None,
+    existing_expressions: list[str] | None = None,
+    regime: str | None = None,
+) -> list[dict[str, Any]]:
+    """Select candidates deterministically using EIG/cost and diversity.
+
+    Explicit regime metadata is a scope filter when both sides provide it.
+    Missing regime labels remain eligible and receive no fabricated label.
+    """
+    pool = list(candidates)
+    if regime is not None:
+        def in_regime_scope(item: dict[str, Any]) -> bool:
+            label = item.get("regime", item.get("regime_scope"))
+            return label is None or str(label) == str(regime)
+        pool = [x for x in pool if in_regime_scope(x)]
+    refs = list(existing_expressions or [])
+    selected: list[dict[str, Any]] = []
+    remaining = list(enumerate(pool))
+    while remaining and (limit is None or len(selected) < limit):
+        def key(pair: tuple[int, dict[str, Any]]) -> tuple[float, float, float, str, int]:
+            index, item = pair
+            expr = str(item.get("expression", ""))
+            novelty = 1.0 - calculate_hierarchical_similarity(expr, refs + [str(x.get("expression", "")) for x in selected], catalog=None) if refs or selected else 1.0
+            uncertainty = float(item.get("uncertainty", item.get("uncertainty_score", 0.0)) or 0.0)
+            return (score_expected_information_gain_per_cost(item) + 0.1 * novelty + 0.05 * uncertainty, novelty, uncertainty, str(item.get("candidate_id", expr)), -index)
+        chosen_index, chosen = max(remaining, key=key)
+        selected.append(chosen)
+        remaining = [(i, x) for i, x in remaining if i != chosen_index]
+    return selected
 
 
 def filter_correlated_candidates(

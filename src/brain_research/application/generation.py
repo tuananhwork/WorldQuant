@@ -30,6 +30,7 @@ from brain_research.domain.models import (
     ResearchPacket,
     StrictModel,
 )
+from brain_research.domain.predictive import score_candidate
 from brain_research.domain.transformations import ASTGeneticEngine
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
@@ -232,7 +233,71 @@ class CrossDatasetPairingEngine:
         return expressions
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
-    # Price & Volume (essential)
+    # Group fields (essential for grouping & neutralization)
+    "subindustry",
+    "sector",
+    "industry",
+    # Analyst Consensus & Estimates
+    "est_eps",
+    "est_sales",
+    "est_ebitda",
+    "est_net_income",
+    "est_recommendation",
+    "target_price",
+    "eps_estimate",
+    "recommendation_mean",
+    "eps_revisions",
+    # Microstructure & Short Interest
+    "short_interest",
+    "borrow_fee",
+    "turnover_ratio",
+    "illiquidity",
+    # Financial Ratios & Fundamental Valuation
+    "fnd_pe",
+    "fnd_pb",
+    "fnd_roe",
+    "fnd_roa",
+    "fnd_debt_to_equity",
+    "fnd_current_ratio",
+    "pe",
+    "pb",
+    "ps",
+    "roe",
+    "roa",
+    "roic",
+    "cap",
+    "bookvalue",
+    # Fundamental - Statements & Balance Sheet
+    "sales",
+    "equity",
+    "capex",
+    "assets",
+    "liabilities",
+    "cashflow_op",
+    "net_income",
+    "working_capital",
+    "ebitda",
+    "ebit",
+    "eps",
+    "gross_profit",
+    "gross_margin",
+    "operating_income",
+    "debt",
+    "cash",
+    "fcf",
+    "interest_expense",
+    "inventory",
+    # News Sentiment & ESG
+    "sent_buzz",
+    "sent_sentiment_score",
+    "news_volume",
+    "sentiment_score",
+    "news_count",
+    "esg_score",
+    "esg_environmental",
+    "esg_social",
+    "esg_governance",
+    # Price & Volume / Market Dynamics
     "close",
     "open",
     "high",
@@ -241,40 +306,11 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
     "vwap",
     "returns",
     "adv20",
+    "adv60",
     "turnover",
-    # Group fields
-    "subindustry",
-    "sector",
-    "industry",
-    # Fundamental - Valuation
-    "pe",
-    "pb",
-    "ps",
-    "cap",
     "sharesout",
-    "bookvalue",
-    # Fundamental - Profitability
-    "roe",
-    "roa",
-    "roic",
-    "ebitda",
-    "ebit",
-    "eps",
-    "gross_profit",
-    "gross_margin",
-    "operating_income",
-    "net_income",
-    "sales",
-    # Fundamental - Balance Sheet
-    "assets",
-    "liabilities",
-    "equity",
-    "debt",
-    "cash",
-    "fcf",
-    "interest_expense",
-    "inventory",
-    # Other
+    "market_cap",
+    "beta",
     "dividend",
     "split",
     "market",
@@ -359,8 +395,9 @@ def _select_prompt_fields(
     packet: ResearchPacket,
     topic: str | None = None,
 ) -> list[str]:
-    """Select a focused subset of catalog fields combining dataset sampling weights
-    (70%+ alternative data priority) with topic clustering.
+    """Select a rich, diverse subset of catalog fields combining multi-category sampling
+    (analyst estimates, fundamental statements/ratios, short interest, news/ESG, price/volume)
+    with topic clustering and packet-specific signals.
     """
     raw_field_names: Any = getattr(catalog, "field_names", set())
     if callable(raw_field_names):
@@ -370,7 +407,35 @@ def _select_prompt_fields(
     else:
         available = set()
 
-    selected: set[str] = set()
+    if not available:
+        return []
+
+    # Map catalog fields by category if catalog.fields is populated
+    catalog_fields = getattr(catalog, "fields", [])
+    fields_by_category: dict[str, list[str]] = {}
+    if catalog_fields:
+        for field in catalog_fields:
+            fname = getattr(field, "name", str(field))
+            raw_cat = str(getattr(field, "category", "unknown")).upper().strip()
+            # Normalize category string: replace spaces/dashes with underscores
+            norm_cat = re.sub(r"[^A-Z0-9]+", "_", raw_cat).strip("_")
+            if fname in available:
+                fields_by_category.setdefault(norm_cat, []).append(fname)
+                # Map to standard synonyms for uniform retrieval
+                if "FUNDAMENTAL" in norm_cat:
+                    fields_by_category.setdefault("FUNDAMENTAL", []).append(fname)
+                if "ANALYST" in norm_cat:
+                    fields_by_category.setdefault("ANALYST", []).append(fname)
+                if "NEWS" in norm_cat or "SENTIMENT" in norm_cat:
+                    fields_by_category.setdefault("NEWS", []).append(fname)
+                if "PRICE" in norm_cat or "VOLUME" in norm_cat:
+                    fields_by_category.setdefault("PRICE_VOLUME", []).append(fname)
+                if "OPTION" in norm_cat:
+                    fields_by_category.setdefault("OPTION", []).append(fname)
+                if "SOCIAL" in norm_cat:
+                    fields_by_category.setdefault("SOCIAL_MEDIA", []).append(fname)
+                if "MODEL" in norm_cat:
+                    fields_by_category.setdefault("MODEL", []).append(fname)
 
     candidate_topic = topic or getattr(packet, "topic", None)
     if not candidate_topic:
@@ -391,6 +456,7 @@ def _select_prompt_fields(
                 "capex",
                 "earning",
                 "profit",
+                "balance",
             ]
         ):
             candidate_topic = "fundamental_ratios"
@@ -403,77 +469,137 @@ def _select_prompt_fields(
                 "estimate",
                 "recommendation",
                 "revision",
+                "consensus",
+                "surprise",
             ]
         ):
             candidate_topic = "analyst_estimates"
         elif any(k in text for k in ["esg", "sustainability", "governance", "social", "environmental"]):
             candidate_topic = "esg_sustainability"
-        elif any(k in text for k in ["short", "borrow", "turnover", "illiquidity"]):
+        elif any(k in text for k in ["short", "borrow", "turnover", "illiquidity", "flow"]):
             candidate_topic = "microstructure_short"
+        elif any(k in text for k in ["news", "buzz"]):
+            candidate_topic = "news_sentiment"
         elif any(k in text for k in ["macro", "market", "sector", "industry", "beta"]):
             candidate_topic = "macro_market"
 
     from brain_research.domain.catalog_data import TOPIC_CLUSTERS, get_catalog_subset
 
-    # Every prompt field must be present in the active catalog.  Topic clusters
-    # and static mappings are only hints; they must never widen the allowlist.
+    selected_set: set[str] = set()
+
     def add_catalog_field(field_name: str) -> None:
-        if field_name in available:
-            selected.add(field_name)
-            return
         mapped = FIELD_MAPPINGS.get(field_name)
         if mapped is not None and mapped in available:
-            selected.add(mapped)
+            selected_set.add(mapped)
+            return
+        if field_name in available:
+            selected_set.add(field_name)
 
-    # Sample across all categories according to DATASET_SAMPLING_WEIGHTS (70%+ alternative data weight)
-    for cat_name in ("analyst_estimates", "financial_ratios", "esg_sustainability", "news_sentiment", "microstructure_short", "fundamental_basic"):
-        for field_name in TOPIC_CLUSTERS.get(cat_name, []):
-            add_catalog_field(field_name)
-
-    for field_name in get_catalog_subset(topic=candidate_topic, limit=50):
-        add_catalog_field(field_name)
-
-    for f in CORE_PROMPT_FIELDS:
-        if f in available:
-            selected.add(f)
-        else:
-            mapped = FIELD_MAPPINGS.get(f)
-            if mapped and mapped in available:
-                selected.add(mapped)
-
+    # 1. Packet claims/hypothesis/formula tokens (explicitly requested/hypothesized)
     claims_text = " ".join(c.text for c in packet.claims)
     pats_text = " ".join(packet.formula_patterns)
     packet_text = f"{packet.hypothesis} {pats_text} {claims_text}"
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", packet_text)
     for token in tokens:
         token_lower = token.lower()
-        mapped = FIELD_MAPPINGS.get(token_lower, token_lower)
-        if token_lower in available:
-            selected.add(token_lower)
-        elif mapped is not None and mapped in available:
-            selected.add(mapped)
+        mapped = FIELD_MAPPINGS.get(token_lower)
+        if mapped is not None and mapped in available:
+            selected_set.add(mapped)
+        elif token_lower in available:
+            selected_set.add(token_lower)
         elif token in available:
-            selected.add(token)
+            selected_set.add(token)
 
-    if not selected:
-        return sorted(available)[:60]
+    # 2. Group / Classification fields (essential for group neutralization and ranking)
+    for grp in ("subindustry", "sector", "industry"):
+        add_catalog_field(grp)
 
-    return sorted(selected)[:64]
+    # 3. Topic-specific cluster fields
+    for field_name in get_catalog_subset(topic=candidate_topic, limit=20):
+        if len(selected_set) >= 60:
+            break
+        add_catalog_field(field_name)
+
+    # 4. Stratified category sampling from active catalog (guarantees diverse representation)
+    if fields_by_category:
+        category_sample_order = [
+            "PRICE_VOLUME",
+            "ANALYST",
+            "FUNDAMENTAL",
+            "NEWS",
+            "OPTION",
+            "SOCIAL_MEDIA",
+            "MODEL",
+        ]
+        # Seed pseudo-random sampling with packet identifier for deterministic yet broad space exploration
+        seed_str = f"{getattr(packet, 'packet_id', '')}:{packet.hypothesis}"
+        rng = random.Random(int(hashlib.md5(seed_str.encode()).hexdigest(), 16))
+
+        # First pass: Sample 6 distinct fields per category
+        for cat in category_sample_order:
+            c_list = list(dict.fromkeys(fields_by_category.get(cat, [])))
+            if c_list:
+                sampled = rng.sample(c_list, min(6, len(c_list))) if len(c_list) > 6 else c_list
+                for fname in sampled:
+                    if len(selected_set) >= 60:
+                        break
+                    add_catalog_field(fname)
+
+        # Second pass: Fill remaining capacity up to 64
+        for cat in category_sample_order:
+            c_list = list(dict.fromkeys(fields_by_category.get(cat, [])))
+            if c_list:
+                for fname in rng.sample(c_list, min(10, len(c_list))):
+                    if len(selected_set) >= 64:
+                        break
+                    add_catalog_field(fname)
+
+    # 5. Fallback multi-category sampling via TOPIC_CLUSTERS
+    for cat_name in (
+        "price_volume",
+        "analyst_estimates",
+        "microstructure_short",
+        "financial_ratios",
+        "fundamental_basic",
+        "esg_sustainability",
+        "news_sentiment",
+    ):
+        for field_name in TOPIC_CLUSTERS.get(cat_name, []):
+            if len(selected_set) >= 64:
+                break
+            add_catalog_field(field_name)
+
+    # 6. Core prompt fields
+    for f in CORE_PROMPT_FIELDS:
+        if len(selected_set) >= 64:
+            break
+        add_catalog_field(f)
+
+    if not selected_set:
+        return sorted(available)[:64]
+
+    return sorted(selected_set)[:64]
 
 
-def _format_prompt_fields(catalog: BrainCatalog, field_names: list[str]) -> str:
-    """Format only selected catalog fields with bounded, deterministic metadata."""
-    by_name = {field.name: field for field in catalog.fields}
+def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -> str:
+    """Format only selected catalog fields with bounded, deterministic rich metadata."""
+    fields_list = getattr(catalog, "fields", [])
+    by_name = {getattr(field, "name", str(field)): field for field in fields_list} if fields_list else {}
     formatted: list[str] = []
     for name in sorted(set(field_names)):
         field = by_name.get(name)
-        if field is None:
-            continue
-        description = field.description.strip()[:256] or "unknown"
-        category = field.category.strip()[:128] or "unknown"
-        data_type = field.data_type.strip()[:128] or "unknown"
-        operators = ",".join(sorted({op.strip()[:64] for op in field.recommended_operators if op.strip()})) or "unknown"
-        formatted.append(f"{field.name} [category={category}, type={data_type}, description={description}, operators={operators}]")
+        if field is not None:
+            raw_desc = getattr(field, "description", "")
+            description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
+            raw_cat = getattr(field, "category", "")
+            category = str(raw_cat).strip()[:128] if raw_cat else "unknown"
+            raw_type = getattr(field, "data_type", "")
+            data_type = str(raw_type).strip()[:128] if raw_type else "unknown"
+            rec_ops = getattr(field, "recommended_operators", []) or []
+            operators = ",".join(sorted({str(op).strip()[:64] for op in rec_ops if str(op).strip()})) or "unknown"
+            formatted.append(f"{name} [category={category}, type={data_type}, description={description}, operators={operators}]")
+        else:
+            formatted.append(f"{name} [category=unknown, type=unknown, description=unknown, operators=unknown]")
     return "; ".join(formatted)
 
 
@@ -630,6 +756,9 @@ def _build_prior_feedback(
     target_fields: list[str] | None = None,
     theme: str | None = None,
     memory: Any | None = None,
+    catalog_version: str | None = None,
+    settings: dict[str, str] | None = None,
+    regime: str | None = None,
 ) -> str:
     """Format contextually relevant and historical simulation results into actionable feedback."""
     items_to_format: list[RelevantMemoryItem] = []
@@ -643,6 +772,9 @@ def _build_prior_feedback(
                 target_fields=target_fields or [],
                 theme=theme or "",
                 top_k=5,
+                catalog_version=catalog_version,
+                settings=settings,
+                regime=regime,
             )
         except Exception:
             items_to_format = []
@@ -1013,6 +1145,7 @@ class AlphaGenerator:
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
         memory: Any | None = None,
         topic: str | None = None,
+        regime: str | None = None,
     ) -> GenerationResult:
         context = "\n".join(
             f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
@@ -1034,6 +1167,9 @@ class AlphaGenerator:
             target_fields=prompt_fields,
             theme=theme_inferred,
             memory=memory,
+            catalog_version=self.compiler.catalog.catalog_version,
+            settings=self.compiler.catalog.settings,
+            regime=regime,
         )
 
         corr_data = known_correlations
@@ -1057,16 +1193,29 @@ class AlphaGenerator:
             "Use only catalog-resolved fields/operators. "
             "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
             "FASTEXPR Syntax Rules:\n"
-            "- Use time-series smoothing only when it matches the signal horizon and catalog semantics; "
-            "do not add a wrapper mechanically.\n"
+            "- Use time-series smoothing (e.g. ts_decay_linear, ts_mean) matching the signal horizon and catalog semantics "
+            "to maintain turnover within platform limits without diluting signal efficacy.\n"
             "- Group operators take group argument: group_rank(expr, subindustry), "
-            "group_neutralize(expr, subindustry).\n"
-            "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20} "
+            "group_neutralize(expr, subindustry), group_zscore(expr, subindustry).\n"
+            "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20, 40, 60} "
             "matching signal frequency.\n"
-            "- Combine volume/volatility weighting (e.g. ts_rank(volume, 10), "
-            "ts_std_dev(returns, 20), vwap) with group neutralization "
-            "to improve Sharpe.\n"
+            "- Operators available in FASTEXPR include time-series operations (ts_zscore, ts_delta, ts_regression, "
+            "ts_rank, ts_decay_linear, ts_std_dev, ts_mean, ts_corr), cross-sectional/group operations (group_rank, "
+            "group_neutralize, group_zscore, rank), and arithmetic (divide, multiply, add, subtract, signed_power).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
+            "ECONOMIC INTUITIONS & MULTI-FACTOR MATHEMATICAL FORMULATIONS:\n"
+            "Generate high-Sharpe, high-Fitness expressions using exact FASTEXPR functional syntax (divide, multiply, add, subtract, group_rank, group_neutralize, ts_decay_linear). "
+            "Combine a structural/fundamental quality signal with a volume/momentum timing signal and neutralize to subindustry:\n"
+            "1. Multi-Factor Capital Efficiency & Volume Surge: "
+            "group_neutralize(ts_decay_linear(multiply(group_rank(subtract(divide(sales, add(equity, 0.001)), divide(operating_income, add(assets, 0.001))), subindustry), group_rank(divide(ts_mean(volume, 10), add(ts_mean(volume, 60), 0.001)), subindustry)), 10), subindustry)\n"
+            "2. Analyst Revisions / Earnings Surprise Interaction: "
+            "group_neutralize(ts_decay_linear(multiply(group_rank(divide(est_eps, add(close, 0.001)), subindustry), group_rank(ts_rank(volume, 15), subindustry)), 10), subindustry)\n"
+            "3. Cash Flow / Profitability Quality: "
+            "group_neutralize(ts_decay_linear(multiply(group_rank(divide(subtract(sales, capex), add(equity, 0.001)), subindustry), group_rank(ts_decay_linear(divide(volume, add(adv20, 0.001)), 5), subindustry)), 10), subindustry)\n"
+            "4. Liquidity & Volatility Imbalance: "
+            "group_neutralize(ts_decay_linear(multiply(group_rank(reverse(ts_zscore(returns, 20)), subindustry), group_rank(divide(adv20, add(adv60, 0.001)), subindustry)), 10), subindustry)\n"
+            "5. Balance Sheet Health & Intraday Pressure: "
+            "group_neutralize(ts_decay_linear(multiply(group_rank(subtract(divide(sales, add(equity, 0.001)), divide(debt, add(assets, 0.001))), subindustry), group_rank(subtract(1, divide(close, add(open, 0.001))), subindustry)), 15), subindustry)\n\n"
             "CRITICAL RULES TO AVOID COMMON FAILURES:\n"
             "- DO NOT use close-open as the SOLE primary signal (overcrowded, "
             "always gets INFERIOR grade on WQ platform).\n"
@@ -1077,10 +1226,9 @@ class AlphaGenerator:
             "current_to_average_volume_ratio) inside ts_delay/subtract.\n"
             "- DO NOT use decay window d < 5 for non-reversal signals.\n\n"
             "DATASET AND SIGNAL DIVERSITY GUIDANCE:\n"
-            "When the live catalog exposes multiple data categories, explore them across the batch. "
-            "Use only the exact fields listed in Allowed fields; do not infer or invent vendor fields. "
-            "Prefer economically distinct hypotheses and vary operators, horizons, and group controls when "
-            "supported by the catalog. These are suggestions, not mandatory templates.\n\n"
+            "When the live catalog exposes multiple data categories (analyst estimates, fundamental statements, financial ratios, short interest, news sentiment, ESG), "
+            "actively explore and combine them across the candidate batch. Use only the exact fields listed in Allowed fields with their recommended operators. "
+            "Do not infer or invent vendor fields. Ensure each candidate expression has a distinct mathematical formulation and economic rationale.\n\n"
         )
         if correlation_section:
             system_prompt += f"\n\n{correlation_section}"
@@ -1106,8 +1254,10 @@ class AlphaGenerator:
 
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "
-            "Explore economically distinct constructions when the catalog permits it. "
-            "Use only Allowed fields/operators and ensure every expression is syntactically valid. "
+            "Vary the mathematical formulation across the batch to cover different economic intuitions "
+            "(e.g., Reversal/Mean-reversion, Analyst Estimates/Surprises, Fundamental Quality/Efficiency, "
+            "Liquidity/Flow Imbalance, Multi-Factor Z-Scores). "
+            "Use only Allowed fields/operators and ensure every expression is syntactically valid FASTEXPR. "
             "The expressions array must not be empty."
         )
 
@@ -1145,23 +1295,37 @@ class AlphaGenerator:
                 for pat in packet.formula_patterns
             ):
                 score += 100
-            # Strong bonus for decay smoothing (critical for turnover)
+            # Strong bonus for decay/mean smoothing (critical for turnover reduction)
             if "ts_decay_linear" in low or "ts_mean" in low:
                 score += 15
-            # Bonus for volatility normalization (proven Fitness booster)
-            if "ts_std_dev" in low or "stddev" in low:
-                score += 12
-            # Bonus for vwap normalization
-            if "vwap" in low:
-                score += 8
-            # Bonus for volume confirmation
-            if "volume" in low or "ts_rank" in low or "adv20" in low:
-                score += 5
-            # Bonus for group neutralization
+            elif "ts_decay" in low or "ts_ema" in low:
+                score += 10
+            else:
+                score -= 10
+
+            # Bonus for time-series transformations and statistical operators
+            if any(
+                op in low
+                for op in (
+                    "ts_zscore",
+                    "ts_delta",
+                    "ts_regression",
+                    "ts_std_dev",
+                    "ts_rank",
+                    "ts_corr",
+                    "stddev",
+                )
+            ):
+                score += 10
+
+            # Bonus for group neutralization / ranking
             if "group_neutralize" in low:
-                score += 6
+                score += 8
             elif "group_rank" in low:
-                score += 3
+                score += 5
+            elif "group_zscore" in low or "zscore" in low:
+                score += 4
+
             # Bonus for fundamental data diversity
             fundamental_fields = {
                 "ebitda",
@@ -1186,18 +1350,67 @@ class AlphaGenerator:
                 "cap",
                 "operating_income",
                 "gross_margin",
+                "fnd_pe",
+                "fnd_pb",
+                "fnd_roe",
+                "fnd_roa",
+                "fnd_debt_to_equity",
+                "fnd_current_ratio",
+                "cashflow_op",
+                "capex",
+                "working_capital",
+                "retained_earnings",
             }
             if any(f in low for f in fundamental_fields):
                 score += 10
-            if "returns" in low:
-                score += 2
+
+            # Bonus for analyst consensus & estimates
+            analyst_fields = {
+                "est_eps",
+                "est_sales",
+                "est_ebitda",
+                "est_net_income",
+                "est_recommendation",
+                "target_price",
+                "eps_estimate",
+                "recommendation_mean",
+                "eps_revisions",
+            }
+            if any(f in low for f in analyst_fields):
+                score += 10
+
+            # Bonus for alternative data (sentiment, short interest, ESG)
+            alt_fields = {
+                "short_interest",
+                "borrow_fee",
+                "turnover_ratio",
+                "illiquidity",
+                "sent_buzz",
+                "sent_sentiment_score",
+                "news_volume",
+                "sentiment_score",
+                "news_count",
+                "esg_score",
+                "esg_environmental",
+                "esg_social",
+                "esg_governance",
+            }
+            if any(f in low for f in alt_fields):
+                score += 10
+
+            # Soft bonus for market dynamics / price-volume interaction (non-mandatory)
+            if any(f in low for f in ("vwap", "volume", "adv20", "adv60", "turnover", "returns")):
+                score += 5
+
             # Penalty for deep nesting (count nested rank calls)
             rank_count = low.count("rank(")
             if rank_count > 2:
                 score -= 15 * (rank_count - 2)
-            # Penalty for no decay smoothing
-            if "ts_decay_linear" not in low and "ts_mean" not in low:
-                score -= 20
+
+            # Penalty for sole close-open
+            if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
+                score -= 30
+
             return -score
 
         valid_unique_exprs: list[str] = []
@@ -1217,6 +1430,12 @@ class AlphaGenerator:
             valid_unique_exprs.append(norm_expr)
 
         sorted_valid_exprs = sorted(valid_unique_exprs, key=_expression_priority)
+        # Optional conservative historical tie-breaker; policy thresholds remain unchanged.
+        if memory is not None and hasattr(memory, "score_candidate"):
+            history = getattr(memory, "experiments", [])
+            scored = [(score_candidate(expr, history).score, expr) for expr in sorted_valid_exprs]
+            scored.sort(key=lambda pair: (-pair[0], pair[1]))
+            sorted_valid_exprs = [expr for _, expr in scored]
         selected_exprs = _select_diverse_expressions(sorted_valid_exprs, self.max_candidates)
 
         for index, expression in enumerate(selected_exprs):
@@ -1396,10 +1615,10 @@ class MCTSMutationEngine:
                 if c_val.valid:
                     candidates.append(c_val.normalized_expression)
 
-        return list(set(candidates))
+        return list(dict.fromkeys(candidates))
 
     def mutate(
-        self, expression: str, depth: int = 3, iterations: int = 30
+        self, expression: str, depth: int = 3, iterations: int = 30, *, random_seed: int = 0
     ) -> str:
         """Perform MCTS search for a 3-5 step deep sequential mutation."""
         root_val = self.compiler.validate(expression)
@@ -1407,6 +1626,7 @@ class MCTSMutationEngine:
         root_score = self.evaluate_value(init_expr)
 
         root = MCTSNode(expression=init_expr, visits=1, value_sum=root_score, step=0)
+        rng = random.Random(random_seed)
 
         for _ in range(iterations):
             # 1. Selection
@@ -1424,7 +1644,8 @@ class MCTSMutationEngine:
                         node.children.append(child)
 
                 if node.children:
-                    node = random.choice(node.children)
+                    ranked = sorted(node.children, key=lambda c: (-c.ucb1(), c.expression))
+                    node = ranked[rng.randrange(len(ranked))]
 
             # 3. Rollout / Simulation
             val_score = self.evaluate_value(node.expression)
@@ -1455,6 +1676,9 @@ def run_multi_generation_evolution_cycle(
     target_sharpe: float = 1.80,
     catalog: BrainCatalog | None = None,
     evaluator_func: Any | None = None,
+    random_seed: int = 0,
+    run_id: str = "run-unknown",
+    iteration_id: str = "iteration-1",
 ) -> tuple[AlphaPopulation, str]:
     """Run multi-generation evolution combining AST Crossover and MCTS Mutation.
 
@@ -1465,7 +1689,11 @@ def run_multi_generation_evolution_cycle(
     genetic_engine = ASTGeneticEngine(cat)
     mcts_engine = MCTSMutationEngine(cat)
 
-    pop = population or AlphaPopulation()
+    pop = population or AlphaPopulation(random_seed=random_seed, run_id=run_id, iteration_id=iteration_id)
+    if population is not None:
+        pop.random_seed = random_seed
+        pop.run_id = run_id
+        pop.iteration_id = iteration_id
     initial_expr = (
         candidate.expression
         if isinstance(candidate, AlphaCandidate)
@@ -1481,11 +1709,17 @@ def run_multi_generation_evolution_cycle(
 
     for gen_idx in range(max_generations):
         best_ind = pop.get_best_individual()
-        if best_ind and float(best_ind.metrics.get("sharpe", 0.0)) >= target_sharpe:
+        raw_best_sharpe = best_ind.metrics.get("sharpe") if best_ind else None
+        best_sharpe = (
+            float(raw_best_sharpe)
+            if isinstance(raw_best_sharpe, (int, float))
+            else 0.0
+        )
+        if best_ind and best_sharpe >= target_sharpe:
             break
 
         # Select parents (prefer parents with Sharpe >= 1.20)
-        parents = pop.select_parents_tournament(k=2, tournament_size=3)
+        parents = pop.select_parents_tournament(k=2, tournament_size=3, random_seed=random_seed, run_id=run_id, iteration_id=iteration_id)
         if len(parents) < 2:
             parent1_expr = clean_init
             parent2_expr = clean_init
@@ -1497,10 +1731,10 @@ def run_multi_generation_evolution_cycle(
         crossover_f1 = genetic_engine.crossover(parent1_expr, parent2_expr)
 
         # 2. MCTS Mutation on parent1 and parent2
-        mutated_p1 = mcts_engine.mutate(parent1_expr, depth=3, iterations=20)
-        mutated_p2 = mcts_engine.mutate(parent2_expr, depth=3, iterations=20)
+        mutated_p1 = mcts_engine.mutate(parent1_expr, depth=3, iterations=20, random_seed=random_seed)
+        mutated_p2 = mcts_engine.mutate(parent2_expr, depth=3, iterations=20, random_seed=random_seed + 1)
 
-        generation_candidates = list(set(crossover_f1 + [mutated_p1, mutated_p2]))
+        generation_candidates = list(dict.fromkeys(crossover_f1 + [mutated_p1, mutated_p2]))
 
         for expr in generation_candidates:
             c_val = compiler.validate(expr)

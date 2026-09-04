@@ -56,3 +56,32 @@ def test_field_display_metadata_is_not_an_expression_token() -> None:
     assert compiler.validate("catalog_token").valid is True
     assert compiler.validate("backend_token").valid is False
     assert compiler.validate("Friendly").valid is False
+
+
+def test_unsupported_horizon_emits_diagnostic() -> None:
+    compiler = _compiler_with(
+        CatalogField(name="bounded_signal", category="custom", data_type="matrix", supported_horizons=[5, 10])
+    )
+    validation = compiler.validate("ts_mean(bounded_signal, 20)")
+    assert validation.valid is False
+    assert validation.error_details[0].rule_code == "SEMANTIC_HORIZON_UNSUPPORTED"
+    assert validation.error_details[0].field == "bounded_signal"
+
+
+def test_delay_bounds_emit_diagnostic() -> None:
+    compiler = _compiler_with(
+        CatalogField(name="delayed_signal", category="custom", data_type="matrix", min_delay=1, max_delay=3)
+    )
+    validation = compiler.validate("ts_delay(delayed_signal, 4)")
+    assert validation.valid is False
+    assert validation.error_details[0].rule_code == "SEMANTIC_DELAY_UNSUPPORTED"
+
+
+def test_unsafe_denominator_emits_diagnostic() -> None:
+    compiler = _compiler_with(
+        CatalogField(name="unsafe_signal", category="custom", denominator_safe=False)
+    )
+    validation = compiler.validate("divide(close, unsafe_signal)")
+    assert validation.valid is False
+    assert validation.error_details[0].rule_code == "SEMANTIC_DENOMINATOR_UNSAFE"
+    assert validation.error_details[0].field == "unsafe_signal"
