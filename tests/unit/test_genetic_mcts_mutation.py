@@ -14,7 +14,13 @@ from brain_research.application.planner import (
     ExperimentPlanner,
     detect_stagnation,
 )
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+    ExpressionCompiler,
+    default_catalog,
+)
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -98,6 +104,51 @@ def test_mcts_multi_step_mutation() -> None:
     assert best_score > initial_score, (
         f"MCTS mutated score ({best_score:.3f}) should exceed initial score ({initial_score:.3f})"
     )
+
+
+def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
+    """Prove custom catalog operator names do not receive special score bonuses compared with equivalent expressions."""
+    base_catalog = default_catalog()
+    custom_operators = list(base_catalog.operators) + [
+        CatalogOperator(name="custom_neutralize", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="custom_group_rank", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="custom_clip", min_args=2, max_args=2, category="Robust"),
+        CatalogOperator(name="custom_winsorize", min_args=2, max_args=2, category="Robust"),
+    ]
+    custom_fields = list(base_catalog.fields) + [
+        CatalogField(name="custom_factor", category="fundamental"),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="custom-mcts-regression-v1",
+        fields=custom_fields,
+        operators=custom_operators,
+    )
+    engine = MCTSMutationEngine(catalog)
+
+    # 1. Custom group operator vs standard group operators: no special bonus for group_neutralize/group_rank
+    score_custom_neutralize = engine.evaluate_value("custom_neutralize(sales / assets, sector)")
+    score_std_neutralize = engine.evaluate_value("group_neutralize(sales / assets, sector)")
+    score_custom_group_rank = engine.evaluate_value("custom_group_rank(sales / assets, sector)")
+    score_std_group_rank = engine.evaluate_value("group_rank(sales / assets, sector)")
+
+    assert score_std_neutralize == score_custom_neutralize
+    assert score_std_group_rank == score_custom_group_rank
+
+    # 2. Custom robust operator vs standard winsorize/clip: no special bonus for winsorize
+    score_custom_clip = engine.evaluate_value("custom_clip(sales / assets, 3)")
+    score_std_winsorize = engine.evaluate_value("winsorize(sales / assets, 3)")
+    assert score_std_winsorize == score_custom_clip
+
+    # 3. Field scaling: volume / returns vs custom factor: no named field bonus
+    score_custom_field = engine.evaluate_value("ts_rank(custom_factor, 10)")
+    assert engine.evaluate_value("ts_rank(volume, 10)") == score_custom_field
+    assert engine.evaluate_value("ts_rank(returns, 10)") == score_custom_field
+
+    # 4. Generic safety scoring (validity, depth, rank nesting) still applies equally
+    assert engine.evaluate_value("invalid_syntax(((") == 0.0
+    deep_custom = "custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(custom_neutralize(sales, sector), sector), sector), sector), sector), sector), sector)"
+    deep_std = "group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(group_neutralize(sales, sector), sector), sector), sector), sector), sector), sector)"
+    assert engine.evaluate_value(deep_std) == engine.evaluate_value(deep_custom)
 
 
 def test_population_evolution_no_memory_leak() -> None:
