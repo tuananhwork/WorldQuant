@@ -2127,7 +2127,7 @@ class MCTSMutationEngine:
                 if c_val.valid:
                     candidates.append(c_val.normalized_expression)
 
-        # Step 4: Sector neutralization or group transforms / capital / volume weighting
+        # Step 4: Sector neutralization or group transforms
         if step == 4 or step == 0:
             if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore")):
                 for grp in ["subindustry", "industry"]:
@@ -2137,13 +2137,19 @@ class MCTSMutationEngine:
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)
 
-            if "volume" not in expr:
-                c1 = f"multiply({expr}, ts_rank(volume, 5))"
-                c_val = self.compiler.validate(c1)
-                if c_val.valid:
-                    candidates.append(c_val.normalized_expression)
-
         return list(dict.fromkeys(candidates))
+
+    def expand_node(
+        self, expression_or_node: MCTSNode | str, step: int | None = None
+    ) -> list[str]:
+        """Generate candidate transformations for node expansion."""
+        if isinstance(expression_or_node, MCTSNode):
+            expr = expression_or_node.expression
+            effective_step = expression_or_node.step + 1 if step is None else step
+        else:
+            expr = expression_or_node
+            effective_step = 0 if step is None else step
+        return self.generate_step_mutations(expr, step=effective_step)
 
     def mutate(
         self, expression: str, depth: int = 3, iterations: int = 30, *, random_seed: int = 0
