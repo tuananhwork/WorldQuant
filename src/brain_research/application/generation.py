@@ -142,238 +142,78 @@ FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
 }
 
 
-def generate_technical_drivers(n: int = 10, catalog: BrainCatalog | None = None) -> list[str]:
-    """Generate varied technical drivers across microstructure, intraday position,
-    return volatility, and trend divergence.
+def generate_technical_drivers(
+    n: int = 10,
+    catalog: BrainCatalog | None = None,
+    signals: list[str] | None = None,
+) -> list[str]:
+    """Return explicit technical drivers (no fixed formulas), returning [] when signals omitted.
+
+    Validates explicit signals with catalog when provided.
     """
-    if catalog is None:
-        return [
-            f"ts_corr(close, volume, {n})",
-            f"divide(volume, add(ts_mean(volume, {n}), 0.001))",
-            "divide(subtract(close, low), add(subtract(high, low), 0.001))",
-            "divide(subtract(open, close), add(subtract(high, low), 0.001))",
-            f"divide(returns, add(ts_std_dev(returns, {n}), 0.001))",
-            f"divide(subtract(close, ts_mean(close, {n})), add(ts_std_dev(close, {n}), 0.001))",
-        ]
-    avail_fields = catalog.field_names
-    avail_ops = catalog.operator_map
-    compiler = ExpressionCompiler(catalog)
-
-    # Check if standard drivers validate
-    default_drivers = [
-        f"ts_corr(close, volume, {n})",
-        f"divide(volume, add(ts_mean(volume, {n}), 0.001))",
-        "divide(subtract(close, low), add(subtract(high, low), 0.001))",
-        "divide(subtract(open, close), add(subtract(high, low), 0.001))",
-        f"divide(returns, add(ts_std_dev(returns, {n}), 0.001))",
-        f"divide(subtract(close, ts_mean(close, {n})), add(ts_std_dev(close, {n}), 0.001))",
-    ]
-    valid_defaults = [d for d in default_drivers if compiler.validate(d).valid]
-    if valid_defaults:
-        return valid_defaults
-
-    # Adapt dynamically to catalog
-    close_f = next((f for f in ("close", "price", "vwap") if f in avail_fields), None)
-    vol_f = next((f for f in ("volume", "adv20") if f in avail_fields), None)
-    ret_f = next((f for f in ("returns", close_f) if f in avail_fields), None)
-    high_f = "high" if "high" in avail_fields else None
-    low_f = "low" if "low" in avail_fields else None
-    open_f = "open" if "open" in avail_fields else None
-
-    drivers: list[str] = []
-    if close_f and vol_f and "ts_corr" in avail_ops:
-        drivers.append(f"ts_corr({close_f}, {vol_f}, {n})")
-    if vol_f and "divide" in avail_ops and "add" in avail_ops and "ts_mean" in avail_ops:
-        drivers.append(f"divide({vol_f}, add(ts_mean({vol_f}, {n}), 0.001))")
-    if close_f and low_f and high_f and "divide" in avail_ops and "subtract" in avail_ops and "add" in avail_ops:
-        drivers.append(f"divide(subtract({close_f}, {low_f}), add(subtract({high_f}, {low_f}), 0.001))")
-    if open_f and close_f and low_f and high_f and "divide" in avail_ops and "subtract" in avail_ops and "add" in avail_ops:
-        drivers.append(f"divide(subtract({open_f}, {close_f}), add(subtract({high_f}, {low_f}), 0.001))")
-    if ret_f and "divide" in avail_ops and "add" in avail_ops and "ts_std_dev" in avail_ops:
-        drivers.append(f"divide({ret_f}, add(ts_std_dev({ret_f}, {n}), 0.001))")
-    if close_f and "divide" in avail_ops and "subtract" in avail_ops and "add" in avail_ops and "ts_mean" in avail_ops and "ts_std_dev" in avail_ops:
-        drivers.append(f"divide(subtract({close_f}, ts_mean({close_f}, {n})), add(ts_std_dev({close_f}, {n}), 0.001))")
-
-    if not drivers:
-        for f in (ret_f, close_f, vol_f):
-            if f:
-                drivers.append(f)
-    return drivers or [close_f or "close"]
-
-
-def generate_taxonomy_expressions(catalog: BrainCatalog | None = None) -> list[str]:
-    """Generate candidate expression strings alternating across all 3 fundamental taxonomy categories:
-    leverage_assets, cashflow_profit, efficiency_turnover.
-    Combines fundamental ratios with varied technical signals across diverse archetypes:
-    multiplicative smoothing, additive dispersion, robust bounding, conditional trigger,
-    mean-reversion residual, and volatility normalization.
-    """
-    if catalog is None:
+    if isinstance(n, (list, tuple, set)):
+        if catalog is not None and isinstance(catalog, BrainCatalog) and signals is None:
+            signals = list(n)
+        elif signals is None:
+            signals = list(n)
+            catalog = None
+        n = 10
+    del n
+    if not signals:
         return []
-    groups = ["leverage_assets", "cashflow_profit", "efficiency_turnover"]
-    decay_windows = [5, 8, 10, 15]
+    candidates = list(dict.fromkeys(signals))
+    if catalog is None:
+        return candidates
+    compiler = ExpressionCompiler(catalog)
+    return [s for s in candidates if compiler.validate(s).valid]
 
-    if catalog is not None:
-        avail_fields = catalog.field_names
-        avail_ops = catalog.operator_map
-        compiler = ExpressionCompiler(catalog)
 
-        group_fields = [
-            g for g in ("subindustry", "industry", "sector", "market")
-            if g in avail_fields
-        ] or [
-            f.name for f in catalog.fields
-            if getattr(f, "category", "") and str(getattr(f, "category", "")).lower() in ("group", "grouping")
-        ]
-        neutralizations = group_fields or ["subindustry", "industry"]
+def generate_taxonomy_expressions(
+    catalog: BrainCatalog | None = None,
+    expressions: list[str] | None = None,
+    taxonomy_ratios: list[str] | dict[str, list[str]] | None = None,
+    technical_signals: list[str] | None = None,
+    *,
+    paired_expressions: list[str] | None = None,
+    paired: list[str] | None = None,
+    **kwargs: Any,
+) -> list[str]:
+    """Return explicit taxonomy expressions; fail closed returning [] if no explicit candidates.
 
-        # Catalog-derived smoothing operators
-        smoothing_ops = [
-            op for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-            if op in avail_ops
-        ]
-        if not smoothing_ops:
-            smoothing_ops = [
-                op.name for op in catalog.operators
-                if op.category and "time" in op.category.lower() and any(k in op.name for k in ("decay", "mean", "smooth"))
-            ]
-        if not smoothing_ops:
-            return []
+    Validates explicit expressions against the catalog when provided.
+    """
+    if isinstance(catalog, (list, tuple, set)):
+        if isinstance(expressions, BrainCatalog):
+            catalog, expressions = expressions, list(catalog)
+        else:
+            if expressions is None:
+                expressions = list(catalog)
+            catalog = None
 
-        # Select only operators actually present in the supplied catalog.
-        group_ops = [
-            op for op in ("group_neutralize", "group_scale", "group_zscore", "group_rank")
-            if op in avail_ops
-        ]
-        if not group_ops:
-            return []
-        group_neut, group_z, group_sc, group_rk = (group_ops * 4)[:4]
+    candidates: list[str] = []
+    if expressions:
+        candidates.extend(expressions)
+    effective_paired = paired_expressions or paired or []
+    if effective_paired:
+        candidates.extend(effective_paired)
+    if taxonomy_ratios:
+        if isinstance(taxonomy_ratios, dict):
+            for r_list in taxonomy_ratios.values():
+                if isinstance(r_list, (list, tuple, set)):
+                    candidates.extend(str(r) for r in r_list)
+        elif isinstance(taxonomy_ratios, (list, tuple, set)):
+            candidates.extend(str(r) for r in taxonomy_ratios)
+    if technical_signals:
+        if isinstance(technical_signals, (list, tuple, set)):
+            candidates.extend(str(s) for s in technical_signals)
 
-        # Robust bounding
-        has_clip = "clip" in avail_ops
-        has_win = "winsorize" in avail_ops
-        def _apply_bounding(inner: str) -> str:
-            if has_clip and has_win:
-                return f"clip(winsorize({inner}, 3), -2.5, 2.5)"
-            elif has_clip:
-                return f"clip({inner}, -2.5, 2.5)"
-            elif has_win:
-                return f"winsorize({inner}, 3)"
-            return inner
-
-        has_cond = "if_else" in avail_ops and "greater" in avail_ops
-        vol_op = next((op for op in ("ts_std_dev", "ts_zscore") if op in avail_ops), "ts_std_dev")
-        has_add = "add" in avail_ops
-        has_sub = "subtract" in avail_ops
-        has_mul = "multiply" in avail_ops
-        has_div = "divide" in avail_ops
-
-        # Filter or construct ratios for each taxonomy group based on catalog fields
-        tax_ratios: dict[str, list[str]] = {}
-        for g in groups:
-            valid_g_ratios = [
-                r for r in FUNDAMENTAL_TAXONOMY[g]
-                if compiler.validate(r).valid
-            ]
-            if not valid_g_ratios:
-                fnd_fields = [
-                    f.name for f in catalog.fields
-                    if f.name in avail_fields and (
-                        (getattr(f, "category", "") and "fund" in str(getattr(f, "category", "")).lower())
-                        or any(m in f.name.lower() for m in ("asset", "liabilit", "sales", "equity", "ebitda", "profit", "cash"))
-                    )
-                ]
-                base_field = next((f for f in ("assets", "equity", "sales") if f in avail_fields), None)
-                if not base_field and fnd_fields:
-                    base_field = fnd_fields[-1]
-                if base_field and has_div:
-                    valid_g_ratios = [
-                        f"divide({f}, {base_field})" for f in fnd_fields if f != base_field
-                    ]
-                if not valid_g_ratios:
-                    valid_g_ratios = fnd_fields or ["close"]
-            tax_ratios[g] = valid_g_ratios
-
-        max_len = max(len(tax_ratios[g]) for g in groups)
-        tech_signals = generate_technical_drivers(10, catalog=catalog)
-    else:
-        neutralizations = ["subindustry", "industry"]
-        tech_signals = generate_technical_drivers(10)
-        tax_ratios = FUNDAMENTAL_TAXONOMY
-        max_len = max(len(FUNDAMENTAL_TAXONOMY[g]) for g in groups)
-
-    exprs: list[str] = []
-    step = 0
-
-    for i in range(max_len):
-        for g in groups:
-            ratios = tax_ratios[g]
-            if i < len(ratios):
-                ratio = ratios[i]
-                for t_idx, tech_signal in enumerate(tech_signals):
-                    decay = decay_windows[(step + t_idx) % len(decay_windows)]
-                    neut = neutralizations[(step + t_idx) % len(neutralizations)]
-                    pattern_idx = (step + t_idx) % 6
-                    if catalog is None:
-                        if pattern_idx == 0:
-                            expr = f"ts_decay_linear(group_neutralize(multiply({ratio}, {tech_signal}), {neut}), {decay})"
-                        elif pattern_idx == 1:
-                            expr = f"add(group_zscore({ratio}, {neut}), group_scale({tech_signal}, {neut}))"
-                        elif pattern_idx == 2:
-                            expr = f"clip(winsorize(group_neutralize(subtract({ratio}, {tech_signal}), {neut}), 3), -2.5, 2.5)"
-                        elif pattern_idx == 3:
-                            expr = f"if_else(greater({tech_signal}, 0), group_rank({ratio}, {neut}), subtract(0, group_rank({ratio}, {neut})))"
-                        elif pattern_idx == 4:
-                            expr = f"ts_mean(subtract(group_rank({ratio}, {neut}), group_rank({tech_signal}, {neut})), {decay})"
-                        else:
-                            expr = f"group_neutralize(divide({ratio}, add(ts_std_dev({tech_signal}, {decay}), 0.001)), {neut})"
-                    else:
-                        s_op = smoothing_ops[(step + t_idx) % len(smoothing_ops)]
-                        if pattern_idx == 0:
-                            inter = f"multiply({ratio}, {tech_signal})" if has_mul else ratio
-                            neut_expr = f"{group_neut}({inter}, {neut})"
-                            if s_op == "ts_decay_exp_window":
-                                expr = f"ts_decay_exp_window({neut_expr}, {decay}, 0.5)"
-                            else:
-                                expr = f"{s_op}({neut_expr}, {decay})"
-                        elif pattern_idx == 1:
-                            if has_add:
-                                expr = f"add({group_z}({ratio}, {neut}), {group_sc}({tech_signal}, {neut}))"
-                            else:
-                                expr = f"{group_z}({ratio}, {neut})"
-                        elif pattern_idx == 2:
-                            sub_expr = f"subtract({ratio}, {tech_signal})" if has_sub else ratio
-                            neut_expr = f"{group_neut}({sub_expr}, {neut})"
-                            expr = _apply_bounding(neut_expr)
-                        elif pattern_idx == 3:
-                            if has_cond and has_sub:
-                                expr = f"if_else(greater({tech_signal}, 0), {group_rk}({ratio}, {neut}), subtract(0, {group_rk}({ratio}, {neut})))"
-                            else:
-                                expr = f"{group_rk}({ratio}, {neut})"
-                        elif pattern_idx == 4:
-                            if has_sub:
-                                diff = f"subtract({group_rk}({ratio}, {neut}), {group_rk}({tech_signal}, {neut}))"
-                            else:
-                                diff = f"{group_rk}({ratio}, {neut})"
-                            if s_op == "ts_decay_exp_window":
-                                expr = f"ts_decay_exp_window({diff}, {decay}, 0.5)"
-                            else:
-                                expr = f"{s_op}({diff}, {decay})"
-                        else:
-                            if has_div and has_add:
-                                expr = f"{group_neut}(divide({ratio}, add({vol_op}({tech_signal}, {decay}), 0.001)), {neut})"
-                            else:
-                                expr = f"{group_neut}({ratio}, {neut})"
-
-                    if expr not in exprs:
-                        exprs.append(expr)
-                step += 1
-
-    if catalog is not None:
-        compiler = ExpressionCompiler(catalog)
-        exprs = [expr for expr in exprs if compiler.validate(expr).valid]
-    return exprs
-
+    candidates = list(dict.fromkeys(candidates))
+    if not candidates:
+        return []
+    if catalog is None:
+        return candidates
+    compiler = ExpressionCompiler(catalog)
+    return [expr for expr in candidates if compiler.validate(expr).valid]
 
 def estimate_turnover_risk(expression: str) -> str:
     """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""

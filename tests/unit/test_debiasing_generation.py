@@ -8,6 +8,7 @@ from brain_research.adapters.catalog_sync import _map_recommended_operators
 from brain_research.application.generation import (
     AlphaGenerator,
     generate_taxonomy_expressions,
+    generate_technical_drivers,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
@@ -194,41 +195,23 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
 
 
 def test_taxonomy_expressions_diversity_and_validity() -> None:
-    """Verify generate_taxonomy_expressions generates diverse structural patterns beyond ts_decay_linear."""
+    """Verify generate_taxonomy_expressions fails closed by default and validates explicit candidates."""
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    exprs = generate_taxonomy_expressions(catalog)
+    assert generate_taxonomy_expressions(catalog) == []
 
-    assert len(exprs) >= 30, f"Expected at least 30 taxonomy expressions, got {len(exprs)}"
-
-    # Check validity of every generated expression
+    explicit_candidates = [
+        "divide(liabilities, assets)",
+        "ts_decay_linear(close, 10)",
+        "group_zscore(returns, sector)",
+        "invalid_op(close, 10)",
+    ]
+    exprs = generate_taxonomy_expressions(catalog, expressions=explicit_candidates)
+    assert len(exprs) == 3
     for expr in exprs:
         val = compiler.validate(expr)
         assert val.valid, f"Taxonomy expression '{expr}' failed validation: {val.errors}"
-
-    # Verify diverse operator presence in taxonomy expressions
-    has_decay_linear = any("ts_decay_linear" in e for e in exprs)
-    has_group_zscore = any("group_zscore" in e for e in exprs)
-    has_group_scale = any("group_scale" in e for e in exprs)
-    has_winsorize = any("winsorize" in e for e in exprs)
-    has_clip = any("clip" in e for e in exprs)
-    has_if_else = any("if_else" in e for e in exprs)
-    has_ts_mean = any("ts_mean" in e for e in exprs)
-    has_ts_std_dev = any("ts_std_dev" in e for e in exprs)
-
-    assert has_decay_linear, "Taxonomy must still include decay linear where appropriate"
-    assert has_group_zscore, "Taxonomy must include group_zscore"
-    assert has_group_scale, "Taxonomy must include group_scale"
-    assert has_winsorize, "Taxonomy must include winsorize"
-    assert has_clip, "Taxonomy must include clip"
-    assert has_if_else, "Taxonomy must include if_else"
-    assert has_ts_mean, "Taxonomy must include ts_mean"
-    assert has_ts_std_dev, "Taxonomy must include ts_std_dev"
-
-    # Verify ts_decay_linear does not dominate > 50% of the expressions
-    decay_linear_count = sum(1 for e in exprs if "ts_decay_linear" in e)
-    ratio = decay_linear_count / len(exprs)
-    assert ratio < 0.40, f"ts_decay_linear ratio should be < 40%, got {ratio:.1%}"
+    assert "invalid_op(close, 10)" not in exprs
 
 
 def test_catalog_sync_recommended_operators_diversity() -> None:
@@ -563,9 +546,7 @@ def test_catalog_fallback_expressions_generic_operator_coverage() -> None:
 
 
 def test_taxonomy_expressions_respects_custom_catalog() -> None:
-    """Verify generate_taxonomy_expressions dynamically adapts grouping fields and operators
-    to the catalog when provided.
-    """
+    """Verify generate_taxonomy_expressions validates explicit expressions against custom catalog."""
     from brain_research.application.generation import generate_taxonomy_expressions
     from brain_research.domain.alpha import (
         BrainCatalog,
@@ -598,9 +579,59 @@ def test_taxonomy_expressions_respects_custom_catalog() -> None:
     catalog = BrainCatalog(catalog_version="tax-custom-v1", operators=custom_ops, fields=custom_fields)
     compiler = ExpressionCompiler(catalog)
 
-    exprs = generate_taxonomy_expressions(catalog)
-    assert len(exprs) > 0, "Must produce taxonomy expressions for custom catalog"
+    assert generate_taxonomy_expressions(catalog) == []
+
+    candidates = [
+        "group_scale(divide(liabilities, assets), sector)",
+        "group_neutralize(divide(liabilities, assets), subindustry)",  # invalid op & field
+    ]
+    exprs = generate_taxonomy_expressions(catalog, expressions=candidates)
+    assert len(exprs) == 1
+    assert exprs[0] == "group_scale(divide(liabilities, assets), sector)"
     for e in exprs:
         val = compiler.validate(e)
         assert val.valid, f"Taxonomy expression '{e}' invalid: {val.errors}"
         assert "subindustry" not in e, f"Custom catalog with sector must not use subindustry: {e}"
+
+
+def test_generation_technical_drivers_explicit_api() -> None:
+    """Verify generate_technical_drivers explicit-only API in generation.py."""
+    catalog = default_catalog()
+    assert generate_technical_drivers() == []
+    assert generate_technical_drivers(10) == []
+    assert generate_technical_drivers(catalog=catalog) == []
+    assert generate_technical_drivers(10, catalog=catalog) == []
+
+    explicit = ["ts_corr(close, volume, 10)", "divide(close, open)"]
+    assert generate_technical_drivers(signals=explicit) == explicit
+    assert generate_technical_drivers(signals=["close", "close", "returns"]) == ["close", "returns"]
+
+    mixed = ["ts_corr(close, volume, 10)", "invalid_op_xyz(close)", "divide(close, open)"]
+    assert generate_technical_drivers(signals=mixed, catalog=catalog) == ["ts_corr(close, volume, 10)", "divide(close, open)"]
+
+
+def test_generation_taxonomy_expressions_explicit_api() -> None:
+    """Verify generate_taxonomy_expressions with expressions, taxonomy_ratios, technical_signals."""
+    catalog = default_catalog()
+    assert generate_taxonomy_expressions() == []
+    assert generate_taxonomy_expressions(catalog) == []
+
+    # Using expressions
+    exprs = ["divide(liabilities, assets)", "divide(cashflow_op, assets)"]
+    assert generate_taxonomy_expressions(expressions=exprs) == exprs
+    assert generate_taxonomy_expressions(catalog, expressions=exprs) == exprs
+
+    # Using taxonomy_ratios and technical_signals
+    res = generate_taxonomy_expressions(
+        catalog,
+        taxonomy_ratios=["divide(liabilities, assets)"],
+        technical_signals=["close", "invalid_field_123"],
+    )
+    assert res == ["divide(liabilities, assets)", "close"]
+
+    # Deduplication
+    res_dedup = generate_taxonomy_expressions(
+        expressions=["divide(liabilities, assets)"],
+        taxonomy_ratios={"group1": ["divide(liabilities, assets)"]},
+    )
+    assert res_dedup == ["divide(liabilities, assets)"]
