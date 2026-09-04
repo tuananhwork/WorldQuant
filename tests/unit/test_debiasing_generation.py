@@ -248,15 +248,36 @@ def test_transformation_engines_extended_operator_mutations() -> None:
     )
 
 def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
-    """Verify CrossDatasetPairingEngine produces dynamic, diverse expressions across archetypes."""
+    """Verify CrossDatasetPairingEngine fails closed by default and validates explicit expressions."""
     from brain_research.application.generation import CrossDatasetPairingEngine
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    # 1. With catalog provided
-    paired_with_cat = CrossDatasetPairingEngine.generate_paired_expressions(catalog)
-    assert len(paired_with_cat) >= 20
+    # Fail closed by default without explicit expressions
+    assert CrossDatasetPairingEngine.generate_paired_expressions() == []
+    assert CrossDatasetPairingEngine.generate_paired_expressions(catalog) == []
+    assert CrossDatasetPairingEngine.generate_paired_expressions(None) == []
+
+    explicit_exprs = [
+        # Archetype 1: Smoothing / Decay
+        "ts_decay_linear(group_rank(est_eps, subindustry), 10)",
+        # Archetype 2: Additive / Dispersion
+        "add(group_zscore(est_eps, subindustry), group_scale(returns, subindustry))",
+        # Archetype 3: Robust bounding
+        "clip(winsorize(multiply(est_sales, volume), subindustry), -2.5, 2.5)",
+        # Archetype 4: Conditional trigger
+        "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
+        # Archetype 5: Volatility / Ratio
+        "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
+    ]
+
+    # 1. With catalog provided (validates AST and filters out invalid candidates)
+    invalid_expr = "unknown_op(close, 10)"
+    paired_with_cat = CrossDatasetPairingEngine.generate_paired_expressions(
+        catalog, expressions=explicit_exprs + [invalid_expr]
+    )
+    assert paired_with_cat == explicit_exprs
     for expr in paired_with_cat:
         val = compiler.validate(expr)
         assert val.valid, f"Expression '{expr}' failed validation: {val.errors}"
@@ -277,9 +298,11 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
     # Archetype 5: Volatility / Ratio
     assert "divide(" in joined_cat and "ts_std_dev(" in joined_cat
 
-    # 2. With catalog is None
-    paired_none = CrossDatasetPairingEngine.generate_paired_expressions(None)
-    assert len(paired_none) >= 20
+    # 2. With catalog is None (deduplicates and passes through explicit candidates)
+    paired_none = CrossDatasetPairingEngine.generate_paired_expressions(
+        None, expressions=explicit_exprs + [explicit_exprs[0]]
+    )
+    assert paired_none == explicit_exprs
     for expr in paired_none:
         val = compiler.validate(expr)
         assert val.valid, f"None-catalog expression '{expr}' failed validation: {val.errors}"

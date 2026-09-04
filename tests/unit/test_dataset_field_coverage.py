@@ -118,14 +118,8 @@ def test_new_fields_ast_validation() -> None:
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    paired_expressions = CrossDatasetPairingEngine.generate_paired_expressions()
-    assert len(paired_expressions) > 0
-
-    for expr in paired_expressions:
-        validation = compiler.validate(expr)
-        assert validation.valid is True, (
-            f"Expression '{expr}' failed AST validation: {validation.errors}"
-        )
+    assert CrossDatasetPairingEngine.generate_paired_expressions() == []
+    assert CrossDatasetPairingEngine.generate_paired_expressions(catalog) == []
 
     # Test specific new field expressions individually
     test_cases = [
@@ -135,6 +129,17 @@ def test_new_fields_ast_validation() -> None:
         "ts_decay_linear(group_neutralize(multiply(sent_sentiment_score, returns), subindustry), 5)",
         "ts_decay_linear(group_rank(multiply(short_interest, volume), subindustry), 8)",
     ]
+
+    paired_expressions = CrossDatasetPairingEngine.generate_paired_expressions(
+        catalog=catalog, expressions=test_cases + ["unknown_op(unknown_field, 10)"]
+    )
+    assert paired_expressions == test_cases
+
+    for expr in paired_expressions:
+        validation = compiler.validate(expr)
+        assert validation.valid is True, (
+            f"Expression '{expr}' failed AST validation: {validation.errors}"
+        )
 
     for expr in test_cases:
         val = compiler.validate(expr)

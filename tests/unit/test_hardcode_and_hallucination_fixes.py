@@ -64,8 +64,17 @@ def test_estimate_turnover_risk_extracts_nested_decay_windows() -> None:
 
 
 def test_pairing_engine_has_no_cap_denominator() -> None:
-    """Paired expressions do not divide fundamental features by market cap ('cap')."""
-    exprs = CrossDatasetPairingEngine.generate_paired_expressions()
+    """Paired expressions fail closed by default and do not divide fundamental features by market cap ('cap')."""
+    assert CrossDatasetPairingEngine.generate_paired_expressions() == []
+    catalog = default_catalog()
+    assert CrossDatasetPairingEngine.generate_paired_expressions(catalog) == []
+
+    test_exprs = [
+        "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
+        "ts_decay_linear(group_rank(est_eps, subindustry), 10)",
+    ]
+    exprs = CrossDatasetPairingEngine.generate_paired_expressions(catalog, expressions=test_exprs)
+    assert exprs == test_exprs
     for expr in exprs:
         assert "/ cap" not in expr.lower()
         assert "divide(" not in expr.lower() or ", cap)" not in expr.lower()
