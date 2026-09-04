@@ -881,13 +881,9 @@ class ExperimentPlanner:
                     ))
 
                 if not interaction_candidates:
-                    interaction_candidates.append((
-                        "volume_weighting",
-                        f"multiply({ranked_t}, rank(volume))",
-                        {"interaction": "volume_weighting"},
-                        "Enhance signal-to-noise ratio and Sharpe ratio via liquidity/volume weighting",
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volume weighting amplifies conviction on liquid names.",
-                    ))
+                    raise ValueError(
+                        "no catalog-valid low-performance intervention is available"
+                    )
 
                 h_seed = int(
                     hashlib.md5(f"{clean_t}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
