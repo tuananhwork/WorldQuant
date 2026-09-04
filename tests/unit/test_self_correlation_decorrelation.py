@@ -137,14 +137,13 @@ def test_ast_decorrelator_swaps_operator() -> None:
     expr = "multiply(rank(close), rank(volume))"
     variants = ASTDecorrelator.decorrelate_expression(expr)
     assert any("add(" in v for v in variants)
-    assert any("group_rank(" in v for v in variants)
+    assert all("group_rank(" not in v for v in variants)
 
 
 def test_ast_decorrelator_rescales_window() -> None:
     expr = "ts_std_dev(returns, 20)"
     variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert "ts_std_dev(returns, 15)" in variants
-    assert "ts_std_dev(returns, 25)" in variants
+    assert variants == []
 
 
 def test_local_correlation_proxy_filters_high_corr() -> None:
@@ -248,7 +247,7 @@ def test_ast_decorrelator_nested_parentheses() -> None:
     """Critique 2: Ensure ASTDecorrelator parses nested parentheses without truncation."""
     expr = "multiply(rank(divide(operating_income, cap)), rank(volume))"
     variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert any("add(group_rank(divide(operating_income, cap), industry), group_rank(volume, industry))" in v for v in variants)
+    assert all("industry" not in v for v in variants)
     assert all("equity" not in v and "assets" not in v and "liabilities" not in v for v in variants)
 
 

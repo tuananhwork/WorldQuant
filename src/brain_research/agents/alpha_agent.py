@@ -322,13 +322,6 @@ class ASTDecorrelator:
                     inner0 = rank0_calls[0][3][0]
                     inner1 = rank1_calls[0][3][0]
 
-                    group_rank_variant = f"add(group_rank({inner0}, industry), group_rank({inner1}, industry))"
-                    _add(
-                        expression[:start_i]
-                        + group_rank_variant
-                        + expression[end_i:]
-                    )
-
                     rank_variant = f"add(rank({inner0}), rank({inner1}))"
                     _add(
                         expression[:start_i]
@@ -345,11 +338,7 @@ class ASTDecorrelator:
                 _add(f"{parts[0].strip()} + {parts[1].strip()}")
 
         # 3. Window Rescaling with balanced parens
-        window_configs = [
-            ("ts_std_dev", "20", ["15", "25"]),
-            ("ts_rank", "5", ["20", "30"]),
-            ("ts_decay_linear", "5", ["7", "8"]),
-        ]
+        window_configs: list[tuple[str, str, list[str]]] = []
         for func_name, target_win, rescaled_wins in window_configs:
             fn_calls = ASTDecorrelator._find_call_args(expression, func_name)
             for start_i, end_i, _full_match, args in fn_calls:
