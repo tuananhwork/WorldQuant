@@ -2054,22 +2054,6 @@ class MCTSMutationEngine:
         else:
             score -= 0.15
 
-        # Decay / Smoothing filter evaluation
-        if any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
-            score += 0.20
-
-        # Sector / Industry Neutralization & Group / Robust transform evaluation
-        if "group_neutralize" in expr:
-            score += 0.20
-        elif any(op in expr for op in ("group_rank", "group_scale", "group_zscore")):
-            score += 0.18
-        elif any(op in expr for op in ("winsorize", "clip", "bucket")):
-            score += 0.15
-
-        # Microstructure / Volatility / Volume scaling evaluation
-        if "volume" in expr or "ts_std_dev" in expr or "returns" in expr:
-            score += 0.15
-
         # Penalize excessive depth or nested rank overload
         if val.operator_depth > 6 or val.rank_nesting_count > 2:
             score -= 0.25
