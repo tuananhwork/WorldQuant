@@ -989,23 +989,28 @@ class ExperimentPlanner:
     ) -> list[tuple[str, str, dict[str, Any]]]:
         """Derive compatible orthogonalization/neutralization candidates from catalog."""
         candidates: list[tuple[str, str, dict[str, Any]]] = []
-        group_ops = ("group_neutralize", "group_zscore", "group_scale")
+        group_ops = [
+            op_name
+            for op_name, op in sorted(self.catalog.operator_map.items())
+            if op.min_args <= 2 <= op.max_args
+            and "group" in f"{op_name} {op.category or ''} {op.description or ''}".lower()
+        ]
+        group_fields = sorted(
+            field.name
+            for field in self.catalog.fields
+            if (field.data_type or '').lower() in {'group', 'classification'}
+        )
+        if not group_fields:
+            return candidates
         for op in group_ops:
-            if op in self.catalog.operator_map:
-                candidates.append(
-                    (op, f"{op}({base_exp}, subindustry)", {"operator": op, "group": "subindustry"})
-                )
+            for group in group_fields:
+                candidate = f"{op}({base_exp}, {group})"
+                if self.compiler.validate(candidate).valid:
+                    candidates.append((op, candidate, {"operator": op, "group": group}))
         if "winsorize" in self.catalog.operator_map:
             candidates.append(
                 ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3})
             )
-        if not candidates:
-            candidates = [
-                ("group_neutralize", f"group_neutralize({base_exp}, subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
-                ("group_zscore", f"group_zscore({base_exp}, subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
-                ("group_scale", f"group_scale({base_exp}, subindustry)", {"operator": "group_scale", "group": "subindustry"}),
-                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3}),
-            ]
         return candidates
 
     def _get_catalog_weight_candidates(

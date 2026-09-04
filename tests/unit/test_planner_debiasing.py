@@ -133,7 +133,7 @@ def test_planner_portfolio_saturation_orthogonal_operators():
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
         op = plan.parameters.get("operator")
-        assert op in ("group_zscore", "group_scale", "winsorize", "group_neutralize")
+        assert op in planner.catalog.operator_map
         observed_ops.add(op)
 
     assert len(observed_ops) >= 2, f"Expected diversity in saturation operators, got {observed_ops}"
