@@ -615,7 +615,7 @@ def derive_compatible_smoothing_operators(
                 ):
                     return [op.name]
 
-    return ["ts_decay_linear"]
+    raise ValueError("no catalog-supported smoothing operator is available")
 
 
 def derive_compatible_group_operators(
