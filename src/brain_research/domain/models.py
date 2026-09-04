@@ -73,6 +73,23 @@ class ExecutionMode(StrEnum):
     UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
 
 
+class EvidenceProvenance(StrEnum):
+    """Origin of metrics; proxies and synthetic values are not certification evidence."""
+
+    AUTHORITATIVE = "AUTHORITATIVE"
+    STRUCTURAL_PROXY = "STRUCTURAL_PROXY"
+    SYNTHETIC = "SYNTHETIC"
+    UNKNOWN = "UNKNOWN"
+
+
+class FitnessMode(StrEnum):
+    """Interpretation of a fitness value."""
+
+    EMPIRICAL = "EMPIRICAL"
+    STRUCTURAL_PROXY = "STRUCTURAL_PROXY"
+    UNKNOWN = "UNKNOWN"
+
+
 class ExternalOperationStatus(StrEnum):
     PENDING = "PENDING"
     IN_FLIGHT = "IN_FLIGHT"
@@ -133,6 +150,58 @@ class PolicySnapshot(StrictModel):
     )
 
 
+class EvidenceQuality(StrEnum):
+    """Trust level of research evidence; synthetic text is never external evidence."""
+
+    AUTHORITATIVE = "authoritative"
+    CITED = "cited"
+    SYNTHETIC_FALLBACK = "synthetic_fallback"
+    UNKNOWN = "unknown"
+
+
+class ExpectedDirection(StrEnum):
+    """Directional prediction made by a hypothesis."""
+
+    POSITIVE = "positive"
+    NEGATIVE = "negative"
+    NULL = "null"
+
+
+class HorizonUnit(StrEnum):
+    """Units used for an explicitly testable prediction horizon."""
+
+    DAYS = "days"
+    WEEKS = "weeks"
+    MONTHS = "months"
+
+
+class Horizon(StrictModel):
+    """A bounded forward-looking horizon, never inferred as evidence."""
+
+    value: int = Field(ge=1, le=10_000)
+    unit: HorizonUnit
+
+
+class FalsificationCriterion(StrictModel):
+    """Observable rule that can reject a hypothesis."""
+
+    metric: str = Field(min_length=1, max_length=128)
+    operator: str = Field(min_length=1, max_length=8)
+    threshold: float
+    window: str = Field(min_length=1, max_length=128)
+
+
+class HypothesisContract(StrictModel):
+    """Typed, falsifiable hypothesis metadata; fields are not evidence."""
+
+    mechanism: str = Field(min_length=1, max_length=8_192)
+    expected_direction: ExpectedDirection
+    horizon: Horizon
+    conditioning: list[str] = Field(default_factory=list, max_length=64)
+    falsification_criteria: list[FalsificationCriterion] = Field(min_length=1, max_length=32)
+    provenance_refs: list[str] = Field(default_factory=list, max_length=128)
+
+
 class ResearchClaim(StrictModel):
     """A research claim that is traceable to retrieved source artifacts."""
 
@@ -144,6 +213,7 @@ class ResearchClaim(StrictModel):
     published_at: datetime | None = None
     leakage_checked: bool = False
     leakage_reasons: list[str] = Field(default_factory=list)
+    evidence_quality: EvidenceQuality = EvidenceQuality.UNKNOWN
 
 
 class ResearchPacket(StrictModel):
@@ -156,6 +226,37 @@ class ResearchPacket(StrictModel):
     hypothesis: str = Field(min_length=1, max_length=8_192)
     formula_patterns: list[str] = Field(default_factory=list)
     created_at: datetime
+    evidence_quality: EvidenceQuality = EvidenceQuality.UNKNOWN
+    fallback_reason: str | None = Field(default=None, max_length=512)
+    # Optional for legacy packets: absence means not specified, never inferred evidence.
+    mechanism: str | None = Field(default=None, max_length=8_192)
+    expected_direction: ExpectedDirection | None = None
+    horizon: Horizon | None = None
+    conditioning: list[str] = Field(default_factory=list, max_length=64)
+    falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
+    provenance_refs: list[str] = Field(default_factory=list, max_length=128)
+
+    @property
+    def has_falsifiable_contract(self) -> bool:
+        return bool(self.mechanism and self.expected_direction and self.horizon and self.falsification_criteria)
+
+    @model_validator(mode="after")
+    def validate_evidence_provenance(self) -> Self:
+        qualities = {claim.evidence_quality for claim in self.claims}
+        if self.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK:
+            if self.fallback_reason is None:
+                raise ValueError("synthetic fallback packets require fallback_reason")
+            if qualities != {EvidenceQuality.SYNTHETIC_FALLBACK}:
+                raise ValueError("synthetic fallback packet cannot contain cited claims")
+        elif EvidenceQuality.SYNTHETIC_FALLBACK in qualities:
+            raise ValueError("synthetic fallback evidence cannot be mixed with cited evidence")
+        return self
+
+    @property
+    def sufficient_for_promotion(self) -> bool:
+        # Legacy/unknown packets remain usable for local exploration; only an
+        # explicitly synthetic fallback is disqualified from promotion/live submit.
+        return self.evidence_quality != EvidenceQuality.SYNTHETIC_FALLBACK
 
     @field_validator("claims")
     @classmethod
@@ -290,6 +391,12 @@ class SimulationResult(StrictModel):
     metrics: dict[str, float] = Field(default_factory=dict)
     metric_sets: dict[str, dict[str, float]] = Field(default_factory=dict)
     metrics_source: str = "unknown"
+    provenance: EvidenceProvenance = EvidenceProvenance.UNKNOWN
+    fitness_mode: FitnessMode = FitnessMode.UNKNOWN
+    train_dataset_id: str | None = None
+    test_dataset_id: str | None = None
+    # True when compatibility normalization mirrored a partition; never authoritative.
+    holdout_is_derived: bool = False
     quality_grade: str | None = None
     checks: list[dict[str, Any]] = Field(default_factory=list)
     evidence_refs: list[str] = Field(default_factory=list)
@@ -320,12 +427,25 @@ class SimulationResult(StrictModel):
         return value
 
     @model_validator(mode="after")
+    def _reject_proxy_simulation_evidence(self) -> Self:
+        if self.provenance is EvidenceProvenance.STRUCTURAL_PROXY:
+            raise ValueError("STRUCTURAL_PROXY cannot be persisted as simulation evidence")
+        return self
+
+    @model_validator(mode="after")
     def _normalize_simulation_metrics(self) -> Self:
+        raw_sets = self.metric_sets
+        has_explicit_holdout = bool(
+            isinstance(raw_sets, dict)
+            and (raw_sets.get("test") or raw_sets.get("os"))
+        )
         clean_metrics, clean_sets = normalize_metric_sets(
             self.metrics, self.metric_sets
         )
         object.__setattr__(self, "metrics", clean_metrics)
         object.__setattr__(self, "metric_sets", clean_sets)
+        if not has_explicit_holdout:
+            object.__setattr__(self, "holdout_is_derived", True)
         return self
 
 
@@ -402,6 +522,12 @@ class EvaluationDecision(StrictModel):
     passed: bool
     status: CandidateStatus = CandidateStatus.EVALUATED
     scorecard: dict[str, float] = Field(default_factory=dict)
+    provenance: EvidenceProvenance = EvidenceProvenance.UNKNOWN
+    metrics_source: str = "unknown"
+    fitness_mode: FitnessMode = FitnessMode.UNKNOWN
+    metric_sets: dict[str, dict[str, float]] = Field(default_factory=dict)
+    train_dataset_id: str | None = None
+    test_dataset_id: str | None = None
     rejection_reasons: list[str] = Field(default_factory=list)
     can_invert: bool = False
     inversion_hint: str | None = None
@@ -431,6 +557,7 @@ class HypothesisStatus(StrEnum):
     REJECTED = "REJECTED"
     ABANDONED = "ABANDONED"
     EXHAUSTED = "EXHAUSTED"
+    EXPLORATION_ONLY = "EXPLORATION_ONLY"
 
 
 class ResearchHypothesis(StrictModel):
@@ -444,8 +571,20 @@ class ResearchHypothesis(StrictModel):
     rationale: str = ""
     tags: list[str] = Field(default_factory=list)
     parent_hypothesis_id: str | None = None
+    # Optional fields preserve legacy persistence while making new hypotheses testable.
+    mechanism: str | None = Field(default=None, max_length=8_192)
+    expected_direction: ExpectedDirection | None = None
+    horizon: Horizon | None = None
+    conditioning: list[str] = Field(default_factory=list, max_length=64)
+    falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
+    provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def has_falsifiable_contract(self) -> bool:
+        """Whether explicit contract fields are complete; never evidence."""
+        return bool(self.mechanism and self.expected_direction and self.horizon and self.falsification_criteria)
 
     @property
     def semantic_fingerprint(self) -> str:
@@ -567,6 +706,7 @@ class CandidateExperiment(StrictModel):
     simulation: SimulationResult | None = None
     evaluation: EvaluationDecision | None = None
     experiment_id: str = Field(default_factory=_default_experiment_id)
+    run_id: str | None = None
     parent_experiment_id: str | None = None
     hypothesis_id: str = "default-hypothesis"
     experiment_type: ExperimentType = ExperimentType.INITIAL_ALPHA

@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import Field
 
+from brain_research.application.exploration import select_cost_aware_candidates
 from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import FactorTheme, ResearchOpportunity
@@ -26,6 +27,7 @@ from brain_research.domain.models import (
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
+    HypothesisContract,
     HypothesisStatus,
     ResearchFinding,
     ResearchGoal,
@@ -259,6 +261,7 @@ class ResearchPlanner:
         rationale: str = "",
         tags: list[str] | None = None,
         parent_hypothesis_id: str | None = None,
+        contract: HypothesisContract | None = None,
     ) -> ResearchHypothesis:
         """Formulate a fresh ResearchHypothesis with cross-run memory awareness."""
         hyp_id = f"hyp-{uuid.uuid4().hex[:8]}"
@@ -267,8 +270,14 @@ class ResearchPlanner:
             goal_id=goal.goal_id,
             title=title or statement[:60],
             statement=statement,
-            status=HypothesisStatus.ACTIVE,
+            status=(HypothesisStatus.ACTIVE if contract and contract.falsification_criteria else HypothesisStatus.EXPLORATION_ONLY),
             rationale=rationale,
+            mechanism=contract.mechanism if contract else None,
+            expected_direction=contract.expected_direction if contract else None,
+            horizon=contract.horizon if contract else None,
+            conditioning=list(contract.conditioning) if contract else [],
+            falsification_criteria=list(contract.falsification_criteria) if contract else [],
+            provenance_refs=list(contract.provenance_refs) if contract else [],
             tags=tags or [],
             parent_hypothesis_id=parent_hypothesis_id,
             created_at=utc_now(),
@@ -351,15 +360,38 @@ class ExperimentPlanner:
         if not target_exps:
             return None
 
-        def score(e: Experiment) -> float:
+        scored: list[tuple[Experiment, float, float]] = []
+        selection_records: list[dict[str, Any]] = []
+        for e in target_exps:
             sharpe = e.metrics.get("sharpe", 0.0)
             turnover = e.metrics.get("turnover", 1.0)
             fitness = e.metrics.get("fitness", 0.0)
-            # Favor high Sharpe, adequate fitness, penalized by excessive turnover
             penalty = 1.0 if turnover > 0.70 else 0.0
-            return sharpe + 0.5 * fitness - 0.8 * penalty
+            base = float(sharpe) + 0.5 * float(fitness) - 0.8 * penalty
+            config = e.experiment_config if isinstance(e.experiment_config, dict) else {}
+            eig = config.get("expected_information_gain", max(base, 0.0))
+            cost = config.get("expected_cost", 1.0)
+            regime = config.get("regime", config.get("regime_scope"))
+            selection_records.append({
+                "candidate_id": e.experiment_id,
+                "expression": e.expression,
+                "expected_information_gain": eig,
+                "cost": cost,
+                **({"regime": regime} if regime is not None else {}),
+            })
+            evidence = self.memory.score_candidate(
+                e.expression,
+                as_of=e.created_at,
+                current_experiment_id=e.experiment_id,
+            )
+            scored.append((e, base, evidence.score))
 
-        return max(target_exps, key=score)
+        selected = select_cost_aware_candidates(selection_records, limit=1)
+        selected_id = selected[0].get("candidate_id") if selected else None
+        for experiment, _base, _evidence in scored:
+            if experiment.experiment_id == selected_id:
+                return experiment
+        return max(scored, key=lambda item: (item[1], item[2], item[0].experiment_id))[0]
 
     def plan_next_experiment(
         self,

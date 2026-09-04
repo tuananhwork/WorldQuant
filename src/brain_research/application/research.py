@@ -16,6 +16,8 @@ import httpx
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.config import Settings
 from brain_research.domain.research import (
+    EvidenceQuality,
+    HypothesisContract,
     ResearchClaim,
     ResearchPacket,
     SourceArtifact,
@@ -92,13 +94,20 @@ class SourceCollector:
             publication_date=source.publication_date,
             snapshot_ref=snapshot_ref,
             text=content.decode("utf-8", errors="replace"),
+            evidence_quality=(EvidenceQuality.AUTHORITATIVE if source.tier.startswith(("worldquant-", "official-")) else EvidenceQuality.CITED),
         )
 
 
 class ResearchPacketBuilder:
     """Build a cited packet without allowing uncited model assertions."""
 
-    def build(self, artifacts: list[SourceArtifact], hypothesis: str) -> ResearchPacket:
+    def build(
+        self,
+        artifacts: list[SourceArtifact],
+        hypothesis: str,
+        *,
+        contract: HypothesisContract | None = None,
+    ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
         claims: list[ResearchClaim] = []
@@ -122,6 +131,7 @@ class ResearchPacketBuilder:
                     published_at=artifact.publication_date,
                     leakage_checked=True,
                     leakage_reasons=[],
+                    evidence_quality=artifact.evidence_quality,
                 )
             )
         return ResearchPacket(
@@ -136,6 +146,18 @@ class ResearchPacketBuilder:
             hypothesis=hypothesis,
             formula_patterns=sorted(formula_patterns),
             created_at=datetime.now(timezone.utc),
+            evidence_quality=(
+                EvidenceQuality.SYNTHETIC_FALLBACK
+                if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
+                else (EvidenceQuality.AUTHORITATIVE if all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts) else EvidenceQuality.CITED)
+            ),
+            fallback_reason=("no authoritative source artifact was fetched; synthetic fallback used" if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts) else None),
+            mechanism=contract.mechanism if contract else None,
+            expected_direction=contract.expected_direction if contract else None,
+            horizon=contract.horizon if contract else None,
+            conditioning=list(contract.conditioning) if contract else [],
+            falsification_criteria=list(contract.falsification_criteria) if contract else [],
+            provenance_refs=list(contract.provenance_refs) if contract else [],
         )
 
 
@@ -193,8 +215,10 @@ def _leakage_reasons(artifact: SourceArtifact) -> list[str]:
             pub_date = pub_date.replace(tzinfo=timezone.utc)
         if pub_date > artifact.retrieved_at:
             reasons.append("publication_date_after_retrieval")
-    if not artifact.uri.startswith(("https://", "http://")):
+    if artifact.evidence_quality != EvidenceQuality.SYNTHETIC_FALLBACK and not artifact.uri.startswith(("https://", "http://")):
         reasons.append("unsupported_source_scheme")
+    if artifact.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK and not artifact.uri.startswith("synthetic://"):
+        reasons.append("synthetic_source_uri_must_be_explicit")
     if not artifact.sha256 or len(artifact.sha256) != 64:
         reasons.append("missing_source_hash")
     return reasons

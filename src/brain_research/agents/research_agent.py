@@ -11,9 +11,10 @@ from urllib.parse import urlparse
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
-from brain_research.domain.models import ResearchPacket
+from brain_research.domain.models import EvidenceQuality, ResearchPacket
 from brain_research.domain.research import (
     MULTI_FACTOR_CATEGORY_SPECS,
+    HypothesisContract,
     MultiFactorCategory,
     SourceArtifact,
     SourceSpec,
@@ -52,6 +53,7 @@ class ResearchAgent:
         source_uris: Sequence[str],
         *,
         hypothesis: str,
+        contract: HypothesisContract | None = None,
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
 
@@ -76,31 +78,29 @@ class ResearchAgent:
 
         if artifacts:
             try:
-                return self.packet_builder.build(artifacts, hypothesis=hypothesis)
+                return self.packet_builder.build(artifacts, hypothesis=hypothesis, contract=contract)
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 
         fallback_text = (
-            "Fallback synthetic research content for cross-sectional "
-            f"price/volume signals. Hypothesis context: {hypothesis}"
+            "Synthetic fallback exploration scaffold; NOT external research evidence. "
+            f"Hypothesis context: {hypothesis}"
         )
         fallback_bytes = fallback_text.encode("utf-8")
-        fallback_uri = (
-            source_uris[0] if source_uris else "https://arxiv.org/abs/2301.00000"
-        )
         now = datetime.now(timezone.utc)
         fallback_artifact = SourceArtifact(
             source_id="source-fallback",
-            uri=fallback_uri,
-            tier=_source_tier(fallback_uri),
+            uri="synthetic://research-fallback",
+            tier="synthetic-fallback",
             retrieved_at=now,
             content_type="text/plain",
             sha256=hashlib.sha256(fallback_bytes).hexdigest(),
             byte_size=len(fallback_bytes),
-            publication_date=now,
+            publication_date=None,
             text=fallback_text,
+            evidence_quality=EvidenceQuality.SYNTHETIC_FALLBACK,
         )
-        return self.packet_builder.build([fallback_artifact], hypothesis=hypothesis)
+        return self.packet_builder.build([fallback_artifact], hypothesis=hypothesis, contract=contract)
 
     def resolve_packet(
         self,

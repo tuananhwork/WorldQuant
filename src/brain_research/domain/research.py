@@ -9,6 +9,8 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.models import (
+    EvidenceQuality,
+    HypothesisContract,
     ResearchClaim,
     ResearchPacket,
     StrictModel,
@@ -124,13 +126,16 @@ class SourceArtifact(StrictModel):
     publication_date: datetime | None = None
     snapshot_ref: str | None = None
     text: str = ""
+    evidence_quality: EvidenceQuality = EvidenceQuality.UNKNOWN
 
 
 __all__ = [
     "MULTI_FACTOR_CATEGORY_SPECS",
     "MultiFactorCategory",
+    "EvidenceQuality",
     "ResearchClaim",
     "ResearchPacket",
+    "HypothesisContract",
     "SourceArtifact",
     "SourceSpec",
 ]

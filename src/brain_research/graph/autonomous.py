@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-import random
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal, cast
@@ -79,6 +78,7 @@ from brain_research.domain.models import (
     SubmissionRequest,
     SubmissionStatus,
 )
+from brain_research.domain.readiness import CandidateReadinessService
 from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.transformations import ASTGeneticEngine
 from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
@@ -348,11 +348,29 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
                 goal_id=goal.goal_id,
                 title=claim_text[:60],
                 statement=claim_text,
-                status=HypothesisStatus.ACTIVE,
+                status=(
+                    HypothesisStatus.ACTIVE
+                    if current.research_packet.has_falsifiable_contract
+                    else HypothesisStatus.EXPLORATION_ONLY
+                ),
+                mechanism=current.research_packet.mechanism,
+                expected_direction=current.research_packet.expected_direction,
+                horizon=current.research_packet.horizon,
+                conditioning=list(current.research_packet.conditioning),
+                falsification_criteria=list(current.research_packet.falsification_criteria),
+                provenance_refs=list(current.research_packet.provenance_refs),
                 tags=["pivoted_hypothesis"],
             )
         else:
-            next_hyp = next_hyp.model_copy(update={"status": HypothesisStatus.ACTIVE})
+            next_hyp = next_hyp.model_copy(
+                update={
+                    "status": (
+                        HypothesisStatus.ACTIVE
+                        if current.research_packet.has_falsifiable_contract
+                        else HypothesisStatus.EXPLORATION_ONLY
+                    )
+                }
+            )
         hyp = next_hyp
     else:
         statement = current.research_packet.hypothesis
@@ -362,9 +380,22 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             goal_id=goal.goal_id,
             title=statement[:60],
             statement=statement,
-            status=HypothesisStatus.ACTIVE,
+            status=(
+                HypothesisStatus.ACTIVE
+                if current.research_packet.has_falsifiable_contract
+                else HypothesisStatus.EXPLORATION_ONLY
+            ),
+            mechanism=current.research_packet.mechanism,
+            expected_direction=current.research_packet.expected_direction,
+            horizon=current.research_packet.horizon,
+            conditioning=list(current.research_packet.conditioning),
+            falsification_criteria=list(current.research_packet.falsification_criteria),
+            provenance_refs=list(current.research_packet.provenance_refs),
             tags=["initial_hypothesis"],
         )
+
+    if not current.research_packet.has_falsifiable_contract:
+        hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
 
     existing_hyps = [
         *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
@@ -377,6 +408,10 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
         "HYPOTHESIS_ACCEPTED",
         hypothesis=hyp.statement,
         hypothesis_id=hyp.hypothesis_id,
+        hypothesis_status=hyp.status.value,
+        contract_complete=hyp.has_falsifiable_contract,
+        evidence_eligible=hyp.has_falsifiable_contract,
+        **({"reason": "INCOMPLETE_FALSIFIABLE_CONTRACT"} if not hyp.has_falsifiable_contract else {}),
     )
     output.update(
         {
@@ -673,6 +708,7 @@ def _static_validate(state: GraphState) -> GraphState:
             output["candidate_batch"] = []
             output["errors"] = bound_errors([*current.errors, *all_errors])
             output["next_candidate_queued"] = False
+            output["static_validation_failed"] = True
             return output
 
         output = _with_event(
@@ -701,6 +737,7 @@ def _static_validate(state: GraphState) -> GraphState:
         ).model_dump(mode="json")
         output["errors"] = bound_errors([*current.errors, *validation.errors])
         output["next_candidate_queued"] = False
+        output["static_validation_failed"] = True
         return output
     candidate = current.candidate.model_copy(
         update={
@@ -785,11 +822,12 @@ def _dedupe(
         if has_active_batch:
             unique_batch: list[AlphaCandidate] = []
             duplicate_fps: list[str] = []
+            batch_fps: set[str] = set()
             for cand in current.candidate_batch:
-                if _is_duplicate(cand):
+                if cand.fingerprint in batch_fps or _is_duplicate(cand):
                     duplicate_fps.append(cand.fingerprint)
                 else:
-                    seen.add((current.run_id, cand.fingerprint))
+                    batch_fps.add(cand.fingerprint)
                     unique_batch.append(cand)
 
             if not unique_batch:
@@ -803,8 +841,10 @@ def _dedupe(
                     update={"status": CandidateStatus.DUPLICATE}
                 ).model_dump(mode="json")
                 output["candidate_batch"] = []
+                output["next_candidate_queued"] = False
                 return output
 
+            seen.add((current.run_id, unique_batch[0].fingerprint))
             output = _with_event(
                 current,
                 "dedupe",
@@ -816,6 +856,7 @@ def _dedupe(
             output["candidate"] = unique_batch[0].model_dump(mode="json")
             output["candidate_id"] = unique_batch[0].candidate_id
             output["candidate_batch"] = [c.model_dump(mode="json") for c in unique_batch]
+            output["next_candidate_queued"] = False
             return output
 
         key = (current.run_id, current.candidate.fingerprint)
@@ -830,6 +871,8 @@ def _dedupe(
             output["candidate"] = current.candidate.model_copy(
                 update={"status": CandidateStatus.DUPLICATE}
             ).model_dump(mode="json")
+            output["candidate_batch"] = []
+            output["next_candidate_queued"] = False
             return output
         seen.add(key)
         output = _with_event(
@@ -838,9 +881,28 @@ def _dedupe(
             "CANDIDATE_UNIQUE",
             fingerprint=current.candidate.fingerprint,
         )
+        output["candidate"] = current.candidate.model_copy(
+            update={"status": CandidateStatus.STATIC_VALID}
+        ).model_dump(mode="json")
+        output["candidate_batch"] = []
+        output["next_candidate_queued"] = False
         return output
 
     return node
+
+
+def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
+    """Re-check the semantic contract immediately before any simulation call."""
+    compiler = ExpressionCompiler(current.catalog or default_catalog())
+    candidates = list(current.candidate_batch) if current.candidate_batch else [current.candidate]
+    errors: list[str] = []
+    for candidate in candidates:
+        validation = compiler.validate(candidate.expression)
+        if not validation.valid:
+            errors.extend(
+                detail.message for detail in validation.error_details
+            )
+    return errors
 
 
 def _screening_simulate(
@@ -850,6 +912,19 @@ def _screening_simulate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        semantic_errors = _simulation_semantic_errors(current)
+        if semantic_errors:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SEMANTIC_VALIDATION_FAILED",
+                errors=semantic_errors,
+            )
+            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json")
+            output["candidate_batch"] = []
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors([*current.errors, *semantic_errors])
+            return output
         if _run_budget_expired(current):
             output = _with_event(
                 current,
@@ -1045,6 +1120,19 @@ def _browser_simulate(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        semantic_errors = _simulation_semantic_errors(current)
+        if semantic_errors:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SEMANTIC_VALIDATION_FAILED",
+                errors=semantic_errors,
+            )
+            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json")
+            output["candidate_batch"] = []
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors([*current.errors, *semantic_errors])
+            return output
         if _run_budget_expired(current):
             output = _with_event(
                 current,
@@ -1280,6 +1368,10 @@ def _evaluate(
                     metrics_source=sim_res.metrics_source,
                     quality_grade=sim_res.quality_grade,
                     checks=sim_res.checks,
+                    provenance=sim_res.provenance,
+                    fitness_mode=sim_res.fitness_mode,
+                    train_dataset_id=sim_res.train_dataset_id,
+                    test_dataset_id=sim_res.test_dataset_id,
                 )
             )
             evaluated_candidate = cand.model_copy(
@@ -1337,8 +1429,13 @@ def _evaluate(
             *[e.model_dump(mode="json") for e in current.experiments],
             *[item[3].model_dump(mode="json") for item in batch_evals],
         ]
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["simulation_batch"] = []
         output["status"] = (
-            RunStatus.RUNNING.value if best_dec.passed else RunStatus.BLOCKED.value
+            RunStatus.RUNNING.value
+            if best_dec.passed and not current.static_validation_failed
+            else RunStatus.BLOCKED.value
         )
         return output
 
@@ -1418,6 +1515,8 @@ def _evaluate(
         new_experiment.model_dump(mode="json"),
     ]
     output["current_experiment"] = new_experiment.model_dump(mode="json")
+    output["candidate_batch"] = []
+    output["simulation_batch"] = []
     output["status"] = (
         RunStatus.RUNNING.value if decision.passed else RunStatus.BLOCKED.value
     )
@@ -1553,6 +1652,7 @@ def _research_decision(
                             "experiment_plan": plan.model_dump(mode="json"),
                             "candidate": compiled.model_dump(mode="json"),
                             "candidate_id": compiled.candidate_id,
+                            "candidate_batch": [],
                             "candidate_queue": [],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
@@ -1576,6 +1676,7 @@ def _research_decision(
             reason="EVALUATION_PASSED",
         )
         output["research_decision"] = decision.value
+        output["candidate_batch"] = []
         output["next_candidate_queued"] = False
         output["status"] = RunStatus.RUNNING.value
         return output
@@ -1596,6 +1697,7 @@ def _research_decision(
                 "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
                 "candidate": next_candidate.model_dump(mode="json"),
                 "candidate_id": next_candidate.candidate_id,
+                "candidate_batch": [],
                 "candidate_queue": [
                     c.model_dump(mode="json") for c in current.candidate_queue[1:]
                 ],
@@ -1654,6 +1756,7 @@ def _research_decision(
                         "experiment_plan": jump_plan.model_dump(mode="json"),
                         "candidate": compiled_jump.model_dump(mode="json"),
                         "candidate_id": compiled_jump.candidate_id,
+                        "candidate_batch": [],
                         "candidate_queue": [],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),
@@ -1722,7 +1825,9 @@ def _research_decision(
                             if p != current.candidate.expression
                         ]
                         if candidates_b:
-                            parent_b_expr = random.choice(candidates_b)
+                            key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
+                            index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
+                            parent_b_expr = sorted(candidates_b)[index]
                 except Exception:
                     pass
 
@@ -1768,6 +1873,7 @@ def _research_decision(
                                 "research_decision": ExperimentDecision.CROSSOVER.value,
                                 "candidate": primary_cand.model_dump(mode="json"),
                                 "candidate_id": primary_cand.candidate_id,
+                                "candidate_batch": [],
                                 "candidate_queue": [
                                     c.model_dump(mode="json") for c in queued
                                 ],
@@ -1813,6 +1919,7 @@ def _research_decision(
                             ),
                             "candidate": compiled_opt.model_dump(mode="json"),
                             "candidate_id": compiled_opt.candidate_id,
+                            "candidate_batch": [],
                             "candidate_queue": [],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
@@ -1841,8 +1948,18 @@ def _research_decision(
                     f"{current.current_hypothesis.statement} "
                     f"[Refined: {plan.objective}]"
                 ),
-                status=HypothesisStatus.ACTIVE,
+                status=(
+                    HypothesisStatus.ACTIVE
+                    if current.current_hypothesis.has_falsifiable_contract
+                    else HypothesisStatus.EXPLORATION_ONLY
+                ),
                 rationale=plan.rationale,
+                mechanism=current.current_hypothesis.mechanism,
+                expected_direction=current.current_hypothesis.expected_direction,
+                horizon=current.current_hypothesis.horizon,
+                conditioning=list(current.current_hypothesis.conditioning),
+                falsification_criteria=list(current.current_hypothesis.falsification_criteria),
+                provenance_refs=list(current.current_hypothesis.provenance_refs),
                 tags=[*current.current_hypothesis.tags, "modified_hypothesis"],
             )
             updated_hyps = [
@@ -1897,6 +2014,7 @@ def _research_decision(
                         "experiment_plan": plan.model_dump(mode="json"),
                         "candidate": mod_compiled.model_dump(mode="json"),
                         "candidate_id": mod_compiled.candidate_id,
+                        "candidate_batch": [],
                         "candidate_queue": [],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),
@@ -1933,6 +2051,7 @@ def _research_decision(
                     "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
                     "candidate": next_candidate.model_dump(mode="json"),
                     "candidate_id": next_candidate.candidate_id,
+                    "candidate_batch": [],
                     "candidate_queue": [
                         c.model_dump(mode="json") for c in mutations[1:]
                     ],
@@ -1981,6 +2100,8 @@ def _research_decision(
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
                 "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                "candidate_batch": [],
+                "candidate_queue": [],
                 "next_candidate_queued": False,
                 "simulation": cast(Any, None),
                 "evaluation": cast(Any, None),
@@ -1998,6 +2119,8 @@ def _research_decision(
         reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
     )
     output["research_decision"] = ExperimentDecision.ABANDON.value
+    output["candidate_batch"] = []
+    output["candidate_queue"] = []
     output["next_candidate_queued"] = False
     return output
 
@@ -2170,6 +2293,7 @@ def _promotion_agent(
             evaluation=current.evaluation,
             robustness=current.robustness_report,
             portfolio=port_assessment,
+            research_packet=current.research_packet,
         )
 
         output = _with_event(
@@ -2181,8 +2305,18 @@ def _promotion_agent(
             passed_gates=promo_decision.passed_gates,
             rejection_reasons=promo_decision.rejection_reasons,
         )
+        readiness = CandidateReadinessService.assess(
+            candidate=current.candidate,
+            simulation=current.simulation,
+            evaluation=current.evaluation,
+            promotion=promo_decision,
+            robustness=current.robustness_report,
+            portfolio=port_assessment,
+            policy=current.policy,
+        )
         output["portfolio_assessment"] = port_assessment.model_dump(mode="json")
         output["promotion_decision"] = promo_decision.model_dump(mode="json")
+        output["candidate_readiness"] = readiness.model_dump(mode="json")
         output["status"] = RunStatus.RUNNING.value
         return output
 
@@ -2204,6 +2338,45 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         output = _with_event(
             current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
         )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.research_packet is not None and not current.research_packet.sufficient_for_promotion:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            reason="INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK",
+            evidence_quality=current.research_packet.evidence_quality.value,
+            fallback_reason=current.research_packet.fallback_reason or "unspecified",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    # Promotion is the sole producer of the readiness certificate.  Preflight
+    # must consume that persisted decision rather than infer eligibility from
+    # heuristic metrics (or allow an LLM to alter thresholds).
+    readiness = current.candidate_readiness
+    if readiness is None or not readiness.eligible_for_submit:
+        # If no promotion certificate exists, legacy preflight gates still run
+        # first when available (notably known self-correlation).
+        if readiness is None and current.research_memory:
+            memory = ResearchMemory.model_validate(current.research_memory)
+            is_corr, max_corr, corr_id = memory.is_known_correlated(
+                current.candidate.expression, threshold=0.70
+            )
+            if is_corr:
+                output = _with_event(
+                    current, "submit_preflight", "SUBMISSION_BLOCKED",
+                    reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                    max_correlation=max_corr, correlated_alpha_id=corr_id,
+                )
+                output["status"] = RunStatus.BLOCKED.value
+                return output
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            reason="CANDIDATE_NOT_ELIGIBLE_FOR_SUBMIT",
+            readiness=readiness.readiness.value if readiness is not None else "MISSING",
+            readiness_reasons=readiness.reasons if readiness is not None else ["READINESS_CERTIFICATE_MISSING"],
+        )
+        if readiness is not None:
+            output["candidate_readiness"] = readiness.model_dump(mode="json")
         output["status"] = RunStatus.BLOCKED.value
         return output
     if current.evaluation is None or not current.evaluation.passed:
@@ -2815,6 +2988,7 @@ def _persist_memory(
                 {
                     "candidate": next_cand.model_dump(mode="json"),
                     "candidate_id": next_cand.candidate_id,
+                    "candidate_batch": [],
                     "candidate_queue": [
                         c.model_dump(mode="json") for c in remaining_queue
                     ],

@@ -33,6 +33,7 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
+from brain_research.domain.readiness import CandidateReadinessDecision
 from brain_research.domain.robustness import RobustnessReport
 
 
@@ -41,6 +42,8 @@ class GraphState(TypedDict, total=False):
 
     run_id: str
     iteration_id: str
+    random_seed: int
+    selection_audit: list[dict[str, Any]]
     trace_context: dict[str, str]
     started_at: str
     candidate_id: str
@@ -87,7 +90,9 @@ class GraphState(TypedDict, total=False):
     robustness_report: dict[str, Any]
     portfolio_assessment: dict[str, Any]
     promotion_decision: dict[str, Any]
+    candidate_readiness: dict[str, Any]
     diagnostic_report: dict[str, Any]
+    static_validation_failed: bool
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -180,6 +185,8 @@ class GraphStateModel(StrictModel):
 
     run_id: str = Field(min_length=1, max_length=128)
     iteration_id: str = Field(default="iteration-1", min_length=1, max_length=128)
+    random_seed: int = 0
+    selection_audit: list[dict[str, Any]] = Field(default_factory=list)
     trace_context: dict[str, str] | None = None
     started_at: datetime = Field(default_factory=utc_now)
     candidate_id: str = Field(default="candidate-fixture", min_length=1, max_length=128)
@@ -238,7 +245,9 @@ class GraphStateModel(StrictModel):
     robustness_report: RobustnessReport | None = None
     portfolio_assessment: PortfolioAssessment | None = None
     promotion_decision: PromotionDecision | None = None
+    candidate_readiness: CandidateReadinessDecision | None = None
     diagnostic_report: DiagnosticReport | None = None
+    static_validation_failed: bool = False
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":
@@ -261,6 +270,7 @@ def initial_state(
     candidate_batch: list[AlphaCandidate] | None = None,
     simulation_settings: dict[str, str] | None = None,
     workflow_mode: str = "fixture",
+    random_seed: int = 0,
     started_at: datetime | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
@@ -279,6 +289,7 @@ def initial_state(
     state = GraphStateModel(
         run_id=run_id,
         iteration_id=iteration_id,
+        random_seed=random_seed,
         started_at=started_at or utc_now(),
         policy=policy or PolicySnapshot(version="policy-fixture"),
         candidate=primary_candidate,

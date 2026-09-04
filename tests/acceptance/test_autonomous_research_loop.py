@@ -91,7 +91,9 @@ def test_autonomous_opportunity_discovery_and_hypothesis_formulation(
     assert result["status"] == RunStatus.COMPLETED.value
     assert "research_packet" in result
     assert "current_hypothesis" in result
-    assert result["current_hypothesis"]["status"] == "ACTIVE"
+    # The packet lacks a complete falsifiable contract, so hypotheses remain
+    # exploration-only until explicit contract metadata is supplied.
+    assert result["current_hypothesis"]["status"] == "EXPLORATION_ONLY"
     assert "research_memory" in result
     assert len(result["audit_events"]) > 0
 
@@ -173,5 +175,7 @@ def test_autonomous_opportunity_transition_on_exhaustion(
     assert result["research_allocation"]["action"] == "EXPLORE_NEW_HYPOTHESIS"
     # Assert newly formulated hypothesis is not the old abandoned one
     assert result["current_hypothesis"]["hypothesis_id"] != "hyp-price-old"
-    assert result["current_hypothesis"]["status"] == "ACTIVE"
+    # The packet lacks a complete falsifiable contract, so hypotheses remain
+    # exploration-only until explicit contract metadata is supplied.
+    assert result["current_hypothesis"]["status"] == "EXPLORATION_ONLY"
     assert "autonomous_opportunity" in result["current_hypothesis"]["tags"]
