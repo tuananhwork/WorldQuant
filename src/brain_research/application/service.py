@@ -659,6 +659,12 @@ class AutonomousRunService:
                     )
 
         if isinstance(state.research_memory, dict):
+            # Persist an additive, source/lineage/evidence-preserving summary
+            # alongside the full memory snapshot; never replace source history.
+            self.repository.compact_memory(
+                run_id=state.run_id,
+                summary_id=f"summary-{state.run_id}-{state.iteration_id}",
+            )
             cart_json = state.research_memory.get("cartography", {})
             pat_json = state.research_memory.get("contextual_patterns", [])
             self.repository.save_memory_snapshot(

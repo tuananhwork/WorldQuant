@@ -13,7 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine, event, func, or_, select, text
+from sqlalchemy import Engine, create_engine, event, func, inspect, or_, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -94,17 +94,74 @@ def create_runtime_engine(
     return engine
 
 
+def _auto_migrate_missing_columns(engine: Engine) -> None:
+    """Ensure missing columns and indexes from newer migrations are automatically added to existing tables."""
+    try:
+        inspector = inspect(engine)
+        existing_tables = set(inspector.get_table_names())
+    except Exception as exc:
+        logger.warning("Could not inspect database schema: %s", exc)
+        return
+
+    with engine.begin() as conn:
+        # 1. Add missing columns across all registered Base tables
+        for table_name, table in Base.metadata.tables.items():
+            if table_name not in existing_tables:
+                continue
+            try:
+                existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+            except Exception:
+                continue
+
+            for col in table.columns:
+                if col.name not in existing_cols:
+                    col_type = col.type.compile(engine.dialect)
+                    default_clause = ""
+                    if col.server_default is not None and hasattr(col.server_default, "arg"):
+                        default_clause = f" DEFAULT {col.server_default.arg}"
+                    elif col.default is not None and getattr(col.default, "is_scalar", False):
+                        val = getattr(col.default, "arg", None)
+                        if val is not None:
+                            default_clause = f" DEFAULT '{val}'" if isinstance(val, str) else f" DEFAULT {val}"
+
+                    alter_stmt = f"ALTER TABLE {table_name} ADD COLUMN {col.name} {col_type}{default_clause}"
+                    try:
+                        conn.execute(text(alter_stmt))
+                        logger.info("Auto-migrated missing column: %s.%s (%s)", table_name, col.name, col_type)
+                    except Exception as exc:
+                        logger.warning("Failed to auto-add column %s.%s: %s", table_name, col.name, exc)
+
+        # 2. Add missing indexes (SQLite & PostgreSQL support CREATE INDEX IF NOT EXISTS)
+        for table_name, table in Base.metadata.tables.items():
+            if table_name not in existing_tables:
+                continue
+            try:
+                existing_indexes = {idx["name"] for idx in inspector.get_indexes(table_name)}
+            except Exception:
+                continue
+
+            for index in table.indexes:
+                if index.name and index.name not in existing_indexes:
+                    cols_csv = ", ".join(c.name for c in index.columns)
+                    create_idx_stmt = f"CREATE INDEX IF NOT EXISTS {index.name} ON {table_name} ({cols_csv})"
+                    try:
+                        conn.execute(text(create_idx_stmt))
+                        logger.info("Auto-created missing index: %s on %s", index.name, table_name)
+                    except Exception as exc:
+                        logger.debug("Index creation skipped for %s: %s", index.name, exc)
+
+
 def initialize_database(
     engine: Engine,
     *,
     enable_foreign_keys: bool = False,
 ) -> None:
-    """Initialize SQLite locally; PostgreSQL schema is managed by Alembic."""
+    """Initialize SQLite/PostgreSQL schema, creating tables and auto-migrating missing columns."""
 
-    if engine.url.get_backend_name() == "sqlite":
-        Base.metadata.create_all(engine)
-        if enable_foreign_keys:
-            enable_sqlite_foreign_keys(engine)
+    Base.metadata.create_all(engine)
+    _auto_migrate_missing_columns(engine)
+    if enable_foreign_keys and engine.url.get_backend_name() == "sqlite":
+        enable_sqlite_foreign_keys(engine)
 
 
 def initialize_engine(
@@ -865,6 +922,30 @@ class DomainStateRepository:
                 )
         return sid
 
+    def compact_memory(
+        self,
+        *,
+        run_id: str,
+        summary_id: str | None = None,
+        retain_recent: int = 0,
+    ) -> str:
+        """Persist an additive memory summary; source rows are never deleted."""
+        memory = self.load_research_memory(limit=10_000)
+        from brain_research.domain.observability import compact_records
+
+        records = [*memory.get("hypotheses", []), *memory.get("findings", []), *memory.get("experiments", [])]
+        summary = compact_records(records, summary_id=summary_id or f"summary-{uuid4().hex[:12]}")
+        payload = {
+            "summary_id": summary.summary_id,
+            "source_ids": list(summary.source_ids),
+            "lineage_ids": list(summary.lineage_ids),
+            "evidence_ids": list(summary.evidence_ids),
+            "counts": summary.counts,
+            "outcome_counts": summary.outcome_counts,
+            "retention": {"retain_recent": retain_recent},
+        }
+        return self.save_memory_snapshot(run_id=run_id, snapshot_id=summary.summary_id, patterns_json=[payload])
+
     def load_latest_memory_snapshot(
         self,
         *,
@@ -1167,6 +1248,7 @@ class DomainStateRepository:
                 experiments.append(
                     {
                         "experiment_id": exp_rec.experiment_id,
+                        "run_id": exp_rec.run_id,
                         "hypothesis_id": exp_rec.hypothesis_id,
                         "parent_experiment_id": exp_rec.parent_experiment_id,
                         "candidate": cand_dict,
