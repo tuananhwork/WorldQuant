@@ -163,10 +163,8 @@ class ResearchPacketBuilder:
 
 def _extract_formula_patterns(text: str) -> set[str]:
     patterns = set()
-    func_re = re.compile(
-        r"[-+]?(?:ts_decay_linear|group_rank|group_neutralize|rank|ts_rank)\(",
-        re.I,
-    )
+    # Extract function-shaped expressions generically; do not maintain a named operator allowlist.
+    func_re = re.compile(r"[-+]?[A-Za-z_][A-Za-z0-9_]*\(", re.I)
     for match in func_re.finditer(text):
         start = match.start()
         open_paren_idx = match.end() - 1
