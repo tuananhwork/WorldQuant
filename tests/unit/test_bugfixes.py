@@ -294,12 +294,15 @@ def test_pattern2_diverse_multi_factor_hypothesis_and_fallbacks():
     }
     assert set(categories) == expected_categories
 
-    # 2. Verify ResearchAgent diverse hypotheses
+    # 2. Verify ResearchAgent diverse hypotheses defaults to empty and accepts caller hypotheses
     settings = Settings()
     research_agent = ResearchAgent(
         settings=settings, allowed_hosts={"worldquantbrain.com"}
     )
-    diverse_hyps = research_agent.get_diverse_hypotheses()
+    assert research_agent.get_diverse_hypotheses() == {}
+
+    caller_hyps = {cat_name: f"Hypothesis for {cat_name}" for cat_name in expected_categories}
+    diverse_hyps = research_agent.get_diverse_hypotheses(caller_hyps)
     assert len(diverse_hyps) == 5
     for cat_name in expected_categories:
         assert cat_name in diverse_hyps

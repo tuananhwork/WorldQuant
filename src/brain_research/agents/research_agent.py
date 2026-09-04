@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -13,7 +13,6 @@ from brain_research.application.research import ResearchPacketBuilder, SourceCol
 from brain_research.config import Settings
 from brain_research.domain.models import EvidenceQuality, ResearchPacket
 from brain_research.domain.research import (
-    MULTI_FACTOR_CATEGORY_SPECS,
     HypothesisContract,
     MultiFactorCategory,
     SourceArtifact,
@@ -33,6 +32,7 @@ class ResearchAgent:
         *,
         artifact_store: FileArtifactStore | None = None,
         packet_builder: ResearchPacketBuilder | None = None,
+        hypotheses: Mapping[str, str] | None = None,
     ) -> None:
         self.collector = SourceCollector(
             settings,
@@ -40,13 +40,16 @@ class ResearchAgent:
             artifact_store=artifact_store,
         )
         self.packet_builder = packet_builder or ResearchPacketBuilder()
+        self._hypotheses = dict(hypotheses) if hypotheses is not None else {}
 
-    def get_diverse_hypotheses(self) -> dict[str, str]:
-        """Return representative hypotheses across 5 multi-factor categories."""
-        return {
-            cat.value: spec["hypothesis_template"]
-            for cat, spec in MULTI_FACTOR_CATEGORY_SPECS.items()
-        }
+    def get_diverse_hypotheses(
+        self,
+        hypotheses: Mapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Return explicit caller hypotheses or an empty mapping without fixed priors."""
+        if hypotheses is not None:
+            return dict(hypotheses)
+        return dict(self._hypotheses)
 
     def build_packet(
         self,
