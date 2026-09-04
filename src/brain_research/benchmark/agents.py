@@ -11,6 +11,7 @@ from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.exploration import (
     AdaptiveExplorationPolicy,
 )
+from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.application.manager import ResearchOpportunityEngine
 from brain_research.application.planner import (
     ExperimentPlanner,
@@ -486,12 +487,13 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         tmpl = rng.choice(search_templates)
                         expr_to_test = tmpl(f_name, lb)
 
-                    if expr_to_test is None:
-                        expr_to_test = "rank(close)"
                     # State: CandidateStatus.VALIDATED
-                    val = self.compiler.validate(expr_to_test)
-                    if not val.valid:
-                        expr_to_test = "rank(close)"
+                    val = self.compiler.validate(expr_to_test) if expr_to_test else None
+                    if val is None or not val.valid:
+                        fallback_candidates = _catalog_fallback_expressions(self.catalog, 1)
+                        if not fallback_candidates:
+                            raise ValueError("no catalog-valid benchmark candidate is available")
+                        expr_to_test = fallback_candidates[0]
                         val = self.compiler.validate(expr_to_test)
 
                     tested_expressions.add(expr_to_test)
