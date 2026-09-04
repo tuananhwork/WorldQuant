@@ -1894,8 +1894,6 @@ class AlphaGenerator:
             subtrees = ASTDistanceCalculator._extract_subtrees(expr)
             distinct_subtrees = len(set(subtrees))
             score += min(15, int(distinct_subtrees * 0.6))
-            dist_base = ASTDistanceCalculator.compute_distance(expr, "rank(close)")
-            score += int(dist_base * 10)
             if prior_experiments:
                 prior_exprs = [
                     p.expression for p in prior_experiments if getattr(p, "expression", None)
