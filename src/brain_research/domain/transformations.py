@@ -685,10 +685,21 @@ class TransformationLibrary:
         return ast_operator_perturbation(expression, catalog=self.catalog)
 
     def exploration_jump(
-        self, expression: str, unexplored_field: str | None = None
+        self,
+        expression: str,
+        unexplored_field: str | None = None,
+        *,
+        operator: str | None = None,
+        window: int | None = None,
     ) -> str:
         """Inject an orthogonal factor into expression to escape local optima stagnation."""
-        return exploration_jump(expression, unexplored_field=unexplored_field, catalog=self.catalog)
+        return exploration_jump(
+            expression,
+            unexplored_field=unexplored_field,
+            catalog=self.catalog,
+            operator=operator,
+            window=window,
+        )
 
 
 class SubUniverseStabilizer:
@@ -1211,11 +1222,18 @@ class ASTGeneticEngine:
         return variants
 
     def exploration_jump(
-        self, expr: str, unexplored_field: str | None = None
+        self,
+        expr: str,
+        unexplored_field: str | None = None,
+        *,
+        operator: str | None = None,
+        window: int | None = None,
     ) -> str:
         """Inject an orthogonal factor into expression to escape local optima stagnation."""
         val = self.compiler.validate(expr)
-        clean_expr = val.normalized_expression if val.valid else expr
+        if not val.valid:
+            return expr
+        clean_expr = val.normalized_expression
 
         used_fields: set[str] = set()
         try:
@@ -1224,34 +1242,72 @@ class ASTGeneticEngine:
                     used_fields.add(node.value)
         except Exception:
             pass
+        if val.referenced_fields:
+            used_fields.update(val.referenced_fields)
 
-        if unexplored_field:
-            chosen_field = unexplored_field
+        if unexplored_field is not None and str(unexplored_field).strip():
+            chosen_field = str(unexplored_field).strip()
+            if self.catalog.field_names and chosen_field not in self.catalog.field_names:
+                return clean_expr
+            field_val = self.compiler.validate(chosen_field)
+            if not field_val.valid:
+                return clean_expr
         else:
-            available_fields = sorted(list(self.catalog.field_names - used_fields))
-            preferred_fields = [
-                "volume", "sales", "assets", "cap", "open", "high", "low",
-                "vwap", "sharesout", "ebitda", "cashflow", "debt", "equity"
-            ]
-            chosen_field = next(
-                (f for f in preferred_fields if f in available_fields),
-                available_fields[0] if available_fields else (next(iter(self.catalog.field_names)) if self.catalog.field_names else "volume")
-            )
+            available_fields = sorted(self.catalog.field_names - used_fields)
+            if not available_fields:
+                return clean_expr
+            chosen_field = available_fields[0]
 
-        candidate_jump = f"add({clean_expr}, multiply(0.3, ts_zscore({chosen_field}, 20)))"
-        val_jump = self.compiler.validate(candidate_jump)
-        if val_jump.valid:
-            return val_jump.normalized_expression
+        if operator is not None:
+            clean_op = str(operator).strip()
+            if clean_op not in self.catalog.operator_map:
+                return clean_expr
+            op_def = self.catalog.operator_map[clean_op]
+            if window is not None:
+                if op_def.min_args > 2 or op_def.max_args < 2:
+                    return clean_expr
+                factors = [f"{clean_op}({chosen_field}, {window})"]
+            else:
+                if op_def.min_args > 1 or op_def.max_args < 1:
+                    return clean_expr
+                factors = [f"{clean_op}({chosen_field})"]
+        else:
+            if window is not None:
+                ts_window_ops = [
+                    op_name
+                    for op_name, op in sorted(self.catalog.operator_map.items())
+                    if op.min_args <= 2 <= op.max_args
+                    and ("time series" in f"{op_name} {op.category or ''}".lower() or op_name.startswith("ts_"))
+                ]
+                factors = [f"{op}({chosen_field}, {window})" for op in ts_window_ops]
+            else:
+                ts_unary_ops = [
+                    op_name
+                    for op_name, op in sorted(self.catalog.operator_map.items())
+                    if op.min_args <= 1 <= op.max_args
+                    and ("time series" in f"{op_name} {op.category or ''}".lower() or op_name.startswith("ts_"))
+                ]
+                other_unary_ops = [
+                    op_name
+                    for op_name, op in sorted(self.catalog.operator_map.items())
+                    if op.min_args <= 1 <= op.max_args
+                    and op_name not in ts_unary_ops
+                ]
+                factors = [f"{op}({chosen_field})" for op in ts_unary_ops + other_unary_ops]
 
-        fallback_jump_1 = f"add({clean_expr}, multiply(ts_zscore({chosen_field}, 20), 0.3))"
-        v1 = self.compiler.validate(fallback_jump_1)
-        if v1.valid:
-            return v1.normalized_expression
+        if not factors:
+            return clean_expr
 
-        fallback_jump_2 = f"ts_decay_linear(add({clean_expr}, ts_zscore({chosen_field}, 20)), 5)"
-        v2 = self.compiler.validate(fallback_jump_2)
-        if v2.valid:
-            return v2.normalized_expression
+        combiners = [c for c in ("add", "subtract", "multiply", "divide") if c in self.catalog.operator_map]
+        if not combiners:
+            return clean_expr
+
+        for factor in factors:
+            for combiner in combiners:
+                candidate_jump = f"{combiner}({clean_expr}, {factor})"
+                val_jump = self.compiler.validate(candidate_jump)
+                if val_jump.valid:
+                    return val_jump.normalized_expression
 
         return clean_expr
 
@@ -1323,10 +1379,18 @@ def exploration_jump(
     expr: str,
     unexplored_field: str | None = None,
     catalog: BrainCatalog | None = None,
+    *,
+    operator: str | None = None,
+    window: int | None = None,
 ) -> str:
     """Inject an orthogonal factor into expression to escape local optima stagnation."""
     engine = ASTGeneticEngine(catalog)
-    return engine.exploration_jump(expr, unexplored_field=unexplored_field)
+    return engine.exploration_jump(
+        expr,
+        unexplored_field=unexplored_field,
+        operator=operator,
+        window=window,
+    )
 
 
 COMBINER_FUNCTIONS: frozenset[str] = frozenset({"add", "subtract", "multiply", "divide"})

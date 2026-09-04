@@ -326,13 +326,26 @@ def test_exploration_jump_novelty() -> None:
     val = compiler.validate(jump_expr)
     assert val.valid, f"Exploration jump '{jump_expr}' must be valid: {val.errors}"
     assert jump_expr != expr
-    assert "ts_zscore" in jump_expr
+    # No fixed ts_zscore or fixed window/0.3 or decay fallback injected
+    assert "ts_zscore" not in jump_expr
+    first_unused = sorted(catalog.field_names - {"close"})[0]
+    assert first_unused in jump_expr
 
     # Explicit unexplored field
     explicit_jump = exploration_jump(expr, unexplored_field="ebitda", catalog=catalog)
     val_explicit = compiler.validate(explicit_jump)
     assert val_explicit.valid
     assert "ebitda" in explicit_jump
+
+    # Explicit invalid unexplored field fails closed to clean_expr
+    invalid_jump = exploration_jump(expr, unexplored_field="unknown_nonexistent_field", catalog=catalog)
+    assert invalid_jump == compiler.validate(expr).normalized_expression
+
+    # Explicit operator and window configuration
+    configured_jump = exploration_jump(expr, unexplored_field="ebitda", catalog=catalog, operator="ts_decay_linear", window=15)
+    val_conf = compiler.validate(configured_jump)
+    assert val_conf.valid
+    assert "ts_decay_linear(ebitda,15)" in val_conf.normalized_expression
 
 
 def test_detect_stagnation_and_planner_jump() -> None:
@@ -502,4 +515,6 @@ def test_autonomous_research_decision_exploration_jump_on_stagnation() -> None:
     assert out["research_decision"] == ExperimentDecision.EXPLORATION_JUMP.value
     assert out["next_candidate_queued"] is True
     assert out["candidate"] is not None
-    assert "ts_zscore" in out["candidate"]["expression"]
+    first_unused = sorted(catalog.field_names - {"close"})[0]
+    assert first_unused in out["candidate"]["expression"]
+    assert "ts_zscore" not in out["candidate"]["expression"]

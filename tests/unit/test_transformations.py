@@ -231,3 +231,85 @@ def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
     )
     assert res_exp_both == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),8),subindustry)"
     assert compiler.validate(res_exp_both).valid
+
+def test_exploration_jump_deterministic_first_unused_no_named_preference():
+    cat = default_catalog()
+    lib = TransformationLibrary(cat)
+    compiler = ExpressionCompiler(cat)
+
+    expr = "ts_rank(close, 10)"
+    jump = lib.exploration_jump(expr)
+    val = compiler.validate(jump)
+    assert val.valid
+    assert jump != expr
+
+    # Verify deterministic first unused catalog field (adv20) is chosen with no preference for volume/sales/assets
+    first_unused = sorted(cat.field_names - {"close"})[0]
+    assert first_unused in jump
+    assert "volume" not in jump
+    assert "sales" not in jump
+    assert "assets" not in jump
+
+    # Verify no fixed operator ts_zscore, fixed window 20, 0.3, or decay fallback
+    assert "ts_zscore" not in jump
+    assert "0.3" not in jump
+    assert "ts_decay_linear" not in jump
+
+
+def test_exploration_jump_exhausted_fields_and_no_compatible_ops():
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    # Catalog where all fields are used
+    cat_small = BrainCatalog(
+        catalog_version="v1",
+        fields=[CatalogField(name="close", category="price", field_name="close")],
+        operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2, category="Math"),
+            CatalogOperator(name="ts_step", min_args=1, max_args=1, category="Time Series"),
+        ],
+    )
+    lib_small = TransformationLibrary(cat_small)
+    # Both clean_expr and field use "close"
+    res = lib_small.exploration_jump("close")
+    assert res == "close"
+
+    # Catalog with no compatible unary/time-series operator (only binary operators)
+    cat_no_unary = BrainCatalog(
+        catalog_version="v1",
+        fields=[
+            CatalogField(name="close", category="price", field_name="close"),
+            CatalogField(name="open", category="price", field_name="open"),
+        ],
+        operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2, category="Math"),
+            CatalogOperator(name="multiply", min_args=2, max_args=2, category="Math"),
+        ],
+    )
+    lib_no_unary = TransformationLibrary(cat_no_unary)
+    res2 = lib_no_unary.exploration_jump("close")
+    assert res2 == "close"
+
+
+def test_exploration_jump_explicit_field_validation_and_config():
+    cat = default_catalog()
+    lib = TransformationLibrary(cat)
+    compiler = ExpressionCompiler(cat)
+
+    expr = "rank(close)"
+    # Explicit valid field
+    valid_jump = lib.exploration_jump(expr, unexplored_field="open")
+    assert compiler.validate(valid_jump).valid
+    assert "open" in valid_jump
+
+    # Explicit invalid field fails closed
+    invalid_jump = lib.exploration_jump(expr, unexplored_field="not_a_real_field")
+    assert invalid_jump == compiler.validate(expr).normalized_expression
+
+    # Explicit operator and window
+    configured_jump = lib.exploration_jump(
+        expr, unexplored_field="open", operator="ts_mean", window=10
+    )
+    val_conf = compiler.validate(configured_jump)
+    assert val_conf.valid
+    assert "ts_mean(open,10)" in val_conf.normalized_expression
+
