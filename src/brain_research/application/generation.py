@@ -1851,9 +1851,7 @@ class AlphaGenerator:
             cat_key = (op.category or "").lower().replace(" ", "_")
             if cat_key:
                 catalog_op_families.setdefault(cat_key, set()).add(op.name.lower())
-        for fam, ops in OPERATOR_FAMILIES.items():
-            s = catalog_op_families.setdefault(fam, set())
-            s.update(op.lower() for op in ops if op in self.compiler.catalog.operator_map)
+        # Catalog metadata is authoritative; do not backfill categories from a fixed operator list.
 
         # Derive catalog field categories
         catalog_field_categories: dict[str, set[str]] = {}
