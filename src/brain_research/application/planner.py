@@ -632,7 +632,11 @@ class ExperimentPlanner:
             or "FACTOR_THEME_SATURATED" in failure_str
             or is_saturated
         ):
-            base_exp = target_expr or "rank(close)"
+            if target_expr is None:
+                raise ValueError(
+                    "portfolio orthogonality planning requires an explicit candidate expression"
+                )
+            base_exp = target_expr
             supported_ortho = self._get_catalog_orthogonal_candidates(base_exp)
             fresh_ortho = [
                 cand for cand in supported_ortho if cand[0] not in base_exp
