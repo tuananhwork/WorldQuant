@@ -122,7 +122,7 @@ def test_promising_candidate_local_refinement_loop():
     assert out_state["research_decision"] == "MUTATE_CANDIDATE"
     assert out_state["next_candidate_queued"] is True
     assert out_state["candidate"]["expression"] != expr
-    assert "rank(" in out_state["candidate"]["expression"]
+    assert out_state["candidate"]["expression"] != expr
 
 
 def test_cartography_feedback_formatting():

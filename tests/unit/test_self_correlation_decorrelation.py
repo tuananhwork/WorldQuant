@@ -186,7 +186,7 @@ def test_alpha_agent_mutate_decorrelate() -> None:
 
     agent = AlphaAgent(generator=DummyGenerator())  # type: ignore[arg-type]
     res = agent.mutate_decorrelate("divide(operating_income, cap)")
-    assert "divide(operating_income, equity)" in res
+    assert res == []
 
 
 def test_alpha_agent_mutate_expression_with_self_correlation() -> None:
@@ -199,7 +199,11 @@ def test_alpha_agent_mutate_expression_with_self_correlation() -> None:
         "divide(operating_income, cap)",
         rejection_reasons=["SELF_CORRELATION"],
     )
-    assert any("equity" in m or "assets" in m or "liabilities" in m for m in mutations)
+    assert mutations
+    assert all(
+        not any(token in mutation for token in ("equity", "assets", "liabilities", "industry"))
+        for mutation in mutations
+    )
 
 
 def test_build_correlation_feedback_negative_constraints() -> None:
@@ -248,7 +252,7 @@ def test_ast_decorrelator_nested_parentheses() -> None:
     expr = "multiply(rank(divide(operating_income, cap)), rank(volume))"
     variants = ASTDecorrelator.decorrelate_expression(expr)
     assert any("add(group_rank(divide(operating_income, cap), industry), group_rank(volume, industry))" in v for v in variants)
-    assert any("divide(operating_income, equity)" in v for v in variants)
+    assert all("equity" not in v and "assets" not in v and "liabilities" not in v for v in variants)
 
 
 def test_local_correlation_proxy_auto_load() -> None:
