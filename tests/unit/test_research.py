@@ -243,3 +243,71 @@ def test_default_sources_fallback_for_custom_allowed_hosts():
 
     sources = _default_sources(["custom-source.org"])
     assert sources == ["https://custom-source.org"]
+
+
+def test_research_agent_get_diverse_hypotheses_has_no_fixed_operator_or_field_prior() -> None:
+    """Regression test proving default hypotheses output has no fixed operator/field/lookback prior."""
+    from brain_research.agents.research_agent import ResearchAgent
+
+    agent = ResearchAgent(Settings(), {"worldquantbrain.com"})
+    default_hyps = agent.get_diverse_hypotheses()
+
+    # Generic empty default: no hardcoded templates
+    assert default_hyps == {}
+
+    # Verify absence of fixed operator, field, and lookback priors
+    fixed_priors = [
+        # Named operators
+        "group_rank",
+        "group_neutralize",
+        "group_scale",
+        "group_zscore",
+        "ts_decay_linear",
+        "ts_decay_exp_window",
+        "ts_std_dev",
+        "ts_delta",
+        "ts_rank",
+        "divide",
+        "multiply",
+        # Named fields
+        "assets",
+        "sales",
+        "cash",
+        "debt",
+        "equity",
+        "pb",
+        "pe",
+        "roic",
+        "gross_margin",
+        "eps",
+        "ebit",
+        "ebitda",
+        "net_income",
+        "roe",
+        "roa",
+        "volume",
+        "adv20",
+        "returns",
+        "turnover",
+        "close",
+        "open",
+        "high",
+        "low",
+        # Named lookbacks
+        "5-day",
+        "20-day",
+        "60-day",
+    ]
+    serialized = " ".join(f"{k} {v}" for k, v in default_hyps.items()).lower()
+    for token in fixed_priors:
+        assert token not in serialized
+
+    # Explicit caller mechanism preserving API
+    caller_hyps = {"custom_signal": "Explicit unconstrained research hypothesis"}
+    assert agent.get_diverse_hypotheses(caller_hyps) == caller_hyps
+
+    # Constructor-configured caller mechanism
+    configured_agent = ResearchAgent(
+        Settings(), {"worldquantbrain.com"}, hypotheses=caller_hyps
+    )
+    assert configured_agent.get_diverse_hypotheses() == caller_hyps
