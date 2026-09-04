@@ -231,18 +231,69 @@ def test_planner_low_sharpe_diverse_interactions():
         assert plan.experiment_type == ExperimentType.MUTATION
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
+        assert "volume" not in plan.proposed_expression
         interaction = plan.parameters.get("interaction")
         assert interaction in (
             "volatility_normalization",
             "ts_zscore",
             "ts_rank",
-            "volume_weighting",
             "neutralization_flattening",
             "fallback_group_rank",
         )
+        assert interaction != "volume_weighting"
         observed_interactions.add(interaction)
 
+    assert "volume_weighting" not in observed_interactions
     assert len(observed_interactions) >= 2, f"Expected diverse interactions on low sharpe, got {observed_interactions}"
+
+
+def test_planner_plain_ranked_expression_gets_no_volume_injection():
+    """Regression test asserting plain ranked expression gets no volume injection on low-performance interventions."""
+    catalog = default_catalog()
+    assert "volume" in catalog.field_names
+    assert "multiply" in catalog.operator_map
+    compiler = ExpressionCompiler(catalog)
+    planner = ExperimentPlanner(catalog=catalog)
+
+    failure_modes = [
+        "LOW_SHARPE",
+        "LOW_FITNESS",
+        "THRESHOLD_FAILED:SHARPE",
+        "THRESHOLD_FAILED:FITNESS",
+    ]
+    test_expressions = ["rank(close)", "rank(returns)", "rank(open - close)"]
+
+    for failure_mode in failure_modes:
+        for expr in test_expressions:
+            for i in range(10):
+                hyp = ResearchHypothesis(
+                    hypothesis_id=f"hyp-no-vol-{failure_mode[:4]}-{expr[:6]}-{i}",
+                    statement=f"Exploration {expr} under {failure_mode} {i}",
+                )
+                prior_exp = _make_exp(
+                    f"exp-no-vol-{i}",
+                    expr,
+                    hyp_id=hyp.hypothesis_id,
+                    sharpe=0.40,
+                    fitness=0.30,
+                    rejection_reasons=[failure_mode],
+                )
+                plan = planner.plan_next_experiment(
+                    hypothesis=hyp,
+                    prior_experiments=[prior_exp],
+                )
+                assert plan.proposed_expression is not None
+                val = compiler.validate(plan.proposed_expression)
+                assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
+                assert "volume" not in plan.proposed_expression.lower()
+                interaction = plan.parameters.get("interaction")
+                assert interaction != "volume_weighting"
+                assert interaction in (
+                    "volatility_normalization",
+                    "ts_zscore",
+                    "ts_rank",
+                    "fallback_group_rank",
+                )
 
 
 def test_planner_fallback_structural_variant_with_catalog_fallbacks():
