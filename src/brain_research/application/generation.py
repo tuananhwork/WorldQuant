@@ -15,6 +15,7 @@ from pydantic import Field
 
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import (
+    EVENT_TYPE_FIELDS,
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
@@ -30,6 +31,7 @@ from brain_research.domain.models import (
     ResearchPacket,
     StrictModel,
 )
+from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.domain.predictive import score_candidate
 from brain_research.domain.transformations import ASTGeneticEngine
 
@@ -1538,48 +1540,52 @@ class AlphaGenerator:
         )
         correlation_section = _build_correlation_feedback(corr_data)
 
+        # Extract catalog metadata dynamically
+        cat_op_categories = sorted(
+            {op.category for op in self.compiler.catalog.operators if op.category}
+        )
+        cat_field_categories = sorted(
+            {f.category for f in self.compiler.catalog.fields if f.category}
+        )
+        dynamic_event_fields = sorted(
+            f.name for f in self.compiler.catalog.fields if getattr(f, "is_event", False)
+        ) or sorted(EVENT_TYPE_FIELDS & self.compiler.catalog.field_names) or sorted(EVENT_TYPE_FIELDS)
+
+        catalog_meta_parts: list[str] = []
+        if cat_op_categories:
+            catalog_meta_parts.append(
+                f"- Available Operator Categories: {', '.join(cat_op_categories)}"
+            )
+        if cat_field_categories:
+            catalog_meta_parts.append(
+                f"- Available Field Categories: {', '.join(cat_field_categories)}"
+            )
+        catalog_meta_section = "\n".join(catalog_meta_parts)
+        if catalog_meta_section:
+            catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
+
         system_prompt = (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
-            "FASTEXPR expressions. Return only the requested JSON schema. "
-            "Use only catalog-resolved fields/operators. "
-            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
-            "FASTEXPR Syntax Rules:\n"
-            "- Use time-series smoothing (e.g. ts_decay_linear, ts_mean, ts_decay_exp_window) matching the signal horizon and catalog semantics "
-            "to maintain turnover within platform limits without diluting signal efficacy.\n"
-            "- Group operators take group argument: group_rank(expr, subindustry), "
-            "group_neutralize(expr, subindustry), group_zscore(expr, subindustry), group_scale(expr, subindustry).\n"
-            "- Time-series operators take lookback window d in {3, 5, 8, 10, 15, 20, 40, 60} "
-            "matching signal frequency.\n"
-            "- Operators available in FASTEXPR include time-series operations (ts_zscore, ts_delta, ts_regression, "
-            "ts_rank, ts_decay_linear, ts_std_dev, ts_mean, ts_corr, ts_covariance, ts_skewness, ts_kurtosis, ts_av_diff, ts_decay_exp_window), "
-            "cross-sectional/group operations (group_rank, group_neutralize, group_zscore, group_scale, group_mean, group_median, rank, quantile, scale, winsorize, clip, bucket), "
-            "conditional/logic operations (trade_when, if_else, greater, less, and, or), and arithmetic (divide, multiply, add, subtract, signed_power).\n"
+            "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
+            "(keys: 'hypothesis' and 'expressions').\n"
+            "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
+            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
+            f"{catalog_meta_section}\n\n"
+            "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
+            f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
+            "- Each operator call must satisfy its catalog argument count bounds.\n"
+            "- Group operators require a valid group classification field matching operator signature.\n"
+            "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
-            "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:\n"
-            "Generate high-Sharpe, high-Fitness expressions spanning diverse quantitative alpha archetypes across the 66 BRAIN operators:\n"
-            "1. Archetype 1: Conditional Trigger & Regime Switching (trade_when, if_else, greater, less):\n"
-            "trade_when(greater(volume, ts_mean(volume, 20)), if_else(less(close, open), group_rank(sales, subindustry), subtract(0, group_rank(liabilities, subindustry))), -1)\n"
-            "2. Archetype 2: Residual & Market Orthogonalization (ts_regression, ts_corr, ts_covariance):\n"
-            "group_neutralize(ts_regression(returns, ts_covariance(close, volume, 20), 40), subindustry)\n"
-            "3. Archetype 3: High-Order Moments & Distribution (ts_skewness, ts_kurtosis, ts_av_diff, ts_std_dev):\n"
-            "group_rank(divide(subtract(ts_av_diff(close, 20), ts_skewness(returns, 20)), add(ts_std_dev(returns, 20), 0.001)), subindustry)\n"
-            "4. Archetype 4: Robust Transformation & Bounding (winsorize, bucket, clip, quantile, signed_power):\n"
-            "bucket(clip(winsorize(signed_power(group_zscore(divide(operating_income, add(assets, 0.001)), subindustry), 2), 3), -2.5, 2.5), 10)\n"
-            "5. Archetype 5: Multi-Factor Additive / Dispersion (group_zscore, group_scale, group_median, group_mean, add):\n"
-            "add(group_zscore(divide(sales, add(assets, 0.001)), subindustry), group_scale(subtract(close, group_mean(close, subindustry)), subindustry))\n\n"
-            "CRITICAL RULES TO AVOID COMMON FAILURES:\n"
-            "- DO NOT use close-open as the SOLE primary signal (overcrowded, "
-            "always gets INFERIOR grade on WQ platform).\n"
-            "- DO NOT nest rank() more than 2 times (deep rank stacking "
-            "dilutes signal: Sharpe drops from 1.69 to 0.66).\n"
+            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- DO NOT use close-open as the SOLE primary signal.\n"
+            "- DO NOT nest identical ranking or scaling operators more than 2 times.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
-            "- DO NOT use event-type fields (previous_close_price, "
-            "current_to_average_volume_ratio) inside ts_delay/subtract.\n"
-            "- DO NOT use decay window d < 5 for non-reversal signals.\n\n"
-            "DATASET AND SIGNAL DIVERSITY GUIDANCE:\n"
-            "When the live catalog exposes multiple data categories (analyst estimates, fundamental statements, financial ratios, short interest, news sentiment, ESG), "
-            "actively explore and combine them across the candidate batch. Use only the exact fields listed in Allowed fields with their recommended operators. "
-            "Do not infer or invent vendor fields. Ensure each candidate expression has a distinct mathematical formulation and economic rationale.\n\n"
+            f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
+            "- Apply time-series smoothing matching signal horizon to maintain turnover within platform limits without diluting signal efficacy.\n\n"
+            "EXPLORATION AND DIVERSITY GUIDANCE:\n"
+            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata. "
+            "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
         if correlation_section:
             system_prompt += f"\n\n{correlation_section}"
@@ -1637,6 +1643,22 @@ class AlphaGenerator:
             *response.expressions,
         ]
 
+        # Derive catalog operator families/categories
+        catalog_op_families: dict[str, set[str]] = {}
+        for op in self.compiler.catalog.operators:
+            cat_key = (op.category or "").lower().replace(" ", "_")
+            if cat_key:
+                catalog_op_families.setdefault(cat_key, set()).add(op.name.lower())
+        for fam, ops in OPERATOR_FAMILIES.items():
+            s = catalog_op_families.setdefault(fam, set())
+            s.update(op.lower() for op in ops if op in self.compiler.catalog.operator_map)
+
+        # Derive catalog field categories
+        catalog_field_categories: dict[str, set[str]] = {}
+        for f in self.compiler.catalog.fields:
+            if f.category:
+                catalog_field_categories.setdefault(f.category, set()).add(f.name.lower())
+
         def _expression_priority(expr: str) -> int:
             score = 0
             low = expr.lower()
@@ -1646,10 +1668,11 @@ class AlphaGenerator:
                 for pat in packet.formula_patterns
             ):
                 score += 100
-            # Operator Family Coverage & Entropy
             tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
+
+            # 1. Catalog-derived operator family/category coverage & entropy
             family_counts: dict[str, int] = {}
-            for fam, ops in OPERATOR_FAMILIES.items():
+            for fam, ops in catalog_op_families.items():
                 cnt = sum(1 for op in ops if op in tokens)
                 if cnt > 0:
                     family_counts[fam] = cnt
@@ -1667,121 +1690,48 @@ class AlphaGenerator:
                     entropy -= p * math.log(p)
                 score += int(entropy * 8)
 
-            # AST Novelty bonus: reward advanced, non-monotonous mathematical archetypes
-            novelty_bonus = 0
-            if "logical_conditional" in family_counts:
-                novelty_bonus += 8
-            if "robust_bounding" in family_counts:
-                novelty_bonus += 8
-            if any(
-                op in tokens
-                for op in (
-                    "ts_skewness",
-                    "ts_kurtosis",
-                    "ts_av_diff",
-                    "ts_regression",
-                    "ts_covariance",
-                    "ts_corr",
-                    "ts_theilsen",
-                )
-            ):
-                novelty_bonus += 8
-            if any(
-                op in tokens
-                for op in ("group_scale", "group_zscore", "group_median", "group_mean")
-            ):
-                novelty_bonus += 6
-            score += novelty_bonus
+            # 2. Generic AST Structural Novelty (no named-operator bonuses)
+            subtrees = ASTDistanceCalculator._extract_subtrees(expr)
+            distinct_subtrees = len(set(subtrees))
+            score += min(15, int(distinct_subtrees * 0.6))
+            dist_base = ASTDistanceCalculator.compute_distance(expr, "rank(close)")
+            score += int(dist_base * 10)
+            if prior_experiments:
+                prior_exprs = [
+                    p.expression for p in prior_experiments if getattr(p, "expression", None)
+                ]
+                if prior_exprs:
+                    min_dist = min(
+                        ASTDistanceCalculator.compute_distance(expr, p_expr)
+                        for p_expr in prior_exprs[:10]
+                    )
+                    score += int(min_dist * 10)
 
-            # Turnover / Smoothing hygiene without hardcoded bias towards a single operator
+            # 3. Turnover / Smoothing hygiene (generic, no named operator bias)
             turnover_risk = estimate_turnover_risk(expr)
-            if "smoothing_decay" in family_counts or "trade_when" in tokens or turnover_risk == "LOW":
+            has_smoothing = (
+                "smoothing_decay" in family_counts
+                or "time_series" in family_counts
+                or turnover_risk == "LOW"
+            )
+            if has_smoothing:
                 score += 10
             elif turnover_risk == "HIGH":
                 score -= 10
 
-            # Bonus for fundamental data diversity
-            fundamental_fields = {
-                "ebitda",
-                "roe",
-                "roa",
-                "roic",
-                "eps",
-                "pe",
-                "pb",
-                "ps",
-                "debt",
-                "equity",
-                "assets",
-                "liabilities",
-                "fcf",
-                "free_cash_flow",
-                "gross_profit",
-                "net_income",
-                "ebit",
-                "sales",
-                "bookvalue",
-                "cap",
-                "operating_income",
-                "gross_margin",
-                "fnd_pe",
-                "fnd_pb",
-                "fnd_roe",
-                "fnd_roa",
-                "fnd_debt_to_equity",
-                "fnd_current_ratio",
-                "cashflow_op",
-                "capex",
-                "working_capital",
-                "retained_earnings",
+            # 4. Catalog-derived field category diversity
+            matched_field_cats = {
+                cat
+                for cat, f_set in catalog_field_categories.items()
+                if any(f in tokens for f in f_set)
             }
-            if any(f in low for f in fundamental_fields):
-                score += 10
+            score += len(matched_field_cats) * 5
 
-            # Bonus for analyst consensus & estimates
-            analyst_fields = {
-                "est_eps",
-                "est_sales",
-                "est_ebitda",
-                "est_net_income",
-                "est_recommendation",
-                "target_price",
-                "eps_estimate",
-                "recommendation_mean",
-                "eps_revisions",
-            }
-            if any(f in low for f in analyst_fields):
-                score += 10
-
-            # Bonus for alternative data (sentiment, short interest, ESG)
-            alt_fields = {
-                "short_interest",
-                "borrow_fee",
-                "turnover_ratio",
-                "illiquidity",
-                "sent_buzz",
-                "sent_sentiment_score",
-                "news_volume",
-                "sentiment_score",
-                "news_count",
-                "esg_score",
-                "esg_environmental",
-                "esg_social",
-                "esg_governance",
-            }
-            if any(f in low for f in alt_fields):
-                score += 10
-
-            # Soft bonus for market dynamics / price-volume interaction (non-mandatory)
-            if any(f in low for f in ("vwap", "volume", "adv20", "adv60", "turnover", "returns")):
-                score += 5
-
-            # Penalty for deep nesting (count nested rank calls)
+            # 5. Dynamic hygiene constraints
             rank_count = low.count("rank(")
             if rank_count > 2:
                 score -= 15 * (rank_count - 2)
 
-            # Penalty for sole close-open
             if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
                 score -= 30
 

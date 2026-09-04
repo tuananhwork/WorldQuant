@@ -91,7 +91,7 @@ def test_planner_proactive_turnover_smoothing_diversity():
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
         op = plan.parameters.get("operator")
-        assert op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+        assert op in planner._get_catalog_smoothing_operators()
         observed_ops.add(op)
 
     assert len(observed_ops) >= 2, f"Expected operator diversity, got {observed_ops}"
@@ -166,7 +166,7 @@ def test_planner_high_turnover_failure_diverse_smoothing():
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
         op = plan.parameters.get("operator")
-        assert op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+        assert op in planner._get_catalog_smoothing_operators()
         assert plan.parameters.get("window") in (3, 5, 8, 10, 15, 20)
         observed_ops.add(op)
 

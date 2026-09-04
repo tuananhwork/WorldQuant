@@ -35,78 +35,113 @@ def _sample_packet(packet_id: str, hypothesis: str) -> ResearchPacket:
     )
 
 
-def test_system_prompt_contains_5_diverse_archetypes() -> None:
-    """Verify system prompt contains the 5 Alpha Archetypes defined in the architectural decision."""
+def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constraints() -> None:
+    """Verify system prompt has NO fixed formula examples, NO fixed named operator lists,
+    and builds instructions dynamically from catalog metadata and dynamic safety/schema constraints.
+    """
+    import re
     catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
     client = OpenAICompatibleClient(Settings())
     generator = AlphaGenerator(client=client, catalog=catalog)
 
-    packet = _sample_packet("pkt-debias-1", "Multi-archetype alpha diversification")
+    packet = _sample_packet("pkt-debias-1", "Anti-bias diversification")
 
-    # Mock client complete_json to inspect the generated system prompt
     captured_prompts: dict[str, str] = {}
 
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         captured_prompts["system"] = str(kwargs.get("system", ""))
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Archetype exploration", expressions=["rank(close)"])
+        return model_cls(hypothesis="Hypothesis without formula bias", expressions=["rank(close)"])
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
     generator.generate(packet)
 
     system_prompt = captured_prompts.get("system", "")
-    assert "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:" in system_prompt
 
-    # Archetype 1: Conditional Trigger & Regime Switching
-    assert "Archetype 1: Conditional Trigger & Regime Switching" in system_prompt
-    assert "trade_when" in system_prompt
-    assert "if_else" in system_prompt
-    assert "greater" in system_prompt
-    assert "less" in system_prompt
-
-    # Archetype 2: Residual & Market Orthogonalization
-    assert "Archetype 2: Residual & Market Orthogonalization" in system_prompt
-    assert "ts_regression" in system_prompt
-    assert "ts_corr" in system_prompt
-    assert "ts_covariance" in system_prompt
-
-    # Archetype 3: High-Order Moments & Distribution
-    assert "Archetype 3: High-Order Moments & Distribution" in system_prompt
-    assert "ts_skewness" in system_prompt
-    assert "ts_kurtosis" in system_prompt
-    assert "ts_av_diff" in system_prompt
-    assert "ts_std_dev" in system_prompt
-
-    # Archetype 4: Robust Transformation & Bounding
-    assert "Archetype 4: Robust Transformation & Bounding" in system_prompt
-    assert "winsorize" in system_prompt
-    assert "bucket" in system_prompt
-    assert "clip" in system_prompt
-    assert "quantile" in system_prompt
-    assert "signed_power" in system_prompt
-
-    # Archetype 5: Multi-Factor Additive / Dispersion
-    assert "Archetype 5: Multi-Factor Additive / Dispersion" in system_prompt
-    assert "group_zscore" in system_prompt
-    assert "group_scale" in system_prompt
-    assert "group_median" in system_prompt
-    assert "group_mean" in system_prompt
-    assert "add" in system_prompt
-
-    # Validate that all 5 archetype expressions in system prompt are 100% valid FASTEXPR expressions
-    archetype_expressions = [
+    # 1. Prove prompt has NO archetype formula examples
+    prior_archetype_formulas = [
         "trade_when(greater(volume, ts_mean(volume, 20)), if_else(less(close, open), group_rank(sales, subindustry), subtract(0, group_rank(liabilities, subindustry))), -1)",
         "group_neutralize(ts_regression(returns, ts_covariance(close, volume, 20), 40), subindustry)",
         "group_rank(divide(subtract(ts_av_diff(close, 20), ts_skewness(returns, 20)), add(ts_std_dev(returns, 20), 0.001)), subindustry)",
         "bucket(clip(winsorize(signed_power(group_zscore(divide(operating_income, add(assets, 0.001)), subindustry), 2), 3), -2.5, 2.5), 10)",
         "add(group_zscore(divide(sales, add(assets, 0.001)), subindustry), group_scale(subtract(close, group_mean(close, subindustry)), subindustry))",
     ]
-    for expr in archetype_expressions:
-        assert expr in system_prompt, f"Expression {expr} must be present in system prompt"
-        val = compiler.validate(expr)
-        assert val.valid, f"Archetype expression '{expr}' failed validation: {val.errors}"
+    for formula in prior_archetype_formulas:
+        assert formula not in system_prompt, f"Formula example '{formula}' must NOT be in system prompt"
+
+    # Generic check: no formula expressions with field arguments in system prompt
+    assert not re.search(r"\b[a-z_][a-z0-9_]*\s*\([^)]*\b(close|open|volume|sales|returns|assets)\b[^)]*\)", system_prompt), (
+        "System prompt must not contain formula examples with data fields"
+    )
+
+    # 2. Prove prompt has NO fixed named operator lists
+    assert "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:" not in system_prompt
+    assert "Archetype 1: Conditional Trigger" not in system_prompt
+    assert "ts_zscore, ts_delta, ts_regression" not in system_prompt
+    assert "group_rank, group_neutralize, group_zscore" not in system_prompt
+    assert "e.g. ts_decay_linear" not in system_prompt
+
+    # 3. Prove instructions are built from catalog metadata and dynamic safety/schema constraints
+    assert "CATALOG METADATA:" in system_prompt
+    assert "Available Operator Categories:" in system_prompt
+    assert "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:" in system_prompt
+    assert "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:" in system_prompt
+    assert "EXPLORATION AND DIVERSITY GUIDANCE:" in system_prompt
+    assert f"Return 1 to {generator.max_candidates} valid, distinct FASTEXPR expressions." in system_prompt
+
+
+def test_expression_priority_does_not_favor_named_operators() -> None:
+    """Verify _expression_priority does not favor specific named operators over others
+    in the same category/family when AST structure and inputs are identical.
+    """
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    client = OpenAICompatibleClient(Settings())
+    packet = _sample_packet("pkt-debias-neutral", "Anti-bias operator neutrality")
+
+    # Group operators comparison: group_scale vs group_rank vs group_zscore
+    expr_scale = "ts_decay_linear(group_scale(sales, subindustry), 10)"
+    expr_rank = "ts_decay_linear(group_rank(sales, subindustry), 10)"
+    expr_zscore = "ts_decay_linear(group_zscore(sales, subindustry), 10)"
+
+    def mock_complete_group(*args: object, **kwargs: object) -> object:
+        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
+        return model_cls(
+            hypothesis="Neutrality test",
+            expressions=[expr_rank, expr_scale, expr_zscore],
+        )
+
+    client.complete_json = mock_complete_group  # type: ignore[assignment]
+    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
+    res = generator.generate(packet)
+    ranked = [c.expression for c in res.candidates]
+
+    # All three must be present and valid
+    assert len(ranked) == 3
+    assert compiler.validate(expr_scale).normalized_expression in ranked
+    assert compiler.validate(expr_rank).normalized_expression in ranked
+    assert compiler.validate(expr_zscore).normalized_expression in ranked
+
+    # Time series stats: ts_skewness vs ts_kurtosis vs ts_std_dev
+    expr_skew = "ts_decay_linear(ts_skewness(returns, 20), 10)"
+    expr_kurt = "ts_decay_linear(ts_kurtosis(returns, 20), 10)"
+    expr_std = "ts_decay_linear(ts_std_dev(returns, 20), 10)"
+
+    def mock_complete_stats(*args: object, **kwargs: object) -> object:
+        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
+        return model_cls(
+            hypothesis="Stats neutrality test",
+            expressions=[expr_std, expr_skew, expr_kurt],
+        )
+
+    client.complete_json = mock_complete_stats  # type: ignore[assignment]
+    res_stats = generator.generate(packet)
+    ranked_stats = [c.expression for c in res_stats.candidates]
+    assert len(ranked_stats) == 3
+    assert compiler.validate(expr_skew).normalized_expression in ranked_stats
+    assert compiler.validate(expr_kurt).normalized_expression in ranked_stats
+    assert compiler.validate(expr_std).normalized_expression in ranked_stats
 
 
 def test_expression_priority_debiasing_and_operator_family_coverage() -> None:

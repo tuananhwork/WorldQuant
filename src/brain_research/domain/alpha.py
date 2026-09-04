@@ -572,6 +572,8 @@ def _default_catalog_base() -> BrainCatalog:
             name=op["name"],
             min_args=op["min_args"],
             max_args=op["max_args"],
+            category=op.get("category"),
+            description=op.get("description"),
         )
         for op in BRAIN_OPERATORS_CATALOG
     ]

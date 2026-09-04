@@ -508,16 +508,10 @@ class ExperimentPlanner:
                     )
                 )
 
-                has_smoothing = any(
-                    op in target_expr
-                    for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-                )
+                smoothing_ops = self._get_catalog_smoothing_operators()
+                has_smoothing = any(op in target_expr for op in smoothing_ops)
                 if has_turnover_failure and not has_smoothing:
-                    smooth_ops = [
-                        op
-                        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-                        if op in self.catalog.operator_map
-                    ] or ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]
+                    smooth_ops = self._get_catalog_smoothing_operators()
                     h_seed = int(
                         hashlib.md5(f"{target_expr}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
                         16,
@@ -638,15 +632,7 @@ class ExperimentPlanner:
             or is_saturated
         ):
             base_exp = target_expr or "rank(close)"
-            orthogonal_candidates: list[tuple[str, str, dict[str, Any]]] = [
-                ("group_neutralize", f"group_neutralize({base_exp}, subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
-                ("group_zscore", f"group_zscore({base_exp}, subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
-                ("group_scale", f"group_scale({base_exp}, subindustry)", {"operator": "group_scale", "group": "subindustry"}),
-                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3}),
-            ]
-            supported_ortho = [
-                cand for cand in orthogonal_candidates if cand[0] in self.catalog.operator_map
-            ] or orthogonal_candidates
+            supported_ortho = self._get_catalog_orthogonal_candidates(base_exp)
             fresh_ortho = [
                 cand for cand in supported_ortho if cand[0] not in base_exp
             ]
@@ -698,11 +684,7 @@ class ExperimentPlanner:
                 target_expr=target_expr,
                 is_high_turnover=True,
             )
-            available_smooth = [
-                op
-                for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-                if op in self.catalog.operator_map
-            ] or ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]
+            available_smooth = self._get_catalog_smoothing_operators()
             fresh_smooth = [
                 op for op in available_smooth if op not in (target_expr or "")
             ]
@@ -758,16 +740,7 @@ class ExperimentPlanner:
 
         if "CONCENTRATED_WEIGHT" in failure_str or "SUB_UNIVERSE" in failure_str:
             clean_target = (target_expr or "close").strip()
-            weight_candidates: list[tuple[str, str, str, dict[str, Any]]] = [
-                ("group_scale", f"group_scale({clean_target}, subindustry)", f"group_scale(rank({clean_target}), subindustry)", {"operator": "group_scale", "group": "subindustry"}),
-                ("group_zscore", f"group_zscore({clean_target}, subindustry)", f"group_zscore(rank({clean_target}), subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
-                ("winsorize", f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": "winsorize", "std_dev_limit": 3}),
-                ("group_rank", f"group_rank({clean_target}, subindustry)", f"group_rank(rank({clean_target}), subindustry)", {"operator": "group_rank", "group": "subindustry"}),
-                ("group_neutralize", f"group_neutralize({clean_target}, subindustry)", f"group_neutralize(rank({clean_target}), subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
-            ]
-            supported_weights = [
-                cand for cand in weight_candidates if cand[0] in self.catalog.operator_map
-            ] or weight_candidates
+            supported_weights = self._get_catalog_weight_candidates(clean_target)
             fresh_weights = [
                 cand for cand in supported_weights if cand[0] not in clean_target
             ]
@@ -993,6 +966,68 @@ class ExperimentPlanner:
                 parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
             )
         )
+
+    def _get_catalog_smoothing_operators(self) -> list[str]:
+        """Derive smoothing candidates from catalog metadata without named preference."""
+        candidates: list[str] = []
+        for op_name, op in sorted(self.catalog.operator_map.items()):
+            if op.min_args > 2 or op.max_args < 2:
+                continue
+            text = f"{op_name} {op.category or ''} {op.description or ''}".lower()
+            if "time series" in text and op.min_args <= 2 <= op.max_args:
+                if any(term in text for term in ("moving average", "weighted average", "exponential average")):
+                    candidates.append(op_name)
+        return candidates or sorted(self.catalog.operator_map)
+
+    def _get_catalog_orthogonal_candidates(
+        self, base_exp: str
+    ) -> list[tuple[str, str, dict[str, Any]]]:
+        """Derive compatible orthogonalization/neutralization candidates from catalog."""
+        candidates: list[tuple[str, str, dict[str, Any]]] = []
+        group_ops = ("group_neutralize", "group_zscore", "group_scale")
+        for op in group_ops:
+            if op in self.catalog.operator_map:
+                candidates.append(
+                    (op, f"{op}({base_exp}, subindustry)", {"operator": op, "group": "subindustry"})
+                )
+        if "winsorize" in self.catalog.operator_map:
+            candidates.append(
+                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3})
+            )
+        if not candidates:
+            candidates = [
+                ("group_neutralize", f"group_neutralize({base_exp}, subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
+                ("group_zscore", f"group_zscore({base_exp}, subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
+                ("group_scale", f"group_scale({base_exp}, subindustry)", {"operator": "group_scale", "group": "subindustry"}),
+                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3}),
+            ]
+        return candidates
+
+    def _get_catalog_weight_candidates(
+        self, clean_target: str
+    ) -> list[tuple[str, str, str, dict[str, Any]]]:
+        """Derive compatible cross-sectional weight/distribution candidates from catalog."""
+        candidates: list[tuple[str, str, str, dict[str, Any]]] = []
+        weight_ops = ("group_scale", "group_zscore", "winsorize", "group_rank", "group_neutralize")
+        for op in weight_ops:
+            if op in self.catalog.operator_map:
+                if op == "winsorize":
+                    candidates.append(
+                        (op, f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": op, "std_dev_limit": 3})
+                    )
+                else:
+                    candidates.append(
+                        (op, f"{op}({clean_target}, subindustry)", f"{op}(rank({clean_target}), subindustry)", {"operator": op, "group": "subindustry"})
+                    )
+        if not candidates:
+            candidates = [
+                ("group_scale", f"group_scale({clean_target}, subindustry)", f"group_scale(rank({clean_target}), subindustry)", {"operator": "group_scale", "group": "subindustry"}),
+                ("group_zscore", f"group_zscore({clean_target}, subindustry)", f"group_zscore(rank({clean_target}), subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
+                ("winsorize", f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": "winsorize", "std_dev_limit": 3}),
+                ("group_rank", f"group_rank({clean_target}, subindustry)", f"group_rank(rank({clean_target}), subindustry)", {"operator": "group_rank", "group": "subindustry"}),
+                ("group_neutralize", f"group_neutralize({clean_target}, subindustry)", f"group_neutralize(rank({clean_target}), subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
+            ]
+        return candidates
 
     def _plan_robustness_test(
         self,
