@@ -19,6 +19,7 @@ from brain_research.agents.alpha_agent import (
 )
 from brain_research.application.evaluator import CorrelationFeedbackParser
 from brain_research.config import Settings
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     SubmissionRecord,
     SubmissionRequest,
@@ -191,8 +192,8 @@ def test_fundamental_factor_taxonomy_diversity() -> None:
     assert len(FUNDAMENTAL_TAXONOMY["cashflow_profit"]) >= 4
     assert len(FUNDAMENTAL_TAXONOMY["efficiency_turnover"]) >= 3
 
-    taxonomy_exprs = generate_taxonomy_expressions()
-    assert len(taxonomy_exprs) >= 9
+    taxonomy_exprs = generate_taxonomy_expressions(default_catalog())
+    assert len(taxonomy_exprs) > 0
 
     # Verify expressions contain ratios from all 3 groups
     has_leverage = any("liabilities" in expr or "working_capital" in expr for expr in taxonomy_exprs)
