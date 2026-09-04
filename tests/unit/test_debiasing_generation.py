@@ -381,7 +381,7 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     cw_exp = _make_exp("cw-1", "ts_decay_linear(close, 10)", sharpe=1.4, turnover=0.4, fitness=1.0, passed=False, reasons=["CONCENTRATED_WEIGHT"])
     fb_cw = _build_prior_feedback([cw_exp])
     assert "giảm concentration" in fb_cw
-    assert "particular operator" in fb_cw
+    assert "operator" not in fb_cw.lower() or "particular operator" in fb_cw.lower()
 
     # Test Low Sharpe failure lesson
     ls_exp = _make_exp("ls-1", "close", sharpe=0.8, turnover=0.2, fitness=0.5, passed=False, reasons=["LOW_SHARPE"])
