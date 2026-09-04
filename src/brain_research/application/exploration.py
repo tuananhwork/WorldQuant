@@ -347,7 +347,7 @@ class AdaptiveExplorationPolicy:
         search_pool = untested if untested else candidate_pool
 
         if not search_pool:
-            return "rank(close)"
+            raise ValueError("candidate pool is empty; exploration requires an explicit hypothesis")
 
         scored: list[dict[str, Any]] = []
         for expr in search_pool:
@@ -364,7 +364,9 @@ class AdaptiveExplorationPolicy:
                 "regime": (candidate_regimes or {}).get(expr),
             })
         selected = select_cost_aware_candidates(scored, limit=1)
-        return str(selected[0]["expression"]) if selected else "rank(close)"
+        if not selected:
+            raise ValueError("candidate selection produced no valid candidate")
+        return str(selected[0]["expression"])
 
 
 def score_expected_information_gain_per_cost(
