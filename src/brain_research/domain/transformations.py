@@ -221,7 +221,7 @@ class TransformationLibrary:
         if group_call is not None:
             detected_group_op, _, _, (inner_expr, detected_group) = group_call
             target_group_op = group_op or detected_group_op
-            target_group = group if group != "subindustry" else detected_group
+            target_group = group or detected_group
             smoothing_call = _find_smoothing_call(inner_expr)
             if smoothing_call is not None:
                 detected_smooth_op, _, _, smooth_args = smoothing_call
@@ -385,7 +385,7 @@ class TransformationLibrary:
         if group_call is not None:
             detected_group_op, _, _, (inner_expr, detected_group) = group_call
             target_group_op = group_op or detected_group_op
-            target_group = group if group != "subindustry" else detected_group
+            target_group = group or detected_group
             smoothing_call = _find_smoothing_call(inner_expr)
             if smoothing_call is not None:
                 detected_smooth_op, _, _, smooth_args = smoothing_call
@@ -462,7 +462,7 @@ class TransformationLibrary:
         if group_call is not None:
             detected_group_op, _, _, (inner_expr, detected_group) = group_call
             target_group_op = group_op or detected_group_op
-            target_group = group if group != "subindustry" else detected_group
+            target_group = group or detected_group
             smoothing_call = _find_smoothing_call(inner_expr)
             if smoothing_call is not None:
                 detected_smooth_op, _, _, smooth_args = smoothing_call
