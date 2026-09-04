@@ -348,7 +348,8 @@ def test_prompt_feedback_formatting() -> None:
     )
 
     assert "Relevant Historical Experiments for this Signal Theme:" in feedback_text
-    assert "[FAILED - High Turnover (0.85)]: 'ts_rank(volume, 5)' -> Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)." in feedback_text
+    assert "[FAILED - High Turnover (0.85)]: 'ts_rank(volume, 5)'" in feedback_text
+    assert "policy limit" in feedback_text
     assert "[PASSED - Sharpe 1.65]: 'ts_decay_linear(group_rank(close / open, sector), 10)'" in feedback_text
 
 

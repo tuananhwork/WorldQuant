@@ -1382,7 +1382,8 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)."
+                        "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
+                        "or sensitivity while preserving the hypothesis."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1391,7 +1392,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy áp dụng các họ toán tử làm mịn đa dạng (ts_decay_linear, ts_mean, ts_decay_exp_window, mở rộng cửa sổ quan sát, hoặc trade_when) để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover và kiểm chứng độc lập qua simulation."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1400,7 +1401,8 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        f"Reason: Concentrated weight. Fix: Use group_scale, group_zscore, group_rank, group_neutralize, or winsorize."
+                        "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
+                        "or cross-sectional sensitivity without assuming a particular operator."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1409,12 +1411,13 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy áp dụng các họ toán tử phân bổ/chuẩn hóa đa dạng (group_scale, group_zscore, group_rank, group_neutralize, winsorize, hoặc clip) để phân bổ lại trọng số."
+                        "Hãy đề xuất các phương án catalog-valid làm giảm concentration và kiểm chứng độc lập qua simulation."
                     )
                 elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below 1.25. Fix: Explore diverse operator families (e.g. ts_rank, ts_zscore, ts_delta, or group_rank conditioning)."
+                        "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
+                        "and test structurally distinct catalog-valid expressions."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1423,7 +1426,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy nâng cao chất lượng tín hiệu bằng cách thử nghiệm các họ toán tử đa dạng (động lượng chuỗi thời gian như ts_rank/ts_zscore/ts_delta, chuẩn hóa biến động với ts_std_dev, hoặc phân vị chéo group_rank)."
+                        "Hãy đề xuất các giả thiết độc lập và biểu thức hợp lệ khác biệt về cấu trúc."
                     )
                 elif fitness < 1.0:
                     lines.append(
@@ -1437,7 +1440,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
-                        "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
+                        "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
                     )
                 elif reasons:
                     reason = reasons[0]
@@ -1525,7 +1528,8 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded 0.70. Fix: Use smoothing (ts_decay_linear, ts_mean, or ts_decay_exp_window)."
+                        "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
+                        "or sensitivity while preserving the hypothesis."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1534,7 +1538,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy áp dụng các họ toán tử làm mịn đa dạng (ts_decay_linear, ts_mean, ts_decay_exp_window, mở rộng cửa sổ quan sát, hoặc trade_when) để kéo Turnover xuống dưới 0.70 mà vẫn duy trì Sharpe > 1.25."
+                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover và kiểm chứng độc lập qua simulation."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1543,7 +1547,8 @@ def _build_prior_feedback(
                 ):
                     lines.append(
                         f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        f"Reason: Concentrated weight. Fix: Use group_scale, group_zscore, group_rank, group_neutralize, or winsorize."
+                        "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
+                        "or cross-sectional sensitivity without assuming a particular operator."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1552,12 +1557,13 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy áp dụng các họ toán tử phân bổ/chuẩn hóa đa dạng (group_scale, group_zscore, group_rank, group_neutralize, winsorize, hoặc clip) để phân bổ lại trọng số."
+                        "Hãy đề xuất các phương án catalog-valid làm giảm concentration và kiểm chứng độc lập qua simulation."
                     )
                 elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below 1.25. Fix: Explore diverse operator families (e.g. ts_rank, ts_zscore, ts_delta, or group_rank conditioning)."
+                        "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
+                        "and test structurally distinct catalog-valid expressions."
                     )
                     lines.append(
                         f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
@@ -1566,7 +1572,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy nâng cao chất lượng tín hiệu bằng cách thử nghiệm các họ toán tử đa dạng (động lượng chuỗi thời gian như ts_rank/ts_zscore/ts_delta, chuẩn hóa biến động với ts_std_dev, hoặc phân vị chéo group_rank)."
+                        "Hãy đề xuất các giả thiết độc lập và biểu thức hợp lệ khác biệt về cấu trúc."
                     )
                 elif fitness < 1.0:
                     lines.append(
@@ -1580,7 +1586,7 @@ def _build_prior_feedback(
                     )
                     lines.append(
                         "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
-                        "Switch to FUNDAMENTALS (ebitda, roe, eps, fcf, debt/equity) or use volatility normalization."
+                        "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
                     )
                 else:
                     lines.append(f"- [PASSED - Sharpe {sharpe:.2f}]: '{expr}'")
