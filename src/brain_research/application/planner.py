@@ -802,16 +802,14 @@ class ExperimentPlanner:
         ):
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
             if _is_overly_nested(target_expr or ""):
-                val = self.compiler.validate(
-                    f"group_neutralize({target_expr}, subindustry)"
-                )
-                if val.valid:
-                    prop = val.normalized_expression
-                else:
-                    prop = f"ts_decay_linear({target_expr}, 10)"
-                prop_params: dict[str, Any] = {"interaction": "neutralization_flattening"}
+                flatten_candidates = self._get_catalog_orthogonal_candidates(target_expr)
+                if not flatten_candidates:
+                    raise ValueError("no catalog-valid flattening intervention is available")
+                chosen_op, chosen_expr, chosen_meta = flatten_candidates[0]
+                prop = chosen_expr
+                prop_params = {"interaction": "catalog_structural_flattening", **chosen_meta}
                 obj = "Enhance signal-to-noise ratio by simplifying overly nested alpha"
-                rat = f"Prior Sharpe {p_sharpe:.2f} was weak with excessive nesting. Flattening improves stability."
+                rat = f"Prior Sharpe {p_sharpe:.2f} was weak with excessive nesting. Testing catalog-derived structural variation."
             else:
                 clean_t = (target_expr or "close").strip()
                 ranked_t = clean_t if clean_t.startswith("rank(") else f"rank({clean_t})"
