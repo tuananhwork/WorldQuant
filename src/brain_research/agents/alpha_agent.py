@@ -14,7 +14,11 @@ from brain_research.application.generation import (
 from brain_research.application.generation import (
     generate_taxonomy_expressions as app_generate_taxonomy_expressions,
 )
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+    default_catalog,
+)
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -448,11 +452,67 @@ class AlphaAgent:
             )
             expr_pool.extend(remediation)
 
+        catalog = self.compiler.catalog if self.compiler else default_catalog()
+        avail_fields = catalog.field_names
+        avail_ops = catalog.operator_map
+
+        # Catalog-derived group field candidates
+        group_candidates = [
+            grp for grp in ("subindustry", "industry", "sector", "market")
+            if grp in avail_fields
+        ] or [
+            f.name for f in catalog.fields
+            if getattr(f, "category", "") and str(getattr(f, "category", "")).lower() in ("group", "grouping")
+        ]
         target_group = "subindustry"
         for grp in ("subindustry", "industry", "sector", "market"):
-            if f", {grp})" in expression or f",{grp})" in expression:
+            if (f", {grp})" in expression or f",{grp})" in expression) and (not avail_fields or grp in avail_fields):
                 target_group = grp
                 break
+        else:
+            if group_candidates:
+                target_group = group_candidates[0]
+
+        # Available smoothing operators in catalog
+        smoothing_ops = [
+            op for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+            if op in avail_ops
+        ]
+        if not smoothing_ops:
+            smoothing_ops = [
+                op.name for op in catalog.operators
+                if op.category and "time" in op.category.lower() and any(k in op.name for k in ("decay", "mean", "smooth"))
+            ]
+
+        # Cross-sectional / Ranking operators in catalog
+        cs_ops = [
+            op for op in ("rank", "zscore", "scale", "normalize")
+            if op in avail_ops
+        ]
+
+        # Group operators in catalog
+        group_ops = [
+            op for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
+            if op in avail_ops
+        ]
+
+        # Bounding / Robust operators in catalog
+        bounding_ops = [
+            op for op in ("winsorize", "clip", "bucket", "signed_power")
+            if op in avail_ops
+        ]
+
+        # Arithmetic operators
+        has_add = "add" in avail_ops
+        has_sub = "subtract" in avail_ops
+        has_mul = "multiply" in avail_ops
+        has_div = "divide" in avail_ops
+        has_abs = "abs" in avail_ops
+
+        # Market / Volume / Return / Price fields in catalog
+        vol_field = next((f for f in ("volume", "adv20") if f in avail_fields), None)
+        ret_field = next((f for f in ("returns", "close") if f in avail_fields), None)
+        price_field = next((f for f in ("vwap", "close", "open") if f in avail_fields), None)
 
         has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
         has_turnover = "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper
@@ -466,109 +526,180 @@ class AlphaAgent:
 
         # 1. Combined failure: both HIGH_TURNOVER and LOW_FITNESS
         if has_turnover and has_fitness:
-            expr_pool.extend(
-                [
-                    f"ts_decay_linear(multiply(rank({expression}), "
-                    f"ts_rank(volume, 10)), 10)",
-                    f"ts_mean(multiply(rank({expression}), ts_rank(volume, 10)), 15)",
-                    f"ts_decay_exp_window(multiply(group_rank({expression}, "
-                    f"{target_group}), ts_rank(volume, 10)), 10, 0.5)",
-                    f"ts_decay_linear(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), 10)",
-                    f"ts_mean(group_neutralize(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), {target_group}), 15)",
-                    f"group_zscore(divide({expression}, "
-                    f"add(ts_std_dev(returns, 20), 0.001)), {target_group})",
-                    f"group_scale(ts_decay_exp_window({expression}, 15, 0.5), {target_group})",
-                    f"clip(ts_decay_linear(divide({expression}, vwap), 20), -2.5, 2.5)",
-                    f"winsorize(ts_decay_linear(multiply(rank({expression}), "
-                    f"ts_rank(volume, 10)), 10), 3)",
-                    f"ts_decay_linear(multiply(rank({expression}), "
-                    f"ts_rank(volume, 20)), 20)",
-                    f"ts_mean(multiply(rank({expression}), ts_rank(volume, 10)), 20)",
-                ]
-            )
+            for s_op in smoothing_ops:
+                if has_mul and cs_ops and vol_field and "ts_rank" in avail_ops:
+                    for win in (10, 20):
+                        if s_op == "ts_decay_exp_window":
+                            expr_pool.append(
+                                f"ts_decay_exp_window(multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, {win})), {win}, 0.5)"
+                            )
+                        else:
+                            expr_pool.append(
+                                f"{s_op}(multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, {win})), {win})"
+                            )
+                if has_div and ret_field and "ts_std_dev" in avail_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(
+                            f"ts_decay_exp_window(divide({expression}, ts_std_dev({ret_field}, 20)), 10, 0.5)"
+                        )
+                    else:
+                        expr_pool.append(
+                            f"{s_op}(divide({expression}, ts_std_dev({ret_field}, 20)), 10)"
+                        )
+                    if group_ops and group_candidates:
+                        g_op = next((g for g in ("group_neutralize", "group_scale", "group_zscore") if g in group_ops), group_ops[0])
+                        if s_op == "ts_decay_exp_window":
+                            expr_pool.append(
+                                f"ts_decay_exp_window({g_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15, 0.5)"
+                            )
+                        else:
+                            expr_pool.append(
+                                f"{s_op}({g_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15)"
+                            )
+                if has_div and price_field and bounding_ops:
+                    for b_op in bounding_ops:
+                        if b_op == "clip":
+                            if s_op == "ts_decay_exp_window":
+                                expr_pool.append(f"clip(ts_decay_exp_window(divide({expression}, {price_field}), 20, 0.5), -2.5, 2.5)")
+                            else:
+                                expr_pool.append(f"clip({s_op}(divide({expression}, {price_field}), 20), -2.5, 2.5)")
+                        elif b_op == "winsorize":
+                            if s_op == "ts_decay_exp_window":
+                                expr_pool.append(f"winsorize(ts_decay_exp_window(divide({expression}, {price_field}), 10, 0.5), 3)")
+                            else:
+                                expr_pool.append(f"winsorize({s_op}(divide({expression}, {price_field}), 10), 3)")
+
+            if group_ops and group_candidates:
+                g_op = next((g for g in ("group_zscore", "group_scale", "group_neutralize") if g in group_ops), group_ops[0])
+                if has_div and has_add and "ts_std_dev" in avail_ops and ret_field:
+                    expr_pool.append(f"{g_op}(divide({expression}, add(ts_std_dev({ret_field}, 20), 0.001)), {target_group})")
+                for s_op in smoothing_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"{g_op}(ts_decay_exp_window({expression}, 15, 0.5), {target_group})")
+                    else:
+                        expr_pool.append(f"{g_op}({s_op}({expression}, 15), {target_group})")
 
         # 2. Targeted mutations for excessive turnover (HIGH_TURNOVER)
         elif has_turnover:
-            expr_pool.extend(
-                [
-                    f"ts_decay_linear({expression}, 10)",
-                    f"ts_decay_linear({expression}, 20)",
-                    f"ts_mean({expression}, 10)",
-                    f"ts_mean({expression}, 20)",
-                    f"ts_decay_exp_window({expression}, 10, 0.5)",
-                    f"ts_decay_exp_window({expression}, 20, 0.5)",
-                    f"ts_decay_linear(rank({expression}), 10)",
-                    f"ts_decay_linear(group_neutralize({expression}, {target_group}), 15)",
-                    f"group_scale(ts_decay_linear({expression}, 10), {target_group})",
-                    f"group_zscore(ts_mean({expression}, 10), {target_group})",
-                    f"winsorize(ts_decay_linear({expression}, 10), 3)",
-                    f"clip(ts_mean({expression}, 15), -2.5, 2.5)",
-                    f"rank(ts_decay_linear({expression}, 10))",
-                    f"ts_decay_linear({expression}, 5)",
-                ]
-            )
+            for s_op in smoothing_ops:
+                for win in (10, 20, 5, 15):
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window({expression}, {win}, 0.5)")
+                    else:
+                        expr_pool.append(f"{s_op}({expression}, {win})")
+                if cs_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window({cs_ops[0]}({expression}), 10, 0.5)")
+                        expr_pool.append(f"{cs_ops[0]}(ts_decay_exp_window({expression}, 10, 0.5))")
+                    else:
+                        expr_pool.append(f"{s_op}({cs_ops[0]}({expression}), 10)")
+                        expr_pool.append(f"{cs_ops[0]}({s_op}({expression}, 10))")
+                if group_ops and group_candidates:
+                    for g_op in group_ops:
+                        if s_op == "ts_decay_exp_window":
+                            expr_pool.append(f"ts_decay_exp_window({g_op}({expression}, {target_group}), 15, 0.5)")
+                            expr_pool.append(f"{g_op}(ts_decay_exp_window({expression}, 10, 0.5), {target_group})")
+                        else:
+                            expr_pool.append(f"{s_op}({g_op}({expression}, {target_group}), 15)")
+                            expr_pool.append(f"{g_op}({s_op}({expression}, 10), {target_group})")
+                if bounding_ops:
+                    for b_op in bounding_ops:
+                        if b_op == "winsorize":
+                            if s_op == "ts_decay_exp_window":
+                                expr_pool.append(f"winsorize(ts_decay_exp_window({expression}, 10, 0.5), 3)")
+                            else:
+                                expr_pool.append(f"winsorize({s_op}({expression}, 10), 3)")
+                        elif b_op == "clip":
+                            if s_op == "ts_decay_exp_window":
+                                expr_pool.append(f"clip(ts_decay_exp_window({expression}, 15, 0.5), -2.5, 2.5)")
+                            else:
+                                expr_pool.append(f"clip({s_op}({expression}, 15), -2.5, 2.5)")
 
         # 3. Targeted mutations for weak signal / low Sharpe (LOW_FITNESS)
         elif has_fitness:
-            expr_pool.extend(
-                [
-                    f"multiply(rank({expression}), ts_rank(volume, 10))",
-                    f"divide({expression}, add(ts_std_dev(returns, 20), 0.001))",
-                    f"ts_decay_linear(multiply(rank({expression}), "
-                    f"ts_rank(volume, 10)), 10)",
-                    f"ts_decay_exp_window(multiply(group_rank({expression}, "
-                    f"{target_group}), ts_rank(volume, 20)), 10, 0.5)",
-                    f"ts_mean(divide({expression}, add(ts_std_dev(returns, 20), 0.001)), 10)",
-                    f"group_zscore({expression}, {target_group})",
-                    f"group_scale(multiply(rank({expression}), ts_rank(volume, 10)), {target_group})",
-                    f"ts_decay_linear(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), 15)",
-                    f"group_neutralize(divide({expression}, "
-                    f"ts_std_dev(returns, 20)), {target_group})",
-                    f"divide({expression}, vwap)",
-                    f"winsorize(divide({expression}, vwap), 3)",
-                    f"clip(group_zscore({expression}, {target_group}), -2.5, 2.5)",
-                    f"divide(subtract({expression}, ts_mean({expression}, 20)), "
-                    f"add(ts_std_dev({expression}, 20), 0.001))",
-                    f"group_rank({expression}, {target_group})",
-                    f"ts_rank({expression}, 22)",
-                    f"rank({expression})",
-                ]
-            )
+            if has_mul and cs_ops and vol_field and "ts_rank" in avail_ops:
+                expr_pool.append(f"multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, 10))")
+                if group_ops and group_candidates:
+                    g_scale = next((g for g in ("group_scale", "group_zscore") if g in group_ops), group_ops[0])
+                    expr_pool.append(f"{g_scale}(multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, 10)), {target_group})")
+                for s_op in smoothing_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window(multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, 10)), 10, 0.5)")
+                    else:
+                        expr_pool.append(f"{s_op}(multiply({cs_ops[0]}({expression}), ts_rank({vol_field}, 10)), 10)")
+            if has_div and ret_field and "ts_std_dev" in avail_ops:
+                if has_add:
+                    expr_pool.append(f"divide({expression}, add(ts_std_dev({ret_field}, 20), 0.001))")
+                else:
+                    expr_pool.append(f"divide({expression}, ts_std_dev({ret_field}, 20))")
+                for s_op in smoothing_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window(divide({expression}, ts_std_dev({ret_field}, 20)), 15, 0.5)")
+                    else:
+                        expr_pool.append(f"{s_op}(divide({expression}, ts_std_dev({ret_field}, 20)), 15)")
+                if group_ops and group_candidates:
+                    grp_op = next((g for g in ("group_neutralize", "group_zscore", "group_scale") if g in group_ops), group_ops[0])
+                    expr_pool.append(f"{grp_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group})")
+            if has_div and price_field:
+                expr_pool.append(f"divide({expression}, {price_field})")
+                if "winsorize" in bounding_ops:
+                    expr_pool.append(f"winsorize(divide({expression}, {price_field}), 3)")
+            if has_sub and has_div and has_add and "ts_mean" in avail_ops and "ts_std_dev" in avail_ops:
+                expr_pool.append(f"divide(subtract({expression}, ts_mean({expression}, 20)), add(ts_std_dev({expression}, 20), 0.001))")
+            if group_ops and group_candidates:
+                for g_op in group_ops:
+                    expr_pool.append(f"{g_op}({expression}, {target_group})")
+                    if "clip" in bounding_ops:
+                        expr_pool.append(f"clip({g_op}({expression}, {target_group}), -2.5, 2.5)")
+            if cs_ops:
+                for cs_op in cs_ops:
+                    expr_pool.append(f"{cs_op}({expression})")
+            if "ts_rank" in avail_ops:
+                expr_pool.append(f"ts_rank({expression}, 22)")
 
         # 4. Targeted mutations for concentrated risk / sub-universe spread
         elif has_weight:
-            expr_pool.extend(
-                [
-                    f"group_rank({expression}, {target_group})",
-                    f"group_zscore({expression}, {target_group})",
-                    f"group_scale({expression}, {target_group})",
-                    f"winsorize(group_zscore({expression}, {target_group}), 3)",
-                    f"clip(group_neutralize({expression}, {target_group}), -2.5, 2.5)",
-                    f"group_neutralize(rank({expression}), {target_group})",
-                    f"ts_decay_linear(group_neutralize({expression}, {target_group}), 10)",
-                    f"ts_mean(group_scale({expression}, {target_group}), 10)",
-                    f"ts_decay_exp_window(group_zscore({expression}, {target_group}), 10, 0.5)",
-                ]
-            )
+            if group_ops and group_candidates:
+                for g_op in group_ops:
+                    expr_pool.append(f"{g_op}({expression}, {target_group})")
+                if cs_ops and "group_neutralize" in group_ops:
+                    expr_pool.append(f"group_neutralize({cs_ops[0]}({expression}), {target_group})")
+            if bounding_ops:
+                for b_op in bounding_ops:
+                    if b_op == "winsorize":
+                        expr_pool.append(f"winsorize({expression}, 3)")
+                        if group_ops and group_candidates:
+                            expr_pool.append(f"winsorize({group_ops[0]}({expression}, {target_group}), 3)")
+                    elif b_op == "clip":
+                        expr_pool.append(f"clip({expression}, -2.5, 2.5)")
+                        if group_ops and group_candidates:
+                            expr_pool.append(f"clip({group_ops[0]}({expression}, {target_group}), -2.5, 2.5)")
+            if smoothing_ops and group_ops and group_candidates:
+                for s_op in smoothing_ops:
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window({group_ops[0]}({expression}, {target_group}), 10, 0.5)")
+                    else:
+                        expr_pool.append(f"{s_op}({group_ops[0]}({expression}, {target_group}), 10)")
 
         # 5. Standard robust transformations as fallbacks
-        expr_pool.extend(
-            [
-                f"rank({expression})",
-                f"zscore({expression})",
-                f"group_scale({expression}, {target_group})",
-                f"group_zscore({expression}, {target_group})",
-                f"winsorize({expression}, 3)",
-                f"clip({expression}, -2.5, 2.5)",
-                f"abs({expression})",
-                f"ts_mean({expression}, 10)",
-                f"ts_decay_exp_window({expression}, 10, 0.5)",
-                f"ts_decay_linear({expression}, 10)",
-            ]
-        )
+        for cs_op in cs_ops:
+            expr_pool.append(f"{cs_op}({expression})")
+        if group_ops and group_candidates:
+            for g_op in group_ops:
+                expr_pool.append(f"{g_op}({expression}, {target_group})")
+        if bounding_ops:
+            for b_op in bounding_ops:
+                if b_op == "winsorize":
+                    expr_pool.append(f"winsorize({expression}, 3)")
+                elif b_op == "clip":
+                    expr_pool.append(f"clip({expression}, -2.5, 2.5)")
+        if has_abs:
+            expr_pool.append(f"abs({expression})")
+        for s_op in smoothing_ops:
+            if s_op == "ts_decay_exp_window":
+                expr_pool.append(f"ts_decay_exp_window({expression}, 10, 0.5)")
+            else:
+                expr_pool.append(f"{s_op}({expression}, 10)")
 
         valid_exprs: list[str] = []
         seen: set[str] = set()

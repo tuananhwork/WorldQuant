@@ -467,3 +467,151 @@ def test_default_fields_do_not_inject_named_operator_recommendations(monkeypatch
             assert named_op not in matched[0].recommended_operators
     finally:
         _default_catalog_base.cache_clear()
+
+
+def test_mutate_expression_uses_catalog_derived_candidates() -> None:
+    """Verify AlphaAgent.mutate_expression dynamically selects operators and fields
+    from the provided catalog instead of falling back to hardcoded named operators.
+    """
+    from brain_research.agents.alpha_agent import AlphaAgent
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    # Create restricted catalog without ts_decay_linear, rank, group_neutralize, volume, subindustry
+    custom_ops = [
+        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
+        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
+        CatalogOperator(name="abs", min_args=1, max_args=1, category="Arithmetic"),
+        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+    ]
+    custom_fields = [
+        CatalogField(name="close", category="price"),
+        CatalogField(name="returns", category="price"),
+        CatalogField(name="adv20", category="liquidity"),
+        CatalogField(name="sector", category="group"),
+    ]
+    catalog = BrainCatalog(catalog_version="custom-v1", operators=custom_ops, fields=custom_fields)
+    compiler = ExpressionCompiler(catalog)
+
+    class DummyGen:
+        pass
+
+    agent = AlphaAgent(generator=DummyGen(), catalog=catalog)
+    expr = "subtract(close, ts_mean(close, 10))"
+
+    # High turnover remediation
+    mutations_to = agent.mutate_expression(expr, rejection_reasons=["HIGH_TURNOVER"], limit=3)
+    assert len(mutations_to) > 0, "Must produce mutations using catalog-derived operators"
+    for m in mutations_to:
+        val = compiler.validate(m)
+        assert val.valid, f"Mutation '{m}' invalid under custom catalog: {val.errors}"
+        # Must not contain uncataloged operators or fields
+        assert "ts_decay_linear" not in m
+        assert "rank(" not in m
+        assert "group_neutralize" not in m
+        assert "subindustry" not in m
+    # Should use the available smoothing operator and group field
+    assert any("ts_mean" in m for m in mutations_to)
+
+    # Concentrated weight remediation
+    mutations_cw = agent.mutate_expression(expr, rejection_reasons=["CONCENTRATED_WEIGHT"], limit=3)
+    assert len(mutations_cw) > 0
+    for m in mutations_cw:
+        val = compiler.validate(m)
+        assert val.valid, f"Mutation '{m}' invalid under custom catalog: {val.errors}"
+        assert "subindustry" not in m
+        assert "group_neutralize" not in m
+    # Should adapt to available group operator and group field
+    assert any("group_scale" in m and "sector" in m for m in mutations_cw)
+
+
+def test_catalog_fallback_expressions_generic_operator_coverage() -> None:
+    """Verify _catalog_fallback_expressions generates candidates for any available
+    operator categories (e.g. ts_decay_exp_window, group_scale, clip) and does not
+    only depend on the fixed 6 hardcoded operator names.
+    """
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    # Catalog containing non-standard subset: ts_decay_exp_window, group_scale, clip
+    # and NO ts_decay_linear, NO ts_zscore, NO rank, NO winsorize
+    custom_ops = [
+        CatalogOperator(name="ts_decay_exp_window", min_args=3, max_args=3, category="Time Series"),
+        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
+        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+    ]
+    custom_fields = [
+        CatalogField(name="sales", category="fundamental"),
+        CatalogField(name="sector", category="group"),
+    ]
+    catalog = BrainCatalog(catalog_version="alt-fallback-v1", operators=custom_ops, fields=custom_fields)
+    compiler = ExpressionCompiler(catalog)
+
+    fallbacks = _catalog_fallback_expressions(catalog, limit=4)
+    assert len(fallbacks) > 0
+    # Must validate cleanly under the catalog
+    for fb in fallbacks:
+        val = compiler.validate(fb)
+        assert val.valid, f"Fallback expression '{fb}' invalid: {val.errors}"
+
+    # Must contain operator-based candidates using catalog-available ops
+    joined = " ".join(fallbacks)
+    assert any(op in joined for op in ("ts_decay_exp_window", "group_scale", "clip", "ts_std_dev"))
+
+
+def test_taxonomy_expressions_respects_custom_catalog() -> None:
+    """Verify generate_taxonomy_expressions dynamically adapts grouping fields and operators
+    to the catalog when provided.
+    """
+    from brain_research.application.generation import generate_taxonomy_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    # Catalog with sector only (no subindustry) and group_scale, ts_mean
+    custom_ops = [
+        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
+        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="multiply", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
+        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+    ]
+    custom_fields = [
+        CatalogField(name="liabilities", category="fundamental"),
+        CatalogField(name="assets", category="fundamental"),
+        CatalogField(name="sales", category="fundamental"),
+        CatalogField(name="equity", category="fundamental"),
+        CatalogField(name="ebitda", category="fundamental"),
+        CatalogField(name="close", category="price"),
+        CatalogField(name="returns", category="price"),
+        CatalogField(name="sector", category="group"),
+    ]
+    catalog = BrainCatalog(catalog_version="tax-custom-v1", operators=custom_ops, fields=custom_fields)
+    compiler = ExpressionCompiler(catalog)
+
+    exprs = generate_taxonomy_expressions(catalog)
+    assert len(exprs) > 0, "Must produce taxonomy expressions for custom catalog"
+    for e in exprs:
+        val = compiler.validate(e)
+        assert val.valid, f"Taxonomy expression '{e}' invalid: {val.errors}"
+        assert "subindustry" not in e, f"Custom catalog with sector must not use subindustry: {e}"
