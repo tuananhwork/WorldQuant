@@ -1014,25 +1014,30 @@ class ExperimentPlanner:
     ) -> list[tuple[str, str, str, dict[str, Any]]]:
         """Derive compatible cross-sectional weight/distribution candidates from catalog."""
         candidates: list[tuple[str, str, str, dict[str, Any]]] = []
-        weight_ops = ("group_scale", "group_zscore", "winsorize", "group_rank", "group_neutralize")
-        for op in weight_ops:
-            if op in self.catalog.operator_map:
-                if op == "winsorize":
-                    candidates.append(
-                        (op, f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": op, "std_dev_limit": 3})
-                    )
-                else:
-                    candidates.append(
-                        (op, f"{op}({clean_target}, subindustry)", f"{op}(rank({clean_target}), subindustry)", {"operator": op, "group": "subindustry"})
-                    )
-        if not candidates:
-            candidates = [
-                ("group_scale", f"group_scale({clean_target}, subindustry)", f"group_scale(rank({clean_target}), subindustry)", {"operator": "group_scale", "group": "subindustry"}),
-                ("group_zscore", f"group_zscore({clean_target}, subindustry)", f"group_zscore(rank({clean_target}), subindustry)", {"operator": "group_zscore", "group": "subindustry"}),
-                ("winsorize", f"winsorize({clean_target}, 3)", f"winsorize(rank({clean_target}), 3)", {"operator": "winsorize", "std_dev_limit": 3}),
-                ("group_rank", f"group_rank({clean_target}, subindustry)", f"group_rank(rank({clean_target}), subindustry)", {"operator": "group_rank", "group": "subindustry"}),
-                ("group_neutralize", f"group_neutralize({clean_target}, subindustry)", f"group_neutralize(rank({clean_target}), subindustry)", {"operator": "group_neutralize", "group": "subindustry"}),
-            ]
+        group_fields = sorted(
+            field.name
+            for field in self.catalog.fields
+            if (field.data_type or '').lower() in {'group', 'classification'}
+        )
+        group_ops = [
+            name
+            for name, op in sorted(self.catalog.operator_map.items())
+            if op.min_args <= 2 <= op.max_args
+            and 'group' in f"{name} {op.category or ''} {op.description or ''}".lower()
+        ]
+        for op in group_ops:
+            for group in group_fields:
+                raw = f"{op}({clean_target}, {group})"
+                ranked = f"{op}(rank({clean_target}), {group})"
+                if self.compiler.validate(raw).valid:
+                    candidates.append((op, raw, ranked, {"operator": op, "group": group}))
+        for name, op in sorted(self.catalog.operator_map.items()):
+            if op.min_args <= 2 <= op.max_args and any(term in f"{name} {op.category or ''} {op.description or ''}".lower() for term in ('bound', 'winsor', 'clip')):
+                raw = f"{name}({clean_target}, 3)"
+                ranked = f"{name}(rank({clean_target}), 3)"
+                if self.compiler.validate(raw).valid:
+                    candidates.append((name, raw, ranked, {"operator": name, "limit": 3}))
+        return candidates
         return candidates
 
     def _plan_robustness_test(

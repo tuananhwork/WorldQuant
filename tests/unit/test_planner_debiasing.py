@@ -199,7 +199,7 @@ def test_planner_concentrated_weight_diverse_group_operators():
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
         op = plan.parameters.get("operator")
-        assert op in ("group_scale", "group_zscore", "winsorize", "group_rank", "group_neutralize")
+        assert op in planner.catalog.operator_map
         observed_ops.add(op)
 
     assert len(observed_ops) >= 2, f"Expected operator diversity on concentrated weight, got {observed_ops}"
