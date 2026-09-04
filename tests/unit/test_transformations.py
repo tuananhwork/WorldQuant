@@ -76,3 +76,158 @@ def test_all_transformations_compiler_valid():
         res = fn(expr)
         val = compiler.validate(res)
         assert val.valid, f"Transformed expression {res} was invalid: {val.errors}"
+
+def test_apply_volume_weighting_plain_expression_returns_normalized_unchanged():
+    lib = TransformationLibrary(default_catalog())
+
+    # Plain field returns normalized unchanged without inventing wrappers
+    res1 = lib.apply_volume_weighting("close")
+    assert res1 == "close"
+    assert "ts_rank(volume" not in res1
+    assert "ts_decay_linear" not in res1
+    assert "group_neutralize" not in res1
+
+    # Plain expression with whitespace normalizes cleanly and stays unchanged
+    res2 = lib.apply_volume_weighting("  close  ")
+    assert res2 == "close"
+
+    # Plain compound expression returns normalized unchanged
+    res3 = lib.apply_volume_weighting("divide(open, close)")
+    assert res3 == "divide(open,close)"
+
+    # Plain temporal rank returns normalized unchanged
+    res4 = lib.apply_volume_weighting("ts_rank(close, 10)", window=5)
+    assert res4 == "ts_rank(close,10)"
+
+
+def test_apply_volatility_normalization_plain_expression_returns_normalized_unchanged():
+    lib = TransformationLibrary(default_catalog())
+
+    # Plain field returns normalized unchanged without inventing wrappers
+    res1 = lib.apply_volatility_normalization("close")
+    assert res1 == "close"
+    assert "ts_std_dev(returns" not in res1
+    assert "ts_decay_linear" not in res1
+    assert "group_neutralize" not in res1
+
+    # Plain expression with whitespace normalizes cleanly and stays unchanged
+    res2 = lib.apply_volatility_normalization("  close  ")
+    assert res2 == "close"
+
+    # Plain compound expression returns normalized unchanged
+    res3 = lib.apply_volatility_normalization("divide(open, close)")
+    assert res3 == "divide(open,close)"
+
+    # Plain temporal rank returns normalized unchanged
+    res4 = lib.apply_volatility_normalization("ts_rank(close, 10)", window=20)
+    assert res4 == "ts_rank(close,10)"
+
+
+def test_apply_volume_weighting_preserves_explicit_and_detected_calls():
+    lib = TransformationLibrary(default_catalog())
+    compiler = ExpressionCompiler(default_catalog())
+
+    # Detected existing group call with smoothing
+    expr_group_smooth = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
+    res_gs = lib.apply_volume_weighting(expr_group_smooth, window=5)
+    assert res_gs == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert compiler.validate(res_gs).valid
+
+    # Detected existing group call without smoothing
+    expr_group = "group_neutralize(close, subindustry)"
+    res_g = lib.apply_volume_weighting(expr_group, window=5)
+    assert res_g == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert compiler.validate(res_g).valid
+
+    # Detected existing smoothing call
+    expr_smooth = "ts_decay_linear(close, 5)"
+    res_s = lib.apply_volume_weighting(expr_smooth, window=5)
+    assert res_s == "ts_decay_linear(multiply(close,ts_rank(volume,5)),5)"
+    assert compiler.validate(res_s).valid
+
+    # Detected existing smoothing call with explicit group_op
+    res_s_g = lib.apply_volume_weighting(
+        expr_smooth, window=5, group_op="group_neutralize", group="subindustry"
+    )
+    assert res_s_g == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert compiler.validate(res_s_g).valid
+
+    # Plain expression with explicit smoothing configuration
+    res_exp_s = lib.apply_volume_weighting("close", window=5, smoothing_op="ts_decay_linear", decay=10)
+    assert res_exp_s == "ts_decay_linear(multiply(close,ts_rank(volume,5)),10)"
+    assert compiler.validate(res_exp_s).valid
+
+    # Plain expression with explicit group configuration
+    res_exp_g = lib.apply_volume_weighting(
+        "close", window=5, group_op="group_neutralize", group="subindustry"
+    )
+    assert res_exp_g == "group_neutralize(multiply(close,ts_rank(volume,5)),subindustry)"
+    assert compiler.validate(res_exp_g).valid
+
+    # Plain expression with both explicit group and explicit smoothing
+    res_exp_both = lib.apply_volume_weighting(
+        "close",
+        window=5,
+        group_op="group_neutralize",
+        group="subindustry",
+        smoothing_op="ts_decay_linear",
+        decay=8,
+    )
+    assert res_exp_both == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),8),subindustry)"
+    assert compiler.validate(res_exp_both).valid
+
+
+def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
+    lib = TransformationLibrary(default_catalog())
+    compiler = ExpressionCompiler(default_catalog())
+
+    # Detected existing group call with smoothing
+    expr_group_smooth = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
+    res_gs = lib.apply_volatility_normalization(expr_group_smooth, window=20)
+    assert res_gs == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert compiler.validate(res_gs).valid
+
+    # Detected existing group call without smoothing
+    expr_group = "group_neutralize(close, subindustry)"
+    res_g = lib.apply_volatility_normalization(expr_group, window=20)
+    assert res_g == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert compiler.validate(res_g).valid
+
+    # Detected existing smoothing call
+    expr_smooth = "ts_decay_linear(close, 5)"
+    res_s = lib.apply_volatility_normalization(expr_smooth, window=20)
+    assert res_s == "ts_decay_linear(divide(close,ts_std_dev(returns,20)),5)"
+    assert compiler.validate(res_s).valid
+
+    # Detected existing smoothing call with explicit group_op
+    res_s_g = lib.apply_volatility_normalization(
+        expr_smooth, window=20, group_op="group_neutralize", group="subindustry"
+    )
+    assert res_s_g == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert compiler.validate(res_s_g).valid
+
+    # Plain expression with explicit smoothing configuration
+    res_exp_s = lib.apply_volatility_normalization(
+        "close", window=20, smoothing_op="ts_decay_linear", decay=10
+    )
+    assert res_exp_s == "ts_decay_linear(divide(close,ts_std_dev(returns,20)),10)"
+    assert compiler.validate(res_exp_s).valid
+
+    # Plain expression with explicit group configuration
+    res_exp_g = lib.apply_volatility_normalization(
+        "close", window=20, group_op="group_neutralize", group="subindustry"
+    )
+    assert res_exp_g == "group_neutralize(divide(close,ts_std_dev(returns,20)),subindustry)"
+    assert compiler.validate(res_exp_g).valid
+
+    # Plain expression with both explicit group and explicit smoothing
+    res_exp_both = lib.apply_volatility_normalization(
+        "close",
+        window=20,
+        group_op="group_neutralize",
+        group="subindustry",
+        smoothing_op="ts_decay_linear",
+        decay=8,
+    )
+    assert res_exp_both == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),8),subindustry)"
+    assert compiler.validate(res_exp_both).valid

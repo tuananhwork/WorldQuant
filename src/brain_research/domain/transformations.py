@@ -414,31 +414,48 @@ class TransformationLibrary:
                 return v.normalized_expression
 
         smoothing_call = _detect_top_smoothing_call(expression)
-        if smoothing_call is not None and group_op is None:
+        if smoothing_call is not None:
             detected_smooth_op, _, _, smooth_args = smoothing_call
             core = smooth_args[0]
             target_decay = decay if decay is not None else smooth_args[1]
             target_smooth_op = smoothing_op or detected_smooth_op
-            transformed = _format_smoothing(
+            smoothed = _format_smoothing(
                 f"multiply({core}, ts_rank(volume, {window}))",
                 target_smooth_op,
                 target_decay,
             )
+            if group_op is not None:
+                target_group = group or self._default_group(group)
+                transformed = (
+                    _format_group_op(smoothed, group_op, target_group)
+                    if target_group
+                    else smoothed
+                )
+            else:
+                transformed = smoothed
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        target_group_op = group_op or "group_neutralize"
-        target_smooth_op = smoothing_op or "ts_decay_linear"
-        target_decay = decay if decay is not None else 5
-        smoothed = _format_smoothing(
-            f"multiply({expression}, ts_rank(volume, {window}))",
-            target_smooth_op,
-            target_decay,
-        )
-        transformed = _format_group_op(smoothed, target_group_op, group)
+        has_explicit_smoothing = smoothing_op is not None and decay is not None
+        has_explicit_group = group_op is not None
+        if not has_explicit_smoothing and not has_explicit_group:
+            return norm_expr
+
+        inner = f"multiply({norm_expr}, ts_rank(volume, {window}))"
+        if has_explicit_smoothing:
+            inner = _format_smoothing(inner, smoothing_op, decay)
+
+        if has_explicit_group:
+            target_group = group or self._default_group(group)
+            if target_group is None:
+                return norm_expr
+            transformed = _format_group_op(inner, group_op, target_group)
+        else:
+            transformed = inner
+
         v = self.compiler.validate(transformed)
-        return v.normalized_expression if v.valid else expression
+        return v.normalized_expression if v.valid else norm_expr
 
     def apply_volatility_normalization(
         self,
@@ -491,31 +508,48 @@ class TransformationLibrary:
                 return v.normalized_expression
 
         smoothing_call = _detect_top_smoothing_call(expression)
-        if smoothing_call is not None and group_op is None:
+        if smoothing_call is not None:
             detected_smooth_op, _, _, smooth_args = smoothing_call
             core = smooth_args[0]
             target_decay = decay if decay is not None else smooth_args[1]
             target_smooth_op = smoothing_op or detected_smooth_op
-            transformed = _format_smoothing(
+            smoothed = _format_smoothing(
                 f"divide({core}, ts_std_dev(returns, {window}))",
                 target_smooth_op,
                 target_decay,
             )
+            if group_op is not None:
+                target_group = group or self._default_group(group)
+                transformed = (
+                    _format_group_op(smoothed, group_op, target_group)
+                    if target_group
+                    else smoothed
+                )
+            else:
+                transformed = smoothed
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
 
-        target_group_op = group_op or "group_neutralize"
-        target_smooth_op = smoothing_op or "ts_decay_linear"
-        target_decay = decay if decay is not None else 5
-        smoothed = _format_smoothing(
-            f"divide({expression}, ts_std_dev(returns, {window}))",
-            target_smooth_op,
-            target_decay,
-        )
-        transformed = _format_group_op(smoothed, target_group_op, group)
+        has_explicit_smoothing = smoothing_op is not None and decay is not None
+        has_explicit_group = group_op is not None
+        if not has_explicit_smoothing and not has_explicit_group:
+            return norm_expr
+
+        inner = f"divide({norm_expr}, ts_std_dev(returns, {window}))"
+        if has_explicit_smoothing:
+            inner = _format_smoothing(inner, smoothing_op, decay)
+
+        if has_explicit_group:
+            target_group = group or self._default_group(group)
+            if target_group is None:
+                return norm_expr
+            transformed = _format_group_op(inner, group_op, target_group)
+        else:
+            transformed = inner
+
         v = self.compiler.validate(transformed)
-        return v.normalized_expression if v.valid else expression
+        return v.normalized_expression if v.valid else norm_expr
 
     def suggest_transformations(
         self,
@@ -1861,12 +1895,6 @@ class MCTSMutationEngine:
                         c_val = self.compiler.validate(c)
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)
-
-            if "volume" not in expr:
-                c1 = f"multiply({expr}, ts_rank(volume, 5))"
-                c_val = self.compiler.validate(c1)
-                if c_val.valid:
-                    candidates.append(c_val.normalized_expression)
 
         return list(dict.fromkeys(candidates))
 
