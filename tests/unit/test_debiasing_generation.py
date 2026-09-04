@@ -389,6 +389,13 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     assert "Combine with ts_rank or ts_zscore." not in fb_ls
     assert "giả thiết độc lập" in fb_ls
 
+    # Test Low Fitness failure lesson
+    fit_exp = _make_exp("fit-1", "close", sharpe=1.3, turnover=0.3, fitness=0.7, passed=False, reasons=["LOW_FITNESS"])
+    fb_fit = _build_prior_feedback([fit_exp])
+    assert "Switch to fundamentals" not in fb_fit
+    assert "ebitda" not in fb_fit
+    assert "policy threshold" in fb_fit
+
 
 def test_correlation_feedback_capping_and_balanced_guidance() -> None:
     """Verify _build_correlation_feedback caps examples, extracts themes, and avoids rigid directives."""
@@ -413,6 +420,8 @@ def test_correlation_feedback_capping_and_balanced_guidance() -> None:
     # Rigid directives must be absent
     assert "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead." not in fb
     assert "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'." not in fb
+    assert "add(group_rank" not in fb
+    assert "if_else" not in fb
 
     # Balanced guidance must be present
     assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" in fb
