@@ -1,4 +1,9 @@
-"""Search agent strategies operating under equal experiment budget B."""
+"""Benchmark-only search strategies under equal experiment budget B.
+
+This module is an offline, pre-registered synthetic evaluation harness. Its
+fixed candidate grids are benchmark fixtures and are never imported by the
+production alpha-generation graph or sent to production LLM prompts.
+"""
 
 from __future__ import annotations
 
