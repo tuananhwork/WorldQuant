@@ -805,10 +805,10 @@ def apply_metric_remediation(
        - add(expr, ts_zscore(returns, 10))
        - multiply(expr, ts_zscore(returns, 10))
     """
-    if not expression:
+    if not expression or catalog is None:
         return []
 
-    cat = catalog or default_catalog()
+    cat = catalog
     compiler = ExpressionCompiler(cat)
 
     base_val = compiler.validate(expression)
@@ -929,7 +929,7 @@ def remediate_near_pass_candidate(
     3. Applying group_rank wrappers to technical / fundamental components
     4. Applying non-linear transformations (rank, scale, ts_rank)
     """
-    if not expression:
+    if not expression or catalog is None:
         return []
 
     metrics = metrics or {}
