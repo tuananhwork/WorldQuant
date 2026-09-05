@@ -60,6 +60,65 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
+## 5. Docs-First, Delegated Implementation, and Evidence
+
+For any change that is not a trivial single-file change with no contract,
+architectural, security, or operational impact (for example: a feature,
+cross-module change, data/schema change, behavior change affecting existing
+contracts, refactor across files, security/safety change, or an
+architectural/operational decision), the agent MUST follow this order. If the
+change is substantial documentation-only work, delegation may target independent
+content review, convention compliance, or source verification instead of code
+implementation.
+
+1. **Write the document first.** Create or update the appropriate Vietnamese
+   document under `docs/` before changing implementation code. Use a plan/spec/PRD
+   for implementation scope and acceptance criteria; use a decision record under
+   `docs/decisions/` for an architectural or operational decision, including the
+   required `docs/decisions/README.md` timeline entry. The document MUST state
+   scope, assumptions, dependencies, acceptance criteria, risks, and rollback or
+   stop conditions. The prerequisite document MUST exist and satisfy
+   `docs/dev_rules/AI_DOCUMENT_RULES.md` before implementation or delegation
+   begins. Do not proceed to the next gate when this prerequisite is missing.
+2. **Delegate implementation.** After the document exists, create one or more
+   focused subagents to implement the work. Match the number of subagents to the
+   feature size: one for a bounded change, multiple for independent vertical
+   slices or parallel research/review. Give each subagent an explicit scope,
+   contract, files or modules, tests, and handoff evidence. Do not delegate
+   overlapping write scopes without coordination.
+3. **Audit before concluding.** After implementation, run an independent audit
+   against the document, diff, tests, security boundaries, and acceptance
+   criteria. The audit MUST be performed by a different agent/person or an
+   explicitly fresh review context; self-review by the implementation author
+   alone does not satisfy this gate. Resolve or explicitly report every finding
+   before declaring completion. Do not conclude while this audit or its finding
+   disposition is missing.
+4. **Conclude with concrete evidence.** Final conclusions MUST cite observable
+   evidence: exact file paths and relevant lines or diff summary, commands run,
+   exit codes, test counts/results, lint/type-check output, and any known
+   limitations. Do not use unsupported qualitative claims such as “works”,
+   “safe”, “complete”, or “high quality” without the corresponding evidence.
+   Distinguish verified facts, assumptions, and unresolved issues.
+
+For trivial single-file changes with no contract, architectural, security, or
+operational impact, the agent may skip the separate planning document and
+subagent delegation, but MUST still define a check and report concrete evidence.
+
+### Ad-hoc Scripts
+
+- When writing ad-hoc/temporary scripts (probes, inspection helpers, quick migration/eval thunks), place them inside `.local/`.
+- Once execution finishes in that chat turn and the script is confirmed no longer needed, delete/clean it up immediately so it does not clutter the repository.
+
+### Required handoff record
+
+For every non-trivial change, the final response MUST identify (and the
+relevant plan/report SHOULD preserve as a reviewable repository artifact):
+
+- the document path created or updated before implementation;
+- each subagent's scope and resulting files/tests;
+- the audit performed and findings disposition; and
+- the evidence bundle: commands, exit codes, and concrete outputs.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

@@ -114,8 +114,15 @@ docker compose -f docker-compose.langfuse.yml up -d
 - **Targeted validation**: Application checks must strictly target `src`, `tests`, and `main.py` (e.g. `uv run ruff check src tests main.py`).
 - **Agent orchestration**: Apply specialized agent mindsets proactively:
   - Complex feature planning or refactoring: plan phases and risks before execution.
+  - **Docs-first for non-trivial work**: before implementing a feature, cross-module change, contract/data change, refactor, security/safety change, or architectural/operational decision, create or update the appropriate Vietnamese document under `docs/` with scope, assumptions, dependencies, acceptance criteria, risks, and rollback/stop conditions.
+  - **Delegate after documentation**: once the document exists, create one or more focused subagents according to feature size; give each an explicit non-overlapping scope, contract, tests, and handoff evidence.
+  - **Audit before conclusion**: independently audit the implementation against the document, diff, acceptance criteria, tests, and security boundaries; resolve or report every finding.
+  - **Evidence-based conclusion**: conclusions must cite exact paths/lines or diff summaries, commands, exit codes, and concrete test/lint/type-check results; do not make unsupported qualitative claims.
   - Architectural decisions: adhere to contracts and bounded vertical slices.
   - Quality and security checks: review diffs for vulnerabilities, boundary validation, and leaked secrets before committing.
+  - For trivial changes, planning/delegation may be skipped, but a concrete verification check and evidence are still required.
+  - See `docs/dev_rules/CLAUDE.md`, section 5, for the mandatory workflow and handoff record.
+  - **Ad-hoc scripts**: save temporary/ad-hoc scripts in `.local/`; clean them up immediately after the interaction round once no longer needed.
 - **Core design principles**:
   - *Immutability*: Always create and return new objects or state structures; never mutate in-place parameters or shared state.
   - *Security-first*: Validate all inputs at domain boundaries, enforce rate limits/auth boundaries, and never hardcode secrets.
