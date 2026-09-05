@@ -81,6 +81,7 @@ from brain_research.domain.models import (
 from brain_research.domain.readiness import CandidateReadinessService
 from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.transformations import ASTGeneticEngine
+from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
 from brain_research.graph.workflow import (
     _load_policy,
@@ -2192,6 +2193,10 @@ def _robustness_agent(
             experiments: list[CandidateExperiment] = []
             early_stopped = False
             for variant in robustness_variants:
+                if expression_validation_errors(
+                    variant.expression, current.catalog or default_catalog()
+                ):
+                    continue
                 req = SimulationRequest(
                     operation_key=_simulation_operation_key(
                         current.run_id, current.iteration_id, variant.candidate_id

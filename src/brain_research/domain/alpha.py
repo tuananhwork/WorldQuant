@@ -31,6 +31,7 @@ class CatalogField(StrictModel):
     is_event: bool | None = None
     denominator_safe: bool | None = None
     field_name: str | None = None
+    unit: str | None = None
 
     @model_validator(mode="after")
     def _sync_field_name(self) -> Self:
@@ -52,6 +53,8 @@ class CatalogOperator(StrictModel):
     description: str | None = None
     documentation: str | None = None
     level: str | None = None
+    input_units: list[str] = Field(default_factory=list)
+    output_unit: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -175,13 +178,32 @@ class _SemanticValidationError(ValueError):
 
 
 def _numeric_literal(value: str) -> float | None:
+    """Return a numeric value without raising for non-string parser operands."""
+    if not isinstance(value, str):
+        return None
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return None
 
 
+def _is_numeric_expression(value: str) -> bool:
+    """Return whether a parsed operand is composed only of numeric arithmetic."""
+    if not value:
+        return False
+    compact = value.replace(" ", "")
+    return bool(
+        re.fullmatch(
+            r"[+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[+\-*/][+\-]?(?:\d+(?:\.\d*)?|\.\d+))*",
+            compact,
+        )
+    )
+
+
 def _single_field(value: str) -> str | None:
+    """Return a bare field token, or None for composed/non-string values."""
+    if not isinstance(value, str):
+        return None
     return value if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", value) else None
 
 
@@ -223,12 +245,21 @@ class _Token:
     value: str
 
 
+@dataclass(frozen=True)
+class _Parsed:
+    text: str
+    unit: str | None
+
+
+UNIT_DIMENSIONLESS = "dimensionless"
+
+
 @lru_cache(maxsize=4096)
 def _validate_cached(
     catalog_version: str,
     field_names_frozen: frozenset[str],
     field_metadata: tuple[tuple[Any, ...], ...],
-    operators_frozen: tuple[tuple[str, int, int], ...],
+    operators_frozen: tuple[tuple[str, int, int, tuple[str, ...], str | None], ...],
     expression: str,
     max_depth: int = 8,
     max_rank_nesting: int = 3,
@@ -243,25 +274,27 @@ def _validate_cached(
     max_observed_depth = 0
     rank_nesting_count = 0
     operator_map = {
-        op_name: (min_a, max_a) for op_name, min_a, max_a in operators_frozen
+        op_name: (min_a, max_a, input_units, output_unit)
+        for op_name, min_a, max_a, input_units, output_unit in operators_frozen
     }
     try:
         tokens = ExpressionCompiler._tokenize(normalized)
         position = 0
 
-        def parse_primary(depth: int = 0, inside_ts: bool = False) -> str:
+        def parse_primary(depth: int = 0, inside_ts: bool = False) -> _Parsed:
             nonlocal position, max_observed_depth, rank_nesting_count
             if position >= len(tokens):
                 raise ValueError("expected expression value")
             token = tokens[position]
             position += 1
             if token.value in {"+", "-"}:
-                return token.value + parse_primary(depth, inside_ts)
+                child = parse_primary(depth, inside_ts)
+                return _Parsed(token.value + child.text, child.unit)
             if token.kind == "number":
                 value = float(token.value)
                 if not 0 <= value <= 100_000:
                     raise ValueError("numeric literal is outside the safe bound")
-                return format(value, ".15g")
+                return _Parsed(format(value, ".15g"), UNIT_DIMENSIONLESS)
             if token.kind != "name":
                 raise ValueError(f"unexpected token {token.value!r}")
             if position < len(tokens) and tokens[position].value == "(":
@@ -269,7 +302,7 @@ def _validate_cached(
                 op_bounds = operator_map.get(token.value)
                 if op_bounds is None:
                     raise ValueError(f"operator is not in catalog: {token.value}")
-                min_args, max_args = op_bounds
+                min_args, max_args, input_units, output_unit = op_bounds
                 operators.append(token.value)
                 new_depth = depth + 1
                 if new_depth > max_observed_depth:
@@ -289,7 +322,7 @@ def _validate_cached(
                             f"deep rank stacking dilutes signal"
                         )
                 count = 0
-                arguments: list[str] = []
+                arguments: list[_Parsed] = []
                 if position < len(tokens) and tokens[position].value == ")":
                     position += 1
                 else:
@@ -317,10 +350,31 @@ def _validate_cached(
                         f"{min_args}..{max_args} args, "
                         f"got {count}"
                     )
+                if token.value in {"add", "subtract"} and len(arguments) == 2:
+                    units = [argument.unit for argument in arguments]
+                    if any(unit is None for unit in units) or units[0] != units[1]:
+                        raise _semantic_failure(
+                            operator=token.value,
+                            rule_code="UNIT_UNKNOWN" if any(unit is None for unit in units) else "UNIT_INCOMPATIBLE",
+                            message=f"operator '{token.value}' cannot combine operand units: {units!r}",
+                            remediation="Use two operands with the same authoritative unit, including dimensionless.",
+                        )
+
+                result_unit = output_unit
+                # Explicit catalog marker for operators preserving the first input unit.
+                if result_unit == "propagate" and arguments:
+                    result_unit = arguments[0].unit
+                if result_unit is None and token.value in {"add", "subtract"} and arguments:
+                    result_unit = arguments[0].unit
+                parsed_result = _Parsed(
+                    f"{token.value}({','.join(argument.text for argument in arguments)})",
+                    result_unit,
+                )
+
                 # Rich catalogs may describe horizon/delay and denominator contracts.
                 # Missing metadata remains permissive for backward-compatible custom catalogs.
                 if token.value in TS_OPERATORS and len(arguments) >= 2:
-                    window = _numeric_literal(arguments[1])
+                    window = _numeric_literal(arguments[1].text)
                     if window is not None:
                         if window <= 0:
                             raise _semantic_failure(
@@ -329,9 +383,9 @@ def _validate_cached(
                                 message=f"operator '{token.value}' requires a positive horizon",
                                 remediation="Use a positive integer lookback horizon supported by the catalog.",
                             )
-                        source_field = _single_field(arguments[0])
+                        source_field = _single_field(arguments[0].text)
                         if source_field is not None:
-                            source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None))
+                            source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
                             horizons = source_meta[1]
                             if horizons and int(window) not in set(horizons):
                                 raise _semantic_failure(
@@ -342,10 +396,10 @@ def _validate_cached(
                                     remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in horizons)}.",
                                 )
                 if token.value == "ts_delay" and len(arguments) >= 2:
-                    delay = _numeric_literal(arguments[1])
-                    source_field = _single_field(arguments[0])
+                    delay = _numeric_literal(arguments[1].text)
+                    source_field = _single_field(arguments[0].text)
                     if delay is not None and source_field is not None:
-                        source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None))
+                        source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
                         min_delay, max_delay = source_meta[2], source_meta[3]
                         if min_delay is not None and delay < min_delay or max_delay is not None and delay > max_delay:
                             raise _semantic_failure(
@@ -356,9 +410,9 @@ def _validate_cached(
                                 remediation="Use a delay within the field's catalog min_delay/max_delay range.",
                             )
                 if token.value == "divide" and len(arguments) >= 2:
-                    denominator = _single_field(arguments[1])
+                    denominator = _single_field(arguments[1].text)
                     if denominator is not None:
-                        denominator_meta = metadata.get(denominator, ("unknown", (), None, None, None, None))
+                        denominator_meta = metadata.get(denominator, ("unknown", (), None, None, None, None, None))
                         if denominator_meta[5] is False:
                             raise _semantic_failure(
                                 field=denominator,
@@ -367,10 +421,10 @@ def _validate_cached(
                                 message=f"field '{denominator}' is not approved as a denominator",
                                 remediation="Use a catalog field marked denominator_safe or add a bounded epsilon guard.",
                             )
-                return f"{token.value}({','.join(arguments)})"
+                return parsed_result
             if token.value not in field_names_frozen:
                 raise ValueError(f"field is not in catalog: {token.value}")
-            field_meta = metadata.get(token.value, ("unknown", (), None, None, None, None))
+            field_meta = metadata.get(token.value, ("unknown", (), None, None, None, None, None))
             field_type = str(field_meta[0] or "unknown").strip().lower()
             is_event = field_type in {"event", "event_type", "event-type"} or token.value in EVENT_TYPE_FIELDS
             if field_meta[4] is True:
@@ -387,11 +441,13 @@ def _validate_cached(
                     remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
                 )
             fields.append(token.value)
-            return token.value
+            return _Parsed(token.value, field_meta[6] or None)
 
-        def parse_value(depth: int = 0, inside_ts: bool = False) -> str:
+        def parse_value(depth: int = 0, inside_ts: bool = False) -> _Parsed:
             nonlocal position
-            parts = [parse_primary(depth, inside_ts)]
+            first = parse_primary(depth, inside_ts)
+            parts = [first.text]
+            unit = first.unit
             while position < len(tokens) and tokens[position].value in {
                 "+",
                 "-",
@@ -402,15 +458,29 @@ def _validate_cached(
                 position += 1
                 parts.append(operator)
                 rhs = parse_primary(depth, inside_ts)
+                if operator in {"+", "-"}:
+                    if unit is None or rhs.unit is None or unit != rhs.unit:
+                        raise _semantic_failure(
+                            rule_code="UNIT_UNKNOWN",
+                            operator=operator,
+                            message=f"arithmetic expression cannot verify compatible units: {unit!r}, {rhs.unit!r}",
+                            remediation="Use operands with an authoritative compatible unit contract.",
+                        )
+                    unit = unit
+                elif operator == "*":
+                    unit = unit if rhs.unit == UNIT_DIMENSIONLESS else rhs.unit if unit == UNIT_DIMENSIONLESS else None
+                elif operator == "/":
+                    unit = UNIT_DIMENSIONLESS if unit == rhs.unit else unit if rhs.unit == UNIT_DIMENSIONLESS else None
                 if operator == "/":
+
                     try:
-                        if float(rhs) == 0.0:
+                        if _numeric_literal(rhs.text) == 0.0:
                             raise ValueError("static division by zero detected")
                     except ValueError as exc:
                         if str(exc) == "static division by zero detected":
                             raise
-                parts.append(rhs)
-            return "".join(parts)
+                parts.append(rhs.text)
+            return _Parsed("".join(parts), unit)
 
         canonical = parse_value()
         if position != len(tokens):
@@ -431,7 +501,7 @@ def _validate_cached(
         )
     return ExpressionValidation(
         valid=not errors,
-        normalized_expression=canonical if not errors else normalized,
+        normalized_expression=canonical.text if not errors else normalized,
         errors=errors,
         error_details=error_details,
         referenced_fields=sorted(set(fields)),
@@ -471,12 +541,22 @@ class ExpressionCompiler:
                     field.max_delay,
                     field.is_event,
                     field.denominator_safe,
+                    field.unit,
                 )
                 for field in self.catalog.fields
             )
         )
         operators_frozen = tuple(
-            sorted((op.name, op.min_args, op.max_args) for op in self.catalog.operators)
+            sorted(
+                (
+                    op.name,
+                    op.min_args,
+                    op.max_args,
+                    tuple(op.input_units),
+                    op.output_unit,
+                )
+                for op in self.catalog.operators
+            )
         )
         result = _validate_cached(
             self.catalog.catalog_version,
@@ -563,6 +643,7 @@ def _default_catalog_base() -> BrainCatalog:
             data_type=f.get("data_type", "matrix"),
             recommended_operators=f.get("recommended_operators", []),
             field_name=f.get("field_name", f["name"]),
+            unit=f.get("unit") or ("price" if f["name"] in {"close", "open", "high", "low", "vwap"} else None),
         )
         for f in BRAIN_FIELDS_CATALOG
     ]
@@ -574,6 +655,24 @@ def _default_catalog_base() -> BrainCatalog:
             max_args=op["max_args"],
             category=op.get("category"),
             description=op.get("description"),
+            # Do not impose a fixed price-only contract on add/subtract: their
+            # operands must simply have the same known unit (including dimensionless).
+            input_units=op.get("input_units", []),
+            output_unit=op.get(
+                "output_unit",
+                "dimensionless"
+                if op["name"] in {"rank", "group_rank", "group_zscore", "group_scale"}
+                else "propagate"
+                if op["name"] in {
+                    "ts_mean",
+                    "ts_std_dev",
+                    "ts_delta",
+                    "ts_decay_linear",
+                    "group_mean",
+                    "group_neutralize",
+                }
+                else None,
+            ),
         )
         for op in BRAIN_OPERATORS_CATALOG
     ]

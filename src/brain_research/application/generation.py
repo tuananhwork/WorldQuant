@@ -839,8 +839,9 @@ def _select_prompt_fields(
 
     group_fields = [name for name in available if is_group_field(name)]
     rng.shuffle(group_fields)
+    max_group_fields = min(6, max(2, max_fields // 10))
     for name in sorted(group_fields, key=lambda value: (-relevance(value), value)):
-        if len(selected) >= max_fields:
+        if len(selected) >= max_group_fields:
             break
         selected.append(name)
         selected_set.add(name)

@@ -26,6 +26,7 @@ from brain_research.domain.robustness import (
     RobustnessSuite,
     RobustnessTestType,
 )
+from brain_research.domain.unit_validation import expression_validation_errors
 
 
 class RobustnessService:
@@ -146,6 +147,30 @@ class RobustnessService:
         settings = dict(base_settings or DEFAULT_SIMULATION_SETTINGS)
         eval_policy = evaluation_policy or EvaluationPolicy(version="robustness-policy")
         experiments: list[CandidateExperiment] = []
+        base_errors = expression_validation_errors(candidate.expression, self.catalog)
+        if base_errors:
+            evidence = RobustnessEvidence(
+                configuration_name="base_expression",
+                expression=candidate.expression,
+                passed=False,
+                rejection_reasons=base_errors,
+            )
+            return (
+                RobustnessReport(
+                    candidate_id=candidate.candidate_id,
+                    test_type=RobustnessTestType.UNIVERSE_SPLIT,
+                    base_expression=candidate.expression,
+                    passed=False,
+                    status=RobustnessStatus.NOT_TESTED,
+                    configurations_tested=0,
+                    failed_count=1,
+                    failure_patterns=base_errors,
+                    confidence=0.0,
+                    evidences=[evidence],
+                    summary="Robustness blocked by static expression validation.",
+                ),
+                experiments,
+            )
 
         # Stage 1: Universe Sensitivity Test
         univ_settings = dict(settings)
@@ -245,6 +270,41 @@ class RobustnessService:
         ]
         for stage_variants in subsequent_stages:
             for var in stage_variants:
+                variant_errors = expression_validation_errors(var.expression, self.catalog)
+                if variant_errors:
+                    evidence = RobustnessEvidence(
+                        configuration_name=var.candidate_id,
+                        expression=var.expression,
+                        passed=False,
+                        rejection_reasons=variant_errors,
+                    )
+                    experiments.append(
+                        CandidateExperiment(
+                            candidate=var,
+                            simulation=None,
+                            evaluation=None,
+                            experiment_id=f"rob-{var.candidate_id}",
+                            experiment_config={"validation_errors": variant_errors},
+                        )
+                    )
+                    if should_early_stop:
+                        return (
+                            RobustnessReport(
+                                candidate_id=candidate.candidate_id,
+                                test_type=RobustnessTestType.PARAMETER_PERTURBATION,
+                                base_expression=candidate.expression,
+                                passed=False,
+                                status=RobustnessStatus.FRAGILE,
+                                configurations_tested=len(experiments),
+                                failed_count=1,
+                                failure_patterns=variant_errors,
+                                confidence=0.0,
+                                evidences=[evidence],
+                                summary="Robustness stopped on invalid variant.",
+                            ),
+                            experiments,
+                        )
+                    continue
                 var_req = SimulationRequest(
                     operation_key=f"op-rob-var-{run_id}-{iteration_id}-{var.candidate_id}",
                     candidate_id=var.candidate_id,

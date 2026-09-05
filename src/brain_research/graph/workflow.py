@@ -17,6 +17,7 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
     remediate_near_pass_candidate,
@@ -34,6 +35,7 @@ from brain_research.domain.models import (
     utc_now,
 )
 from brain_research.domain.observability import make_decision_audit
+from brain_research.domain.unit_validation import candidate_validation_errors
 from brain_research.graph.state import (
     MAX_STATE_AUDIT_EVENTS,
     MAX_STATE_ERRORS,
@@ -207,6 +209,21 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             output["errors"] = bound_list(
                 [*current.errors, "run duration budget exceeded"],
                 MAX_STATE_ERRORS,
+            )
+            return output
+        semantic_errors = candidate_validation_errors(
+            current.candidate.expression, current.catalog or default_catalog()
+        )
+        if semantic_errors:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SEMANTIC_VALIDATION_FAILED",
+                errors=semantic_errors,
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_list(
+                [*current.errors, *semantic_errors], MAX_STATE_ERRORS
             )
             return output
         request = SimulationRequest(

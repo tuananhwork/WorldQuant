@@ -178,7 +178,7 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
 
     # Multi-family expressions spanning 3+ families should rank competitively with AST Novelty
     archetype_trigger = "trade_when(greater(volume, ts_mean(volume, 20)), if_else(less(close, open), group_rank(sales, subindustry), subtract(0, group_rank(liabilities, subindustry))), -1)"
-    archetype_dispersion = "add(group_zscore(divide(sales, add(assets, 0.001)), subindustry), group_scale(subtract(close, group_mean(close, subindustry)), subindustry))"
+    archetype_dispersion = "add(group_zscore(sales, subindustry), group_zscore(returns, subindustry))"
 
     generator_3 = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
     def mock_archetypes(*args: object, **kwargs: object) -> object:
@@ -269,7 +269,7 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
         # Archetype 4: Conditional trigger
         "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
         # Archetype 5: Volatility / Ratio
-        "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
+        "divide(fnd_roa, ts_std_dev(returns, 20))",
     ]
 
     # 1. With catalog provided (validates AST and filters out invalid candidates)
@@ -475,18 +475,18 @@ def test_mutate_expression_uses_catalog_derived_candidates() -> None:
 
     # Create restricted catalog without ts_decay_linear, rank, group_neutralize, volume, subindustry
     custom_ops = [
-        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
-        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series", output_unit="propagate"),
+        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group", output_unit="dimensionless"),
         CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
         CatalogOperator(name="abs", min_args=1, max_args=1, category="Arithmetic"),
-        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
+        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic", input_units=["same", "same"], output_unit="propagate"),
+        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic", input_units=["same", "same"], output_unit="propagate"),
         CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
     ]
     custom_fields = [
-        CatalogField(name="close", category="price"),
-        CatalogField(name="returns", category="price"),
+        CatalogField(name="close", category="price", unit="price"),
+        CatalogField(name="returns", category="price", unit="price"),
         CatalogField(name="adv20", category="liquidity"),
         CatalogField(name="sector", category="group"),
     ]
@@ -578,7 +578,7 @@ def test_taxonomy_expressions_respects_custom_catalog() -> None:
     # Catalog with sector only (no subindustry) and group_scale, ts_mean
     custom_ops = [
         CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
-        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group", output_unit="dimensionless"),
         CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
@@ -655,3 +655,64 @@ def test_generation_taxonomy_expressions_explicit_api() -> None:
         taxonomy_ratios={"group1": ["divide(liabilities, assets)"]},
     )
     assert res_dedup == ["divide(liabilities, assets)"]
+
+
+def test_prompt_omits_recommended_operator_metadata() -> None:
+    from brain_research.application.generation import _format_prompt_fields
+    from brain_research.domain.alpha import CatalogField
+
+    field = CatalogField(
+        name="custom_signal",
+        category="custom",
+        recommended_operators=["secret_preferred_operator"],
+    )
+    formatted = _format_prompt_fields(type("Catalog", (), {"fields": [field]})(), ["custom_signal"])
+    assert "recommended_operators" not in formatted
+    assert "secret_preferred_operator" not in formatted
+    assert "custom_signal" in formatted
+
+
+def test_catalog_fallback_excludes_unit_warning_patterns() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="fallback-units-v1",
+        fields=[CatalogField(name="close", category="price")],
+        operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2),
+            CatalogOperator(name="rank", min_args=1, max_args=1),
+        ],
+    )
+
+    fallbacks = _catalog_fallback_expressions(catalog, limit=5)
+
+    assert fallbacks
+    compiler = ExpressionCompiler(catalog)
+    assert all(compiler.validate(expression).valid for expression in fallbacks)
+    assert all("0.001" not in expression for expression in fallbacks)
+
+
+def test_catalog_fallback_supports_custom_unary_operator_without_named_prior() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="custom-unary-fallback-v1",
+        fields=[CatalogField(name="signal_x", category="custom")],
+        operators=[CatalogOperator(name="custom_transform", min_args=1, max_args=1)],
+    )
+    fallbacks = _catalog_fallback_expressions(catalog, limit=1)
+    assert fallbacks
+    assert "custom_transform" in fallbacks[0]
+    assert ExpressionCompiler(catalog).validate(fallbacks[0]).valid
