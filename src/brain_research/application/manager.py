@@ -464,13 +464,15 @@ class ResearchOpportunityEngine:
                             sugg_ops.append(op)
 
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+            # Ensure candidate fields enforce non-price quota where possible
+            balanced_fields = enforce_non_price_field_quota(cand_fields, min_ratio=0.50) if cand_fields else cand_fields
             opportunities.append(
                 ResearchOpportunity(
                     opportunity_id=opp_id,
                     theme=theme,
                     title=meta["title"],
                     economic_rationale=meta["rationale"],
-                    candidate_fields=cand_fields,
+                    candidate_fields=balanced_fields,
                     suggested_operators=sugg_ops,
                     expected_value=round(expected_value, 2),
                     expected_information_gain=round(expected_info_gain, 2),
@@ -802,3 +804,136 @@ class ResearchManager:
             expected_information_gain=0.60,
             estimated_cost=1.0,
         )
+
+PRICE_VOLUME_FIELDS: set[str] = {
+    "close",
+    "open",
+    "high",
+    "low",
+    "volume",
+    "vwap",
+    "returns",
+    "adv20",
+    "turnover",
+    "volume_usd",
+}
+
+
+def enforce_non_price_field_quota(
+    fields: Sequence[Any],
+    sample_size: int | None = None,
+    min_ratio: float = 0.50,
+) -> list[Any]:
+    """Enforce that at least min_ratio (default 50%) of selected fields are outside Price/Volume.
+
+    Accepts fields as strings or objects with a 'name' or 'id' attribute.
+    """
+
+    def _field_name(f: Any) -> str:
+        if isinstance(f, str):
+            return f
+        if hasattr(f, "name") and isinstance(f.name, str):
+            return f.name
+        if hasattr(f, "id") and isinstance(f.id, str):
+            return f.id
+        if isinstance(f, dict):
+            return str(f.get("name") or f.get("id") or "")
+        return str(f)
+
+    price_fields = []
+    non_price_fields = []
+
+    for f in fields:
+        fname = _field_name(f).lower().strip()
+        if fname in PRICE_VOLUME_FIELDS:
+            price_fields.append(f)
+        else:
+            non_price_fields.append(f)
+
+    target_size = sample_size if sample_size is not None else len(fields)
+    min_non_price = math.ceil(target_size * min_ratio)
+
+    chosen_non_price = (
+        non_price_fields[:min_non_price]
+        if len(non_price_fields) >= min_non_price
+        else non_price_fields
+    )
+    remaining_needed = target_size - len(chosen_non_price)
+
+    chosen_price = price_fields[:remaining_needed]
+    result = list(chosen_non_price) + list(chosen_price)
+
+    if len(result) < target_size:
+        leftover_non_price = non_price_fields[len(chosen_non_price) :]
+        result.extend(leftover_non_price[: target_size - len(result)])
+
+    return result
+
+
+class ThemeSelector:
+    """Selects the next research FactorTheme using Round-Robin or Multi-Armed Bandit (MAB)."""
+
+    DEFAULT_THEME_CYCLE: list[FactorTheme] = [
+        FactorTheme.ANALYST_SENTIMENT,
+        FactorTheme.QUALITY_PROFITABILITY,
+        FactorTheme.VOLATILITY_RISK,
+        FactorTheme.FUNDAMENTAL_VALUATION,
+        FactorTheme.MACRO_CROSS_ASSET,
+        FactorTheme.VOLUME_LIQUIDITY,
+        FactorTheme.PRICE_MOMENTUM_REVERSAL,
+    ]
+
+    def __init__(
+        self,
+        strategy: str = "round_robin",
+        themes: list[FactorTheme] | None = None,
+        exploration_constant: float = 1.414,
+    ) -> None:
+        self.strategy = strategy.lower()
+        self.themes = themes or list(self.DEFAULT_THEME_CYCLE)
+        self.exploration_constant = exploration_constant
+
+    def select_next_theme(
+        self,
+        cartography: FactorCartography | None = None,
+        iteration_index: int | None = None,
+    ) -> FactorTheme:
+        """Select next theme based on configured strategy."""
+        if not self.themes:
+            return FactorTheme.PRICE_MOMENTUM_REVERSAL
+
+        if self.strategy == "round_robin" or cartography is None:
+            idx = (
+                (iteration_index if iteration_index is not None else 0)
+                % len(self.themes)
+            )
+            return self.themes[idx]
+
+        # Multi-Armed Bandit (UCB1)
+        total_trials = sum(cartography.get_experiment_count(t) for t in self.themes)
+        unexplored = [
+            t for t in self.themes if cartography.get_experiment_count(t) == 0
+        ]
+        if unexplored:
+            idx = (
+                (iteration_index if iteration_index is not None else 0)
+                % len(unexplored)
+            )
+            return unexplored[idx]
+
+        best_theme = self.themes[0]
+        best_score = -float("inf")
+        log_total = math.log(max(1, total_trials))
+
+        for theme in self.themes:
+            n_t = max(1, cartography.get_experiment_count(theme))
+            success_rate = 1.0 - cartography.get_failure_rate(theme)
+            saturation = cartography.get_theme_saturation_score(theme)
+            avg_reward = max(0.0, success_rate - saturation)
+            exploration = self.exploration_constant * math.sqrt(log_total / n_t)
+            score = avg_reward + exploration
+            if score > best_score:
+                best_score = score
+                best_theme = theme
+
+        return best_theme

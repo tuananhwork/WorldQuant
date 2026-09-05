@@ -26,6 +26,7 @@ from brain_research.domain.robustness import (
     RobustnessSuite,
     RobustnessTestType,
 )
+from brain_research.domain.transformations import sanitize_ast_root_wrappers
 from brain_research.domain.unit_validation import expression_validation_errors
 
 
@@ -178,11 +179,14 @@ class RobustnessService:
         univ_cand = candidate.model_copy(
             update={"candidate_id": f"{candidate.candidate_id}-univ-{universe_target}"}
         )
+        clean_univ_expr, clean_univ_settings = sanitize_ast_root_wrappers(
+            univ_cand.expression, univ_settings
+        )
         univ_req = SimulationRequest(
             operation_key=f"op-rob-univ-{run_id}-{iteration_id}-{candidate.candidate_id}",
             candidate_id=univ_cand.candidate_id,
-            expression=univ_cand.expression,
-            settings=univ_settings,
+            expression=clean_univ_expr,
+            settings=clean_univ_settings,
         )
         univ_sim = browser.simulate(univ_req)
         univ_eval = evaluate_simulation(
@@ -270,11 +274,14 @@ class RobustnessService:
         ]
         for stage_variants in subsequent_stages:
             for var in stage_variants:
-                variant_errors = expression_validation_errors(var.expression, self.catalog)
+                clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
+                    var.expression, settings
+                )
+                variant_errors = expression_validation_errors(clean_var_expr, self.catalog)
                 if variant_errors:
                     evidence = RobustnessEvidence(
                         configuration_name=var.candidate_id,
-                        expression=var.expression,
+                        expression=clean_var_expr,
                         passed=False,
                         rejection_reasons=variant_errors,
                     )
@@ -308,8 +315,8 @@ class RobustnessService:
                 var_req = SimulationRequest(
                     operation_key=f"op-rob-var-{run_id}-{iteration_id}-{var.candidate_id}",
                     candidate_id=var.candidate_id,
-                    expression=var.expression,
-                    settings=settings,
+                    expression=clean_var_expr,
+                    settings=clean_var_settings,
                 )
                 var_sim = browser.simulate(var_req)
                 var_eval = evaluate_simulation(

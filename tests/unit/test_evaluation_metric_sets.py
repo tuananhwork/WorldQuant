@@ -17,6 +17,30 @@ from brain_research.domain.models import (
 )
 
 
+def test_negative_sharpe_does_not_auto_invert_without_explicit_policy() -> None:
+    decision = evaluate_simulation(
+        candidate_id="cand-no-invert",
+        metrics={"sharpe": -1.5, "fitness": -1.0},
+        policy=EvaluationPolicy(version="no-invert", min_sharpe=1.0, min_fitness=0.8),
+        expression="custom_signal",
+    )
+    assert decision.passed is False
+    assert decision.can_invert is False
+    assert decision.inverted_expression is None
+
+
+def test_negative_sharpe_inverts_with_explicit_policy() -> None:
+    decision = evaluate_simulation(
+        candidate_id="cand-invert",
+        metrics={"sharpe": -1.5, "fitness": -1.0},
+        policy=EvaluationPolicy(version="invert", min_sharpe=1.0, min_fitness=0.8, allow_auto_inversion=True),
+        expression="custom_signal",
+    )
+    assert decision.passed is True
+    assert decision.can_invert is True
+    assert decision.inverted_expression == "multiply(custom_signal, -1)"
+
+
 def test_normalize_metric_sets_from_top_level_metrics():
     metrics = {"sharpe": 1.5, "fitness": 1.2, "turnover": 0.15}
     clean_metrics, clean_sets = normalize_metric_sets(metrics=metrics)

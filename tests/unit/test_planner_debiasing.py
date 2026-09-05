@@ -187,7 +187,7 @@ def test_planner_concentrated_weight_diverse_group_operators():
         )
         prior_exp = _make_exp(
             f"exp-cw-{i}",
-            f"rank(divide(close, add(volume, {i + 1})))",
+            f"rank(divide(close, ts_delay(open, {i + 1})))",
             hyp_id=hyp.hypothesis_id,
             rejection_reasons=["CONCENTRATED_WEIGHT"],
         )

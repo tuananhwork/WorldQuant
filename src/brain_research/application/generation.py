@@ -363,6 +363,13 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
     "borrow_fee",
     "turnover_ratio",
     "illiquidity",
+    # Options & Implied Volatility
+    "iv_skew",
+    "implied_volatility_call_30",
+    "implied_volatility_put_30",
+    "call_breakeven",
+    "put_call_ratio",
+    "option_volume",
     # Financial Ratios & Fundamental Valuation
     "fnd_pe",
     "fnd_pb",
@@ -809,11 +816,16 @@ def _select_prompt_fields(
                         return 0
         return 0
 
+    from brain_research.domain.catalog_data import TOPIC_CLUSTERS
+    topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
+
     def relevance(name: str) -> float:
         doc = documents[name]
         overlap = query & doc
         score = sum(1.0 + math.log((len(documents) + 1) / (document_frequency[token] + 1)) for token in overlap)
         score += 2.0 * len(query & tokens(name))
+        if name in topic_cluster_fields:
+            score += 3.0
         return score - min(usage_count(name), 10) * 0.05
 
     seed_text = f"{getattr(packet, 'packet_id', '')}:{getattr(packet, 'hypothesis', '')}:{topic or ''}"
@@ -845,6 +857,9 @@ def _select_prompt_fields(
             break
         selected.append(name)
         selected_set.add(name)
+
+    # close/volume are included organically by the round-robin below when the
+    # hypothesis relevance score warrants them; do not force them unconditionally.
 
     while len(selected) < max_fields and any(ranked[category] for category in category_order):
         progressed = False
@@ -1549,7 +1564,10 @@ class AlphaGenerator:
             f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
             "- Apply time-series smoothing matching signal horizon to maintain turnover within platform limits without diluting signal efficacy.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
-            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata. "
+            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
+            "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
+            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype.\n"
+            "- Operator Arity & Syntax Guard: Ensure ts_regression uses 3 to 4 arguments (dep_var, indep_var, lookback, lag); trade_when uses 3 arguments (condition, signal, exit_condition); group_rank/group_mean require a valid classification group field.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
         if correlation_section:

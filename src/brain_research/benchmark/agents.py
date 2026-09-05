@@ -494,7 +494,7 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
                     # State: CandidateStatus.VALIDATED
                     val = self.compiler.validate(expr_to_test) if expr_to_test else None
-                    if val is None or not val.valid:
+                    if not expr_to_test or val is None or not val.valid:
                         fallback_candidates = _catalog_fallback_expressions(self.catalog, 1)
                         if not fallback_candidates:
                             raise ValueError("no catalog-valid benchmark candidate is available")

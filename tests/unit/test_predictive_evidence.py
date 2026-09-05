@@ -57,3 +57,18 @@ def test_feature_snapshot_is_deterministic():
     b = score_candidate("rank(close)", [record("x", "rank(close)", True, t)])
     assert a == b
     assert a.provenance["method"] == "beta-jaccard-v1"
+
+
+def test_mixed_naive_and_aware_datetimes_and_iso_strings():
+    # Naive datetime in history, aware cutoff
+    cutoff = datetime(2024, 2, 1, tzinfo=timezone.utc)
+    naive_past = datetime(2024, 1, 15)  # naive
+    iso_future = "2024-02-15T00:00:00Z"  # string
+    evidence = score_candidate("rank(close)", [
+        record("p1", "rank(close)", True, naive_past),
+        record("p2", "rank(close)", False, iso_future),
+    ], as_of=cutoff)
+    assert evidence.successes == 1
+    assert evidence.failures == 0
+    assert "p1" in evidence.provenance["source_experiment_ids"]
+    assert "p2" in evidence.provenance["excluded_history_ids"]

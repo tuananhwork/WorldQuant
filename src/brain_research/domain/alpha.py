@@ -265,7 +265,7 @@ def _validate_cached(
     max_rank_nesting: int = 3,
 ) -> ExpressionValidation:
     normalized = " ".join(expression.strip().split())
-    canonical = normalized
+    canonical: _Parsed = _Parsed(normalized, None)
     errors: list[str] = []
     error_details: list[ExpressionValidationError] = []
     fields: list[str] = []
@@ -643,7 +643,21 @@ def _default_catalog_base() -> BrainCatalog:
             data_type=f.get("data_type", "matrix"),
             recommended_operators=f.get("recommended_operators", []),
             field_name=f.get("field_name", f["name"]),
-            unit=f.get("unit") or ("price" if f["name"] in {"close", "open", "high", "low", "vwap"} else None),
+            unit=f.get("unit") or (
+                "price"
+                if f["name"] in {"close", "open", "high", "low", "vwap"}
+                else "volume"
+                if f["name"] in {"volume", "adv20", "adv60", "sharesout"}
+                else "dimensionless"
+                if str(f.get("category")) in {
+                    "FINANCIAL_RATIOS",
+                    "ESG_SUSTAINABILITY",
+                    "NEWS_SENTIMENT",
+                    "MICROSTRUCTURE_SHORT",
+                }
+                or f["name"] in {"returns"}
+                else None
+            ),
         )
         for f in BRAIN_FIELDS_CATALOG
     ]
@@ -661,13 +675,22 @@ def _default_catalog_base() -> BrainCatalog:
             output_unit=op.get(
                 "output_unit",
                 "dimensionless"
-                if op["name"] in {"rank", "group_rank", "group_zscore", "group_scale"}
+                if op["name"] in {
+                    "rank", "group_rank", "group_zscore", "group_scale",
+                    "ts_rank", "ts_zscore", "ts_skewness", "ts_kurtosis",
+                }
                 else "propagate"
                 if op["name"] in {
                     "ts_mean",
                     "ts_std_dev",
                     "ts_delta",
+                    "ts_delay",
                     "ts_decay_linear",
+                    "ts_decay_exp_window",
+                    "ts_min",
+                    "ts_max",
+                    "ts_backfill",
+                    "ts_av_diff",
                     "group_mean",
                     "group_neutralize",
                 }

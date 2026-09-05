@@ -721,7 +721,8 @@ def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
     )
     assert len(combined_exprs) > 0
     assert any(
-        "ts_decay_linear" in expr and ("volume" in expr or "ts_std_dev" in expr)
+        ("ts_decay_linear" in expr or "ts_mean" in expr or "ts_decay_exp_window" in expr)
+        and ("volume" in expr or "ts_std_dev" in expr)
         for expr in combined_exprs
     )
 

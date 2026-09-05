@@ -20,6 +20,21 @@ def test_apply_double_rank():
     assert "rank(" in transformed
 
 
+def test_operator_perturbation_uses_catalog_without_named_family_prior() -> None:
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.transformations import ast_operator_perturbation
+
+    catalog = BrainCatalog(
+        catalog_version="custom-mutation",
+        fields=[CatalogField(name="signal", category="x")],
+        operators=[
+            CatalogOperator(name="custom_first", min_args=1, max_args=1),
+            CatalogOperator(name="custom_second", min_args=1, max_args=1),
+        ],
+    )
+    assert ast_operator_perturbation("custom_first(signal)", catalog=catalog) == ["custom_second(signal)"]
+
+
 def test_suggest_transformations_low_fitness():
     lib = TransformationLibrary(default_catalog())
     expr = "group_neutralize(ts_decay_linear(divide(subtract(open, close), subtract(high, low)), 8), subindustry)"

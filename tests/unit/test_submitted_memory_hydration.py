@@ -61,9 +61,10 @@ def test_hydrate_from_submitted_alphas_28_records(memory_db):
     hydrated_count = memory.hydrate_from_submitted_alphas(submitted_list)
     assert hydrated_count == 28
 
-    # Verify memory structures populated
+    # Verify memory structures populated: known_correlations and findings hydrated,
+    # but promising_alphas MUST NOT be polluted by submitted alphas (crossover isolation)
     assert len(memory.known_correlations) == 28
-    assert len(memory.promising_alphas) == 28
+    assert len(memory.promising_alphas) == 0
     assert len(memory.findings) == 28
 
     # Verify that calling is_known_correlated on ANY of the 28 expressions returns (True, 1.0, alpha_id)
@@ -163,7 +164,7 @@ def test_memory_data_retention_alongside_hydration(memory_db):
     assert len(memory.contextual_patterns) == 1
     assert memory.contextual_patterns[0].pattern_text == "decay after rank"
     assert "prior_alpha_expr" in memory.promising_alphas
-    assert expr in memory.promising_alphas
+    assert expr not in memory.promising_alphas
     assert len(memory.known_correlations) == 1
     assert memory.known_correlations[0]["correlated_alpha_id"] == "os_alpha_ret"
 
@@ -235,7 +236,7 @@ def test_service_run_once_hydrates_submitted_alphas(tmp_path, monkeypatch):
     assert captured_store.get("submission_store") is not None
     res_mem = captured_state.get("research_memory")
     assert res_mem is not None
-    assert test_expr in res_mem.get("promising_alphas", [])
+    assert test_expr not in res_mem.get("promising_alphas", [])
 
     # Verify known_correlations has the submitted alpha with 1.0 max_correlation
     corrs = res_mem.get("known_correlations", [])

@@ -853,11 +853,14 @@ class RobustnessSuite:
         context: dict[str, Any] | None = None,
     ) -> list[AlphaCandidate]:
         """Generate time-series decay variations for decay robustness testing."""
+        eff_context = {**self.context, **(context or {})}
+        if "decay_operator" not in eff_context and "smoothing_operator" not in eff_context:
+            eff_context["decay_operator"] = "ts_decay_linear"
         return self.generate_smoothing_variants(
             candidate=candidate,
             windows=windows,
             operator=operator,
-            context=context,
+            context=eff_context,
         )
 
     def generate_neutralization_variants(
@@ -883,6 +886,11 @@ class RobustnessSuite:
         variants: list[AlphaCandidate] = []
         for op in operators:
             for group in eff_groups:
+                if (
+                    op == "group_neutralize"
+                    and group.upper() == str(eff_context.get("neutralization", "SUBINDUSTRY")).upper()
+                ):
+                    continue
                 expr = f"{op}({candidate.expression}, {group})"
                 val = self.compiler.validate(expr)
                 if val.valid:

@@ -24,13 +24,14 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.manager import ResearchOpportunityEngine, ThemeSelector
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
-from brain_research.domain.cartography import FactorCartography
+from brain_research.domain.cartography import FactorCartography, FactorTheme
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ContextualPattern, ResearchMemory
 from brain_research.domain.models import (
@@ -105,6 +106,7 @@ class AutonomousRunService:
         iteration_id: str = "iteration-1",
         simulation_settings: dict[str, str] | None = None,
         started_at: datetime | None = None,
+        theme: FactorTheme | str | None = None,
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
@@ -136,6 +138,7 @@ class AutonomousRunService:
                     simulation_settings=simulation_settings,
                     started_at=started_at,
                     lease_renewer=renew_lease,
+                    theme=theme,
                 )
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
@@ -149,10 +152,27 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
+        theme: FactorTheme | str | None = None,
     ) -> GraphStateModel:
-        packet = self._build_research_packet(
-            source_uris or _default_sources(self.settings.research_allowed_hosts)
-        )
+        selected_theme: FactorTheme | str | None = theme
+        if selected_theme is None:
+            iter_num = 0
+            if "-" in iteration_id:
+                tail = iteration_id.split("-")[-1]
+                if tail.isdigit():
+                    iter_num = int(tail)
+            theme_selector = ThemeSelector(strategy="round_robin")
+            selected_theme = theme_selector.select_next_theme(iteration_index=iter_num)
+
+        try:
+            packet = self._build_research_packet(
+                source_uris or _default_sources(self.settings.research_allowed_hosts),
+                theme=selected_theme,
+            )
+        except TypeError:
+            packet = self._build_research_packet(
+                source_uris or _default_sources(self.settings.research_allowed_hosts)
+            )
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
             autonomous_submit_enabled=(
@@ -470,12 +490,36 @@ class AutonomousRunService:
             with sqlite_checkpointer(str(self._checkpoint_path())) as checkpointer:
                 yield checkpointer
 
-    def _build_research_packet(self, uris: list[str]) -> ResearchPacket:
+    def _build_research_packet(
+        self,
+        uris: list[str],
+        theme: FactorTheme | str | None = None,
+        hypothesis: str | None = None,
+    ) -> ResearchPacket:
+        if hypothesis is None:
+            th_enum: FactorTheme | None = None
+            if isinstance(theme, FactorTheme):
+                th_enum = theme
+            elif isinstance(theme, str):
+                try:
+                    th_enum = FactorTheme(theme)
+                except ValueError:
+                    th_enum = None
+            if th_enum is not None:
+                template = ResearchOpportunityEngine.THEME_TEMPLATES.get(th_enum)
+                if template:
+                    hypothesis = (
+                        f"Find a bounded cross-sectional signal exploiting "
+                        f"{template['title'].lower()} without look-ahead."
+                    )
+            if hypothesis is None:
+                hypothesis = (
+                    "Find a bounded cross-sectional multi-factor alpha signal without look-ahead."
+                )
+
         return self.research_agent.build_packet(
             uris,
-            hypothesis=(
-                "Find a bounded cross-sectional price/volume signal without look-ahead."
-            ),
+            hypothesis=hypothesis,
         )
 
     def _persist(self, state: GraphStateModel) -> None:

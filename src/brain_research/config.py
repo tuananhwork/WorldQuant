@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+for _ca_path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
+    if Path(_ca_path).exists():
+        os.environ.setdefault("SSL_CERT_FILE", _ca_path)
+        os.environ.setdefault("REQUESTS_CA_BUNDLE", _ca_path)
+        break
+
+from pydantic import Field, SecretStr, field_validator, model_validator  # noqa: E402
+from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402
 
 
 class Settings(BaseSettings):

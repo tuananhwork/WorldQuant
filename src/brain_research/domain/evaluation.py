@@ -46,6 +46,8 @@ class EvaluationPolicy(StrictModel):
     require_metrics: list[str] = Field(default_factory=list)
     require_metric_sets: list[str] = Field(default_factory=list)
     require_authoritative_metrics: bool = False
+    # Direction remediation is opt-in; negative Sharpe alone is not evidence.
+    allow_auto_inversion: bool = False
     enforce_wq_checks: bool = True
     reject_grades: list[str] = Field(default_factory=lambda: ["INFERIOR"])
 
@@ -302,7 +304,7 @@ def evaluate_simulation(
         or orig_sharpe <= -abs(threshold_to_invert)
     )
 
-    if is_negative_sharpe:
+    if is_negative_sharpe and policy.allow_auto_inversion:
         inverted_metrics = _invert_metrics_dict(finite_metrics)
         inverted_metric_sets = {
             k: _invert_metrics_dict(v) for k, v in finite_metric_sets.items()

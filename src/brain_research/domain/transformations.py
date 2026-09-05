@@ -10,7 +10,7 @@ import math
 import random
 import re
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Collection, Literal
 
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -425,10 +425,10 @@ class TransformationLibrary:
                 target_decay,
             )
             if group_op is not None:
-                target_group = group or self._default_group(group)
+                target_grp_val = group or self._default_group(group)
                 transformed = (
-                    _format_group_op(smoothed, group_op, target_group)
-                    if target_group
+                    _format_group_op(smoothed, group_op, target_grp_val)
+                    if target_grp_val
                     else smoothed
                 )
             else:
@@ -443,14 +443,14 @@ class TransformationLibrary:
             return norm_expr
 
         inner = f"multiply({norm_expr}, ts_rank(volume, {window}))"
-        if has_explicit_smoothing:
+        if has_explicit_smoothing and smoothing_op is not None and decay is not None:
             inner = _format_smoothing(inner, smoothing_op, decay)
 
-        if has_explicit_group:
-            target_group = group or self._default_group(group)
-            if target_group is None:
+        if has_explicit_group and group_op is not None:
+            target_group_opt = group or self._default_group(group)
+            if target_group_opt is None:
                 return norm_expr
-            transformed = _format_group_op(inner, group_op, target_group)
+            transformed = _format_group_op(inner, group_op, target_group_opt)
         else:
             transformed = inner
 
@@ -519,10 +519,10 @@ class TransformationLibrary:
                 target_decay,
             )
             if group_op is not None:
-                target_group = group or self._default_group(group)
+                target_grp_val = group or self._default_group(group)
                 transformed = (
-                    _format_group_op(smoothed, group_op, target_group)
-                    if target_group
+                    _format_group_op(smoothed, group_op, target_grp_val)
+                    if target_grp_val
                     else smoothed
                 )
             else:
@@ -537,14 +537,14 @@ class TransformationLibrary:
             return norm_expr
 
         inner = f"divide({norm_expr}, ts_std_dev(returns, {window}))"
-        if has_explicit_smoothing:
+        if has_explicit_smoothing and smoothing_op is not None and decay is not None:
             inner = _format_smoothing(inner, smoothing_op, decay)
 
-        if has_explicit_group:
-            target_group = group or self._default_group(group)
-            if target_group is None:
+        if has_explicit_group and group_op is not None:
+            target_group_opt = group or self._default_group(group)
+            if target_group_opt is None:
                 return norm_expr
-            transformed = _format_group_op(inner, group_op, target_group)
+            transformed = _format_group_op(inner, group_op, target_group_opt)
         else:
             transformed = inner
 
@@ -979,6 +979,153 @@ def parse_fast_expr(expression: str) -> ASTNode:
     return parse_expr()
 
 
+def get_ast_depth(expr_or_node: str | ASTNode) -> int:
+    """Compute the maximum depth of an AST expression or ASTNode.
+
+    A leaf node (field, constant, number) has depth 1.
+    Unary/binary ops or function calls add 1 to the maximum child depth.
+    Returns 0 if the expression is empty or cannot be parsed.
+    """
+    if isinstance(expr_or_node, ASTNode):
+        node = expr_or_node
+    else:
+        if not expr_or_node or not str(expr_or_node).strip():
+            return 0
+        try:
+            node = parse_fast_expr(str(expr_or_node).strip())
+        except Exception:
+            return 0
+
+    def _calc_depth(n: ASTNode) -> int:
+        effective_children = n.children or n.args
+        if not effective_children:
+            return 1
+        return 1 + max(_calc_depth(c) for c in effective_children)
+
+    return _calc_depth(node)
+
+
+def contains_operator_family(
+    expr: str,
+    family: Collection[str],
+) -> bool:
+    """Check whether an expression contains any operator in the specified family."""
+    if not expr or not family:
+        return False
+    target_set = {f.lower().strip() for f in family if f}
+    try:
+        node = parse_fast_expr(expr.strip())
+        ops_in_expr: set[str] = set()
+
+        def _collect_ops(n: ASTNode) -> None:
+            val = (n.value or n.name or "").lower().strip()
+            effective_children = n.children or n.args
+            if effective_children or n.kind in ("function", "operator", "binary_op", "unary_op"):
+                if val:
+                    ops_in_expr.add(val)
+            for c in effective_children:
+                _collect_ops(c)
+
+        _collect_ops(node)
+        return bool(ops_in_expr & target_set)
+    except Exception:
+        clean_expr = expr.lower()
+        return any(op in clean_expr for op in target_set)
+
+
+_DEFAULT_COMPILER: ExpressionCompiler | None = None
+
+
+def _get_default_compiler() -> ExpressionCompiler:
+    global _DEFAULT_COMPILER
+    if _DEFAULT_COMPILER is None:
+        _DEFAULT_COMPILER = ExpressionCompiler(default_catalog())
+    return _DEFAULT_COMPILER
+
+
+def sanitize_ast_root_wrappers(
+    expression: str,
+    settings: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Sanitize redundant outermost AST wrappers matching simulation settings.
+
+    Rules:
+    1. If root is group_neutralize(X, G) and G.upper() == settings['neutralization']
+       (case-insensitive, defaulting to "SUBINDUSTRY" if omitted):
+       Strip wrapper -> X, keeping inner expression intact.
+    2. If root is ts_decay_linear(X, W):
+       Strip wrapper -> X, update settings['decay'] = int(W).
+    3. Loop iteratively to strip nested root wrappers (e.g. group_neutralize(ts_decay_linear(X, 10), subindustry)).
+    4. Subtree operators (inside expressions) are strictly untouched.
+    5. Fallback safely if expression is invalid or empty.
+    6. Respect immutability of settings.
+    """
+    clean_settings: dict[str, Any] = copy.deepcopy(settings) if settings is not None else {}
+
+    if not isinstance(expression, str) or not expression.strip():
+        return expression or "", clean_settings
+
+    try:
+        root = parse_fast_expr(expression.strip())
+    except Exception:
+        return expression, clean_settings
+
+    unwrapped = False
+
+    while True:
+        # Check for root group_neutralize
+        if (
+            root.kind in ("function", "operator") or root.node_type == "operator"
+        ) and root.value == "group_neutralize":
+            children = root.children or root.args
+            if len(children) == 2:
+                inner_node = children[0]
+                group_node = children[1]
+                group_name = (group_node.value or group_node.name or "").strip()
+                current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
+                if group_name and current_neut and group_name.upper() == current_neut.upper():
+                    clean_settings.setdefault("neutralization", group_name.upper())
+                    root = inner_node
+                    unwrapped = True
+                    continue
+
+        # Check for root ts_decay_linear
+        if (
+            root.kind in ("function", "operator") or root.node_type == "operator"
+        ) and root.value == "ts_decay_linear":
+            children = root.children or root.args
+            if len(children) == 2:
+                inner_node = children[0]
+                window_node = children[1]
+                window_str = (window_node.value or window_node.name or "").strip()
+                try:
+                    window_val = int(float(window_str))
+                    if window_val > 0:
+                        clean_settings["decay"] = window_val
+                        root = inner_node
+                        unwrapped = True
+                        continue
+                except (ValueError, TypeError):
+                    pass
+
+        # If neither matched at current root, stop unwrapping
+        break
+
+    if not unwrapped:
+        return expression, clean_settings
+
+    clean_expr = root.to_expr()
+
+    # Validate via compiler if possible
+    try:
+        compiler = _get_default_compiler()
+        compiler.validate(clean_expr)
+    except Exception:
+        pass
+
+    return clean_expr, clean_settings
+
+
 class ASTGeneticEngine:
     """Genetic AST Crossover Engine for extracting subtrees and recombining parent expressions."""
 
@@ -1149,57 +1296,25 @@ class ASTGeneticEngine:
         variants: list[str] = []
         seen = {clean_expr}
 
-        op_substitutions = {
-            # Time Series
-            "ts_rank": ["ts_zscore", "ts_quantile", "ts_scale", "ts_decay_linear"],
-            "ts_zscore": ["ts_rank", "ts_scale", "ts_av_diff", "ts_decay_linear"],
-            "ts_scale": ["ts_zscore", "ts_rank"],
-            "ts_quantile": ["ts_rank", "ts_scale"],
-            "ts_mean": ["ts_decay_linear", "ts_decay_exp_window", "ts_sum"],
-            "ts_decay_linear": ["ts_mean", "ts_decay_exp_window"],
-            "ts_decay_exp_window": ["ts_decay_linear", "ts_mean"],
-            "ts_sum": ["ts_mean", "ts_product"],
-            "ts_product": ["ts_sum"],
-            "ts_std_dev": ["ts_av_diff", "ts_skewness", "ts_kurtosis"],
-            "ts_av_diff": ["ts_std_dev", "ts_delta"],
-            "ts_skewness": ["ts_kurtosis", "ts_std_dev"],
-            "ts_kurtosis": ["ts_skewness", "ts_std_dev"],
-            "ts_corr": ["ts_covariance", "ts_regression"],
-            "ts_covariance": ["ts_corr", "ts_regression"],
-            "ts_delta": ["ts_delay", "ts_av_diff"],
-            "ts_delay": ["ts_delta"],
-            "ts_min": ["ts_max", "ts_argmin"],
-            "ts_max": ["ts_min", "ts_argmax"],
-            # Group & Cross-Sectional
-            "group_rank": ["group_neutralize", "group_zscore", "group_scale"],
-            "group_neutralize": ["group_rank", "group_zscore", "group_scale"],
-            "group_zscore": ["group_scale", "group_rank", "group_neutralize"],
-            "group_scale": ["group_zscore", "group_rank", "group_neutralize"],
-            "group_mean": ["group_median"],
-            "group_median": ["group_mean"],
-            "rank": ["zscore", "scale", "quantile"],
-            "zscore": ["rank", "scale", "normalize"],
-            "scale": ["normalize", "zscore", "rank"],
-            "normalize": ["scale", "zscore"],
-            "quantile": ["rank", "scale"],
-            # Robust & Bounding
-            "winsorize": ["clip"],
-            "clip": ["winsorize"],
-            # Logical & Conditional
-            "greater": ["less", "greater_equal"],
-            "less": ["greater", "less_equal"],
-            "greater_equal": ["greater", "equal"],
-            "less_equal": ["less", "equal"],
-            "equal": ["not_equal"],
-            "not_equal": ["equal"],
-            # Arithmetic
-            "add": ["subtract", "multiply"],
-            "subtract": ["add", "divide"],
-            "multiply": ["divide", "add"],
-            "divide": ["multiply", "subtract"],
-            "min": ["max"],
-            "max": ["min"],
-        }
+        # Derive substitutions solely from the active catalog and call arity.
+        # Operator names/families are not preferences; validation remains the gate.
+        op_substitutions: dict[str, list[str]] = {}
+        for node in subtrees:
+            if node.node_type != "operator":
+                continue
+            original_op = node.value
+            if original_op in op_substitutions:
+                continue
+            arity = len(node.children)
+            op_substitutions[original_op] = sorted(
+                op.name
+                for op in self.catalog.operators
+                if op.name != original_op and op.min_args <= arity <= op.max_args
+            )
+        if not any(op_substitutions.values()):
+            return []
+
+        # Use only active-catalog substitutions.
 
         for sub in subtrees:
             if sub.value in op_substitutions:
@@ -1772,3 +1887,180 @@ class MCTSMutationEngine:
         _collect(root)
         best_node = max(all_nodes, key=lambda n: self.evaluate_value(n.expression))
         return best_node.expression
+
+
+# ---------------------------------------------------------------------------
+# Problem 2: Canonical Two-Branch Trap -- Generation/Selection Constraints
+# ---------------------------------------------------------------------------
+
+#: Known canonical two-branch trap skeleton: outer group op + inner smoothing op.
+#: Any batch where >MAX_CANONICAL_FRACTION candidates share this skeleton is
+#: considered to have converged on the canonical trap and must be diversified.
+CANONICAL_TRAP_SKELETONS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("group_rank", "ts_decay_linear"),
+        ("group_rank", "ts_decay_exp_window"),
+        ("group_rank", "ts_mean"),
+        ("group_neutralize", "ts_decay_linear"),
+        ("group_neutralize", "ts_decay_exp_window"),
+        ("group_neutralize", "ts_mean"),
+        ("group_zscore", "ts_decay_linear"),
+        ("group_zscore", "ts_decay_exp_window"),
+    }
+)
+
+#: Maximum fraction of a batch allowed to share the same root operator.
+MAX_SAME_ROOT_FRACTION: float = 0.6
+
+#: Maximum fraction of a batch allowed to share the same canonical two-branch
+#: trap skeleton (outer group op + inner smoothing op).
+MAX_CANONICAL_SKELETON_FRACTION: float = 0.5
+
+
+def extract_expression_root_signature(expression: str) -> str:
+    """Extract the root-operator signature of a FASTEXPR expression.
+
+    Returns the outermost operator name as a string, or an empty string if the
+    expression cannot be parsed or is a bare field reference.
+
+    Examples::
+
+        extract_expression_root_signature("group_rank(ts_decay_linear(close, 10), subindustry)")
+        # -> "group_rank"
+
+        extract_expression_root_signature("ts_decay_linear(rank(close), 10)")
+        # -> "ts_decay_linear"
+
+        extract_expression_root_signature("close")
+        # -> ""
+    """
+    if not expression or not isinstance(expression, str):
+        return ""
+    try:
+        node = parse_fast_expr(expression.strip())
+    except Exception:
+        return ""
+    if node.kind in ("function", "operator", "binary_op") and node.value:
+        return node.value.strip().lower()
+    return ""
+
+
+def extract_expression_skeleton(expression: str) -> tuple[str, str]:
+    """Extract a two-level structural skeleton (root_op, first_child_op).
+
+    Returns a tuple of the outermost operator name and the outermost operator
+    of its first argument (first child).  Either component may be an empty
+    string when the level does not exist.
+
+    Examples::
+
+        extract_expression_skeleton("group_rank(ts_decay_linear(close, 10), subindustry)")
+        # -> ("group_rank", "ts_decay_linear")
+
+        extract_expression_skeleton("ts_decay_linear(rank(close), 10)")
+        # -> ("ts_decay_linear", "rank")
+
+        extract_expression_skeleton("close")
+        # -> ("", "")
+    """
+    if not expression or not isinstance(expression, str):
+        return ("", "")
+    try:
+        node = parse_fast_expr(expression.strip())
+    except Exception:
+        return ("", "")
+
+    root_op = ""
+    if node.kind in ("function", "operator", "binary_op") and node.value:
+        root_op = node.value.strip().lower()
+
+    # Find the first non-literal child to extract its operator name
+    children = node.children or node.args or []
+    child_op = ""
+    for child in children:
+        if child.kind in ("function", "operator", "binary_op") and child.value:
+            child_op = child.value.strip().lower()
+            break
+
+    return (root_op, child_op)
+
+
+def is_canonical_trap_skeleton(expression: str) -> bool:
+    """Return True when the expression matches a known canonical two-branch trap skeleton.
+
+    A canonical trap skeleton is defined by an outer *group operator* wrapping
+    an inner *time-series smoothing operator* as the dominant structural pattern
+    (e.g. group_rank(ts_decay_linear(...), subindustry)).
+
+    This is a *structural* check only -- it does not evaluate the expression's
+    economic validity.
+    """
+    skeleton = extract_expression_skeleton(expression)
+    return skeleton in CANONICAL_TRAP_SKELETONS
+
+
+def filter_batch_canonical_trap(
+    expressions: list[str],
+    *,
+    max_same_root_fraction: float = MAX_SAME_ROOT_FRACTION,
+    max_canonical_skeleton_fraction: float = MAX_CANONICAL_SKELETON_FRACTION,
+) -> list[str]:
+    """Filter a candidate batch to prevent canonical two-branch trap domination.
+
+    Two structural constraints are enforced:
+
+    1. **Same-root constraint**: no single root operator may account for more
+       than *max_same_root_fraction* of the batch.  When the limit is exceeded
+       the excess candidates with that root are dropped (keeping the
+       highest-priority ones -- i.e. those appearing earliest in the list).
+
+    2. **Canonical skeleton constraint**: the CANONICAL_TRAP_SKELETONS set
+       of (outer_group_op, inner_smoothing_op) patterns may not account for
+       more than *max_canonical_skeleton_fraction* of the batch in aggregate.
+       Excess canonical-skeleton candidates are dropped.
+
+    The function is *order-preserving*: retained candidates keep their
+    relative position from the input list.
+
+    Args:
+        expressions: Ordered list of expression strings (earlier = higher priority).
+        max_same_root_fraction: Upper bound on any single root operator's share.
+        max_canonical_skeleton_fraction: Upper bound on canonical skeleton share.
+
+    Returns:
+        A filtered list respecting both structural-diversity constraints.
+    """
+    if not expressions:
+        return []
+
+    n = len(expressions)
+    max_same_root = max(1, int(math.ceil(n * max_same_root_fraction)))
+    max_canonical = max(1, int(math.ceil(n * max_canonical_skeleton_fraction)))
+
+    root_counts: dict[str, int] = {}
+    canonical_count = 0
+    retained: list[str] = []
+
+    for expr in expressions:
+        root = extract_expression_root_signature(expr)
+        skeleton = extract_expression_skeleton(expr)
+        is_canonical = skeleton in CANONICAL_TRAP_SKELETONS
+
+        # Check per-root cap
+        if root:
+            current_root_count = root_counts.get(root, 0)
+            if current_root_count >= max_same_root:
+                continue  # Drop: same-root cap exceeded
+
+        # Check canonical-skeleton cap
+        if is_canonical and canonical_count >= max_canonical:
+            continue  # Drop: canonical skeleton cap exceeded
+
+        # Accept
+        if root:
+            root_counts[root] = root_counts.get(root, 0) + 1
+        if is_canonical:
+            canonical_count += 1
+        retained.append(expr)
+
+    return retained

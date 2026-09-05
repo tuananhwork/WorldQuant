@@ -16,6 +16,7 @@ class DatasetCategory(str, Enum):
     PRICE_VOLUME = "PRICE_VOLUME"
     CLASSIFICATION = "CLASSIFICATION"
     MACRO_MARKET = "MACRO_MARKET"
+    OPTIONS = "OPTIONS"
 
 
 BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
@@ -1291,6 +1292,61 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
         "data_type": "matrix",
         "description": "Amihud illiquidity indicator",
         "recommended_operators": ["group_rank", "ts_zscore", "ts_decay_linear"],
+    },
+    # 7. OPTIONS
+    {
+        "name": "iv_skew",
+        "field_name": "iv_skew",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "30-day implied volatility skew (put IV minus call IV)",
+        "unit": "dimensionless",
+        "recommended_operators": ["group_rank", "ts_zscore", "ts_decay_linear"],
+    },
+    {
+        "name": "implied_volatility_call_30",
+        "field_name": "implied_volatility_call_30",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "30-day at-the-money call implied volatility",
+        "unit": "dimensionless",
+        "recommended_operators": ["group_rank", "ts_zscore", "ts_decay_linear"],
+    },
+    {
+        "name": "implied_volatility_put_30",
+        "field_name": "implied_volatility_put_30",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "30-day at-the-money put implied volatility",
+        "unit": "dimensionless",
+        "recommended_operators": ["group_rank", "ts_zscore", "ts_decay_linear"],
+    },
+    {
+        "name": "call_breakeven",
+        "field_name": "call_breakeven",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "Breakeven stock price implied by 30-day call options",
+        "unit": "price",
+        "recommended_operators": ["divide", "subtract", "ts_mean"],
+    },
+    {
+        "name": "put_call_ratio",
+        "field_name": "put_call_ratio",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "Put-to-call trading volume ratio",
+        "unit": "dimensionless",
+        "recommended_operators": ["group_rank", "ts_zscore", "ts_decay_linear"],
+    },
+    {
+        "name": "option_volume",
+        "field_name": "option_volume",
+        "category": DatasetCategory.OPTIONS.value,
+        "data_type": "matrix",
+        "description": "Total option contracts traded daily",
+        "unit": "volume",
+        "recommended_operators": ["divide", "ts_mean", "ts_decay_linear"],
     },
     # Price & Volume Core
     {

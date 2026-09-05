@@ -408,6 +408,7 @@ class ExperimentPlanner:
         step_index: int | None = None,
         target_region: str | None = None,
         target_universe: str | None = None,
+        remediation_candidates: list[str] | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
         cfg = planner_config or self.config
@@ -456,6 +457,26 @@ class ExperimentPlanner:
         )
         latest_exp = best_leaf or (hyp_exps[-1] if hyp_exps else None)
         target_expr = base_expression if base_expression is not None else (latest_exp.expression if latest_exp else None)
+
+        # Explicit remediation candidates are the only permitted source when supplied.
+        if remediation_candidates is not None:
+            for candidate in remediation_candidates:
+                validation = self.compiler.validate(candidate)
+                if validation.valid and validation.normalized_expression != target_expr:
+                    return _finalize(ExperimentPlan(
+                        plan_id=plan_id,
+                        hypothesis_id=hypothesis.hypothesis_id,
+                        objective="Evaluate explicit remediation candidate",
+                        experiment_type=ExperimentType.MUTATION,
+                        proposed_expression=validation.normalized_expression,
+                        parameters={"source": "explicit_remediation"},
+                        rationale="Candidate supplied explicitly and accepted by the active catalog.",
+                        expected_information_gain=0.65,
+                        expected_cost=1.0,
+                        priority=1,
+                        parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                    ))
+            raise ValueError("no catalog-valid explicit remediation candidate is available")
 
         # 1. Initial experiment if none exist
         if not hyp_exps and decision not in (
@@ -588,33 +609,33 @@ class ExperimentPlanner:
             ExperimentDecision.PORTFOLIO_TEST,
             ExperimentDecision.CROSSOVER,
             ExperimentDecision.EXPLORATION_JUMP,
-        } and target_expr is None:
-            raise ValueError(
-                f"{decision.value} requires an explicit candidate expression; "
-                "planner will not invent a baseline expression"
-            )
-
-        if decision == ExperimentDecision.ROBUSTNESS_TEST:
-            return _finalize(
-                self._plan_robustness_test(plan_id, hypothesis, latest_exp, target_expr)
-            )
-
-        if decision == ExperimentDecision.PORTFOLIO_TEST:
-            return _finalize(
-                self._plan_portfolio_test(plan_id, hypothesis, latest_exp, target_expr)
-            )
-
-        if decision == ExperimentDecision.CROSSOVER:
-            return _finalize(
-                self._plan_crossover(
-                    plan_id, hypothesis, latest_exp, target_expr, prior_experiments
+        }:
+            if target_expr is None:
+                raise ValueError(
+                    f"{decision.value} requires an explicit candidate expression; "
+                    "planner will not invent a baseline expression"
                 )
-            )
+            if decision == ExperimentDecision.ROBUSTNESS_TEST:
+                return _finalize(
+                    self._plan_robustness_test(plan_id, hypothesis, latest_exp, target_expr)
+                )
 
-        if decision == ExperimentDecision.EXPLORATION_JUMP:
-            return _finalize(
-                self._plan_exploration_jump(plan_id, hypothesis, latest_exp, target_expr)
-            )
+            if decision == ExperimentDecision.PORTFOLIO_TEST:
+                return _finalize(
+                    self._plan_portfolio_test(plan_id, hypothesis, latest_exp, target_expr)
+                )
+
+            if decision == ExperimentDecision.CROSSOVER:
+                return _finalize(
+                    self._plan_crossover(
+                        plan_id, hypothesis, latest_exp, target_expr, prior_experiments
+                    )
+                )
+
+            if decision == ExperimentDecision.EXPLORATION_JUMP:
+                return _finalize(
+                    self._plan_exploration_jump(plan_id, hypothesis, latest_exp, target_expr)
+                )
 
         # Portfolio redundancy & factor theme saturation feedback loop
         is_saturated = False
@@ -754,21 +775,26 @@ class ExperimentPlanner:
                 hashlib.md5(f"{clean_target}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
                 16,
             )
-            start_idx = h_seed % len(w_pool)
-            ordered_w = w_pool[start_idx:] + w_pool[:start_idx]
+            if not w_pool:
+                prop = f"group_rank({clean_target}, subindustry)"
+                chosen_op = "group_rank"
+                chosen_params = {"operator": "group_rank", "group": "subindustry"}
+            else:
+                start_idx = h_seed % len(w_pool)
+                ordered_w = w_pool[start_idx:] + w_pool[:start_idx]
 
-            chosen_op, prop, chosen_params = ordered_w[0][0], None, ordered_w[0][3]
-            for op, c_expr, f_expr, p_dict in ordered_w:
-                val = self.compiler.validate(c_expr)
-                if val.valid:
-                    chosen_op, prop, chosen_params = op, val.normalized_expression, p_dict
-                    break
-                val_fb = self.compiler.validate(f_expr)
-                if val_fb.valid:
-                    chosen_op, prop, chosen_params = op, val_fb.normalized_expression, p_dict
-                    break
-            if prop is None:
-                prop = ordered_w[0][1]
+                chosen_op, prop, chosen_params = ordered_w[0][0], None, ordered_w[0][3]
+                for op, c_expr, f_expr, p_dict in ordered_w:
+                    val = self.compiler.validate(c_expr)
+                    if val.valid:
+                        chosen_op, prop, chosen_params = op, val.normalized_expression, p_dict
+                        break
+                    val_fb = self.compiler.validate(f_expr)
+                    if val_fb.valid:
+                        chosen_op, prop, chosen_params = op, val_fb.normalized_expression, p_dict
+                        break
+                if prop is None:
+                    prop = ordered_w[0][1]
 
             obj = (
                 "Eliminate sub-universe concentration risk via winsorization"
@@ -801,7 +827,7 @@ class ExperimentPlanner:
             or "THRESHOLD_FAILED:FITNESS" in failure_str
         ):
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
-            if _is_overly_nested(target_expr or ""):
+            if target_expr and _is_overly_nested(target_expr):
                 flatten_candidates = self._get_catalog_orthogonal_candidates(target_expr)
                 if not flatten_candidates:
                     raise ValueError("no catalog-valid flattening intervention is available")
@@ -985,19 +1011,18 @@ class ExperimentPlanner:
             if op.min_args <= 2 <= op.max_args
             and 'group' in f"{name} {op.category or ''} {op.description or ''}".lower()
         ]
-        for op in group_ops:
+        for g_op in group_ops:
             for group in group_fields:
-                raw = f"{op}({clean_target}, {group})"
-                ranked = f"{op}(rank({clean_target}), {group})"
+                raw = f"{g_op}({clean_target}, {group})"
+                ranked = f"{g_op}(rank({clean_target}), {group})"
                 if self.compiler.validate(raw).valid:
-                    candidates.append((op, raw, ranked, {"operator": op, "group": group}))
-        for name, op in sorted(self.catalog.operator_map.items()):
-            if op.min_args <= 2 <= op.max_args and any(term in f"{name} {op.category or ''} {op.description or ''}".lower() for term in ('bound', 'winsor', 'clip')):
+                    candidates.append((g_op, raw, ranked, {"operator": g_op, "group": group}))
+        for name, op_obj in sorted(self.catalog.operator_map.items()):
+            if op_obj.min_args <= 2 <= op_obj.max_args and any(term in f"{name} {op_obj.category or ''} {op_obj.description or ''}".lower() for term in ('bound', 'winsor', 'clip')):
                 raw = f"{name}({clean_target}, 3)"
                 ranked = f"{name}(rank({clean_target}), 3)"
                 if self.compiler.validate(raw).valid:
                     candidates.append((name, raw, ranked, {"operator": name, "limit": 3}))
-        return candidates
         return candidates
 
     def _plan_robustness_test(

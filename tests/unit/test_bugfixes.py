@@ -203,6 +203,7 @@ def test_auto_signal_inversion_negative_sharpe():
         min_fitness=0.8,
         max_turnover=0.50,
         require_metrics=["sharpe", "fitness"],
+        allow_auto_inversion=True,
     )
 
     # 1. Candidate with strong negative Sharpe (-1.39) and PnL (-$3.31M)

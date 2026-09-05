@@ -26,6 +26,9 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
     apply_metric_remediation,
+    contains_operator_family,
+    get_ast_depth,
+    sanitize_ast_root_wrappers,
 )
 
 EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
@@ -77,6 +80,13 @@ EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
         "borrow_fee",
         "turnover_ratio",
         "illiquidity",
+        # Options & Implied Volatility (opt_*)
+        "iv_skew",
+        "implied_volatility_call_30",
+        "implied_volatility_put_30",
+        "call_breakeven",
+        "put_call_ratio",
+        "option_volume",
         # Fundamental Basic & Extended
         "sales",
         "equity",
@@ -103,9 +113,22 @@ EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
     """Return informational field and structural diversity metrics, not a gate."""
     if not expressions:
-        return {"total": 0, "unique": 0, "unique_ratio": 0.0, "field_coverage_ratio": 0.0, "coverage_ratio": 0.0, "covered_count": 0, "used_fields": [], "categories": {}, "category_count": 0, "structural_diversity": 0.0}
+        return {
+            "total": 0,
+            "unique": 0,
+            "unique_ratio": 0.0,
+            "field_coverage_ratio": 0.0,
+            "coverage_ratio": 0.0,
+            "covered_count": 0,
+            "used_fields": [],
+            "categories": {},
+            "category_count": 0,
+            "non_price_field_ratio": 0.0,
+            "structural_diversity": 0.0,
+        }
     available = catalog.field_names if catalog is not None else EXTENDED_DATASET_FIELDS
     category_map = {field.name: field.category for field in catalog.fields} if catalog is not None else {}
+    operator_names = set(catalog.operator_map.keys()) if catalog is not None else set()
     normalized_available = {field.lower() for field in available}
     covered_count = 0
     used_fields: set[str] = set()
@@ -116,14 +139,43 @@ def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | 
         if matching:
             covered_count += 1
             used_fields.update(matching)
-        signatures.add(tuple(sorted(token for token in tokens if token.startswith(("ts_", "group_", "rank", "add", "subtract", "multiply", "divide")))))
+        if operator_names:
+            op_tokens = sorted(token for token in tokens if token in operator_names)
+        else:
+            op_tokens = sorted(
+                token for token in tokens
+                if token.startswith((
+                    "ts_", "group_", "rank", "add", "subtract", "multiply", "divide",
+                    "trade_when", "bucket", "signed_power", "clip", "winsorize",
+                    "if_else", "greater", "less", "scale",
+                ))
+            )
+        signatures.add(tuple(op_tokens))
     categories: dict[str, int] = {}
+    price_volume_fields = {
+        "close", "open", "high", "low", "volume", "vwap", "returns",
+        "adv20", "adv60", "turnover", "sharesout", "market_cap",
+    }
     for field in used_fields:
         category = category_map.get(field, "extended")
         categories[category] = categories.get(category, 0) + 1
     unique = len(set(expressions))
     ratio = covered_count / len(expressions)
-    return {"total": len(expressions), "unique": unique, "unique_ratio": unique / len(expressions), "field_coverage_ratio": ratio, "coverage_ratio": ratio, "covered_count": covered_count, "used_fields": sorted(used_fields), "categories": categories, "category_count": len(categories), "structural_diversity": len(signatures) / len(expressions)}
+    non_price_count = sum(1 for field in used_fields if field not in price_volume_fields)
+    non_price_ratio = non_price_count / len(used_fields) if used_fields else 0.0
+    return {
+        "total": len(expressions),
+        "unique": unique,
+        "unique_ratio": unique / len(expressions),
+        "field_coverage_ratio": ratio,
+        "coverage_ratio": ratio,
+        "covered_count": covered_count,
+        "used_fields": sorted(used_fields),
+        "categories": categories,
+        "category_count": len(categories),
+        "non_price_field_ratio": non_price_ratio,
+        "structural_diversity": len(signatures) / len(expressions),
+    }
 
 
 def check_extended_field_coverage(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
@@ -417,7 +469,10 @@ class AlphaAgent:
         """Compile a planned experiment into a statically validated candidate."""
         if self.compiler is None or not plan.proposed_expression:
             return None
-        validation = self.compiler.validate(plan.proposed_expression)
+        sanitized_expr, _ = sanitize_ast_root_wrappers(
+            plan.proposed_expression, getattr(plan, "settings", None)
+        )
+        validation = self.compiler.validate(sanitized_expr)
         if not validation.valid:
             return None
         parent_id = base_candidate.candidate_id if base_candidate else "plan"
@@ -442,6 +497,7 @@ class AlphaAgent:
         *,
         rejection_reasons: list[str] | None = None,
         limit: int = 3,
+        explicit_candidates: list[str] | None = None,
     ) -> list[str]:
         """Generate candidate expression strings tailored to evaluation failure
         modes."""
@@ -453,6 +509,20 @@ class AlphaAgent:
             expression = val.normalized_expression
 
         rejection_reasons = rejection_reasons or []
+        if explicit_candidates is not None:
+            if self.compiler is None:
+                return list(dict.fromkeys(explicit_candidates[:limit]))
+            explicit_valid: list[str] = []
+            seen_explicit: set[str] = set()
+            for candidate in explicit_candidates:
+                validation = self.compiler.validate(candidate)
+                normalized = validation.normalized_expression
+                if validation.valid and normalized != expression and normalized not in seen_explicit:
+                    seen_explicit.add(normalized)
+                    explicit_valid.append(normalized)
+                    if len(explicit_valid) >= limit:
+                        break
+            return explicit_valid
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
         reason_upper = reason.upper()
         expr_pool: list[str] = []
@@ -536,11 +606,69 @@ class AlphaAgent:
         )
 
         if has_self_corr:
-            expr_pool = self.mutate_decorrelate(expression) + expr_pool
+            decorrelated = self.mutate_decorrelate(expression)
+            if not decorrelated:
+                genetic_engine = ASTGeneticEngine(catalog)
+                decorrelated = (
+                    genetic_engine.operator_perturbation(expression)
+                    + genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
+                )
+
+            valid_decorr: list[str] = []
+            seen_decorr: set[str] = set()
+            for cand in decorrelated:
+                if len(valid_decorr) >= limit * 3:
+                    break
+                if self.compiler is not None:
+                    val = self.compiler.validate(cand)
+                    if not val.valid:
+                        continue
+                    norm = val.normalized_expression
+                else:
+                    norm = cand
+                if (
+                    norm != expression
+                    and norm not in seen_decorr
+                    and not norm.startswith("group_neutralize(ts_decay_linear(")
+                    and not norm.startswith("group_neutralize(ts_decay_exp_window(")
+                    and "group_neutralize(ts_decay_linear(" not in norm
+                    and "group_neutralize(ts_decay_exp_window(" not in norm
+                ):
+                    seen_decorr.add(norm)
+                    valid_decorr.append(norm)
+            return valid_decorr
+
+        expr_depth = get_ast_depth(expression)
+        already_has_smoothing = contains_operator_family(expression, smoothing_ops)
+        already_has_group = contains_operator_family(expression, group_ops)
+
+        # Anti-bloat parameter perturbation and genetic subtree mutations
+        # When expression is already complex (depth >= 4) or already smoothed/grouped
+        if expr_depth >= 4 or (has_turnover and already_has_smoothing) or (has_fitness and already_has_group):
+            # 1. Parameter perturbation: adjust window sizes
+            window_matches = list(re.finditer(r",\s*(\d+)\)", expression))
+            for m in window_matches:
+                old_val = int(m.group(1))
+                start, end = m.span(1)
+                candidate_windows = (20, 15, 30, 10, 5) if has_turnover else (10, 5, 20, 15)
+                for w in candidate_windows:
+                    if w != old_val:
+                        cand = expression[:start] + str(w) + expression[end:]
+                        expr_pool.append(cand)
+
+            # 2. Operator perturbation & subtree mutation without increasing depth
+            genetic_engine = ASTGeneticEngine(catalog)
+            expr_pool.extend(genetic_engine.operator_perturbation(expression))
+            expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=3))
 
         # 1. Combined failure: both HIGH_TURNOVER and LOW_FITNESS
         if has_turnover and has_fitness:
             for s_op in smoothing_ops:
+                for win in (10, 20):
+                    if s_op == "ts_decay_exp_window":
+                        expr_pool.append(f"ts_decay_exp_window({expression}, {win}, 0.5)")
+                    else:
+                        expr_pool.append(f"{s_op}({expression}, {win})")
                 if has_mul and cs_ops and vol_field and "ts_rank" in avail_ops:
                     for win in (10, 20):
                         if s_op == "ts_decay_exp_window":
@@ -561,37 +689,27 @@ class AlphaAgent:
                             f"{s_op}(divide({expression}, ts_std_dev({ret_field}, 20)), 10)"
                         )
                     if group_ops and group_candidates:
-                        g_op = next((g for g in ("group_neutralize", "group_scale", "group_zscore") if g in group_ops), group_ops[0])
-                        if s_op == "ts_decay_exp_window":
-                            expr_pool.append(
-                                f"ts_decay_exp_window({g_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15, 0.5)"
-                            )
-                        else:
-                            expr_pool.append(
-                                f"{s_op}({g_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15)"
-                            )
-                if has_div and price_field and bounding_ops:
-                    for b_op in bounding_ops:
-                        if b_op == "clip":
+                        g_smooth_op = next((g for g in ("group_rank", "group_zscore", "group_scale") if g in group_ops), None)
+                        if g_smooth_op:
                             if s_op == "ts_decay_exp_window":
-                                expr_pool.append(f"clip(ts_decay_exp_window(divide({expression}, {price_field}), 20, 0.5), -2.5, 2.5)")
+                                expr_pool.append(
+                                    f"ts_decay_exp_window({g_smooth_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15, 0.5)"
+                                )
                             else:
-                                expr_pool.append(f"clip({s_op}(divide({expression}, {price_field}), 20), -2.5, 2.5)")
-                        elif b_op == "winsorize":
-                            if s_op == "ts_decay_exp_window":
-                                expr_pool.append(f"winsorize(ts_decay_exp_window(divide({expression}, {price_field}), 10, 0.5), 3)")
-                            else:
-                                expr_pool.append(f"winsorize({s_op}(divide({expression}, {price_field}), 10), 3)")
-
+                                expr_pool.append(
+                                    f"{s_op}({g_smooth_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group}), 15)"
+                                )
             if group_ops and group_candidates:
                 g_op = next((g for g in ("group_zscore", "group_scale", "group_neutralize") if g in group_ops), group_ops[0])
                 if has_div and has_add and "ts_std_dev" in avail_ops and ret_field:
                     expr_pool.append(f"{g_op}(divide({expression}, add(ts_std_dev({ret_field}, 20), 0.001)), {target_group})")
-                for s_op in smoothing_ops:
-                    if s_op == "ts_decay_exp_window":
-                        expr_pool.append(f"{g_op}(ts_decay_exp_window({expression}, 15, 0.5), {target_group})")
-                    else:
-                        expr_pool.append(f"{g_op}({s_op}({expression}, 15), {target_group})")
+                g_smooth_op = next((g for g in ("group_rank", "group_zscore", "group_scale") if g in group_ops), None)
+                if g_smooth_op:
+                    for s_op in smoothing_ops:
+                        if s_op == "ts_decay_exp_window":
+                            expr_pool.append(f"{g_smooth_op}(ts_decay_exp_window({expression}, 15, 0.5), {target_group})")
+                        else:
+                            expr_pool.append(f"{g_smooth_op}({s_op}({expression}, 15), {target_group})")
 
         # 2. Targeted mutations for excessive turnover (HIGH_TURNOVER)
         elif has_turnover:
@@ -610,24 +728,14 @@ class AlphaAgent:
                         expr_pool.append(f"{cs_ops[0]}({s_op}({expression}, 10))")
                 if group_ops and group_candidates:
                     for g_op in group_ops:
+                        if g_op not in ("group_rank", "group_zscore", "group_scale"):
+                            continue
                         if s_op == "ts_decay_exp_window":
                             expr_pool.append(f"ts_decay_exp_window({g_op}({expression}, {target_group}), 15, 0.5)")
                             expr_pool.append(f"{g_op}(ts_decay_exp_window({expression}, 10, 0.5), {target_group})")
                         else:
                             expr_pool.append(f"{s_op}({g_op}({expression}, {target_group}), 15)")
                             expr_pool.append(f"{g_op}({s_op}({expression}, 10), {target_group})")
-                if bounding_ops:
-                    for b_op in bounding_ops:
-                        if b_op == "winsorize":
-                            if s_op == "ts_decay_exp_window":
-                                expr_pool.append(f"winsorize(ts_decay_exp_window({expression}, 10, 0.5), 3)")
-                            else:
-                                expr_pool.append(f"winsorize({s_op}({expression}, 10), 3)")
-                        elif b_op == "clip":
-                            if s_op == "ts_decay_exp_window":
-                                expr_pool.append(f"clip(ts_decay_exp_window({expression}, 15, 0.5), -2.5, 2.5)")
-                            else:
-                                expr_pool.append(f"clip({s_op}({expression}, 15), -2.5, 2.5)")
 
         # 3. Targeted mutations for weak signal / low Sharpe (LOW_FITNESS)
         elif has_fitness:
@@ -653,7 +761,8 @@ class AlphaAgent:
                         expr_pool.append(f"{s_op}(divide({expression}, ts_std_dev({ret_field}, 20)), 15)")
                 if group_ops and group_candidates:
                     grp_op = next((g for g in ("group_neutralize", "group_zscore", "group_scale") if g in group_ops), group_ops[0])
-                    expr_pool.append(f"{grp_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group})")
+                    if not (grp_op == "group_neutralize" and (expression.startswith("ts_decay_linear(") or expression.startswith("ts_decay_exp_window("))):
+                        expr_pool.append(f"{grp_op}(divide({expression}, ts_std_dev({ret_field}, 20)), {target_group})")
             if has_div and price_field:
                 expr_pool.append(f"divide({expression}, {price_field})")
                 if "winsorize" in bounding_ops:
@@ -662,6 +771,8 @@ class AlphaAgent:
                 expr_pool.append(f"divide(subtract({expression}, ts_mean({expression}, 20)), add(ts_std_dev({expression}, 20), 0.001))")
             if group_ops and group_candidates:
                 for g_op in group_ops:
+                    if g_op == "group_neutralize" and (expression.startswith("ts_decay_linear(") or expression.startswith("ts_decay_exp_window(")):
+                        continue
                     expr_pool.append(f"{g_op}({expression}, {target_group})")
                     if "clip" in bounding_ops:
                         expr_pool.append(f"clip({g_op}({expression}, {target_group}), -2.5, 2.5)")
@@ -675,6 +786,8 @@ class AlphaAgent:
         elif has_weight:
             if group_ops and group_candidates:
                 for g_op in group_ops:
+                    if g_op == "group_neutralize" and (expression.startswith("ts_decay_linear(") or expression.startswith("ts_decay_exp_window(")):
+                        continue
                     expr_pool.append(f"{g_op}({expression}, {target_group})")
                 if cs_ops and "group_neutralize" in group_ops:
                     expr_pool.append(f"group_neutralize({cs_ops[0]}({expression}), {target_group})")
@@ -688,20 +801,16 @@ class AlphaAgent:
                         expr_pool.append(f"clip({expression}, -2.5, 2.5)")
                         if group_ops and group_candidates:
                             expr_pool.append(f"clip({group_ops[0]}({expression}, {target_group}), -2.5, 2.5)")
-            if smoothing_ops and group_ops and group_candidates:
-                for s_op in smoothing_ops:
-                    if s_op == "ts_decay_exp_window":
-                        expr_pool.append(f"ts_decay_exp_window({group_ops[0]}({expression}, {target_group}), 10, 0.5)")
-                    else:
-                        expr_pool.append(f"{s_op}({group_ops[0]}({expression}, {target_group}), 10)")
 
         # 5. Standard robust transformations as fallbacks
         for cs_op in cs_ops:
             expr_pool.append(f"{cs_op}({expression})")
-        if group_ops and group_candidates:
+        if not has_turnover and group_ops and group_candidates:
             for g_op in group_ops:
+                if g_op == "group_neutralize" and (expression.startswith("ts_decay_linear(") or expression.startswith("ts_decay_exp_window(")):
+                    continue
                 expr_pool.append(f"{g_op}({expression}, {target_group})")
-        if bounding_ops:
+        if not has_turnover and bounding_ops:
             for b_op in bounding_ops:
                 if b_op == "winsorize":
                     expr_pool.append(f"winsorize({expression}, 3)")
@@ -709,18 +818,21 @@ class AlphaAgent:
                     expr_pool.append(f"clip({expression}, -2.5, 2.5)")
         if has_abs:
             expr_pool.append(f"abs({expression})")
-        for s_op in smoothing_ops:
-            if s_op == "ts_decay_exp_window":
-                expr_pool.append(f"ts_decay_exp_window({expression}, 10, 0.5)")
-            else:
-                expr_pool.append(f"{s_op}({expression}, 10)")
+        if not already_has_smoothing:
+            for s_op in smoothing_ops:
+                if s_op == "ts_decay_exp_window":
+                    expr_pool.append(f"ts_decay_exp_window({expression}, 10, 0.5)")
+                else:
+                    expr_pool.append(f"{s_op}({expression}, 10)")
 
         valid_exprs: list[str] = []
         seen: set[str] = set()
+        max_allowed_depth = max(4, expr_depth)
 
         for raw_expr in expr_pool:
             if len(valid_exprs) >= limit * 3:
                 break
+            # raw_expr root wrappers are sanitized in compile_plan, preserve expression here
             if self.compiler is not None:
                 val = self.compiler.validate(raw_expr)
                 if not val.valid:
@@ -728,6 +840,16 @@ class AlphaAgent:
                 norm_expr = val.normalized_expression
             else:
                 norm_expr = raw_expr
+
+            cand_depth = get_ast_depth(norm_expr)
+            if cand_depth > max_allowed_depth:
+                continue
+
+            # Anti-bloat guard: prevent adding redundant outer wrappers if expression already had them
+            if already_has_smoothing and any(norm_expr.startswith(f"{op}(") for op in ("ts_decay_linear", "ts_decay_exp_window")):
+                continue
+            if already_has_group and any(norm_expr.startswith(f"{op}(") for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")):
+                continue
 
             if norm_expr not in seen and norm_expr != expression:
                 seen.add(norm_expr)

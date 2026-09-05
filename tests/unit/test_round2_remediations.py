@@ -213,6 +213,7 @@ def test_inversion_syntax_compiler_valid():
         min_fitness=0.8,
         max_turnover=0.50,
         require_metrics=["sharpe", "fitness"],
+        allow_auto_inversion=True,
     )
     decision = evaluate_simulation(
         candidate_id="cand-inv-1",

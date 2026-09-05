@@ -6,7 +6,7 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 
@@ -48,9 +48,24 @@ def _outcome(item: Any) -> bool | None:
     return evaluated if isinstance(evaluated, bool) else None
 
 
+def _to_utc(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except (ValueError, TypeError):
+            return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    return None
+
+
 def _timestamp(item: Any) -> datetime | None:
     value = _value(item, "created_at")
-    return value if isinstance(value, datetime) else None
+    return _to_utc(value)
 
 
 def _feature_weight(candidate: set[str], historical: set[str]) -> float:
@@ -79,13 +94,14 @@ def score_candidate(
     weighted_success = weighted_failure = 0.0
     source_ids: list[str] = []
     excluded_ids: list[str] = []
+    as_of_utc = _to_utc(as_of)
     for item in history:
         item_id = str(_value(item, "experiment_id", _value(item, "candidate_id", "unknown")))
         if current_experiment_id and item_id == current_experiment_id:
             excluded_ids.append(item_id)
             continue
         created = _timestamp(item)
-        if as_of is not None and (created is None or created >= as_of):
+        if as_of_utc is not None and (created is None or created >= as_of_utc):
             excluded_ids.append(item_id)
             continue
         outcome = _outcome(item)

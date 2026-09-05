@@ -120,7 +120,7 @@ def test_research_memory_hydrate_submitted_alphas():
     count = memory.hydrate_from_submitted_alphas(alphas)
     assert count == 2
     assert len(memory.known_correlations) == 2
-    assert len(memory.promising_alphas) == 2
+    assert len(memory.promising_alphas) == 0  # isolated from crossover pool
     assert len(memory.findings) == 2
 
     # Check that findings contain OS alpha evidence

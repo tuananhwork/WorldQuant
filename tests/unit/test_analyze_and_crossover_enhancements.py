@@ -253,6 +253,44 @@ class TestCrossoverPromisingAlphasFallback:
         # Since no different parent B is available, crossover should not be selected
         assert output.get("research_decision") != ExperimentDecision.CROSSOVER.value
 
+    def test_crossover_skips_known_correlated_in_promising_alphas(self) -> None:
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            cand_id="cand-near-pass-corr",
+            expression="ts_rank(close, 10)",
+            lineage=["cand-near-pass-corr", "LOCAL_OPTIMIZATION"],
+            sharpe=1.30,
+            fitness=0.85,
+            turnover=0.35,
+            passed=False,
+        )
+        hyp = ResearchHypothesis(
+            hypothesis_id="hyp-01",
+            statement="Test skip correlated expression in promising_alphas",
+        )
+        # promising_alphas has a candidate, but that candidate is known correlated >= 0.70 with a submitted alpha
+        mem = ResearchMemory(
+            promising_alphas=["ts_mean(volume, 20)"]
+        )
+        mem.record_actual_correlation(
+            expression="ts_mean(volume, 20)",
+            max_correlation=0.85,
+            correlated_alpha_id="submitted-os-alpha-1",
+        )
+
+        state = initial_state()
+        state["candidate"] = cand.model_dump(mode="json")
+        state["candidate_id"] = cand.candidate_id
+        state["simulation"] = sim.model_dump(mode="json")
+        state["evaluation"] = eval_dec.model_dump(mode="json")
+        state["current_hypothesis"] = hyp.model_dump(mode="json")
+        state["experiments"] = [exp.model_dump(mode="json")]
+        state["current_experiment"] = exp.model_dump(mode="json")
+        state["research_memory"] = mem.model_dump(mode="json")
+
+        output = _research_decision(state)
+        # Saturated/correlated alpha in promising_alphas must be skipped
+        assert output.get("research_decision") != ExperimentDecision.CROSSOVER.value
+
     def test_crossover_prefers_experiment_history_over_promising_alphas(self) -> None:
         cand, sim, eval_dec, exp = _make_dummy_experiment(
             cand_id="cand-near-pass-2",
@@ -305,3 +343,83 @@ class TestCrossoverPromisingAlphasFallback:
         payload = crossover_events[0]["payload"]
         # Experiments history parent was preferred
         assert payload["parent_b"] == "ts_delta(open, 5)"
+
+    def test_crossover_skips_ast_similar_expression_in_promising_alphas(self) -> None:
+        """Verify candidate with AST similarity > 0.60 (e.g. same tree, only constant differs) is skipped."""
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            cand_id="cand-near-pass-sim",
+            expression="ts_rank(close, 10)",
+            lineage=["cand-near-pass-sim", "LOCAL_OPTIMIZATION"],
+            sharpe=1.30,
+            fitness=0.85,
+            turnover=0.35,
+            passed=False,
+        )
+        hyp = ResearchHypothesis(
+            hypothesis_id="hyp-01",
+            statement="Test skip structurally similar alpha in crossover",
+        )
+        # promising_alphas contains an expression with AST similarity == 1.0 (only window differs)
+        mem = ResearchMemory(
+            promising_alphas=["ts_rank(close, 20)"]
+        )
+
+        state = initial_state()
+        state["candidate"] = cand.model_dump(mode="json")
+        state["candidate_id"] = cand.candidate_id
+        state["simulation"] = sim.model_dump(mode="json")
+        state["evaluation"] = eval_dec.model_dump(mode="json")
+        state["current_hypothesis"] = hyp.model_dump(mode="json")
+        state["experiments"] = [exp.model_dump(mode="json")]
+        state["current_experiment"] = exp.model_dump(mode="json")
+        state["research_memory"] = mem.model_dump(mode="json")
+
+        output = _research_decision(state)
+        # Since the only candidate in promising_alphas has similarity > 0.60, it must NOT be used for crossover
+        assert output.get("research_decision") != ExperimentDecision.CROSSOVER.value
+
+    def test_crossover_selects_dissimilar_when_similar_present(self) -> None:
+        """Verify that when both similar (>0.60) and dissimilar (<=0.60) candidates exist,
+
+        only the dissimilar candidate is eligible for crossover.
+        """
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            cand_id="cand-near-pass-sim2",
+            expression="ts_rank(close, 10)",
+            lineage=["cand-near-pass-sim2", "LOCAL_OPTIMIZATION"],
+            sharpe=1.30,
+            fitness=0.85,
+            turnover=0.35,
+            passed=False,
+        )
+        hyp = ResearchHypothesis(
+            hypothesis_id="hyp-01",
+            statement="Test select dissimilar candidate for crossover",
+        )
+        # promising_alphas contains one similar (ts_rank(close, 20)) and one dissimilar (ts_mean(volume, 20))
+        mem = ResearchMemory(
+            promising_alphas=["ts_rank(close, 20)", "ts_mean(volume, 20)"]
+        )
+
+        state = initial_state()
+        state["candidate"] = cand.model_dump(mode="json")
+        state["candidate_id"] = cand.candidate_id
+        state["simulation"] = sim.model_dump(mode="json")
+        state["evaluation"] = eval_dec.model_dump(mode="json")
+        state["current_hypothesis"] = hyp.model_dump(mode="json")
+        state["experiments"] = [exp.model_dump(mode="json")]
+        state["current_experiment"] = exp.model_dump(mode="json")
+        state["research_memory"] = mem.model_dump(mode="json")
+
+        output = _research_decision(state)
+        assert output.get("research_decision") == ExperimentDecision.CROSSOVER.value
+        audit_events = output.get("audit_events", [])
+        crossover_events = [
+            e for e in audit_events
+            if e.get("event_type") == "DECISION_MADE"
+            and e.get("payload", {}).get("decision") == ExperimentDecision.CROSSOVER.value
+        ]
+        assert len(crossover_events) >= 1
+        payload = crossover_events[0]["payload"]
+        # Must select the dissimilar candidate, skipping ts_rank(close, 20)
+        assert payload["parent_b"] == "ts_mean(volume, 20)"

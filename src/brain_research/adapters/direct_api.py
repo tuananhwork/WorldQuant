@@ -667,13 +667,28 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 f"Authentication failed on POST {path}: {resp.status_code}"
             )
         if resp.status_code == 429:
-            retry_after = self._retry_after_seconds(resp)
-            if retry_after is not None and retry_after <= 120:
+            max_post_retries = 5
+            for post_attempt in range(max_post_retries):
+                retry_after = self._retry_after_seconds(resp) or (5.0 * (post_attempt + 1))
+                if retry_after > 120:
+                    retry_after = 120
+                logger.warning(
+                    "Rate limit / concurrent limit (429) on POST %s. Retrying after %.1fs (attempt %d/%d)...",
+                    path,
+                    retry_after,
+                    post_attempt + 1,
+                    max_post_retries,
+                )
                 time.sleep(retry_after)
-                resp = client.post(url, json=json_data, headers=self._headers(client))
-                if resp.status_code == 429:
-                    raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
-            else:
+                try:
+                    resp = client.post(url, json=json_data, headers=self._headers(client))
+                except httpx.RequestError as exc:
+                    if post_attempt == max_post_retries - 1:
+                        raise BrowserContractError(f"HTTP POST {path} network failure: {exc}") from exc
+                    continue
+                if resp.status_code != 429:
+                    break
+            if resp.status_code == 429:
                 raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
         if resp.status_code not in {200, 201, 202}:
             if path.endswith("/submit"):

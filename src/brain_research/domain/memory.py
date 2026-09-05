@@ -984,6 +984,7 @@ class ResearchMemory(StrictModel):
     rejected_patterns: list[str] = Field(default_factory=list)
     contextual_patterns: list[ContextualPattern] = Field(default_factory=list)
     promising_alphas: list[str] = Field(default_factory=list)
+    submitted_alpha_exprs: list[str] = Field(default_factory=list)
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
@@ -1209,9 +1210,11 @@ class ResearchMemory(StrictModel):
                     except (ValueError, TypeError):
                         pass
 
-            # Add to promising_alphas as verified historical winners
-            if expr not in self.promising_alphas:
-                self.promising_alphas.append(expr)
+            # Record into submitted_alpha_exprs for archival reference.
+            # NOTE: Submitted alphas are strictly isolated from promising_alphas to prevent
+            # AST crossover recombination from inheriting saturated portfolio signals.
+            if expr not in self.submitted_alpha_exprs:
+                self.submitted_alpha_exprs.append(expr)
 
             # Create an actionable research finding for few-shot guidance
             finding_id = f"os-alpha-finding-{aid or hydrated_count}"

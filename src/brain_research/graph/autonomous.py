@@ -78,9 +78,13 @@ from brain_research.domain.models import (
     SubmissionRequest,
     SubmissionStatus,
 )
+from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.domain.readiness import CandidateReadinessService
 from brain_research.domain.robustness import RobustnessTestType
-from brain_research.domain.transformations import ASTGeneticEngine
+from brain_research.domain.transformations import (
+    ASTGeneticEngine,
+    sanitize_ast_root_wrappers,
+)
 from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
 from brain_research.graph.workflow import (
@@ -946,6 +950,10 @@ def _screening_simulate(
             if "instrumentType" in current.simulation_settings:
                 screening_settings["instrumentType"] = current.simulation_settings["instrumentType"]
 
+        clean_expr, clean_settings = sanitize_ast_root_wrappers(
+            current.candidate.expression, screening_settings
+        )
+
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
                 current.run_id,
@@ -953,8 +961,8 @@ def _screening_simulate(
                 current.candidate.candidate_id,
             ),
             candidate_id=current.candidate.candidate_id,
-            expression=current.candidate.expression,
-            settings=screening_settings,
+            expression=clean_expr,
+            settings=clean_settings,
         )
 
         try:
@@ -1153,19 +1161,23 @@ def _browser_simulate(
             else [current.candidate]
         )
         sim_settings = current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS)
-        requests = [
-            SimulationRequest(
-                operation_key=_simulation_operation_key(
-                    current.run_id,
-                    current.iteration_id,
-                    cand.candidate_id,
-                ),
-                candidate_id=cand.candidate_id,
-                expression=cand.expression,
-                settings=sim_settings,
+        requests: list[SimulationRequest] = []
+        for cand in candidates_to_simulate:
+            clean_expr, clean_settings = sanitize_ast_root_wrappers(
+                cand.expression, sim_settings
             )
-            for cand in candidates_to_simulate
-        ]
+            requests.append(
+                SimulationRequest(
+                    operation_key=_simulation_operation_key(
+                        current.run_id,
+                        current.iteration_id,
+                        cand.candidate_id,
+                    ),
+                    candidate_id=cand.candidate_id,
+                    expression=clean_expr,
+                    settings=clean_settings,
+                )
+            )
 
         try:
             sim_results = browser.simulate_batch(requests) if hasattr(browser, "simulate_batch") else None
@@ -1324,6 +1336,47 @@ def _browser_simulate(
     return node
 
 
+def build_evaluation_reflection_feedback(
+    candidate_expr: str,
+    metrics: dict[str, float] | None = None,
+    rejection_reasons: list[str] | None = None,
+) -> str:
+    """Construct actionable, educational reflection guidance for candidate evaluation failures.
+
+    When candidate evaluation fails with HIGH_TURNOVER:
+    Suggests ts_mean(x, d) or trade_when(condition, alpha, exit) for holding persistence,
+    and explicitly clarifies that clip/winsorize are cross-sectional outlier operators,
+    not temporal turnover smoothers.
+    """
+    metrics = metrics or {}
+    rejection_reasons = rejection_reasons or []
+    reasons_upper = [r.upper() for r in rejection_reasons]
+    has_turnover = any("TURNOVER" in r for r in reasons_upper)
+
+    parts: list[str] = []
+    if has_turnover:
+        turnover_val = metrics.get("turnover", 0.0)
+        parts.append(
+            f"Candidate evaluation failed with HIGH_TURNOVER (turnover={turnover_val:.4f}). "
+            f"Alpha expression: '{candidate_expr}'. "
+            "Educational guidance: To reduce excessive turnover, apply temporal smoothing operators "
+            "such as ts_mean(x, d) or ts_decay_linear(x, d) with an appropriate lookback window, "
+            "or regime-switching state persistence using trade_when(condition, alpha, exit) for holding persistence. "
+            "Clarification: clip and winsorize are cross-sectional outlier operators, not temporal turnover smoothers, "
+            "and cannot reduce turnover for daily-reversing price signals."
+        )
+    if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
+        parts.append(
+            f"Candidate evaluation failed with SELF_CORRELATION. Alpha expression: '{candidate_expr}'. "
+            "Restructure underlying factor logic or swap correlated denominators/operators rather than wrapping in fixed canonical templates."
+        )
+    if not parts:
+        parts.append(
+            f"Candidate evaluation failed for '{candidate_expr}' with reasons: {', '.join(rejection_reasons)}."
+        )
+    return " ".join(parts)
+
+
 def _evaluate(
     state: GraphState, evaluation_agent: EvaluationAgent | None = None
 ) -> GraphState:
@@ -1412,6 +1465,16 @@ def _evaluate(
                 batch_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
             )
 
+        has_to_batch = any("TURNOVER" in r.upper() for r in best_dec.rejection_reasons)
+        batch_feedback = (
+            build_evaluation_reflection_feedback(
+                best_cand.expression,
+                best_sim.metrics,
+                best_dec.rejection_reasons,
+            )
+            if (not best_dec.passed and has_to_batch)
+            else None
+        )
         output = _with_event(
             current,
             "evaluate",
@@ -1420,6 +1483,7 @@ def _evaluate(
             rejection_reasons=best_dec.rejection_reasons,
             batch_evaluated=len(batch_evals),
             passing_count=len(passing_evals),
+            reflection_feedback=batch_feedback,
         )
         output["candidate"] = best_cand.model_dump(mode="json")
         output["candidate_id"] = best_cand.candidate_id
@@ -1469,12 +1533,23 @@ def _evaluate(
             checks=current.simulation.checks,
         )
     )
+    has_to_single = any("TURNOVER" in r.upper() for r in decision.rejection_reasons)
+    single_feedback = (
+        build_evaluation_reflection_feedback(
+            current.candidate.expression if current.candidate else "",
+            current.simulation.metrics if current.simulation else {},
+            decision.rejection_reasons,
+        )
+        if (not decision.passed and has_to_single)
+        else None
+    )
     output = _with_event(
         current,
         "evaluate",
         "EVALUATION_COMPLETED",
         passed=decision.passed,
         rejection_reasons=decision.rejection_reasons,
+        reflection_feedback=single_feedback,
     )
     output["evaluation"] = decision.model_dump(mode="json")
     evaluated_candidate = current.candidate.model_copy(
@@ -1811,26 +1886,42 @@ def _research_decision(
             parent_b_expr: str | None = None
             for exp in reversed(current.experiments):
                 if exp.expression and exp.expression != current.candidate.expression:
-                    parent_b_expr = exp.expression
-                    break
+                    if ASTDistanceCalculator.compute_similarity(current.candidate.expression, exp.expression) <= 0.60:
+                        parent_b_expr = exp.expression
+                        break
 
-            if parent_b_expr is None and current.research_memory:
-                # Fallback to promising_alphas in research_memory!
+            mem_obj: ResearchMemory | None = None
+            if current.research_memory:
                 try:
                     mem_obj = ResearchMemory.model_validate(current.research_memory)
-                    if mem_obj.promising_alphas:
-                        # Pick a promising alpha (different from current.candidate.expression)
-                        candidates_b = [
-                            p
-                            for p in mem_obj.promising_alphas
-                            if p != current.candidate.expression
-                        ]
-                        if candidates_b:
-                            key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
-                            index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
-                            parent_b_expr = sorted(candidates_b)[index]
                 except Exception:
-                    pass
+                    mem_obj = None
+
+            if parent_b_expr is None and mem_obj is not None:
+                # Fallback to promising_alphas in research_memory!
+                if mem_obj.promising_alphas:
+                    # Pick a promising alpha (different from current expression, not saturated in portfolio, and AST similarity <= 0.60)
+                    candidates_b = [
+                        p
+                        for p in mem_obj.promising_alphas
+                        if p != current.candidate.expression
+                        and not mem_obj.is_known_correlated(p, threshold=0.70)[0]
+                        and ASTDistanceCalculator.compute_similarity(current.candidate.expression, p) <= 0.60
+                    ]
+                    if candidates_b:
+                        # If current hypothesis has a theme, prioritize matching theme
+                        hyp_theme = getattr(current.current_hypothesis, "theme", None)
+                        if hyp_theme and getattr(mem_obj, "cartography", None):
+                            theme_matches = [
+                                p for p in candidates_b
+                                if getattr(mem_obj.cartography, "infer_theme_from_expression", lambda _: None)(p) == hyp_theme
+                            ]
+                            if theme_matches:
+                                candidates_b = theme_matches
+
+                        key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
+                        index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
+                        parent_b_expr = sorted(candidates_b)[index]
 
             if parent_b_expr:
                 genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
@@ -1843,6 +1934,9 @@ def _research_decision(
                     for idx, off_expr in enumerate(offspring):
                         c_val = compiler.validate(off_expr)
                         if c_val.valid:
+                            # Verify offspring is not saturated/known-correlated with submitted alphas
+                            if mem_obj is not None and mem_obj.is_known_correlated(c_val.normalized_expression, threshold=0.70)[0]:
+                                continue
                             c_cand = compiler.compile(
                                 candidate_id=f"{current.candidate.candidate_id}-cross-{idx+1}-{uuid.uuid4().hex[:6]}",
                                 expression=c_val.normalized_expression,
@@ -2032,20 +2126,34 @@ def _research_decision(
     )
     if alpha_agent is not None and (current.evaluation is not None or decision_is_mutate):
         reasons = current.evaluation.rejection_reasons if current.evaluation else []
+        has_turnover = any("TURNOVER" in r.upper() for r in reasons)
+        reflection_feedback = (
+            build_evaluation_reflection_feedback(
+                current.candidate.expression if current.candidate else "",
+                current.simulation.metrics if current.simulation else {},
+                reasons,
+            )
+            if has_turnover
+            else None
+        )
         mutations = alpha_agent.mutate(
             current.candidate,
             rejection_reasons=reasons,
         )
         if mutations:
             next_candidate = mutations[0]
+            reason_str = "CANDIDATE_MUTATIONS_QUEUED"
+            if reflection_feedback:
+                reason_str = f"CANDIDATE_MUTATIONS_QUEUED: {reflection_feedback}"
             output = _with_event(
                 current,
                 "research_decision",
                 "DECISION_MADE",
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                reason="CANDIDATE_MUTATIONS_QUEUED",
+                reason=reason_str,
                 candidate_count=len(mutations),
                 rejection_reasons=reasons,
+                reflection_feedback=reflection_feedback,
             )
             output.update(
                 {
@@ -2066,12 +2174,27 @@ def _research_decision(
             return output
 
     if decision_is_mutate or (alpha_agent is not None and current.evaluation is not None):
+        reasons = current.evaluation.rejection_reasons if current.evaluation else []
+        has_turnover = any("TURNOVER" in r.upper() for r in reasons)
+        reflection_feedback = (
+            build_evaluation_reflection_feedback(
+                current.candidate.expression if current.candidate else "",
+                current.simulation.metrics if current.simulation else {},
+                reasons,
+            )
+            if has_turnover
+            else None
+        )
+        reason_empty = "MUTATION_PRODUCED_NO_CANDIDATE"
+        if reflection_feedback:
+            reason_empty = f"MUTATION_PRODUCED_NO_CANDIDATE: {reflection_feedback}"
         output_empty = _with_event(
             current,
             "research_decision",
             "MUTATION_EMPTY",
-            reason="MUTATION_PRODUCED_NO_CANDIDATE",
+            reason=reason_empty,
             candidate_id=current.candidate.candidate_id,
+            reflection_feedback=reflection_feedback,
         )
         current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
 
