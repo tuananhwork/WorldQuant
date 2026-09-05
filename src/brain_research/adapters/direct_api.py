@@ -466,6 +466,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         lease_renewer: LeaseRenewer | None = None,
         submit_delay_seconds: float | None = None,
         simulation_cache: SimulationCache | None = None,
+        research_memory: Any | None = None,
     ) -> None:
         self.settings = settings
         self.artifact_store = artifact_store
@@ -479,6 +480,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self.auth_session = auth_session or BrainAuthSession(settings)
         self._http_client = http_client
         self.lease_renewer = lease_renewer
+        self.research_memory = research_memory
+        self.last_correlation_feedback: Any | None = None
         self.submit_delay_seconds = (
             submit_delay_seconds
             if submit_delay_seconds is not None
@@ -522,6 +525,36 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if key not in {"body", "cookies", "headers", "cookie"}
         }
         return [self.artifact_store.put_json(safe_payload)]
+
+    @staticmethod
+    def _retry_after_seconds(resp: httpx.Response) -> float | None:
+        raw = resp.headers.get("Retry-After")
+        if raw is None:
+            return None
+        try:
+            value = float(raw.strip())
+        except (TypeError, ValueError):
+            return None
+        return value if value >= 0 else None
+
+    def _ingest_correlation_feedback(self, feedback: Any, request: SubmissionRequest) -> None:
+        self.last_correlation_feedback = feedback
+        if feedback is None or self.research_memory is None:
+            return
+        recorder = getattr(self.research_memory, "record_actual_correlation", None)
+        if not callable(recorder):
+            return
+        for item in getattr(feedback, "correlated_records", []):
+            try:
+                recorder(
+                    expression=request.expression or "",
+                    max_correlation=float(item.correlation),
+                    correlated_alpha_id=item.target_alpha_id,
+                    fingerprint=request.candidate_fingerprint,
+                    candidate_id=request.candidate_id,
+                )
+            except (TypeError, ValueError):
+                logger.warning("Unable to ingest correlation feedback for %s", request.alpha_id)
 
     def _api_get(self, client: httpx.Client, path: str) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
@@ -573,6 +606,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     f"Authentication failed on GET {path}: {resp.status_code}"
                 )
             if resp.status_code == 429:
+                retry_after = self._retry_after_seconds(resp)
+                if retry_after is not None and retry_after <= 120 and attempt == 0:
+                    logger.warning("Rate limited GET %s; retrying after %.1fs", path, retry_after)
+                    time.sleep(retry_after)
+                    continue
                 raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
             if resp.status_code not in {200, 201}:
                 raise BrowserContractError(
@@ -629,7 +667,14 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 f"Authentication failed on POST {path}: {resp.status_code}"
             )
         if resp.status_code == 429:
-            raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
+            retry_after = self._retry_after_seconds(resp)
+            if retry_after is not None and retry_after <= 120:
+                time.sleep(retry_after)
+                resp = client.post(url, json=json_data, headers=self._headers(client))
+                if resp.status_code == 429:
+                    raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
+            else:
+                raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
         if resp.status_code not in {200, 201, 202}:
             if path.endswith("/submit"):
                 return resp
@@ -1439,12 +1484,14 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     try:
                         resp1_json = resp1.json() if callable(getattr(resp1, "json", None)) else {}
                         if isinstance(resp1_json, dict):
-                            CorrelationFeedbackParser.parse_submit_response(
+                            feedback = CorrelationFeedbackParser.parse_submit_response(
                                 alpha_id=request.alpha_id,
                                 status_code=resp1.status_code,
                                 response_json=resp1_json,
                                 expression=request.expression or "",
+                                candidate_id=request.candidate_id,
                             )
+                            self._ingest_correlation_feedback(feedback, request)
                     except Exception:
                         pass
                 resp = resp1
@@ -1524,12 +1571,14 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     try:
                         resp_json = resp.json() if callable(getattr(resp, "json", None)) else {}
                         if isinstance(resp_json, dict):
-                            CorrelationFeedbackParser.parse_submit_response(
+                            feedback = CorrelationFeedbackParser.parse_submit_response(
                                 alpha_id=request.alpha_id,
                                 status_code=resp.status_code,
                                 response_json=resp_json,
                                 expression=request.expression or "",
+                                candidate_id=request.candidate_id,
                             )
+                            self._ingest_correlation_feedback(feedback, request)
                     except Exception:
                         pass
 

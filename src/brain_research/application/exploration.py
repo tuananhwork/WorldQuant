@@ -30,6 +30,46 @@ class DynamicInformationGainTrace:
     evidence_quality_index: float
 
 
+class PortfolioOrthogonalityFilter:
+    """Filter and rank candidates against the existing OS expression portfolio."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog
+
+    def portfolio_distance(self, expression: str, os_expressions: list[str]) -> float:
+        """Return one minus the closest portfolio structural similarity."""
+        if not os_expressions:
+            return 1.0
+        similarity = calculate_hierarchical_similarity(expression, os_expressions, catalog=self.catalog)
+        return max(0.0, min(1.0, 1.0 - similarity))
+
+    def filter_structural_duplicates(
+        self, candidates: list[Any], os_expressions: list[str], max_similarity_threshold: float = 0.80
+    ) -> list[Any]:
+        """Drop candidates structurally too close to any known OS expression."""
+        if not os_expressions:
+            return list(candidates)
+        result: list[Any] = []
+        for candidate in candidates:
+            if hasattr(candidate, "expression"):
+                expression = candidate.expression
+            elif isinstance(candidate, dict):
+                expression = str(candidate.get("expression", ""))
+            else:
+                expression = str(candidate)
+            similarity = calculate_hierarchical_similarity(expression, os_expressions, catalog=self.catalog)
+            if similarity < max_similarity_threshold:
+                result.append(candidate)
+        return result
+
+    def distance_scores(self, candidates: list[dict[str, Any]], os_expressions: list[str]) -> list[dict[str, Any]]:
+        """Return copies annotated with portfolio distance."""
+        return [
+            {**candidate, "portfolio_distance": self.portfolio_distance(str(candidate.get("expression", "")), os_expressions)}
+            for candidate in candidates
+        ]
+
+
 def extract_fields(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
     """Extract dataset fields present in expression dynamically."""
     cat = catalog or default_catalog()
@@ -38,7 +78,7 @@ def extract_fields(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
     found = [
         f for f in known_fields if re.search(r"\b" + re.escape(f.lower()) + r"\b", low)
     ]
-    return found if found else ["close"]
+    return found
 
 
 def extract_operators(expr: str, catalog: BrainCatalog | None = None) -> list[str]:
@@ -47,7 +87,7 @@ def extract_operators(expr: str, catalog: BrainCatalog | None = None) -> list[st
     known_ops = [op.name for op in cat.operators]
     low = expr.lower()
     found = [op for op in known_ops if op.lower() in low]
-    return found if found else ["rank"]
+    return found
 
 
 def calculate_hierarchical_similarity(
@@ -399,6 +439,7 @@ def select_cost_aware_candidates(
     limit: int | None = None,
     existing_expressions: list[str] | None = None,
     regime: str | None = None,
+    catalog: BrainCatalog | None = None,
 ) -> list[dict[str, Any]]:
     """Select candidates deterministically using EIG/cost and diversity.
 
@@ -412,15 +453,22 @@ def select_cost_aware_candidates(
             return label is None or str(label) == str(regime)
         pool = [x for x in pool if in_regime_scope(x)]
     refs = list(existing_expressions or [])
+    # Structural duplicates are removed before any expensive downstream evaluation.
+    if refs:
+        pool = [
+            item for item in pool
+            if calculate_hierarchical_similarity(str(item.get("expression", "")), refs, catalog=catalog) < 0.80
+        ]
     selected: list[dict[str, Any]] = []
     remaining = list(enumerate(pool))
     while remaining and (limit is None or len(selected) < limit):
         def key(pair: tuple[int, dict[str, Any]]) -> tuple[float, float, float, str, int]:
             index, item = pair
             expr = str(item.get("expression", ""))
-            novelty = 1.0 - calculate_hierarchical_similarity(expr, refs + [str(x.get("expression", "")) for x in selected], catalog=None) if refs or selected else 1.0
+            novelty = 1.0 - calculate_hierarchical_similarity(expr, refs + [str(x.get("expression", "")) for x in selected], catalog=catalog) if refs or selected else 1.0
+            portfolio_distance = max(0.0, min(1.0, novelty))
             uncertainty = float(item.get("uncertainty", item.get("uncertainty_score", 0.0)) or 0.0)
-            return (score_expected_information_gain_per_cost(item) + 0.1 * novelty + 0.05 * uncertainty, novelty, uncertainty, str(item.get("candidate_id", expr)), -index)
+            return (score_expected_information_gain_per_cost(item) + 0.20 * portfolio_distance + 0.05 * uncertainty, portfolio_distance, uncertainty, str(item.get("candidate_id", expr)), -index)
         chosen_index, chosen = max(remaining, key=key)
         selected.append(chosen)
         remaining = [(i, x) for i, x in remaining if i != chosen_index]

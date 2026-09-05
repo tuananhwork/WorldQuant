@@ -25,6 +25,7 @@ class CorrelationFeedbackParser:
         status_code: int,
         response_json: dict[str, Any],
         expression: str = "",
+        candidate_id: str | None = None,
     ) -> CorrelationFeedback | None:
         """Parse JSON response from API /alphas/{id}/submit when encountering HTTP 403 Forbidden
         or SELF_CORRELATION check failures. Extract selfCorrelated.records and analyze
@@ -55,6 +56,8 @@ class CorrelationFeedbackParser:
         self_corr_data = (
             response_json.get("selfCorrelated")
             or response_json.get("self_correlated")
+            or (response_json.get("is", {}) or {}).get("selfCorrelated")
+            or (response_json.get("is", {}) or {}).get("self_correlated")
             or {}
         )
 
@@ -84,6 +87,7 @@ class CorrelationFeedbackParser:
                     correlation=corr_val,
                     sharpe=sharpe,
                     fitness=fitness,
+                    candidate_id=candidate_id,
                 )
             elif isinstance(rec, (list, tuple)) and len(rec) >= 6:
                 target_id = str(rec[0])
@@ -96,6 +100,7 @@ class CorrelationFeedbackParser:
                     correlation=corr_val,
                     sharpe=sharpe,
                     fitness=fitness,
+                    candidate_id=candidate_id,
                 )
             return None
 
@@ -314,6 +319,16 @@ class LocalCorrelationProxy:
         proxy.load_os_pnl_from_submission_store(submission_store)
         return proxy
 
+    def verify_pnl_correlation(
+        self,
+        candidate_pnl: list[float],
+        os_pnl_matrix: dict[str, list[float]] | None = None,
+        max_correlation_threshold: float = 0.68,
+    ) -> tuple[bool, float, str | None]:
+        """Return (passed, max correlation, matching OS alpha id)."""
+        proxy = self if os_pnl_matrix is None else LocalCorrelationProxy(os_pnl_matrix)
+        return proxy.check_candidate_correlation(candidate_pnl, threshold=max_correlation_threshold)
+
     def compute_max_correlation(self, candidate_pnl: list[float]) -> float:
         """Calculate maximum Pearson correlation between candidate_pnl and all OS PnL series.
         Threshold (>0.70) indicates local SELF_CORRELATION failure against submitted alphas.
@@ -340,7 +355,7 @@ class LocalCorrelationProxy:
         eff_threshold = (
             threshold
             if threshold is not None
-            else (settings.evaluation_max_correlation if settings is not None else 0.70)
+            else (settings.evaluation_max_correlation if settings is not None else 0.68)
         )
         if not candidate_pnl or not self.os_pnl:
             return True, 0.0, None
@@ -365,7 +380,7 @@ class LocalCorrelationProxy:
         eff_threshold = (
             threshold
             if threshold is not None
-            else (settings.evaluation_max_correlation if settings is not None else 0.70)
+            else (settings.evaluation_max_correlation if settings is not None else 0.68)
         )
         return self.compute_max_correlation(candidate_pnl) <= eff_threshold
 

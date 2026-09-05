@@ -1082,6 +1082,7 @@ class ResearchMemory(StrictModel):
         max_correlation: float,
         correlated_alpha_id: str | None = None,
         fingerprint: str | None = None,
+        candidate_id: str | None = None,
         toxic_denominators: list[str] | None = None,
         toxic_operators: list[str] | None = None,
     ) -> None:
@@ -1091,6 +1092,7 @@ class ResearchMemory(StrictModel):
             "fingerprint": fingerprint,
             "max_correlation": max_correlation,
             "correlated_alpha_id": correlated_alpha_id,
+            "candidate_id": candidate_id,
             "toxic_denominators": list(toxic_denominators or []),
             "toxic_operators": list(toxic_operators or []),
             "recorded_at": utc_now().isoformat(),

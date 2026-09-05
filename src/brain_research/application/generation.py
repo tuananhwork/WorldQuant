@@ -539,6 +539,15 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
                 break
 
     if not candidates:
+        # Catalog metadata is the only source for fallback operators; do not
+        # substitute a named legacy operator when a custom catalog is active.
+        for operator_name, operator in sorted(operators.items()):
+            if operator.min_args <= 1 <= operator.max_args:
+                for field_name in preferred_fields:
+                    add(f"{operator_name}({field_name})")
+                    if len(candidates) >= limit:
+                        return candidates
+    if not candidates:
         for field_name in fields:
             add(field_name)
             if len(candidates) >= limit:
@@ -546,7 +555,7 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
     return candidates
 
 
-def _select_prompt_fields(
+def _legacy_select_prompt_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
     topic: str | None = None,
@@ -737,6 +746,119 @@ def _select_prompt_fields(
     return sorted(selected_set)[:64]
 
 
+def _select_prompt_fields(
+    catalog: BrainCatalog | Any,
+    packet: ResearchPacket,
+    topic: str | None = None,
+    *,
+    memory: Any | None = None,
+    max_fields: int = 60,
+) -> list[str]:
+    """Select relevant, diverse fields using only active catalog metadata."""
+    if max_fields <= 0:
+        return []
+    raw_names = getattr(catalog, "field_names", ())
+    names_value = raw_names() if callable(raw_names) else raw_names
+    if not isinstance(names_value, (set, list, tuple, frozenset)):
+        return []
+    available = {str(name) for name in names_value if str(name)}
+    if not available:
+        return []
+
+    fields = list(getattr(catalog, "fields", ()) or ())
+    metadata: dict[str, Any] = {}
+    categories: dict[str, list[str]] = {}
+    for item in fields:
+        name = str(getattr(item, "name", getattr(item, "field_name", "")))
+        if name not in available:
+            continue
+        raw_category = str(getattr(item, "category", "UNKNOWN") or "UNKNOWN")
+        category = re.sub(r"[^a-z0-9]+", "_", raw_category.lower()).strip("_") or "unknown"
+        metadata[name] = item
+        categories.setdefault(category, []).append(name)
+    for name in sorted(available - metadata.keys()):
+        categories.setdefault("unknown", []).append(name)
+        metadata[name] = None
+
+    def tokens(value: object) -> set[str]:
+        return {token.lower() for token in re.findall(r"[a-z0-9]+", str(value).replace("_", " ").lower()) if len(token) > 1}
+
+    claims = " ".join(str(getattr(claim, "text", claim)) for claim in getattr(packet, "claims", ()))
+    query = tokens(" ".join((str(getattr(packet, "hypothesis", "")), claims, " ".join(getattr(packet, "formula_patterns", ()) or ()), topic or "")))
+    documents = {
+        name: tokens(" ".join((name, str(getattr(meta, "description", "") if meta else ""), str(getattr(meta, "category", "") if meta else ""))))
+        for name, meta in metadata.items()
+    }
+    document_frequency: dict[str, int] = {}
+    for doc_tokens in documents.values():
+        for token in doc_tokens:
+            document_frequency[token] = document_frequency.get(token, 0) + 1
+
+    def usage_count(name: str) -> int:
+        if memory is None:
+            return 0
+        for container in (memory, getattr(memory, "cartography", None)):
+            if container is None:
+                continue
+            for attr in ("field_usage", "field_counts", "usage_counts", "counts"):
+                values = getattr(container, attr, None)
+                if isinstance(values, dict) and name in values:
+                    try:
+                        return int(values[name])
+                    except (TypeError, ValueError):
+                        return 0
+        return 0
+
+    def relevance(name: str) -> float:
+        doc = documents[name]
+        overlap = query & doc
+        score = sum(1.0 + math.log((len(documents) + 1) / (document_frequency[token] + 1)) for token in overlap)
+        score += 2.0 * len(query & tokens(name))
+        return score - min(usage_count(name), 10) * 0.05
+
+    seed_text = f"{getattr(packet, 'packet_id', '')}:{getattr(packet, 'hypothesis', '')}:{topic or ''}"
+    rng = random.Random(int(hashlib.sha256(seed_text.encode("utf-8")).hexdigest()[:16], 16))
+    category_order = list(categories)
+    rng.shuffle(category_order)
+    ranked: dict[str, list[str]] = {}
+    for category, members in categories.items():
+        ranked[category] = sorted(set(members), key=lambda name: (-relevance(name), rng.random(), name))
+
+    selected: list[str] = []
+    selected_set: set[str] = set()
+
+    def is_group_field(name: str) -> bool:
+        item = metadata[name]
+        category = str(getattr(item, "category", "") if item else "").upper()
+        field_type = str(getattr(item, "type", "") if item else "").upper()
+        data_type = str(getattr(item, "data_type", "") if item else "").upper()
+        role = str(getattr(item, "field_role", "") if item else "").upper()
+        return bool(
+            getattr(item, "is_group", False) if item else False
+        ) or category == "CLASSIFICATION" or field_type == "GROUP" or data_type == "GROUP" or role in {"GROUP", "CLASSIFICATION"}
+
+    group_fields = [name for name in available if is_group_field(name)]
+    rng.shuffle(group_fields)
+    for name in sorted(group_fields, key=lambda value: (-relevance(value), value)):
+        if len(selected) >= max_fields:
+            break
+        selected.append(name)
+        selected_set.add(name)
+
+    while len(selected) < max_fields and any(ranked[category] for category in category_order):
+        progressed = False
+        for category in category_order:
+            if ranked[category] and len(selected) < max_fields:
+                name = ranked[category].pop(0)
+                if name in available and name not in selected_set:
+                    selected.append(name)
+                    selected_set.add(name)
+                    progressed = True
+        if not progressed:
+            break
+    return sorted(selected)
+
+
 def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -> str:
     """Format only selected catalog fields with bounded, deterministic rich metadata."""
     fields_list = getattr(catalog, "fields", [])
@@ -751,11 +873,9 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             category = str(raw_cat).strip()[:128] if raw_cat else "unknown"
             raw_type = getattr(field, "data_type", "")
             data_type = str(raw_type).strip()[:128] if raw_type else "unknown"
-            rec_ops = getattr(field, "recommended_operators", []) or []
-            operators = ",".join(sorted({str(op).strip()[:64] for op in rec_ops if str(op).strip()})) or "unknown"
-            formatted.append(f"{name} [category={category}, type={data_type}, description={description}, operators={operators}]")
+            formatted.append(f"{name} [category={category}, type={data_type}, description={description}]")
         else:
-            formatted.append(f"{name} [category=unknown, type=unknown, description=unknown, operators=unknown]")
+            formatted.append(f"{name} [category=unknown, type=unknown, description=unknown]")
     return "; ".join(formatted)
 
 
@@ -1418,6 +1538,8 @@ class AlphaGenerator:
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
+            "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
+            "- Never use add(field, 0.001) or subtract(1, price-expression) as an unverified denominator guard; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- DO NOT use close-open as the SOLE primary signal.\n"
@@ -1454,8 +1576,7 @@ class AlphaGenerator:
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "
             "Vary the mathematical formulation across the batch to cover different economic intuitions "
-            "(e.g., Reversal/Mean-reversion, Analyst Estimates/Surprises, Fundamental Quality/Efficiency, "
-            "Liquidity/Flow Imbalance, Multi-Factor Z-Scores). "
+            "without requiring any named semantic archetype or predefined factor family. "
             "Use only Allowed fields/operators and ensure every expression is syntactically valid FASTEXPR. "
             "The expressions array must not be empty."
         )

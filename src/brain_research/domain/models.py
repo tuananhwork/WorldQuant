@@ -763,6 +763,7 @@ class CorrelationRecord:
     correlation: float
     sharpe: float | None = None
     fitness: float | None = None
+    candidate_id: str | None = None
 
 
 @dataclass(frozen=True)
