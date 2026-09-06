@@ -926,24 +926,130 @@ def _select_prompt_fields(
     return sorted(selected)
 
 
+def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[str]) -> str:
+    """Format catalog operators grouped by category with compact signatures."""
+    if not operator_names:
+        return "Allowed operators by Category:\n- None: none"
+
+    op_map: dict[str, Any] = {}
+    if hasattr(catalog, "operator_map"):
+        try:
+            op_map = catalog.operator_map
+        except Exception:
+            op_map = {}
+    if not op_map and hasattr(catalog, "operators"):
+        raw_ops = getattr(catalog, "operators", [])
+        if isinstance(raw_ops, list):
+            op_map = {getattr(op, "name", str(op)): op for op in raw_ops}
+
+    category_groups: dict[str, list[str]] = {}
+    for name in sorted(set(operator_names)):
+        op = op_map.get(name)
+        raw_cat = getattr(op, "category", None) if op is not None else None
+        if isinstance(op, dict):
+            raw_cat = op.get("category")
+        category = str(raw_cat).strip() if raw_cat else "Other"
+
+        definition = getattr(op, "definition", None) if op is not None else None
+        if isinstance(op, dict):
+            definition = op.get("definition") or op.get("signature")
+
+        if definition and str(definition).strip():
+            rendered = str(definition).strip()
+        else:
+            min_args = getattr(op, "min_args", None) if not isinstance(op, dict) else op.get("min_args")
+            max_args = getattr(op, "max_args", None) if not isinstance(op, dict) else op.get("max_args")
+            if min_args == 1 and max_args == 1:
+                rendered = f"{name}(x)"
+            elif min_args == 2 and max_args == 2:
+                rendered = f"{name}(x, y)"
+            else:
+                rendered = name
+
+        category_groups.setdefault(category, []).append(rendered)
+
+    _category_priority = {
+        "Time Series": 1,
+        "Cross Sectional": 2,
+        "Group": 3,
+        "Math": 4,
+        "Transformational": 5,
+        "Logical": 6,
+        "Vector": 7,
+    }
+
+    sorted_categories = sorted(
+        category_groups.keys(),
+        key=lambda c: (_category_priority.get(c, 50), c),
+    )
+
+    lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
+    return "Allowed operators by Category:\n" + "\n".join(lines)
+
+
 def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -> str:
-    """Format only selected catalog fields with bounded, deterministic rich metadata."""
+    """Format selected catalog fields grouped by category header."""
+    if not field_names:
+        return "Allowed fields by Category:\n- None: none"
+
     fields_list = getattr(catalog, "fields", [])
     by_name = {getattr(field, "name", str(field)): field for field in fields_list} if fields_list else {}
-    formatted: list[str] = []
+
+    category_groups: dict[str, list[str]] = {}
     for name in sorted(set(field_names)):
         field = by_name.get(name)
         if field is not None:
-            raw_desc = getattr(field, "description", "")
-            description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
-            raw_cat = getattr(field, "category", "")
-            category = str(raw_cat).strip()[:128] if raw_cat else "unknown"
-            raw_type = getattr(field, "data_type", "")
-            data_type = str(raw_type).strip()[:128] if raw_type else "unknown"
-            formatted.append(f"{name} [category={category}, type={data_type}, description={description}]")
+            raw_cat = getattr(field, "category", None)
+            if isinstance(field, dict):
+                raw_cat = field.get("category")
+            cat_str = str(getattr(raw_cat, "value", raw_cat) or "").strip()
+            category = cat_str.upper() if cat_str else "OTHER"
+            if category in ("GROUP", "CLASSIFICATIONS"):
+                category = "CLASSIFICATION"
+
+            raw_desc = getattr(field, "description", None) if not isinstance(field, dict) else field.get("description")
+            description = str(raw_desc).strip()[:256] if raw_desc else ""
+            raw_type = getattr(field, "data_type", None) if not isinstance(field, dict) else field.get("data_type")
+            data_type = str(raw_type).strip()[:128] if raw_type else ""
+
+            if category == "CLASSIFICATION":
+                field_entry = name
+            else:
+                if data_type and description:
+                    field_entry = f"{name} [{data_type}: {description}]"
+                elif description:
+                    field_entry = f"{name} [{description}]"
+                elif data_type:
+                    field_entry = f"{name} [{data_type}]"
+                else:
+                    field_entry = name
         else:
-            formatted.append(f"{name} [category=unknown, type=unknown, description=unknown]")
-    return "; ".join(formatted)
+            category = "OTHER"
+            field_entry = name
+
+        category_groups.setdefault(category, []).append(field_entry)
+
+    _field_priority = {
+        "FUNDAMENTAL_BASIC": 1,
+        "PRICE_VOLUME": 2,
+        "OPTIONS": 3,
+        "ANALYST_ESTIMATES": 4,
+        "FINANCIAL_RATIOS": 5,
+        "NEWS_SENTIMENT": 6,
+        "MICROSTRUCTURE_SHORT": 7,
+        "ESG_SUSTAINABILITY": 8,
+        "MACRO_MARKET": 9,
+        "OTHER": 90,
+        "CLASSIFICATION": 99,
+    }
+
+    sorted_categories = sorted(
+        category_groups.keys(),
+        key=lambda c: (_field_priority.get(c, 50), c),
+    )
+
+    lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
+    return "Allowed fields by Category:\n" + "\n".join(lines)
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -1631,10 +1737,16 @@ class AlphaGenerator:
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
             f"Research hypothesis: {packet.hypothesis}",
-            f"Allowed fields: {_format_prompt_fields(self.compiler.catalog, prompt_fields)}",
+            _format_prompt_fields(self.compiler.catalog, prompt_fields),
+            _format_prompt_operators(
+                self.compiler.catalog,
+                sorted(self.compiler.catalog.operator_map),
+            ),
             (
-                f"Allowed operators: "
-                f"{', '.join(sorted(self.compiler.catalog.operator_map))}"
+                "CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
+                "(e.g. OPTIONS, NEWS_SENTIMENT, ANALYST_ESTIMATES, MICROSTRUCTURE_SHORT) with a core economic driver "
+                "(FUNDAMENTAL_BASIC or PRICE_VOLUME). Formulate diverse signals across the batch exploring "
+                "statistical moments, regressions, non-linear transforms, and conditional triggers."
             ),
             (
                 f"Formula patterns extracted from cited sources: "

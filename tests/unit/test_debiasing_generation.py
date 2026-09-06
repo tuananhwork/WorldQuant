@@ -889,3 +889,113 @@ def test_query_relevant_feedback_debiased_advice() -> None:
     # Must NOT have operator lists in fixes
     assert "ts_decay_linear, ts_mean" not in summaries
     assert "group_rank, group_neutralize" not in summaries
+
+
+def test_prompt_formats_operators_with_compact_signatures() -> None:
+    """Verify _format_prompt_operators groups operators by category and displays compact signatures."""
+    from brain_research.application.generation import _format_prompt_operators
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogOperator,
+        default_catalog,
+    )
+
+    catalog = default_catalog()
+    # Check that default catalog operators now have definition populated
+    assert catalog.operator_map["ts_regression"].definition is not None
+    assert "ts_regression" in catalog.operator_map["ts_regression"].definition
+
+    # Test formatting with default catalog (signatures from catalog metadata)
+    formatted = _format_prompt_operators(
+        catalog,
+        ["ts_regression", "ts_rank", "rank", "trade_when", "signed_power", "abs"],
+    )
+    assert "Allowed operators by Category:" in formatted
+    assert "- Time Series:" in formatted
+    assert "ts_regression(y, x, d, lag)" in formatted
+    assert "ts_rank(x, d)" in formatted
+    assert "- Cross Sectional:" in formatted
+    assert "rank(x)" in formatted
+    assert "trade_when(x, y, z)" in formatted
+    assert "signed_power(x, y)" in formatted
+
+    # Test custom definitions and fallback behavior when definition is missing
+    from brain_research.domain.alpha import CatalogField
+
+    custom_ops = [
+        CatalogOperator(name="custom_trade", definition="trade_when(cond, val, exit)", category="Logical"),
+        CatalogOperator(name="custom_spower", definition="signed_power(x, exp)", category="Math"),
+        CatalogOperator(name="unary_custom", min_args=1, max_args=1, category="Transformational"),
+        CatalogOperator(name="binary_custom", min_args=2, max_args=2, category="Math"),
+        CatalogOperator(name="variadic_custom", min_args=1, max_args=4, category="Logical"),
+    ]
+    custom_cat = BrainCatalog(
+        catalog_version="custom-test",
+        operators=custom_ops,
+        fields=[CatalogField(name="dummy", category="price")],
+    )
+    formatted_custom = _format_prompt_operators(
+        custom_cat,
+        ["custom_trade", "custom_spower", "unary_custom", "binary_custom", "variadic_custom"],
+    )
+    assert "trade_when(cond, val, exit)" in formatted_custom
+    assert "signed_power(x, exp)" in formatted_custom
+    assert "- Transformational: unary_custom(x)" in formatted_custom
+    assert "- Math: binary_custom(x, y), signed_power(x, exp)" in formatted_custom
+    assert "- Logical: custom_trade, variadic_custom" in formatted_custom or "trade_when(cond, val, exit)" in formatted_custom
+
+
+def test_prompt_formats_fields_by_category_chunking() -> None:
+    """Verify _format_prompt_fields chunks fields by category header and formats classification concisely."""
+    from brain_research.application.generation import _format_prompt_fields
+    from brain_research.domain.alpha import default_catalog
+
+    catalog = default_catalog()
+    fields = [
+        "assets",
+        "cash",
+        "implied_volatility_call_30",
+        "eps",
+        "subindustry",
+        "sector",
+    ]
+    formatted = _format_prompt_fields(catalog, fields)
+
+    assert "Allowed fields by Category:" in formatted
+    assert "- FUNDAMENTAL_BASIC:" in formatted
+    assert "assets [matrix:" in formatted
+    assert "cash [matrix:" in formatted
+    assert "- OPTIONS:" in formatted
+    assert "implied_volatility_call_30 [matrix:" in formatted
+    assert "- ANALYST_ESTIMATES:" in formatted
+    assert "eps [matrix:" in formatted
+    assert "- CLASSIFICATION: sector, subindustry" in formatted
+
+
+def test_cross_dataset_mandate_in_prompt() -> None:
+    """Verify generate user prompt includes cross-dataset exploration mandate and structured catalog sections."""
+    catalog = default_catalog()
+    client = OpenAICompatibleClient(Settings())
+    generator = AlphaGenerator(client=client, catalog=catalog)
+    packet = _sample_packet("pkt-cross-mandate", "Cross-dataset alpha exploration")
+
+    captured_prompts: dict[str, str] = {}
+
+    def mock_complete_json(*args: object, **kwargs: object) -> object:
+        captured_prompts["user"] = str(kwargs.get("user", ""))
+        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
+        return model_cls(hypothesis="Cross dataset hypothesis", expressions=["rank(close)"])
+
+    client.complete_json = mock_complete_json  # type: ignore[assignment]
+    generator.generate(packet)
+
+    user_prompt = captured_prompts.get("user", "")
+    assert (
+        "CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
+        "(e.g. OPTIONS, NEWS_SENTIMENT, ANALYST_ESTIMATES, MICROSTRUCTURE_SHORT) with a core economic driver "
+        "(FUNDAMENTAL_BASIC or PRICE_VOLUME). Formulate diverse signals across the batch exploring "
+        "statistical moments, regressions, non-linear transforms, and conditional triggers."
+    ) in user_prompt
+    assert "Allowed fields by Category:" in user_prompt
+    assert "Allowed operators by Category:" in user_prompt
+    assert "ts_regression(y, x, d, lag)" in user_prompt

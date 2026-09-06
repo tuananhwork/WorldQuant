@@ -668,6 +668,7 @@ def _default_catalog_base() -> BrainCatalog:
             min_args=op["min_args"],
             max_args=op["max_args"],
             category=op.get("category"),
+            definition=op.get("signature") or op.get("definition"),
             description=op.get("description"),
             # Do not impose a fixed price-only contract on add/subtract: their
             # operands must simply have the same known unit (including dimensionless).
