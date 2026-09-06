@@ -66,6 +66,9 @@ def test_hydrate_from_submitted_alphas_28_records(memory_db):
     assert len(memory.known_correlations) == 28
     assert len(memory.promising_alphas) == 0
     assert len(memory.findings) == 28
+    for f in memory.findings:
+        assert "Structural archetype:" not in f.conclusion
+        assert "Portfolio saturated benchmark; avoid syntax duplication" in f.conclusion
 
     # Verify that calling is_known_correlated on ANY of the 28 expressions returns (True, 1.0, alpha_id)
     for i, expr in enumerate(submitted_exprs):

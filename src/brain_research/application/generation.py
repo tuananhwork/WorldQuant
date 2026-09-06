@@ -257,6 +257,27 @@ def estimate_turnover_risk(expression: str) -> str:
         _extract_window("ts_decay_exp_window"),
     )
 
+    # 1. Lookback window extraction across all time-series operators
+    ts_windows: list[int] = []
+    for m in _re.finditer(r"\bts_[a-z0-9_]+\s*\(", low):
+        depth = 1
+        comma_idx = None
+        i = m.end()
+        while i < len(low) and depth:
+            if low[i] == "(":
+                depth += 1
+            elif low[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif low[i] == "," and depth == 1:
+                comma_idx = i
+            i += 1
+        if comma_idx is not None:
+            last_arg = low[comma_idx + 1 : i].strip()
+            if last_arg.isdigit():
+                ts_windows.append(int(last_arg))
+
     # High-frequency signals without smoothing
     raw_price_signals = any(
         p in low
@@ -264,16 +285,35 @@ def estimate_turnover_risk(expression: str) -> str:
     )
     uses_ts_delay = "ts_delay" in low
 
-    if not has_decay:
-        if raw_price_signals or uses_ts_delay:
-            return "HIGH"  # Expected turnover > 0.80
-        return "HIGH"  # Any unsmoothed signal is risky
+    # 2. Fundamental indicators have naturally very low turnover -> LOW
+    fundamental_indicators = {
+        "sales",
+        "assets",
+        "liabilities",
+        "net_income",
+        "ebitda",
+        "equity",
+        "eps",
+        "operating_income",
+        "cash",
+    }
+    tokens = set(_re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
+    if (tokens & fundamental_indicators) and not raw_price_signals:
+        return "LOW"
 
-    if decay_window >= 10:
-        return "LOW"  # Expected turnover < 0.40
+    # 3. Time-series operators with lookback window >= 20 -> LOW
+    if any(w >= 20 for w in ts_windows) or decay_window >= 10:
+        return "LOW"
+
+    # 4. Only raw daily price differences without smoothing -> HIGH
+    if not has_decay:
+        if raw_price_signals or (uses_ts_delay and any(p in low for p in ["close", "open", "price", "returns", "vwap"])):
+            return "HIGH"
+
     if decay_window >= 5:
-        return "MEDIUM"  # Expected turnover 0.30-0.60
-    return "MEDIUM"  # Short decay windows still help
+        return "MEDIUM"
+
+    return "MEDIUM"
 
 
 DATASET_SAMPLING_WEIGHTS: dict[str, float] = {
@@ -533,6 +573,17 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
     # Extended robust bounding
     if "clip" in operators:
         generators.append(lambda f, idx: f"clip({f}, -2.5, 2.5)")
+    # Extended statistical moments & dynamic changes
+    if "ts_delta" in operators:
+        generators.append(lambda f, idx: f"ts_delta({f}, {windows[idx % len(windows)]})")
+    if "ts_skewness" in operators:
+        generators.append(lambda f, idx: f"ts_skewness({f}, {windows[(idx + 1) % len(windows)]})")
+    # Extended non-linear transforms
+    if "signed_power" in operators:
+        generators.append(lambda f, idx: f"signed_power({f}, 2)")
+    # Extended group statistics
+    if group_field and "group_mean" in operators:
+        generators.append(lambda f, idx: f"group_mean({f}, {group_field})")
 
     if generators:
         for round_idx in range(len(generators)):
@@ -1130,9 +1181,13 @@ def _build_prior_feedback(
             reasons_combined = " ".join(reasons_upper)
 
             if item.is_positive:
-                lines.append(f"- [PASSED - Sharpe {sharpe:.2f}]: '{expr}'")
+                theme_str = getattr(item, "theme", None) or "cross-asset"
                 lines.append(
-                    f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                    f"- [PASSED - Sharpe {sharpe:.2f}]: Hypothesis evaluated successfully (Theme: {theme_str}). "
+                    f"Do NOT copy exact historical syntax; explore distinct mathematical formulations."
+                )
+                lines.append(
+                    f"- Alpha: [Masked Formula] | Sharpe: {sharpe:.2f} | "
                     f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
                     f"Rejections: None"
                 )
@@ -1562,12 +1617,12 @@ class AlphaGenerator:
             "- DO NOT nest identical ranking or scaling operators more than 2 times.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
-            "- Apply time-series smoothing matching signal horizon to maintain turnover within platform limits without diluting signal efficacy.\n\n"
+            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
-            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype.\n"
-            "- Operator Arity & Syntax Guard: Ensure ts_regression uses 3 to 4 arguments (dep_var, indep_var, lookback, lag); trade_when uses 3 arguments (condition, signal, exit_condition); group_rank/group_mean require a valid classification group field.\n"
+            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
         if correlation_section:
@@ -1668,12 +1723,12 @@ class AlphaGenerator:
                 for cnt in family_counts.values():
                     p = cnt / total_ops
                     entropy -= p * math.log(p)
-                score += int(entropy * 8)
+                score += int(entropy * 10)
 
             # 2. Generic AST Structural Novelty (no named-operator bonuses)
             subtrees = ASTDistanceCalculator._extract_subtrees(expr)
             distinct_subtrees = len(set(subtrees))
-            score += min(15, int(distinct_subtrees * 0.6))
+            score += min(20, int(distinct_subtrees * 0.8))
             if prior_experiments:
                 prior_exprs = [
                     p.expression for p in prior_experiments if getattr(p, "expression", None)
@@ -1683,7 +1738,7 @@ class AlphaGenerator:
                         ASTDistanceCalculator.compute_distance(expr, p_expr)
                         for p_expr in prior_exprs[:10]
                     )
-                    score += int(min_dist * 10)
+                    score += int(min_dist * 12)
 
             # 3. Turnover / Smoothing hygiene (generic, no named operator bias)
             turnover_risk = estimate_turnover_risk(expr)
@@ -1695,7 +1750,7 @@ class AlphaGenerator:
             if has_smoothing:
                 score += 10
             elif turnover_risk == "HIGH":
-                score -= 10
+                score -= 3
 
             # 4. Catalog-derived field category diversity
             matched_field_cats = {
@@ -1890,7 +1945,7 @@ class MCTSMutationEngine:
                         if c_val.valid and c_val.normalized_expression != expr:
                             candidates.append(c_val.normalized_expression)
 
-        # Step 3: Add smoothing filter or robust transform
+        # Step 3: Add smoothing filter, robust transform, or statistical operator
         if step == 3 or step == 0:
             if not any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
                 for d in [5, 10, 15]:
@@ -1899,17 +1954,21 @@ class MCTSMutationEngine:
                         c_val = self.compiler.validate(c1)
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)
-            if "winsorize" not in expr and "clip" not in expr:
-                c1 = f"winsorize({expr}, 3)"
-                c_val = self.compiler.validate(c1)
-                if c_val.valid:
+            for robust_cand in [f"winsorize({expr}, 3)", f"clip({expr}, -2.5, 2.5)", f"scale({expr})", f"signed_power({expr}, 2)"]:
+                c_val = self.compiler.validate(robust_cand)
+                if c_val.valid and c_val.normalized_expression != expr:
+                    candidates.append(c_val.normalized_expression)
+            for ts_op in ["ts_zscore", "ts_rank", "ts_std_dev", "ts_skewness"]:
+                c_ts = f"{ts_op}({expr}, 20)"
+                c_val = self.compiler.validate(c_ts)
+                if c_val.valid and c_val.normalized_expression != expr:
                     candidates.append(c_val.normalized_expression)
 
         # Step 4: Sector neutralization or group transforms
         if step == 4 or step == 0:
-            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore")):
-                for grp in ["subindustry", "industry"]:
-                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale"]:
+            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore", "group_mean")):
+                for grp in ["subindustry", "industry", "sector"]:
+                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale", "group_mean"]:
                         c = f"{grp_op}({expr}, {grp})"
                         c_val = self.compiler.validate(c)
                         if c_val.valid:

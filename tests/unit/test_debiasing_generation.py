@@ -716,3 +716,176 @@ def test_catalog_fallback_supports_custom_unary_operator_without_named_prior() -
     assert fallbacks
     assert "custom_transform" in fallbacks[0]
     assert ExpressionCompiler(catalog).validate(fallbacks[0]).valid
+
+
+def test_system_prompt_complete_debiasing_no_named_operators() -> None:
+    """Verify system prompt completely removes all specific operator names and has abstract guards."""
+    catalog = default_catalog()
+    client = OpenAICompatibleClient(Settings())
+    generator = AlphaGenerator(client=client, catalog=catalog)
+    packet = _sample_packet("pkt-debias-system", "Testing system prompt debiasing")
+
+    captured: dict[str, str] = {}
+
+    def mock_complete(*args: object, **kwargs: object) -> object:
+        captured["system"] = str(kwargs.get("system", ""))
+        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
+        return model_cls(hypothesis="Test", expressions=["rank(close)"])
+
+    client.complete_json = mock_complete  # type: ignore[assignment]
+    generator.generate(packet)
+
+    system_prompt = captured["system"]
+
+    # No specific operator names in system prompt guidelines
+    forbidden_ops = [
+        "ts_regression",
+        "trade_when",
+        "group_rank",
+        "group_mean",
+        "ts_decay_linear",
+        "ts_mean",
+    ]
+    for op in forbidden_ops:
+        assert op not in system_prompt, f"Operator '{op}' must NOT appear in system prompt"
+
+    # Verify abstract guards
+    assert "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures)." in system_prompt
+    assert "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing." in system_prompt
+    assert "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing." in system_prompt
+
+
+def test_prior_feedback_masks_passed_expression() -> None:
+    """Verify _build_prior_feedback masks raw expression of passed alpha to prevent LLM imitation."""
+    from brain_research.application.generation import _build_prior_feedback
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        CandidateExperiment,
+        EvaluationDecision,
+        ExecutionMode,
+        ExternalOperationStatus,
+        SimulationResult,
+    )
+
+    raw_passed_expr = "ts_decay_linear(group_rank(close / open, sector), 10)"
+    exp = CandidateExperiment(
+        candidate=AlphaCandidate(candidate_id="p-1", expression=raw_passed_expr, fingerprint="fp-p1"),
+        simulation=SimulationResult(
+            operation_key="op-p1",
+            candidate_id="p-1",
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            metrics={"sharpe": 1.75, "turnover": 0.28, "fitness": 1.35},
+        ),
+        evaluation=EvaluationDecision(
+            candidate_id="p-1",
+            policy_version="v1",
+            passed=True,
+            rejection_reasons=[],
+        ),
+        rejection_reasons=[],
+    )
+
+    feedback = _build_prior_feedback([exp], theme="PRICE_MOMENTUM")
+    # Must NOT contain the raw passed expression
+    assert raw_passed_expr not in feedback
+    # Must contain masked/abstract notification
+    assert "[PASSED - Sharpe 1.75]: Hypothesis evaluated successfully" in feedback
+    assert "Do NOT copy exact historical syntax; explore distinct mathematical formulations." in feedback
+
+
+def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:
+    """Verify estimate_turnover_risk correctly identifies low turnover for fundamentals & lookback >= 20."""
+    from brain_research.application.generation import estimate_turnover_risk
+
+    # 1. Fundamental indicators have naturally very low turnover -> LOW
+    fundamentals = [
+        "sales",
+        "assets",
+        "liabilities",
+        "net_income",
+        "ebitda",
+        "equity",
+        "eps",
+        "operating_income",
+        "cash",
+        "divide(sales, assets)",
+        "rank(ebitda)",
+        "group_rank(net_income, subindustry)",
+    ]
+    for expr in fundamentals:
+        assert estimate_turnover_risk(expr) == "LOW", f"Expected LOW for fundamental '{expr}', got {estimate_turnover_risk(expr)}"
+
+    # 2. Time-series operators with lookback window >= 20 -> LOW
+    ts_long = [
+        "ts_rank(volume, 20)",
+        "ts_zscore(close, 25)",
+        "ts_std_dev(returns, 30)",
+        "ts_delta(close, 20)",
+    ]
+    for expr in ts_long:
+        assert estimate_turnover_risk(expr) == "LOW", f"Expected LOW for long lookback '{expr}', got {estimate_turnover_risk(expr)}"
+
+    # 3. Only raw daily price differences without smoothing -> HIGH
+    assert estimate_turnover_risk("subtract(close, open)") == "HIGH"
+    assert estimate_turnover_risk("close - open") == "HIGH"
+    assert estimate_turnover_risk("ts_delay(close, 1)") == "HIGH"
+
+    # 4. Default unsmoothed non-price signals -> MEDIUM (not HIGH!)
+    assert estimate_turnover_risk("rank(volume)") == "MEDIUM"
+    assert estimate_turnover_risk("ts_rank(volume, 5)") == "MEDIUM"
+
+
+def test_query_relevant_feedback_debiased_advice() -> None:
+    """Verify query_relevant_feedback returns open quantitative advice without operator priming arrays."""
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        CandidateExperiment,
+        EvaluationDecision,
+        ExecutionMode,
+        ExternalOperationStatus,
+        SimulationResult,
+    )
+
+    memory = ResearchMemory()
+
+    def make_exp(cid: str, expr: str, sharpe: float, turnover: float, reasons: list[str]) -> CandidateExperiment:
+        return CandidateExperiment(
+            candidate=AlphaCandidate(candidate_id=cid, expression=expr, fingerprint=f"fp-{cid}"),
+            simulation=SimulationResult(
+                operation_key=f"op-{cid}",
+                candidate_id=cid,
+                status=ExternalOperationStatus.SUCCEEDED,
+                execution_mode=ExecutionMode.REAL,
+                metrics={"sharpe": sharpe, "turnover": turnover, "fitness": 1.0},
+            ),
+            evaluation=EvaluationDecision(
+                candidate_id=cid,
+                policy_version="v1",
+                passed=False,
+                rejection_reasons=reasons,
+            ),
+            rejection_reasons=reasons,
+        )
+
+    memory.add_experiment(make_exp("e1", "rank(close)", 1.2, 0.85, ["HIGH_TURNOVER"]))
+    memory.add_experiment(make_exp("e2", "group_rank(close, sector)", 1.1, 0.45, ["CONCENTRATED_WEIGHT"]))
+    memory.add_experiment(make_exp("e3", "close", 0.5, 0.20, ["LOW_SHARPE"]))
+
+    items = memory.query_relevant_feedback(
+        current_hypothesis="Test debiasing",
+        target_fields=["close", "volume", "sector"],
+        theme="PRICE_MOMENTUM_REVERSAL",
+        top_k=5,
+    )
+    summaries = " ".join(item.summary for item in items)
+
+    # Check for open quantitative advice
+    assert "Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing." in summaries
+    assert "Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression." in summaries
+    assert "Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments." in summaries
+
+    # Must NOT have operator lists in fixes
+    assert "ts_decay_linear, ts_mean" not in summaries
+    assert "group_rank, group_neutralize" not in summaries

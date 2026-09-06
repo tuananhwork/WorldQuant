@@ -775,35 +775,9 @@ class MemoryRetriever:
         pos_items: list[tuple[float, RelevantMemoryItem]] = []
         neg_items: list[tuple[float, RelevantMemoryItem]] = []
 
-        active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
-        smooth_ops = [
-            op for op in active_ops
-            if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
-        ]
-        group_ops = [
-            op for op in active_ops
-            if op in ("group_rank", "group_neutralize", "group_scale", "group_zscore", "winsorize", "clip") or op.startswith("group_")
-        ]
-        ts_ops = [
-            op for op in active_ops
-            if op in ("ts_rank", "ts_zscore", "ts_scale", "ts_delta", "ts_av_diff")
-        ]
-
-        turnover_fix = (
-            f"Fix: Use smoothing ({', '.join(smooth_ops)})."
-            if smooth_ops
-            else "Fix: Apply time-series smoothing or extend lookback window."
-        )
-        weight_fix = (
-            f"Fix: Use group normalization or scaling ({', '.join(group_ops)})."
-            if group_ops
-            else "Fix: Apply cross-sectional group normalization or bounding."
-        )
-        sharpe_fix = (
-            f"Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
-            if ts_ops
-            else "Fix: Combine short-term signal with medium-term trend or ranking."
-        )
+        turnover_fix = "Fix: Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing."
+        weight_fix = "Fix: Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression."
+        sharpe_fix = "Fix: Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments."
 
         for score, idx_item in scored:
             exp = idx_item.raw_object
@@ -1221,7 +1195,7 @@ class ResearchMemory(StrictModel):
             if not any(f.finding_id == finding_id for f in self.findings):
                 conclusion = (
                     f"OS stage active alpha {aid or ''}: Sharpe={sh or 'N/A'}, Fitness={fit or 'N/A'}. "
-                    f"Structural archetype: {expr[:100]}... Saturated in current portfolio, required to explore orthogonal variants."
+                    f"Portfolio saturated benchmark; avoid syntax duplication and explore orthogonal variants."
                 )
                 self.findings.append(
                     ResearchFinding(

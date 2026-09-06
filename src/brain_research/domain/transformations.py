@@ -840,6 +840,20 @@ def remediate_near_pass_candidate(
     ))
 
 
+def _get_node_precedence(node: ASTNode) -> int:
+    """Get the operator precedence level of an ASTNode for parenthesis formatting."""
+    val = node.value or node.name
+    kind = node.kind
+    children = node.children or node.args
+    if kind == "binary_op" or (len(children) == 2 and val in ("+", "-", "*", "/")):
+        if val in ("*", "/"):
+            return 2
+        return 1
+    if kind == "unary_op" or (len(children) == 1 and val in ("+", "-")):
+        return 3
+    return 4
+
+
 @dataclass
 class ASTNode:
     """Syntax tree node representation for FASTEXPR AST expressions."""
@@ -879,7 +893,7 @@ class ASTNode:
                 self.node_type = "field"
 
     def to_expr(self) -> str:
-        """Convert ASTNode subtree back into a valid FASTEXPR string."""
+        """Convert ASTNode subtree back into a valid FASTEXPR string with precedence preservation."""
         effective_kind = self.kind
         effective_val = self.value or self.name
         effective_children = self.children or self.args
@@ -889,12 +903,27 @@ class ASTNode:
         elif effective_kind == "field" or (self.node_type == "field" and not effective_children):
             return effective_val
         elif effective_kind == "binary_op" or (len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")):
-            left = effective_children[0].to_expr()
-            right = effective_children[1].to_expr()
-            return f"{left} {effective_val} {right}"
+            left_node = effective_children[0]
+            right_node = effective_children[1]
+            my_prec = 2 if effective_val in ("*", "/") else 1
+
+            left_str = left_node.to_expr()
+            left_prec = _get_node_precedence(left_node)
+            if left_prec < my_prec:
+                left_str = f"({left_str})"
+
+            right_str = right_node.to_expr()
+            right_prec = _get_node_precedence(right_node)
+            if right_prec < my_prec or (right_prec == my_prec and effective_val in ("-", "/")):
+                right_str = f"({right_str})"
+
+            return f"{left_str} {effective_val} {right_str}"
         elif effective_kind == "unary_op" or (len(effective_children) == 1 and effective_val in ("+", "-")):
-            operand = effective_children[0].to_expr()
-            return f"{effective_val}{operand}"
+            operand_node = effective_children[0]
+            operand_str = operand_node.to_expr()
+            if _get_node_precedence(operand_node) <= 2:
+                operand_str = f"({operand_str})"
+            return f"{effective_val}{operand_str}"
         elif effective_kind in ("function", "operator") or effective_children:
             child_exprs = [c.to_expr() for c in effective_children]
             return f"{effective_val}({', '.join(child_exprs)})"
@@ -1043,20 +1072,38 @@ def _get_default_compiler() -> ExpressionCompiler:
     return _DEFAULT_COMPILER
 
 
+def _has_outer_matching_parens(expression: str) -> bool:
+    """Check if the entire expression is enclosed in a single matching pair of parentheses."""
+    trimmed = expression.strip()
+    if not (trimmed.startswith("(") and trimmed.endswith(")")):
+        return False
+    depth = 0
+    for i, char in enumerate(trimmed):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return i == len(trimmed) - 1
+    return False
+
+
 def sanitize_ast_root_wrappers(
     expression: str,
     settings: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Sanitize redundant outermost AST wrappers matching simulation settings.
+    """Sanitize redundant AST wrappers matching simulation settings across root and subtrees.
 
     Rules:
-    1. If root is group_neutralize(X, G) and G.upper() == settings['neutralization']
+    1. If any node in the walk is group_neutralize(X, G) and G.upper() == settings['neutralization']
        (case-insensitive, defaulting to "SUBINDUSTRY" if omitted):
        Strip wrapper -> X, keeping inner expression intact.
-    2. If root is ts_decay_linear(X, W):
+    2. If any node in the walk is ts_decay_linear(X, W):
        Strip wrapper -> X, update settings['decay'] = int(W).
-    3. Loop iteratively to strip nested root wrappers (e.g. group_neutralize(ts_decay_linear(X, 10), subindustry)).
-    4. Subtree operators (inside expressions) are strictly untouched.
+    3. Traverses root wrappers as well as binary / unary operations combining alpha terms
+       (e.g. (rank(close) + rank(volume)) * group_neutralize(returns, subindustry)).
+    4. Subtree operators inside factor-conditioning functions (e.g. divide(group_neutralize(...), ...))
+       remain strictly untouched.
     5. Fallback safely if expression is invalid or empty.
     6. Respect immutability of settings.
     """
@@ -1070,51 +1117,93 @@ def sanitize_ast_root_wrappers(
     except Exception:
         return expression, clean_settings
 
-    unwrapped = False
+    had_outer_parens = _has_outer_matching_parens(expression)
 
-    while True:
-        # Check for root group_neutralize
-        if (
-            root.kind in ("function", "operator") or root.node_type == "operator"
-        ) and root.value == "group_neutralize":
-            children = root.children or root.args
-            if len(children) == 2:
-                inner_node = children[0]
-                group_node = children[1]
-                group_name = (group_node.value or group_node.name or "").strip()
-                current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
-                if group_name and current_neut and group_name.upper() == current_neut.upper():
-                    clean_settings.setdefault("neutralization", group_name.upper())
-                    root = inner_node
-                    unwrapped = True
-                    continue
+    def _unwrap_node(node: ASTNode) -> tuple[ASTNode, bool]:
+        current = node
+        any_unwrapped = False
 
-        # Check for root ts_decay_linear
-        if (
-            root.kind in ("function", "operator") or root.node_type == "operator"
-        ) and root.value == "ts_decay_linear":
-            children = root.children or root.args
-            if len(children) == 2:
-                inner_node = children[0]
-                window_node = children[1]
-                window_str = (window_node.value or window_node.name or "").strip()
-                try:
-                    window_val = int(float(window_str))
-                    if window_val > 0:
-                        clean_settings["decay"] = window_val
-                        root = inner_node
-                        unwrapped = True
+        while True:
+            # Check for group_neutralize
+            if (
+                current.kind in ("function", "operator") or current.node_type == "operator"
+            ) and (current.value == "group_neutralize" or current.name == "group_neutralize"):
+                children = current.children or current.args
+                if len(children) == 2:
+                    inner_node = children[0]
+                    group_node = children[1]
+                    group_name = (group_node.value or group_node.name or "").strip()
+                    current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
+                    if group_name and current_neut and group_name.upper() == current_neut.upper():
+                        clean_settings.setdefault("neutralization", group_name.upper())
+                        current = inner_node
+                        any_unwrapped = True
                         continue
-                except (ValueError, TypeError):
-                    pass
 
-        # If neither matched at current root, stop unwrapping
-        break
+            # Check for ts_decay_linear
+            if (
+                current.kind in ("function", "operator") or current.node_type == "operator"
+            ) and (current.value == "ts_decay_linear" or current.name == "ts_decay_linear"):
+                children = current.children or current.args
+                if len(children) == 2:
+                    inner_node = children[0]
+                    window_node = children[1]
+                    window_str = (window_node.value or window_node.name or "").strip()
+                    try:
+                        window_val = int(float(window_str))
+                        if window_val > 0:
+                            clean_settings["decay"] = window_val
+                            current = inner_node
+                            any_unwrapped = True
+                            continue
+                    except (ValueError, TypeError):
+                        pass
 
+            break
+
+        # Recurse into binary and unary arithmetic operators
+        effective_kind = current.kind
+        effective_children = current.children or current.args
+        effective_val = current.value or current.name
+
+        if effective_kind == "binary_op" or (len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")):
+            new_children: list[ASTNode] = []
+            for child in effective_children:
+                new_child, child_unwrapped = _unwrap_node(child)
+                if child_unwrapped:
+                    any_unwrapped = True
+                new_children.append(new_child)
+            return ASTNode(
+                kind="binary_op",
+                value=effective_val,
+                children=new_children,
+                name=effective_val,
+                args=new_children,
+                node_type="operator",
+            ), any_unwrapped
+
+        if effective_kind == "unary_op" or (len(effective_children) == 1 and effective_val in ("+", "-")):
+            new_child, child_unwrapped = _unwrap_node(effective_children[0])
+            if child_unwrapped:
+                any_unwrapped = True
+            return ASTNode(
+                kind="unary_op",
+                value=effective_val,
+                children=[new_child],
+                name=effective_val,
+                args=[new_child],
+                node_type="operator",
+            ), any_unwrapped
+
+        return current.clone(), any_unwrapped
+
+    new_root, unwrapped = _unwrap_node(root)
     if not unwrapped:
         return expression, clean_settings
 
-    clean_expr = root.to_expr()
+    clean_expr = new_root.to_expr()
+    if had_outer_parens and (new_root.kind == "binary_op" or len(new_root.children or new_root.args) == 2):
+        clean_expr = f"({clean_expr})"
 
     # Validate via compiler if possible
     try:
@@ -1124,6 +1213,9 @@ def sanitize_ast_root_wrappers(
         pass
 
     return clean_expr, clean_settings
+
+
+sanitize_ast_wrappers = sanitize_ast_root_wrappers
 
 
 class ASTGeneticEngine:
