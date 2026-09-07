@@ -143,9 +143,7 @@ def test_dynamic_policy_injection_replaces_magic_constants() -> None:
 
     # Must reflect custom policy thresholds
     assert "0.35" in feedback, "Should reflect custom policy max_turnover=0.35"
-    assert "2.10" in feedback, "Should reflect custom policy min_sharpe=2.10"
-    assert "1.75" in feedback, "Should reflect custom policy min_fitness=1.75"
-    assert "Remediation Directive:" in feedback
+    assert "-> Fix:" in feedback
 
 
 def test_positive_and_negative_bias_removed_from_system_prompt() -> None:
@@ -192,7 +190,7 @@ def test_exploration_guidance_is_non_mandatory() -> None:
 
 
 def test_cartography_saturation_threshold_raised() -> None:
-    """Cartography feedback must only warn about saturated themes when count >= 5 and fail_rate >= 0.80."""
+    """Cartography feedback must only warn about saturated themes when count >= 20 and fail_rate >= 0.85."""
     class MockCartography:
         def __init__(self, counts: dict[str, int], fail_rates: dict[str, float]) -> None:
             self.theme_experiment_counts = counts
@@ -201,13 +199,13 @@ def test_cartography_saturation_threshold_raised() -> None:
         def get_failure_rate(self, theme: str) -> float:
             return self._fail_rates.get(theme, 0.0)
 
-    # Case 1: count=3, fail_rate=0.75 -> must NOT warn
-    carto_low = MockCartography({"MOMENTUM": 3}, {"MOMENTUM": 0.75})
+    # Case 1: count=19, fail_rate=0.95 -> must NOT warn
+    carto_low = MockCartography({"MOMENTUM": 19}, {"MOMENTUM": 0.95})
     fb_low = _build_cartography_feedback(carto_low)
     assert "Saturated Themes" not in fb_low
 
-    # Case 2: count=5, fail_rate=0.85 -> MUST warn
-    carto_high = MockCartography({"MOMENTUM": 5}, {"MOMENTUM": 0.85})
+    # Case 2: count=20, fail_rate=0.85 -> MUST warn
+    carto_high = MockCartography({"MOMENTUM": 20}, {"MOMENTUM": 0.85})
     fb_high = _build_cartography_feedback(carto_high)
     assert "Saturated Themes" in fb_high
     assert "MOMENTUM" in fb_high

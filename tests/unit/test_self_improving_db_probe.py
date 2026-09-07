@@ -368,7 +368,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         theme="PRICE_MOMENTUM_REVERSAL",
         memory=memory,
     )
-    assert "Prior Simulation Results & Metric Feedback" in prior_feedback
+    assert "Prior Simulation Telemetry" in prior_feedback
     assert "Turnover" in prior_feedback or "HIGH_TURNOVER" in prior_feedback or "ts_decay_linear" in prior_feedback
 
     # 4. Decorrelator has no implicit formula/field substitutions.

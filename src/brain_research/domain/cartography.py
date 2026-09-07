@@ -228,22 +228,50 @@ class FactorCartography(StrictModel):
         self.archetype_coverage[arch] = self.archetype_coverage.get(arch, 0) + 1
         self.record_promoted_alpha(key, expression=expression)
 
+    @property
+    def saturated_themes(self) -> list[str]:
+        """Return list of saturated factor themes based on sample size and failure rate.
+
+        A theme is saturated if:
+        - Experiment count N >= 20
+        - Failure rate >= 0.85
+        - Theme experiment count accounts for at least 30% of total experiments OR count >= 20
+        """
+        total_experiments = sum(self.theme_experiment_counts.values())
+        saturated: list[str] = []
+        for theme_key, count in self.theme_experiment_counts.items():
+            if count < 20:
+                continue
+            fail_rate = self.get_failure_rate(theme_key)
+            if fail_rate < 0.85:
+                continue
+            ratio = (count / total_experiments) if total_experiments > 0 else 0.0
+            if ratio >= 0.30 or count >= 20:
+                saturated.append(theme_key)
+        return sorted(saturated)
+
     def get_theme_saturation_score(self, theme: FactorTheme | str) -> float:
-        """Return theme saturation score in [0.0, 1.0]."""
+        """Return theme saturation score in [0.0, 1.0] with N>=20 capacity."""
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         count = self.get_portfolio_count(key)
         total_promoted = sum(self.theme_portfolio_counts.values())
 
+        if count < 20:
+            return round(max(0.0, (count / 20.0) * 0.50), 4)
+
         if total_promoted == 0:
-            return round(min(1.0, count / 3.0), 4)
+            return round(min(1.0, count / 20.0), 4)
 
         ratio = count / total_promoted
-        if count >= 3 or ratio >= 0.40:
+        if count >= 20 and ratio >= 0.40:
             return round(min(1.0, max(0.60, ratio * 1.5)), 4)
-        return round(max(0.0, count / 3.0), 4)
+        return round(max(0.0, count / 20.0), 4)
 
     def is_theme_saturated(
         self, theme: FactorTheme | str, saturation_threshold: float = 0.60
     ) -> bool:
         """Return True if theme has reached portfolio saturation."""
+        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        if self.get_portfolio_count(key) < 20 and self.get_experiment_count(key) < 20:
+            return False
         return self.get_theme_saturation_score(theme) >= saturation_threshold

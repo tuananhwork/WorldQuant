@@ -166,9 +166,8 @@ def test_portfolio_saturation_detection() -> None:
     cartography = FactorCartography()
     theme = FactorTheme.PRICE_MOMENTUM_REVERSAL
 
-    cartography.record_promoted_alpha(theme, "ts_decay_linear(rank(close), 5)")
-    cartography.record_promoted_alpha(theme, "ts_decay_linear(rank(close), 10)")
-    cartography.record_promoted_alpha(theme, "ts_rank(close, 20)")
+    for i in range(20):
+        cartography.record_promoted_alpha(theme, f"ts_decay_linear(rank(close), {i + 1})")
 
     assert cartography.is_theme_saturated(theme) is True
     assert cartography.get_theme_saturation_score(theme) >= 0.60

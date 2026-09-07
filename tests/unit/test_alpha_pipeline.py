@@ -475,49 +475,20 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
     )
 
     generator = AlphaGenerator(client=client, catalog=default_catalog())
-    result = generator.generate(packet, prior_experiments=[prior_exp])
+    result = generator.generate(packet, mode="exploitation", parent_candidate=prior_exp)
 
     assert len(captured_user_prompt) == 1
     prompt_text = captured_user_prompt[0]
-    assert "Prior Simulation Results & Metric Feedback:" in prompt_text
+    assert "BAND 2 EXPLOITATION TELEMETRY" in prompt_text
     assert "subtract(close, open)" in prompt_text
-    assert "Remediation Directive" in prompt_text and "Turnover" in prompt_text
-    assert "Sharpe: 1.82" in prompt_text
+    assert "Turnover=1.26" in prompt_text
+    assert "Sharpe=1.82" in prompt_text
     assert len(result.candidates) == 1
     client.close()
 
 
-def test_alpha_generator_summarizes_failed_prior_experiments_concisely(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = Settings(llm_api_key="test-key")
-    client = OpenAICompatibleClient(settings)
-    captured_user_prompt: list[str] = []
-
-    def fake_complete_json(*, user: str, **_: object) -> GeneratedAlphaBatch:
-        captured_user_prompt.append(user)
-        return GeneratedAlphaBatch(
-            hypothesis="Momentum signal with decay",
-            expressions=["ts_decay_linear(rank(close), 5)"],
-        )
-
-    monkeypatch.setattr(client, "complete_json", fake_complete_json)
-    packet = ResearchPacket(
-        packet_id="packet-failed-exp",
-        source_manifest=["hash"],
-        claims=[
-            ResearchClaim(
-                claim_id="claim-1",
-                text="Momentum claim referencing volume and close",
-                source_ids=["src-1"],
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        hypothesis="Momentum with decay",
-        created_at=datetime.now(timezone.utc),
-    )
-
+def test_alpha_generator_summarizes_failed_prior_experiments_concisely() -> None:
+    from brain_research.application.generation import _build_prior_feedback
     from brain_research.domain.models import (
         AlphaCandidate,
         CandidateExperiment,
@@ -544,18 +515,9 @@ def test_alpha_generator_summarizes_failed_prior_experiments_concisely(
         rejection_reasons=["INVALID_OPERATOR_ARGUMENT"],
     )
 
-    generator = AlphaGenerator(client=client, catalog=default_catalog())
-    result = generator.generate(packet, prior_experiments=[failed_exp])
-
-    assert len(captured_user_prompt) == 1
-    prompt_text = captured_user_prompt[0]
-    expected_bullet = (
-        "- Alpha: 'rank(unknown_field)' | Status: FAILED | "
-        "Reason: INVALID_OPERATOR_ARGUMENT"
-    )
-    assert expected_bullet in prompt_text
-    assert len(result.candidates) == 1
-    client.close()
+    feedback_text = _build_prior_feedback(prior_experiments=[failed_exp])
+    assert "- [FAILED - INVALID_OPERATOR_ARGUMENT" in feedback_text
+    assert "rank(unknown_field)" in feedback_text
 
 
 def test_alpha_agent_dynamic_mutations_for_high_turnover_and_concentrated_weight():

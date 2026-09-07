@@ -127,16 +127,12 @@ def test_promising_candidate_local_refinement_loop():
 
 def test_cartography_feedback_formatting():
     cart = FactorCartography()
-    cart.record_experiment(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL,
-        passed=False,
-        rejection_reasons=["SELF_CORRELATION"],
-    )
-    cart.record_experiment(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL,
-        passed=False,
-        rejection_reasons=["LOW_FITNESS"],
-    )
+    for _ in range(20):
+        cart.record_experiment(
+            FactorTheme.PRICE_MOMENTUM_REVERSAL,
+            passed=False,
+            rejection_reasons=["SELF_CORRELATION"],
+        )
     cart.record_experiment(
         FactorTheme.VOLUME_LIQUIDITY, passed=True, fields_used=["volume", "adv20"]
     )

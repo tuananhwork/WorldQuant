@@ -179,13 +179,23 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
     fb_obj = compress_correlation_feedback(feedback)
     assert "Saturated denominator tokens to avoid: cap" in fb_obj
 
-    many_records = [
+    # Depth < 3 primitive wrapper is protected from negative skeleton bans
+    primitive_records = [
         {"expression": "group_neutralize(ts_decay_linear(close, 10), subindustry)", "correlated_alpha_id": "alpha_1", "max_correlation": 0.90},
     ]
-    fb = compress_correlation_feedback(many_records)
+    fb_prim = compress_correlation_feedback(primitive_records)
+    assert "Known High Self-Correlation Directives" in fb_prim
+    assert "group_neutralize(ts_decay_linear(...))" in fb_prim
+    assert "Avoid duplicating the exact factor interactions" in fb_prim
+
+    # Depth >= 3 compound pattern is included in negative bans
+    compound_records = [
+        {"expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)", "correlated_alpha_id": "alpha_1", "max_correlation": 0.90},
+    ]
+    fb = compress_correlation_feedback(compound_records)
     assert "Known High Self-Correlation Directives" in fb
     assert "negative structural pattern" in fb
-    assert "group_neutralize(ts_decay_linear(...))" in fb
+    assert "group_neutralize(rank(ts_decay_linear(...)))" in fb
     assert "NEGATIVE CONSTRAINTS & DECORRELATION RULES:" in fb
     assert "DO NOT generate expressions matching the saturated structural patterns:" in fb
 

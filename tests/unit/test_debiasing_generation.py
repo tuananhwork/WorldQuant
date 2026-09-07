@@ -384,8 +384,8 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     # Test Turnover failure lesson
     to_exp = _make_exp("to-1", "rank(close)", sharpe=1.3, turnover=0.85, fitness=1.0, passed=False, reasons=["HIGH_TURNOVER"])
     fb_to = _build_prior_feedback([to_exp])
-    assert "Remediation Directive" in fb_to
-    assert "Turnover constraint" in fb_to
+    assert "High Turnover" in fb_to
+    assert "ts_decay_linear" in fb_to
     assert not vie_pattern.search(fb_to), "fb_to must not contain any Vietnamese characters"
 
     # Test Concentrated Weight failure lesson
@@ -796,8 +796,9 @@ def test_prior_feedback_masks_passed_expression() -> None:
     # Must NOT contain the raw passed expression
     assert raw_passed_expr not in feedback
     # Must contain masked/abstract notification
-    assert "[PASSED - Sharpe 1.75]: Hypothesis evaluated successfully" in feedback
-    assert "Do NOT copy exact historical syntax; explore distinct mathematical formulations." in feedback
+    assert "[PASSED (Sharpe: 1.75, Fitness: 1.35)]" in feedback
+    assert "[Masked Formula]" in feedback
+    assert "Preserve the underlying economic hypothesis" in feedback
 
 
 def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:

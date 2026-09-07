@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 import math
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, CatalogOperator
@@ -79,11 +80,18 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
             return f"trade_when(signal: {signal_node.to_expr()})"
 
     child_op = ""
+    grandchild_op = ""
     for child_node in node.children:
         if child_node.kind in ("function", "operator", "binary_op") and child_node.value:
             child_op = child_node.value.strip().lower()
+            for gc in child_node.children:
+                if gc.kind in ("function", "operator", "binary_op") and gc.value:
+                    grandchild_op = gc.value.strip().lower()
+                    break
             break
-    if root_op and child_op:
+    if root_op and child_op and grandchild_op:
+        return f"{root_op}({child_op}({grandchild_op}(...)))"
+    elif root_op and child_op:
         return f"{root_op}({child_op}(...))"
     elif root_op:
         return f"{root_op}(...)"
@@ -412,11 +420,93 @@ def compile_operator_contracts(
     return "Allowed operators by Category:\n" + "\n".join(lines)
 
 
+PRIMITIVE_OPERATORS: set[str] = {
+    "ts_decay_linear",
+    "ts_mean",
+    "ts_sum",
+    "ts_std_dev",
+    "ts_delta",
+    "ts_rank",
+    "rank",
+    "zscore",
+    "scale",
+    "group_rank",
+    "group_neutralize",
+    "group_zscore",
+    "group_mean",
+    "group_std_dev",
+    "ts_min",
+    "ts_max",
+    "ts_median",
+}
+
+
+def extract_ast_depth(skeleton: str) -> int:
+    """Calculate the nesting depth of an expression or structural skeleton."""
+    if not skeleton or not isinstance(skeleton, str):
+        return 0
+    return skeleton.count("(")
+
+
+def extract_negative_patterns(skeletons: Sequence[str] | set[str]) -> list[str]:
+    """Filter structural skeletons for negative constraints.
+
+    Excludes primitive 1-level and 2-level operators (e.g. ts_decay_linear alone or wrapped 2-level).
+    Only retains compound structures with AST depth >= 3.
+    """
+    valid: list[str] = []
+    for s in skeletons:
+        depth = extract_ast_depth(s)
+        if depth < 3:
+            continue
+        valid.append(s)
+    return sorted(set(valid))
+
+
+def sanitize_expression_tokens(
+    expr: str,
+    active_field_names: set[str],
+    allowed_operators: set[str] | None = None,
+) -> str:
+    """Sanitize expression string to prevent leaking phantom field names not in active catalog."""
+    if not expr or not active_field_names:
+        return expr
+
+    known_ops = allowed_operators or set()
+    known_keywords = {
+        "subindustry",
+        "sector",
+        "industry",
+        "market",
+        "true",
+        "false",
+        "nan",
+        "signal",
+        "trade_when",
+    }
+
+    def _replace_token(match: re.Match[str]) -> str:
+        tok = match.group(0)
+        if tok.replace(".", "", 1).isdigit():
+            return tok
+        if tok in active_field_names or tok.lower() in active_field_names:
+            return tok
+        if tok in known_ops or tok.lower() in known_ops or tok in PRIMITIVE_OPERATORS:
+            return tok
+        if tok.lower() in known_keywords:
+            return tok
+        return "<sanitized_field>"
+
+    return re.sub(r"\b[A-Za-z_][A-Za-z0-9_.]*\b", _replace_token, expr)
+
+
 def compress_correlation_feedback(
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
+    catalog: Any | None = None,
 ) -> str:
     """Format known self-correlated alphas into structural fingerprints and negative factor patterns.
 
+    Sanitizes phantom fields when catalog is provided and protects primitive operators from negative bans.
     Guarantees no dangling empty section headers.
     """
     if known_correlations is None:
@@ -433,6 +523,16 @@ def compress_correlation_feedback(
 
     if not known_corrs and not is_feedback_obj:
         return ""
+
+    active_field_names: set[str] = set()
+    if catalog is not None:
+        if hasattr(catalog, "field_map") and isinstance(catalog.field_map, dict):
+            active_field_names.update(catalog.field_map.keys())
+        if hasattr(catalog, "fields") and isinstance(catalog.fields, list):
+            for f in catalog.fields:
+                name = getattr(f, "name", None) or (f.get("name") if isinstance(f, dict) else str(f))
+                if name:
+                    active_field_names.add(str(name))
 
     records: list[tuple[str, str | None, float | None]] = []
     explicit_denoms: list[str] = list(
@@ -455,11 +555,17 @@ def compress_correlation_feedback(
                 rec, "correlation", None
             )
         if expr:
+            expr_str = str(expr)
+            if active_field_names:
+                expr_str = sanitize_expression_tokens(expr_str, active_field_names)
             records.append((
-                str(expr),
+                expr_str,
                 str(corr_id) if corr_id else None,
                 float(max_corr) if max_corr is not None else None,
             ))
+
+    if active_field_names:
+        explicit_denoms = [d for d in explicit_denoms if d in active_field_names]
 
     combined_denoms = sorted(set(explicit_denoms))
 
@@ -500,9 +606,8 @@ def compress_correlation_feedback(
             "Avoid reusing the explicitly detected saturated denominator tokens above; "
             "choose any other catalog-valid scaling approach independently."
         )
-    # Filter out primitive single-operator skeletons (like ts_decay_linear(...)) to prevent banning basic operators
-    primitive_skeletons = {"ts_decay_linear(...)", "ts_mean(...)", "rank(...)", "zscore(...)", "scale(...)", "group_rank(...)", "group_neutralize(...)", "group_zscore(...)"}
-    compound_skeletons = {s for s in seen_skeletons if s not in primitive_skeletons and not (s.count("(") == 1 and s.endswith("(...))"))}
+    # Filter out primitive 1-level and 2-level operators (AST depth < 3)
+    compound_skeletons = extract_negative_patterns(seen_skeletons)
     if compound_skeletons:
         neg_rules.append(
             f"DO NOT generate expressions matching the saturated structural patterns: {', '.join(sorted(compound_skeletons))}."
