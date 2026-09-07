@@ -24,7 +24,7 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.manager import ResearchOpportunityEngine, ThemeSelector
+from brain_research.application.manager import ThemeSelector
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.research import ResearchPacketBuilder
@@ -326,6 +326,7 @@ class AutonomousRunService:
                     persist=self._persist,
                     research_planner=research_planner,
                     experiment_planner=experiment_planner,
+                    llm_client=llm_client,
                 )
                 state = initial_state(
                     run_id=run_id,
@@ -508,31 +509,18 @@ class AutonomousRunService:
         theme: FactorTheme | str | None = None,
         hypothesis: str | None = None,
     ) -> ResearchPacket:
-        if hypothesis is None:
-            th_enum: FactorTheme | None = None
-            if isinstance(theme, FactorTheme):
-                th_enum = theme
-            elif isinstance(theme, str):
-                try:
-                    th_enum = FactorTheme(theme)
-                except ValueError:
-                    th_enum = None
-            if th_enum is not None:
-                template = ResearchOpportunityEngine.THEME_TEMPLATES.get(th_enum)
-                if template:
-                    hypothesis = (
-                        f"Find a bounded cross-sectional signal exploiting "
-                        f"{template['title'].lower()} without look-ahead."
-                    )
-            if hypothesis is None:
-                hypothesis = (
-                    "Find a bounded cross-sectional multi-factor alpha signal without look-ahead."
-                )
+        theme_val = theme.value if isinstance(theme, FactorTheme) else (str(theme) if theme else None)
+        initial_hyp = hypothesis or (f"Thematic alpha research on {theme_val}" if theme_val else "Exploratory cross-sectional alpha research")
 
-        return self.research_agent.build_packet(
+        packet = self.research_agent.build_packet(
             uris,
-            hypothesis=hypothesis,
+            hypothesis=initial_hyp,
         )
+        if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
+            resolved_hyp = f"{packet.hypothesis_payload.anomaly_name}: {packet.hypothesis_payload.economic_mechanism}"
+            if resolved_hyp != packet.hypothesis:
+                packet = packet.model_copy(update={"hypothesis": resolved_hyp[:8192]})
+        return packet
 
     def _persist(self, state: GraphStateModel) -> None:
         self.repository.save_state(

@@ -95,6 +95,9 @@ class GraphState(TypedDict, total=False):
     static_validation_failed: bool
     consecutive_duplicates: int
     consecutive_jump_failures: int
+    excluded_expressions: list[str]
+    dedup_consecutive_failures: int
+    dynamic_temperature: float
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -252,6 +255,9 @@ class GraphStateModel(StrictModel):
     static_validation_failed: bool = False
     consecutive_duplicates: int = Field(default=0, ge=0)
     consecutive_jump_failures: int = Field(default=0, ge=0)
+    excluded_expressions: list[str] = Field(default_factory=list)
+    dedup_consecutive_failures: int = Field(default=0, ge=0)
+    dynamic_temperature: float = Field(default=0.6, ge=0.0, le=1.5)
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

@@ -24,10 +24,14 @@ from brain_research.domain.memory import (
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateGenerationRequest,
+    ExpectedDirection,
     Experiment,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
+    FalsificationCriterion,
+    Horizon,
+    HorizonUnit,
     HypothesisContract,
     HypothesisStatus,
     ResearchFinding,
@@ -304,6 +308,20 @@ class ResearchPlanner:
         else:
             statement = f"{opportunity.title}: {opportunity.economic_rationale}"
         hyp_id = f"hyp-{opportunity.theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+        falsif = [
+            FalsificationCriterion(
+                metric="sharpe",
+                operator="<",
+                threshold=1.25,
+                window="in-sample",
+            ),
+            FalsificationCriterion(
+                metric="turnover",
+                operator=">",
+                threshold=0.70,
+                window="in-sample",
+            ),
+        ]
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,
             goal_id=goal.goal_id,
@@ -311,6 +329,12 @@ class ResearchPlanner:
             statement=statement,
             status=HypothesisStatus.ACTIVE,
             rationale=opportunity.economic_rationale,
+            mechanism=opportunity.economic_rationale[:8192],
+            expected_direction=ExpectedDirection.POSITIVE,
+            horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
+            conditioning=list(opportunity.candidate_fields[:64]),
+            falsification_criteria=falsif,
+            provenance_refs=[opportunity.opportunity_id],
             tags=[opportunity.theme.value, "autonomous_opportunity"],
             created_at=utc_now(),
             updated_at=utc_now(),

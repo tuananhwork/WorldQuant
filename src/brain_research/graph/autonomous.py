@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -25,7 +26,7 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.generation import AlphaGenerator
-from brain_research.application.llm import LLMContractError
+from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
 from brain_research.application.manager import (
     ResearchManager,
     ResearchOpportunityEngine,
@@ -40,6 +41,7 @@ from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import traced_graph_node
+from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -65,10 +67,15 @@ from brain_research.domain.models import (
     CandidateStatus,
     EvaluationDecision,
     ExecutionMode,
+    ExpectedDirection,
     ExperimentDecision,
     ExperimentType,
     ExternalOperation,
     ExternalOperationStatus,
+    FalsificationCriterion,
+    Horizon,
+    HorizonUnit,
+    HypothesisFormulation,
     HypothesisStatus,
     ResearchGoal,
     ResearchHypothesis,
@@ -102,6 +109,8 @@ from brain_research.persistence.runtime import (
     QuotaExceededError,
     RunPausedError,
 )
+
+logger = logging.getLogger(__name__)
 
 ResearchProvider = Callable[[str], ResearchPacket]
 PersistCallback = Callable[[GraphStateModel], None]
@@ -298,7 +307,11 @@ def _research_manager(
     return node
 
 
-def _hypothesis_agent(state: GraphState) -> GraphState:
+def _hypothesis_agent(
+    state: GraphState,
+    *,
+    llm_client: Any | None = None,
+) -> GraphState:
     current = GraphStateModel.from_state(state)
     if current.research_packet is None:
         output = _with_event(
@@ -307,6 +320,7 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
         output["status"] = RunStatus.BLOCKED.value
         return output
 
+    current_packet: ResearchPacket = current.research_packet
     goal = current.research_goal or ResearchGoal(
         goal_id=f"goal-{current.run_id}",
         description=f"Autonomous research for '{current.research_topic}'",
@@ -403,28 +417,185 @@ def _hypothesis_agent(state: GraphState) -> GraphState:
             )
         hyp = next_hyp
     else:
-        statement = current.research_packet.hypothesis
-        hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
-        hyp = current.current_hypothesis or ResearchHypothesis(
-            hypothesis_id=hyp_id,
-            goal_id=goal.goal_id,
-            title=statement[:60],
-            statement=statement,
-            status=(
-                HypothesisStatus.ACTIVE
-                if current.research_packet.has_falsifiable_contract
-                else HypothesisStatus.EXPLORATION_ONLY
-            ),
-            mechanism=current.research_packet.mechanism,
-            expected_direction=current.research_packet.expected_direction,
-            horizon=current.research_packet.horizon,
-            conditioning=list(current.research_packet.conditioning),
-            falsification_criteria=list(current.research_packet.falsification_criteria),
-            provenance_refs=list(current.research_packet.provenance_refs),
-            tags=["initial_hypothesis"],
-        )
+        if current.current_hypothesis is not None:
+            hyp = current.current_hypothesis
+        else:
+            client = llm_client
+            if client is None:
+                try:
+                    settings = Settings()
+                    if settings.llm_base_url or settings.llm_api_key:
+                        client = OpenAICompatibleClient(settings)
+                except Exception as exc:
+                    logger.debug("Could not initialize default LLM client for hypothesis formulation: %s", exc)
+                    client = None
 
-    if not current.research_packet.has_falsifiable_contract:
+            formulation: HypothesisFormulation | None = None
+            if client is not None and hasattr(client, "complete_json") and current_packet.has_falsifiable_contract:
+                packet = current_packet
+                anomaly_name = (
+                    packet.hypothesis_payload.anomaly_name
+                    if packet.hypothesis_payload
+                    else packet.hypothesis[:256]
+                )
+                mechanism_scaffold = (
+                    packet.hypothesis_payload.economic_mechanism
+                    if packet.hypothesis_payload
+                    else (packet.mechanism or packet.hypothesis)
+                )
+                claims_summary = "\n".join(
+                    [f"- {c.text[:500]}" for c in packet.claims[:5]]
+                )
+                target_proxies = (
+                    packet.hypothesis_payload.target_proxies
+                    if packet.hypothesis_payload
+                    else list(packet.conditioning)
+                )
+                expected_dir = (
+                    packet.hypothesis_payload.expected_direction.value
+                    if packet.hypothesis_payload and packet.hypothesis_payload.expected_direction is not None
+                    else (packet.expected_direction.value if packet.expected_direction is not None else "positive")
+                )
+                horizon_days = packet.horizon.value if packet.horizon else 20
+
+                system_prompt = (
+                    "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
+                    "economically grounded, falsifiable market hypotheses.\n"
+                    "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
+                    "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
+                    "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
+                    "and at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70)."
+                )
+                user_prompt = (
+                    f"Research Topic / Anomaly: {anomaly_name}\n"
+                    f"Economic Mechanism Scaffolding: {mechanism_scaffold}\n"
+                    f"Academic Claims & Evidence:\n{claims_summary}\n"
+                    f"Candidate Target Proxies: {', '.join(target_proxies) if target_proxies else 'unspecified'}\n"
+                    f"Expected Direction: {expected_dir}\n"
+                    f"Optimal Holding Horizon Days: {horizon_days}\n\n"
+                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds."
+                )
+
+                try:
+                    formulation = client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=HypothesisFormulation,
+                        temperature=0.5,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",
+                        exc,
+                    )
+                    formulation = None
+
+            if formulation is not None:
+                parsed_criteria: list[FalsificationCriterion] = []
+                for t in formulation.falsification_thresholds:
+                    parsed_criteria.append(
+                        FalsificationCriterion(
+                            metric=t.metric,
+                            operator=t.operator,
+                            threshold=float(t.threshold),
+                            window="in-sample",
+                        )
+                    )
+                if not parsed_criteria and formulation.falsification_criteria:
+                    for s in formulation.falsification_criteria:
+                        m = re.match(r"(\w+)\s*([<>]=?|==)\s*([0-9.]+)", s)
+                        if m:
+                            parsed_criteria.append(
+                                FalsificationCriterion(
+                                    metric=m.group(1),
+                                    operator=m.group(2),
+                                    threshold=float(m.group(3)),
+                                    window="in-sample",
+                                )
+                            )
+                if len(parsed_criteria) < 2:
+                    parsed_criteria = [
+                        FalsificationCriterion(
+                            metric="sharpe",
+                            operator="<",
+                            threshold=1.25,
+                            window="in-sample",
+                        ),
+                        FalsificationCriterion(
+                            metric="turnover",
+                            operator=">",
+                            threshold=0.70,
+                            window="in-sample",
+                        ),
+                    ]
+
+                statement = formulation.statement.strip()
+                hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+                title = (formulation.title or statement)[:60]
+                rationale = formulation.rationale
+                exp_dir = (
+                    ExpectedDirection.NEGATIVE
+                    if str(formulation.expected_direction).lower() == "negative"
+                    else ExpectedDirection.POSITIVE
+                )
+                horiz = Horizon(
+                    value=max(1, formulation.holding_horizon_days),
+                    unit=HorizonUnit.DAYS,
+                )
+                cond = formulation.target_proxies or list(current_packet.conditioning)
+
+                updated_packet = current_packet.model_copy(
+                    update={
+                        "hypothesis": statement[:8192],
+                        "falsification_criteria": parsed_criteria,
+                        "conditioning": cond[:64],
+                    }
+                )
+                current_packet = updated_packet
+                current = current.model_copy(update={"research_packet": updated_packet})
+
+                hyp = ResearchHypothesis(
+                    hypothesis_id=hyp_id,
+                    goal_id=goal.goal_id,
+                    title=title,
+                    statement=statement,
+                    status=(
+                        HypothesisStatus.ACTIVE
+                        if updated_packet.has_falsifiable_contract
+                        else HypothesisStatus.EXPLORATION_ONLY
+                    ),
+                    rationale=rationale,
+                    mechanism=rationale[:8192] or current_packet.mechanism,
+                    expected_direction=exp_dir,
+                    horizon=horiz,
+                    conditioning=cond[:64],
+                    falsification_criteria=parsed_criteria,
+                    provenance_refs=list(current_packet.provenance_refs),
+                    tags=["llm_formulated_hypothesis", "initial_hypothesis"],
+                )
+            else:
+                statement = current_packet.hypothesis
+                hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+                hyp = ResearchHypothesis(
+                    hypothesis_id=hyp_id,
+                    goal_id=goal.goal_id,
+                    title=statement[:60],
+                    statement=statement,
+                    status=(
+                        HypothesisStatus.ACTIVE
+                        if current_packet.has_falsifiable_contract
+                        else HypothesisStatus.EXPLORATION_ONLY
+                    ),
+                    mechanism=current_packet.mechanism,
+                    expected_direction=current_packet.expected_direction,
+                    horizon=current_packet.horizon,
+                    conditioning=list(current_packet.conditioning),
+                    falsification_criteria=list(current_packet.falsification_criteria),
+                    provenance_refs=list(current_packet.provenance_refs),
+                    tags=["initial_hypothesis"],
+                )
+
+    if not current_packet.has_falsifiable_contract:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
 
     existing_hyps = [
@@ -512,28 +683,52 @@ def _expression_agent(
                     else None
                 )
                 cartography_obj = memory_obj.cartography if memory_obj else None
+                force_subspace = current.dedup_consecutive_failures >= 2
+                dynamic_temp = current.dynamic_temperature if current.dynamic_temperature > 0 else 0.6
                 try:
-                    generated = (
-                        alpha_agent.generate(
+                    if alpha_agent is not None:
+                        generated = alpha_agent.generate(
                             current.research_packet,
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
+                            excluded_expressions=current.excluded_expressions,
+                            temperature=dynamic_temp,
+                            force_subspace=force_subspace,
                         )
-                        if alpha_agent is not None
-                        else generator.generate(  # type: ignore[union-attr]
+                    else:
+                        assert generator is not None
+                        generated = generator.generate(
                             current.research_packet,
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
+                            excluded_expressions=current.excluded_expressions,
+                            temperature=dynamic_temp,
                         )
-                    )
                 except TypeError:
-                    generated = (
-                        alpha_agent.generate(current.research_packet)
-                        if alpha_agent is not None
-                        else generator.generate(current.research_packet)  # type: ignore[union-attr]
-                    )
+                    try:
+                        if alpha_agent is not None:
+                            generated = alpha_agent.generate(
+                                current.research_packet,
+                                prior_experiments=current.experiments,
+                                cartography=cartography_obj,
+                                memory=memory_obj,
+                            )
+                        else:
+                            assert generator is not None
+                            generated = generator.generate(
+                                current.research_packet,
+                                prior_experiments=current.experiments,
+                                cartography=cartography_obj,
+                                memory=memory_obj,
+                            )
+                    except TypeError:
+                        if alpha_agent is not None:
+                            generated = alpha_agent.generate(current.research_packet)
+                        else:
+                            assert generator is not None
+                            generated = generator.generate(current.research_packet)
             except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,
@@ -872,7 +1067,17 @@ def _dedupe(
                     batch_fps.add(cand.fingerprint)
                     unique_batch.append(cand)
 
+            temp_scale = [0.60, 0.75, 0.85, 0.95]
             if not unique_batch:
+                new_excluded = list(current.excluded_expressions)
+                for cand in current.candidate_batch:
+                    if cand.expression and cand.expression not in new_excluded:
+                        new_excluded.append(cand.expression)
+                if current.candidate.expression and current.candidate.expression not in new_excluded:
+                    new_excluded.append(current.candidate.expression)
+                new_failures = current.dedup_consecutive_failures + 1
+                dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
+
                 output = _with_event(
                     current,
                     "dedupe",
@@ -885,6 +1090,9 @@ def _dedupe(
                 output["candidate_batch"] = []
                 output["next_candidate_queued"] = False
                 output["consecutive_duplicates"] = current.consecutive_duplicates + 1
+                output["excluded_expressions"] = new_excluded
+                output["dedup_consecutive_failures"] = new_failures
+                output["dynamic_temperature"] = dyn_temp
                 return output
 
             seen.add((current.run_id, unique_batch[0].fingerprint))
@@ -901,11 +1109,20 @@ def _dedupe(
             output["candidate_batch"] = [c.model_dump(mode="json") for c in unique_batch]
             output["next_candidate_queued"] = False
             output["consecutive_duplicates"] = 0
+            output["dedup_consecutive_failures"] = 0
+            output["dynamic_temperature"] = 0.60
             return output
 
+        temp_scale = [0.60, 0.75, 0.85, 0.95]
         key = (current.run_id, current.candidate.fingerprint)
         duplicate = _is_duplicate(current.candidate)
         if duplicate:
+            new_excluded = list(current.excluded_expressions)
+            if current.candidate.expression and current.candidate.expression not in new_excluded:
+                new_excluded.append(current.candidate.expression)
+            new_failures = current.dedup_consecutive_failures + 1
+            dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
+
             output = _with_event(
                 current,
                 "dedupe",
@@ -918,6 +1135,9 @@ def _dedupe(
             output["candidate_batch"] = []
             output["next_candidate_queued"] = False
             output["consecutive_duplicates"] = current.consecutive_duplicates + 1
+            output["excluded_expressions"] = new_excluded
+            output["dedup_consecutive_failures"] = new_failures
+            output["dynamic_temperature"] = dyn_temp
             return output
         seen.add(key)
         output = _with_event(
@@ -932,6 +1152,8 @@ def _dedupe(
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
         output["consecutive_duplicates"] = 0
+        output["dedup_consecutive_failures"] = 0
+        output["dynamic_temperature"] = 0.60
         return output
 
     return node
@@ -3261,6 +3483,7 @@ def build_autonomous_workflow(
     robustness_service: RobustnessService | None = None,
     enable_screening: bool = False,
     screening_policy: ScreeningEvaluationPolicy | None = None,
+    llm_client: Any | None = None,
 ) -> Any:
     """Compile the complete closed-loop autonomous alpha research workflow."""
     store = submission_store or InMemorySubmissionStore()
@@ -3301,7 +3524,12 @@ def build_autonomous_workflow(
     )
     builder.add_node(
         "hypothesis_agent",
-        cast(Any, traced_graph_node("hypothesis_agent", "agent")(_hypothesis_agent)),
+        cast(
+            Any,
+            traced_graph_node("hypothesis_agent", "agent")(
+                lambda s: _hypothesis_agent(s, llm_client=llm_client)
+            ),
+        ),
     )
     builder.add_node(
         "planner_agent",

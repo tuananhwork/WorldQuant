@@ -417,6 +417,11 @@ class AlphaGenerationPort(Protocol):
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
         memory: Any | None = None,
+        topic: str | None = None,
+        regime: str | None = None,
+        policy: Any | None = None,
+        excluded_expressions: list[str] | None = None,
+        temperature: float | None = None,
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
 
@@ -451,14 +456,64 @@ class AlphaAgent:
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
         memory: Any | None = None,
+        excluded_expressions: list[str] | None = None,
+        temperature: float | None = None,
+        force_subspace: bool = False,
+        **kwargs: Any,
     ) -> GenerationResult:
-        return self.generator.generate(
-            packet,
-            prior_experiments=prior_experiments,
-            cartography=cartography,
-            known_correlations=known_correlations,
-            memory=memory,
-        )
+        if temperature is not None and hasattr(self.generator, "temperature"):
+            try:
+                self.generator.temperature = max(0.0, min(float(temperature), 1.5))
+            except Exception:
+                pass
+
+        effective_packet = packet
+        if excluded_expressions or force_subspace:
+            constraints: list[str] = []
+            if excluded_expressions:
+                recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
+                if recent:
+                    excluded_lines = "\n".join(f"- {expr}" for expr in recent)
+                    constraints.append(
+                        "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):\n"
+                        "The following expressions were ALREADY DISCOVERED in previous iterations. "
+                        "You MUST NOT generate these exact formulas or trivial variants of them:\n"
+                        f"{excluded_lines}\n"
+                        "Explore completely different fields and mathematical structures."
+                    )
+            if force_subspace:
+                constraints.append(
+                    "SUBSPACE FORCING MANDATE:\n"
+                    "Prior attempts with standard price/decay formulas produced duplicates. "
+                    "You MUST explore non-price alternative datasets (e.g. Fundamental, Analyst, News, Options) "
+                    "and employ distinct operator archetypes (e.g. regime switching 'trade_when', ranking, z-score)."
+                )
+            if constraints:
+                injection = "\n\n" + "\n\n".join(constraints)
+                current_hyp = packet.hypothesis or ""
+                new_hyp = current_hyp + injection
+                if len(new_hyp) > 8000:
+                    new_hyp = new_hyp[:8000]
+                effective_packet = packet.model_copy(update={"hypothesis": new_hyp})
+
+        try:
+            return self.generator.generate(
+                effective_packet,
+                prior_experiments=prior_experiments,
+                cartography=cartography,
+                known_correlations=known_correlations,
+                memory=memory,
+                excluded_expressions=excluded_expressions,
+                temperature=temperature,
+            )
+        except TypeError:
+            return self.generator.generate(
+                effective_packet,
+                prior_experiments=prior_experiments,
+                cartography=cartography,
+                known_correlations=known_correlations,
+                memory=memory,
+            )
 
     def compile_plan(
         self,
