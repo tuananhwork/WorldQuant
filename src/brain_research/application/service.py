@@ -28,6 +28,7 @@ from brain_research.application.manager import ResearchOpportunityEngine, ThemeS
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
 from brain_research.application.research import ResearchPacketBuilder
+from brain_research.application.thematic_research import build_thematic_sources
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
@@ -164,15 +165,14 @@ class AutonomousRunService:
             theme_selector = ThemeSelector(strategy="round_robin")
             selected_theme = theme_selector.select_next_theme(iteration_index=iter_num)
 
+        resolved_sources = source_uris or self._resolve_sources(selected_theme)
         try:
             packet = self._build_research_packet(
-                source_uris or _default_sources(self.settings.research_allowed_hosts),
+                resolved_sources,
                 theme=selected_theme,
             )
         except TypeError:
-            packet = self._build_research_packet(
-                source_uris or _default_sources(self.settings.research_allowed_hosts)
-            )
+            packet = self._build_research_packet(resolved_sources)
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
             autonomous_submit_enabled=(
@@ -489,6 +489,18 @@ class AutonomousRunService:
         else:
             with sqlite_checkpointer(str(self._checkpoint_path())) as checkpointer:
                 yield checkpointer
+
+    def _resolve_sources(
+        self,
+        theme: FactorTheme | str | None = None,
+        hypothesis: str | None = None,
+    ) -> list[str]:
+        thematic = build_thematic_sources(
+            theme,
+            hypothesis=hypothesis,
+            allowed_hosts=self.settings.research_allowed_hosts,
+        )
+        return thematic or _default_sources(self.settings.research_allowed_hosts)
 
     def _build_research_packet(
         self,

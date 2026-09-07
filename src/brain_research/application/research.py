@@ -14,7 +14,9 @@ from uuid import uuid4
 import httpx
 
 from brain_research.application.artifacts import FileArtifactStore
+from brain_research.application.thematic_research import extract_thematic_evidence
 from brain_research.config import Settings
+from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (
     EvidenceQuality,
     HypothesisContract,
@@ -60,7 +62,7 @@ class SourceCollector:
             with httpx.Client(
                 timeout=min(3.0, self.settings.source_timeout_seconds),
                 follow_redirects=True,
-                headers={"User-Agent": "WorldQuantBrainResearch/0.1"},
+                headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
             ) as client:
                 response = client.get(source.uri)
                 response.raise_for_status()
@@ -113,9 +115,16 @@ class ResearchPacketBuilder:
         claims: list[ResearchClaim] = []
         formula_patterns: set[str] = set()
         for artifact in artifacts:
-            excerpt, patterns = _research_excerpt(artifact.text)
+            excerpt, patterns = _research_excerpt(artifact.text, uri=artifact.uri)
             formula_patterns.update(patterns)
-            leakage_reasons = _leakage_reasons(artifact)
+            pub_date = artifact.publication_date
+            if pub_date is None:
+                _, _, extracted_pub = extract_thematic_evidence(artifact.text, uri=artifact.uri)
+                if extracted_pub is not None and extracted_pub <= artifact.retrieved_at:
+                    pub_date = extracted_pub
+            leakage_reasons = _leakage_reasons(
+                artifact.model_copy(update={"publication_date": pub_date})
+            )
             if leakage_reasons:
                 raise LeakagePolicyError(
                     f"source {artifact.source_id} failed leakage policy: "
@@ -127,8 +136,8 @@ class ResearchPacketBuilder:
                     text=excerpt or f"Source available: {artifact.uri}",
                     source_ids=[artifact.source_id],
                     source_tier=artifact.tier,
-                    as_of=artifact.publication_date or artifact.retrieved_at,
-                    published_at=artifact.publication_date,
+                    as_of=pub_date or artifact.retrieved_at,
+                    published_at=pub_date,
                     leakage_checked=True,
                     leakage_reasons=[],
                     evidence_quality=artifact.evidence_quality,
@@ -161,9 +170,191 @@ class ResearchPacketBuilder:
         )
 
 
+# Tier 1: Non-content HTML tags stripped completely along with their inner text
+NON_CONTENT_TAGS_PATTERN: re.Pattern[str] = re.compile(
+    r"<(script|style|nav|header|footer|aside|form|svg|noscript)\b[^>]*>.*?</\1>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+HTML_TAGS_PATTERN: re.Pattern[str] = re.compile(r"<[^>]+>")
+
+# Tier 2: Targeted disclaimer and boilerplate regex patterns
+ARXIV_BOILERPLATE_PATTERNS: list[str] = [
+    r"arXiv\.org\s+e-Print\s+archive(?:\.\.\.|\.|\s)*",
+    r"Materials\s+on\s+this\s+site\s+are\s+not\s+peer-reviewed\s+by\s+arXiv.*?(?:\.\.\.|\.|\n|\Z)",
+    r"arXiv\s+Operational\s+Status.*?(?:\.\.\.|\.|\n|\Z)",
+    r"arXivLabs:\s+experimental\s+projects\s+with\s+community\s+collaborators.*?(?:\.\.\.|\.|\n|\Z)",
+    r"Cornell\s+University\s+We\s+gratefully\s+acknowledge\s+support.*?(?:\.\.\.|\.|\n|\Z)",
+    r"Contact\s+arXiv.*?(?:\.\.\.|\.|\n|\Z)",
+    r"Submission\s+history.*?(?:\.\.\.|\.|\n|\Z)",
+]
+
+SEC_BOILERPLATE_PATTERNS: list[str] = [
+    r"SEC\.gov\s*\|\s*Home",
+    r"Skip\s+to\s+(?:search\s+field|main\s+content)(?:\.\.\.|\.|\s)*",
+    r"Secure\s+\.gov\s+websites\s+use\s+HTTPS(?:\.\.\.|\.|\s)*",
+    r"A\s+lock\s+\(A\s+locked\s+padlock\)\s+or\s+https://\s+means\s+you've\s+safely\s+connected.*?(?:website\.|\.\.\.|\n|\Z|(?<=\s)\.(?=\s)|\.$)",
+    r"(?:An\s+)?Official\s+website\s+of\s+the\s+United\s+States\s+government.*?(?:\.\.\.|\.|\n|\Z)",
+    r"Here's\s+how\s+you\s+know.*?(?:\.\.\.|\.|\n|\Z)",
+    r"Share\s+sensitive\s+information\s+only\s+on\s+official,\s+secure\s+websites.*?(?:\.\.\.|\.|\n|\Z)",
+]
+
+GENERAL_WEB_NOISE_PATTERNS: list[str] = [
+    r"Source\s+available:\s*https?://\S+",
+    r"Source\s+available:[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Skip\s+to\s+(?:main\s+)?content[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Cookie(?:s)?\s+(?:policy|settings|notice)[^.\n]*?(?:\.\s|\n|\Z)",
+    r"All\s+rights\s+reserved[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Terms\s+of\s+(?:use|service)[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Privacy\s+policy[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Sign\s+(?:in|up|out)[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Subscribe\s+to[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Share\s+this\s+article[^.\n]*?(?:\.\s|\n|\Z)",
+    r"Download\s+PDF[^.\n]*?(?:\.\s|\n|\Z)",
+]
+
+ALL_BOILERPLATE_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        ARXIV_BOILERPLATE_PATTERNS
+        + SEC_BOILERPLATE_PATTERNS
+        + GENERAL_WEB_NOISE_PATTERNS
+    )
+]
+
+QUANT_MATH_OPERATORS: frozenset[str] = frozenset(
+    {op["name"].lower() for op in BRAIN_OPERATORS_CATALOG}
+    | {
+        "rank",
+        "corr",
+        "correlation",
+        "covariance",
+        "cov",
+        "mean",
+        "sum",
+        "stddev",
+        "std_dev",
+        "min",
+        "max",
+        "abs",
+        "log",
+        "ln",
+        "exp",
+        "sign",
+        "decay",
+        "delta",
+        "delay",
+        "product",
+        "quantile",
+        "zscore",
+        "neutralize",
+        "trade_when",
+        "scale",
+        "norm",
+        "normalize",
+        "diff",
+        "pct_change",
+        "var",
+        "variance",
+    }
+)
+
+FALSE_FORMULA_NOUNS: frozenset[str] = frozenset(
+    {
+        "organizer",
+        "author",
+        "researcher",
+        "editor",
+        "contributor",
+        "participant",
+        "investor",
+        "company",
+        "firm",
+        "stock",
+        "asset",
+        "model",
+        "factor",
+        "variable",
+        "section",
+        "figure",
+        "table",
+        "equation",
+        "reference",
+        "note",
+        "item",
+        "index",
+        "column",
+        "row",
+    }
+)
+
+PLURAL_GRAMMATICAL_RE: re.Pattern[str] = re.compile(
+    r"^[-+]?[A-Za-z_][A-Za-z0-9_]*\((?:s|es|d|ed|t)\)$", re.IGNORECASE
+)
+
+CALC_OPERATOR_CHARS: frozenset[str] = frozenset("+-*/^%")
+
+
+def clean_research_text(text: str) -> str:
+    """Sanitize research text by stripping non-content tags and web disclaimers."""
+    if not text:
+        return ""
+    # Tier 1: HTML DOM & Structure Strip
+    without_non_content = NON_CONTENT_TAGS_PATTERN.sub(" ", text)
+    plain = HTML_TAGS_PATTERN.sub(" ", without_non_content)
+    plain = html.unescape(plain)
+
+    # Tier 2: Targeted Boilerplate & Disclaimer Stripper
+    for pat in ALL_BOILERPLATE_PATTERNS:
+        plain = pat.sub(" ", plain)
+
+    # Tier 3: Whitespace & density normalization
+    return re.sub(r"\s+", " ", plain).strip()
+
+
+def _is_valid_formula_pattern(expr: str) -> bool:
+    """Validate extracted formula string against quant structural heuristics."""
+    if not (4 <= len(expr) <= 120):
+        return False
+    if "\n" in expr or "<" in expr or ">" in expr:
+        return False
+    if PLURAL_GRAMMATICAL_RE.match(expr):
+        return False
+
+    first_paren = expr.find("(")
+    if first_paren == -1 or not expr.endswith(")"):
+        return False
+
+    fn_name = expr[:first_paren].lstrip("-+").strip()
+    inside = expr[first_paren + 1 : -1].strip()
+
+    if not fn_name or not inside:
+        return False
+
+    fn_lower = fn_name.lower()
+    if fn_lower in FALSE_FORMULA_NOUNS:
+        return False
+
+    # Criterion 1: BrainCatalog or standard quant operator
+    is_quant_op = (
+        fn_lower in QUANT_MATH_OPERATORS
+        or fn_lower.startswith(("ts_", "group_", "vec_", "inst_"))
+    )
+
+    # Criterion 2: Contains calculation operators (+, -, *, /, ^, %, ==, <=, >=)
+    has_calc_op = any(ch in inside for ch in CALC_OPERATOR_CHARS) or any(
+        op in inside for op in ("==", "<=", ">=")
+    )
+
+    # Criterion 3: Contains >= 2 comma-separated parameters
+    has_comma = "," in inside
+
+    return is_quant_op or has_calc_op or has_comma
+
+
 def _extract_formula_patterns(text: str) -> set[str]:
+    """Extract formula-shaped expressions validated against quant heuristics."""
     patterns = set()
-    # Extract function-shaped expressions generically; do not maintain a named operator allowlist.
     func_re = re.compile(r"[-+]?[A-Za-z_][A-Za-z0-9_]*\(", re.I)
     for match in func_re.finditer(text):
         start = match.start()
@@ -183,19 +374,21 @@ def _extract_formula_patterns(text: str) -> set[str]:
                 break
         if depth == 0 and end > open_paren_idx:
             expr = text[start:end].strip()
-            if expr:
+            if _is_valid_formula_pattern(expr):
                 patterns.add(expr)
     return patterns
 
 
-def _research_excerpt(text: str) -> tuple[str, set[str]]:
-    """Extract readable bounded text and formula-shaped evidence from HTML."""
+def _research_excerpt(text: str, uri: str = "") -> tuple[str, set[str]]:
+    """Extract readable bounded text and formula-shaped evidence from APIs or HTML."""
+    thematic_text, thematic_patterns, _ = extract_thematic_evidence(text, uri=uri)
+    if thematic_text != text:
+        formula_context = (
+            " Formula patterns: " + "; ".join(sorted(thematic_patterns)) if thematic_patterns else ""
+        )
+        return (thematic_text[:6_000] + formula_context)[:8_192], thematic_patterns
 
-    without_scripts = re.sub(
-        r"<(script|style)\b[^>]*>.*?</\1>", " ", text, flags=re.I | re.S
-    )
-    plain = html.unescape(re.sub(r"<[^>]+>", " ", without_scripts))
-    plain = re.sub(r"\s+", " ", plain).strip()
+    plain = clean_research_text(text)
     patterns = _extract_formula_patterns(plain)
     formula_context = (
         " Formula patterns: " + "; ".join(sorted(patterns)) if patterns else ""
