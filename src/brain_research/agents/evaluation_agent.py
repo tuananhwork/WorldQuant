@@ -54,13 +54,28 @@ class EvaluationAgent:
         sharpe = metrics.get("sharpe", 0.0)
         fitness = metrics.get("fitness", 0.0)
 
+        # Differentiate between HIGH_TURNOVER (> 0.70) and LOW_TURNOVER (< 0.01)
         if (
             turnover > 0.70
-            or "THRESHOLD_FAILED:turnover" in reasons_set
-            or any("TURNOVER" in r for r in reasons_set)
+            or "THRESHOLD_FAILED:max_turnover" in reasons_set
+            or "HIGH_TURNOVER" in reasons_set
         ):
             if "HIGH_TURNOVER" not in extracted:
                 extracted.append("HIGH_TURNOVER")
+        elif (
+            (0.0 < turnover <= 0.01)
+            or "THRESHOLD_FAILED:min_turnover" in reasons_set
+            or "LOW_TURNOVER" in reasons_set
+        ):
+            if "LOW_TURNOVER" not in extracted:
+                extracted.append("LOW_TURNOVER")
+        elif "THRESHOLD_FAILED:turnover" in reasons_set:
+            if turnover > 0.70:
+                if "HIGH_TURNOVER" not in extracted:
+                    extracted.append("HIGH_TURNOVER")
+            elif turnover <= 0.01:
+                if "LOW_TURNOVER" not in extracted:
+                    extracted.append("LOW_TURNOVER")
 
         if any(
             k in r

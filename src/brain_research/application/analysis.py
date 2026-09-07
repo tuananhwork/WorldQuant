@@ -30,6 +30,8 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     classify_component_role,
     decompose_signal_components,
+    extract_denominator_components,
+    has_division_operator,
 )
 
 
@@ -222,13 +224,17 @@ class AlphaDiagnosticEngine:
         metrics = metrics or {}
         failure_modes = failure_modes or []
         components = decompose_signal_components(expression)
+        has_division = has_division_operator(expression)
+        denominators = extract_denominator_components(expression) if has_division else []
 
         attributions: list[ComponentAttribution] = []
 
         for c in components:
             norm = c.strip()
-            is_denom = (
-                norm in {"cap", "market_cap", "sharesout"}
+            is_denom = has_division and (
+                norm in denominators
+                or any(norm in d or d in norm for d in denominators)
+                or norm in {"cap", "market_cap", "sharesout"}
                 or norm.endswith("/ cap")
                 or norm.endswith(", cap)")
                 or ("divide(" in expression and expression.endswith(f", {norm})"))
@@ -255,8 +261,50 @@ class AlphaDiagnosticEngine:
         sharpe = metrics.get("sharpe", 0.0)
         drawdown = metrics.get("drawdown", 0.0)
 
-        # 1. Turnover failure
-        if turnover > 0.70 or any("TURNOVER" in m for m in failure_modes):
+        is_high_turnover = (
+            turnover > 0.70
+            or "HIGH_TURNOVER" in failure_modes
+            or any("HIGH_TURNOVER" in m for m in failure_modes)
+            or "THRESHOLD_FAILED:max_turnover" in failure_modes
+            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover > 0.70)
+        )
+
+        denom_candidates = [
+            a
+            for a in attributions
+            if has_division
+            and (
+                a.role == "Noise / Toxic Denominator"
+                or a.component_expression in denominators
+                or any(a.component_expression in d or d in a.component_expression for d in denominators)
+            )
+        ]
+
+        is_denom_fault = (
+            has_division
+            and len(denom_candidates) > 0
+            and (
+                drawdown > 0.25
+                or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
+                or any(a.role == "Noise / Toxic Denominator" for a in attributions)
+            )
+        )
+
+        is_drawdown_fault = (
+            drawdown > 0.25
+            or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
+        )
+
+        is_low_turnover = (
+            (0.0 < turnover <= 0.01)
+            or "LOW_TURNOVER" in failure_modes
+            or any("LOW_TURNOVER" in m for m in failure_modes)
+            or "THRESHOLD_FAILED:min_turnover" in failure_modes
+            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover <= 0.01)
+        )
+
+        # 1. Turnover failure (High Turnover)
+        if is_high_turnover:
             propensities = [self.estimate_turnover_propensity(a.component_expression) for a in attributions]
             tot_prop = sum(propensities)
             for a, p in zip(attributions, propensities):
@@ -299,14 +347,9 @@ class AlphaDiagnosticEngine:
                     )
             culprit_attr.actionable_prescription = actionable_prescription
 
-        # 2. Toxic Denominator / Drawdown failure
-        elif (
-            any(a.role == "Noise / Toxic Denominator" for a in attributions)
-            or drawdown > 0.25
-            or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
-        ):
-            denom_attrs = [a for a in attributions if a.role == "Noise / Toxic Denominator"]
-            culprit_attr = denom_attrs[0] if denom_attrs else attributions[0]
+        # 2. Toxic Denominator failure (Strict AST division & denominator check)
+        elif is_denom_fault:
+            culprit_attr = denom_candidates[0]
             culprit_attr.is_fault_culprit = True
             culprit_attr.fault_reason = "UNSTABLE_DENOMINATOR"
             fault_culprit = culprit_attr.component_expression
@@ -320,7 +363,48 @@ class AlphaDiagnosticEngine:
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
-        # 3. Low Sharpe failure
+        # 3. High Drawdown failure without denominator
+        elif is_drawdown_fault:
+            non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
+            candidates = non_norm if non_norm else attributions
+            propensities = [self.estimate_turnover_propensity(a.component_expression) for a in candidates]
+            max_idx = propensities.index(max(propensities))
+            culprit_attr = candidates[max_idx]
+            culprit_attr.is_fault_culprit = True
+            culprit_attr.fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
+            fault_culprit = culprit_attr.component_expression
+            fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
+
+            root_cause_attribution = (
+                f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}' "
+                "without adequate market/sector neutralization."
+            )
+            actionable_prescription = (
+                f"Apply sector neutralization 'group_neutralize({fault_culprit}, subindustry)' "
+                "or add risk-bounding via 'clip' / 'quantile'."
+            )
+            culprit_attr.actionable_prescription = actionable_prescription
+
+        # 4. Low Turnover failure (Stagnant signal)
+        elif is_low_turnover:
+            propensities = [self.estimate_turnover_propensity(a.component_expression) for a in attributions]
+            min_idx = propensities.index(min(propensities))
+            culprit_attr = attributions[min_idx]
+            culprit_attr.is_fault_culprit = True
+            culprit_attr.fault_reason = "LOW_TURNOVER_STAGNATION"
+            fault_culprit = culprit_attr.component_expression
+            fault_reason = "LOW_TURNOVER_STAGNATION"
+
+            root_cause_attribution = (
+                f"Low turnover ({turnover:.2f}) is driven by stagnant/over-smoothed sub-term '{fault_culprit}'."
+            )
+            actionable_prescription = (
+                f"Shorten lookback window in '{fault_culprit}', reduce excessive smoothing, "
+                "or introduce price/volume dynamics."
+            )
+            culprit_attr.actionable_prescription = actionable_prescription
+
+        # 5. Low Sharpe failure
         elif sharpe < 0.80 or any("SHARPE" in m for m in failure_modes):
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             culprit_attr = non_norm[0] if non_norm else attributions[0]
@@ -774,23 +858,27 @@ class FindingSynthesizer:
         contradicting: list[str] = []
         all_failures: list[str] = []
 
-        max_sharpe = 0.0
+        max_sharpe: float = float("-inf")
         best_exp: Experiment | None = None
         has_passed = False
 
         for exp in hyp_exps:
-            metrics = exp.metrics
-            sharpe = metrics.get("sharpe", 0.0)
+            metrics = exp.metrics or {}
+            sharpe = metrics.get("sharpe", float("-inf"))
             turnover = metrics.get("turnover", 0.0)
             passed = exp.evaluation.passed if exp.evaluation else False
 
             if passed or (sharpe >= 1.25 and turnover <= 0.70):
                 supporting.append(exp.experiment_id)
                 has_passed = True
-            elif sharpe < 0.8 or "THRESHOLD_FAILED:sharpe" in exp.rejection_reasons:
+            elif (
+                sharpe < 0.8
+                or "THRESHOLD_FAILED:sharpe" in exp.rejection_reasons
+                or any("SHARPE" in r for r in exp.rejection_reasons)
+            ):
                 contradicting.append(exp.experiment_id)
 
-            if sharpe > max_sharpe:
+            if sharpe > max_sharpe or best_exp is None:
                 max_sharpe = sharpe
                 best_exp = exp
 
@@ -798,15 +886,20 @@ class FindingSynthesizer:
                 if reason not in all_failures:
                     all_failures.append(reason)
 
+        if max_sharpe == float("-inf"):
+            max_sharpe = 0.0
+            best_exp = hyp_exps[0] if hyp_exps else None
+
         # Collect diagnostic report from key experiment
         target_exp = best_exp or hyp_exps[-1]
         diag_engine = AlphaDiagnosticEngine(catalog_operators=self._get_catalog_operators())
         diag_report = diag_engine.diagnose(target_exp)
 
+        best_metrics = (best_exp.metrics or {}) if best_exp else {}
         peak_metrics: dict[str, Any] = {
-            "max_sharpe": max_sharpe,
-            "best_turnover": best_exp.metrics.get("turnover", 0.0) if best_exp else 0.0,
-            "best_fitness": best_exp.metrics.get("fitness", 0.0) if best_exp else 0.0,
+            "max_sharpe": round(max_sharpe, 4),
+            "best_turnover": round(best_metrics.get("turnover", 0.0), 4),
+            "best_fitness": round(best_metrics.get("fitness", 0.0), 4),
             "total_experiments": len(hyp_exps),
             "supporting_count": len(supporting),
             "contradicting_count": len(contradicting),

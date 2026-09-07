@@ -1669,6 +1669,56 @@ def decompose_signal_components(expression: str) -> list[str]:
     return out or [clean]
 
 
+def _has_division_node(node: ASTNode) -> bool:
+    """Recursively search AST for division function or binary operator '/'."""
+    if node.kind == "function" and node.value == "divide":
+        return True
+    if node.kind == "binary_op" and node.value == "/":
+        return True
+    children = node.children or node.args
+    return any(_has_division_node(child) for child in children)
+
+
+def has_division_operator(expression: str) -> bool:
+    """Check if expression contains division operations either as function or operator."""
+    clean = expression.strip()
+    if "divide(" in clean or " / " in clean or "/" in clean:
+        try:
+            ast = parse_fast_expr(clean)
+            return _has_division_node(ast)
+        except Exception:
+            # Fallback to lexical verification if AST fails
+            return "divide(" in clean or "/" in clean
+    return False
+
+
+def extract_denominator_components(expression: str) -> list[str]:
+    """Extract sub-expressions that act strictly as denominators in division operations."""
+    clean = expression.strip()
+    if not has_division_operator(clean):
+        return []
+    try:
+        ast = parse_fast_expr(clean)
+    except Exception:
+        return []
+
+    denominators: list[str] = []
+
+    def _walk(node: ASTNode) -> None:
+        children = node.children or node.args
+        if node.kind == "function" and node.value == "divide" and len(children) >= 2:
+            # The second child is the denominator: divide(numerator, denominator)
+            denominators.append(children[1].to_expr().strip())
+        elif node.kind == "binary_op" and node.value == "/" and len(children) >= 2:
+            # The right child is the denominator: left / right
+            denominators.append(children[1].to_expr().strip())
+        for child in children:
+            _walk(child)
+
+    _walk(ast)
+    return denominators
+
+
 def classify_component_role(component: str, *, is_denominator: bool = False) -> str:
     """Classify the quantitative role of a signal component into one of three domain categories:
 
