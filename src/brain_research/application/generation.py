@@ -7,6 +7,7 @@ import json
 import math
 import random
 import re
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -82,6 +83,7 @@ OPERATOR_FAMILIES: dict[str, set[str]] = {
         "group_sum",
         "group_max",
         "group_min",
+        "densify",
         "rank",
         "zscore",
         "scale",
@@ -94,7 +96,6 @@ OPERATOR_FAMILIES: dict[str, set[str]] = {
         "clip",
         "bucket",
         "signed_power",
-        "densify",
         "purify",
         "round",
         "truncate",
@@ -1661,6 +1662,7 @@ class AlphaGenerator:
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
+            "- Operator Contract for 'densify': 'densify' accepts only Group units (e.g. subindustry, sector, exchange) to create dense integer IDs. NEVER use densify() on continuous financial matrix fields. For forward filling missing values of continuous financial matrix fields, MUST use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)'.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
             "- Never use add(field, 0.001) or subtract(1, price-expression) as an unverified denominator guard; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
@@ -1857,8 +1859,13 @@ class AlphaGenerator:
         selected_exprs = _select_diverse_expressions(sorted_valid_exprs, self.max_candidates)
 
         for index, expression in enumerate(selected_exprs):
+            entropy = uuid.uuid4().hex[:6]
+            clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:24]
+            cand_id = f"candidate-{clean_pkt}-{index + 1}-{entropy}"
+            if len(cand_id) > 48:
+                cand_id = cand_id[:48]
             candidate = self.compiler.compile(
-                candidate_id=f"candidate-{packet.packet_id}-{index + 1}",
+                candidate_id=cand_id,
                 expression=expression,
                 lineage=[packet.packet_id, self.prompt_version],
             )
@@ -1873,8 +1880,13 @@ class AlphaGenerator:
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:
                     break
+                entropy = uuid.uuid4().hex[:6]
+                clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:20]
+                cand_id = f"candidate-{clean_pkt}-fb-{fb_idx + 1}-{entropy}"
+                if len(cand_id) > 48:
+                    cand_id = cand_id[:48]
                 candidate = self.compiler.compile(
-                    candidate_id=f"candidate-{packet.packet_id}-fb-{fb_idx + 1}",
+                    candidate_id=cand_id,
                     expression=expression,
                     lineage=[packet.packet_id, self.prompt_version],
                 )

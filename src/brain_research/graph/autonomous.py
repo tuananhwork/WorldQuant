@@ -1538,9 +1538,19 @@ def _browser_simulate(
         else:
             primary_sim = sim_results[0]
 
+        updated_cands = []
+        for cand in candidates_to_simulate:
+            sim_match = next((r for r in sim_results if r.candidate_id == cand.candidate_id), None)
+            if sim_match and sim_match.status == ExternalOperationStatus.FAILED:
+                updated_cands.append(cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY}))
+            elif sim_match and sim_match.status == ExternalOperationStatus.SUCCEEDED:
+                updated_cands.append(cand.model_copy(update={"status": CandidateStatus.SIMULATED}))
+            else:
+                updated_cands.append(cand)
+
         primary_cand = next(
-            (c for c in candidates_to_simulate if c.candidate_id == primary_sim.candidate_id),
-            candidates_to_simulate[0],
+            (c for c in updated_cands if c.candidate_id == primary_sim.candidate_id),
+            updated_cands[0] if updated_cands else candidates_to_simulate[0],
         )
         primary_req = next(
             (r for r in requests if r.candidate_id == primary_sim.candidate_id),
@@ -1581,6 +1591,7 @@ def _browser_simulate(
             {
                 "candidate": primary_cand.model_dump(mode="json"),
                 "candidate_id": primary_cand.candidate_id,
+                "candidate_batch": [c.model_dump(mode="json") for c in updated_cands] if current.candidate_batch else [],
                 "simulation": primary_sim.model_dump(mode="json"),
                 "simulation_batch": [r.model_dump(mode="json") for r in sim_results],
                 "last_external_operation": operation.model_dump(mode="json"),

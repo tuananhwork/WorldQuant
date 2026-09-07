@@ -877,7 +877,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         "simulation operation key belongs to another candidate"
                     )
-                if existing.status.value == "SUCCEEDED":
+                if existing.status in {ExternalOperationStatus.SUCCEEDED, "SUCCEEDED"}:
                     if existing.alpha_id and (
                         existing.metrics_source != "worldquant_api"
                         or not {"train", "test"}.issubset(existing.metric_sets)
@@ -894,6 +894,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         )
                         self.simulation_store.complete_simulation(updated)
                         return updated
+                    return existing
+                if existing.status in {ExternalOperationStatus.FAILED, "FAILED"}:
                     return existing
                 updated_existing = existing.model_copy(
                     update={
@@ -954,7 +956,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         "simulation operation key belongs to another candidate"
                     )
-                if reserved.status.value == "SUCCEEDED":
+                if reserved.status in {ExternalOperationStatus.SUCCEEDED, "SUCCEEDED"}:
+                    return reserved
+                if reserved.status in {ExternalOperationStatus.FAILED, "FAILED"}:
                     return reserved
                 updated_reserved = reserved.model_copy(
                     update={
