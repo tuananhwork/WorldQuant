@@ -55,6 +55,8 @@ class CatalogOperator(StrictModel):
     level: str | None = None
     input_units: list[str] = Field(default_factory=list)
     output_unit: str | None = None
+    signature: str | None = None
+    example: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -74,6 +76,14 @@ class CatalogOperator(StrictModel):
                     data["documentation"] = json.dumps(doc)
                 except Exception:
                     data["documentation"] = str(doc)
+
+            # Sync signature and definition
+            sig = data.get("signature")
+            defn = data.get("definition")
+            if sig and not defn:
+                data["definition"] = sig
+            elif defn and not sig:
+                data["signature"] = defn
         return data
 
 
@@ -359,6 +369,52 @@ def _validate_cached(
                             message=f"operator '{token.value}' cannot combine operand units: {units!r}",
                             remediation="Use two operands with the same authoritative unit, including dimensionless.",
                         )
+
+                if token.value == "densify":
+                    if len(arguments) != 1:
+                        raise _semantic_failure(
+                            operator="densify",
+                            rule_code="ARITY_MISMATCH",
+                            message="operator 'densify' requires exactly 1 group operand",
+                            remediation="Use densify(group) where group is a categorical classification field.",
+                        )
+                    arg = arguments[0]
+                    arg_field = _single_field(arg.text)
+                    if arg_field is not None:
+                        field_meta = metadata.get(arg_field, ("unknown", (), None, None, None, None, None))
+                        field_type = str(field_meta[0] or "").strip().lower()
+                        field_unit = str(field_meta[6] or "").strip().lower()
+                        is_group_field = (
+                            field_type in {"group", "classification"}
+                            or "group" in field_unit
+                            or arg_field in {"subindustry", "sector", "industry", "exchange", "country", "market"}
+                        )
+                        if not is_group_field:
+                            raise _semantic_failure(
+                                field=arg_field,
+                                operator="densify",
+                                rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
+                                message=(
+                                    f"SEMANTIC_DENSIFY_UNIT_MISMATCH: operator 'densify' requires a Group unit (e.g. subindustry, sector, exchange), "
+                                    f"but found continuous/matrix input '{arg_field}' (type={field_type}, unit={field_unit})"
+                                ),
+                                remediation=(
+                                    f"Use 'ts_backfill({arg_field}, 250)' or 'group_backfill({arg_field}, subindustry)' "
+                                    f"for matrix backfilling, or pass a group field like 'densify(subindustry)'."
+                                ),
+                            )
+                    else:
+                        arg_unit = str(arg.unit or "").strip().lower()
+                        if "group" not in arg_unit:
+                            raise _semantic_failure(
+                                operator="densify",
+                                rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
+                                message=(
+                                    f"SEMANTIC_DENSIFY_UNIT_MISMATCH: densify operator expects a Group unit (e.g. subindustry, sector, exchange), "
+                                    f"but found continuous/matrix input '{arg.text}'"
+                                ),
+                                remediation="Use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)' for matrix backfilling, or pass a group field like 'densify(subindustry)'.",
+                            )
 
                 result_unit = output_unit
                 # Explicit catalog marker for operators preserving the first input unit.
@@ -648,6 +704,10 @@ def _default_catalog_base() -> BrainCatalog:
                 if f["name"] in {"close", "open", "high", "low", "vwap"}
                 else "volume"
                 if f["name"] in {"volume", "adv20", "adv60", "sharesout"}
+                else "Group"
+                if f.get("data_type") in {"group", "classification"}
+                or str(f.get("category")).upper() in {"CLASSIFICATION", "GROUP"}
+                or f["name"] in {"subindustry", "sector", "industry", "exchange", "country", "market"}
                 else "dimensionless"
                 if str(f.get("category")) in {
                     "FINANCIAL_RATIOS",

@@ -623,12 +623,14 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
     },
     {
         "name": "densify",
-        "category": "Vector",
+        "category": "Group",
         "min_args": 1,
         "max_args": 1,
-        "signature": "densify(x)",
-        "description": "Fills forward missing matrix elements.",
-        "example": "densify(pe)",
+        "signature": "densify(group)",
+        "description": "Converts a grouping variable into dense consecutive integer IDs for group operations. Accepts only Group units (e.g. subindustry, sector, exchange).",
+        "example": "densify(subindustry)",
+        "input_units": ["Group"],
+        "output_unit": "Group",
     },
     {
         "name": "trade_when",
