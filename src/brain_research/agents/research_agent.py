@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -57,6 +57,9 @@ class ResearchAgent:
         *,
         hypothesis: str,
         contract: HypothesisContract | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        selected_index: int | None = None,
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
 
@@ -81,7 +84,14 @@ class ResearchAgent:
 
         if artifacts:
             try:
-                return self.packet_builder.build(artifacts, hypothesis=hypothesis, contract=contract)
+                return self.packet_builder.build(
+                    artifacts,
+                    hypothesis=hypothesis,
+                    contract=contract,
+                    seen_titles=seen_titles,
+                    seen_ids=seen_ids,
+                    selected_index=selected_index,
+                )
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 

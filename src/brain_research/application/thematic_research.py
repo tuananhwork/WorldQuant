@@ -62,8 +62,12 @@ def build_thematic_sources(
     theme: FactorTheme | str | None,
     hypothesis: str | None = None,
     allowed_hosts: Iterable[str] | None = None,
+    start: int = 0,
+    start_index: int | None = None,
+    iteration_index: int | None = None,
+    max_results: int = 3,
 ) -> list[str]:
-    """Build structured query URIs tailored to the factor theme or hypothesis."""
+    """Build structured query URIs tailored to the factor theme or hypothesis with dynamic pagination."""
     th_enum: FactorTheme | None = None
     if isinstance(theme, FactorTheme):
         th_enum = theme
@@ -76,6 +80,14 @@ def build_thematic_sources(
     normalized_allowed = {
         h.lower().rstrip(".") for h in (allowed_hosts or []) if isinstance(h, str) and h.strip()
     }
+
+    # Dynamic pagination: 0 <= start <= 30
+    if start_index is not None:
+        effective_start = max(0, min(30, int(start_index)))
+    elif iteration_index is not None:
+        effective_start = (int(iteration_index) * 3) % 30
+    else:
+        effective_start = max(0, min(30, int(start)))
 
     sources: list[str] = []
 
@@ -97,7 +109,7 @@ def build_thematic_sources(
 
     arxiv_url = (
         f"https://export.arxiv.org/api/query?search_query={_clean_query_string(arxiv_q)}"
-        "&start=0&max_results=3&sortBy=submittedDate&sortOrder=descending"
+        f"&start={effective_start}&max_results={max_results}&sortBy=submittedDate&sortOrder=descending"
     )
 
     if not normalized_allowed or "export.arxiv.org" in normalized_allowed:
@@ -157,6 +169,102 @@ def parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
         logger.warning("Failed to parse arXiv Atom XML: %s", exc)
 
     return papers
+
+
+def fetch_arxiv_papers(
+    theme: FactorTheme | str | None = None,
+    hypothesis: str | None = None,
+    start: int = 0,
+    start_index: int | None = None,
+    iteration_index: int | None = None,
+    max_results: int = 5,
+    seen_titles: Iterable[str] | None = None,
+    seen_ids: Iterable[str] | None = None,
+    xml_text: str | None = None,
+    timeout_seconds: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Fetch and parse arXiv papers with dynamic pagination and deduplication against seen titles/IDs."""
+    if xml_text is not None:
+        raw_papers = parse_arxiv_atom(xml_text)
+    else:
+        sources = build_thematic_sources(
+            theme=theme,
+            hypothesis=hypothesis,
+            start=start,
+            start_index=start_index,
+            iteration_index=iteration_index,
+            max_results=max_results,
+        )
+        arxiv_uris = [s for s in sources if "export.arxiv.org" in s]
+        if not arxiv_uris:
+            return []
+        url = arxiv_uris[0]
+        try:
+            import httpx
+
+            with httpx.Client(
+                timeout=timeout_seconds,
+                follow_redirects=True,
+                headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
+            ) as client:
+                resp = client.get(url)
+                resp.raise_for_status()
+                raw_papers = parse_arxiv_atom(resp.text)
+        except Exception as exc:
+            logger.warning("Failed to fetch arXiv papers from %s: %s", url, exc)
+            return []
+
+    if not raw_papers:
+        return []
+
+    seen_titles_norm = (
+        {t.strip().lower() for t in seen_titles if isinstance(t, str)}
+        if seen_titles
+        else set()
+    )
+    seen_ids_norm = (
+        {i.strip().lower() for i in seen_ids if isinstance(i, str)}
+        if seen_ids
+        else set()
+    )
+
+    if not seen_titles_norm and not seen_ids_norm:
+        return raw_papers
+
+    filtered = [
+        p
+        for p in raw_papers
+        if p.get("title", "").strip().lower() not in seen_titles_norm
+        and p.get("link", "").strip().lower() not in seen_ids_norm
+    ]
+    return filtered if filtered else raw_papers
+
+
+def fetch_thematic_papers(
+    theme: FactorTheme | str | None = None,
+    hypothesis: str | None = None,
+    start: int = 0,
+    start_index: int | None = None,
+    iteration_index: int | None = None,
+    max_results: int = 5,
+    seen_titles: Iterable[str] | None = None,
+    seen_ids: Iterable[str] | None = None,
+    xml_text: str | None = None,
+    timeout_seconds: float = 10.0,
+) -> list[dict[str, Any]]:
+    """Fetch thematic papers via arXiv Atom API."""
+    return fetch_arxiv_papers(
+        theme=theme,
+        hypothesis=hypothesis,
+        start=start,
+        start_index=start_index,
+        iteration_index=iteration_index,
+        max_results=max_results,
+        seen_titles=seen_titles,
+        seen_ids=seen_ids,
+        xml_text=xml_text,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 def parse_fred_csv(csv_text: str, series_id: str = "") -> dict[str, Any]:
@@ -321,14 +429,56 @@ def extract_thematic_evidence(
 
 
 def extract_economic_hypothesis(
-    text: str, uri: str = ""
+    text: str,
+    uri: str = "",
+    selected_index: int | None = None,
+    seen_titles: Iterable[str] | None = None,
+    seen_ids: Iterable[str] | None = None,
 ) -> ResearchHypothesisPayload | None:
     """Extract structured economic hypothesis components from academic paper or macro observations."""
     if "<feed" in text and "<entry" in text:
         papers = parse_arxiv_atom(text)
         if not papers:
             return None
-        p = papers[0]
+
+        seen_titles_norm = (
+            {t.strip().lower() for t in seen_titles if isinstance(t, str)}
+            if seen_titles
+            else set()
+        )
+        seen_ids_norm = (
+            {i.strip().lower() for i in seen_ids if isinstance(i, str)}
+            if seen_ids
+            else set()
+        )
+
+        p: dict[str, Any]
+        if seen_titles_norm or seen_ids_norm:
+            unseen = [
+                cand
+                for cand in papers
+                if cand.get("title", "").strip().lower() not in seen_titles_norm
+                and cand.get("link", "").strip().lower() not in seen_ids_norm
+            ]
+            if unseen:
+                idx = (
+                    selected_index
+                    if (selected_index is not None and 0 <= selected_index < len(unseen))
+                    else 0
+                )
+                p = unseen[idx]
+            else:
+                idx = (
+                    selected_index
+                    if (selected_index is not None and 0 <= selected_index < len(papers))
+                    else 0
+                )
+                p = papers[idx]
+        elif selected_index is not None and 0 <= selected_index < len(papers):
+            p = papers[selected_index]
+        else:
+            p = papers[0]
+
         title = (p.get("title") or "Academic Market Anomaly").strip()
         summary = (p.get("summary") or "").strip()
         pub = p.get("published", "")
@@ -345,6 +495,8 @@ def extract_economic_hypothesis(
                 "overreaction",
                 "negative relation",
                 "negatively correlated",
+                "downside",
+                "short",
             )
         ):
             direction = ExpectedDirection.NEGATIVE
@@ -360,9 +512,28 @@ def extract_economic_hypothesis(
                 "microstructure",
                 "order flow",
                 "tick data",
+                "tick-level",
+                "daily",
+                "1-day",
+                "overnight",
+                "1d",
             )
         ):
             horizon = Horizon(value=1, unit=HorizonUnit.DAYS)
+        elif any(
+            kw in lower
+            for kw in (
+                "5-day",
+                "5d",
+                "1-week",
+                "one-week",
+                "weekly",
+                "short-term reversal",
+                "short-term",
+                "short term",
+            )
+        ):
+            horizon = Horizon(value=5, unit=HorizonUnit.DAYS)
         elif any(
             kw in lower
             for kw in (
@@ -372,6 +543,10 @@ def extract_economic_hypothesis(
                 "annual",
                 "macro",
                 "multi-year",
+                "60-day",
+                "60d",
+                "quarter",
+                "fundamental drift",
             )
         ):
             horizon = Horizon(value=60, unit=HorizonUnit.DAYS)
@@ -383,16 +558,26 @@ def extract_economic_hypothesis(
         kw_map = [
             ("momentum", "momentum_returns"),
             ("reversal", "short_term_reversal"),
+            ("trend", "trend_following"),
             ("liquidity", "volume_liquidity"),
+            ("volume", "volume_liquidity"),
             ("volatility", "volatility_dispersion"),
+            ("tail risk", "tail_risk_hedge"),
+            ("skewness", "skewness_risk"),
             ("earnings", "earnings_surprise"),
             ("analyst", "analyst_revisions"),
+            ("recommendation", "analyst_recommendations"),
             ("valuation", "valuation_multiples"),
+            ("book to market", "book_to_market"),
             ("sentiment", "sentiment_score"),
             ("order flow", "order_flow_imbalance"),
+            ("microstructure", "bid_ask_spread"),
             ("spread", "bid_ask_spread"),
             ("quality", "capital_efficiency"),
             ("profitability", "operating_profitability"),
+            ("roic", "return_on_invested_capital"),
+            ("yield", "macro_yield_curve"),
+            ("inflation", "inflation_expectation"),
         ]
         for kw, proxy in kw_map:
             if kw in lower and proxy not in proxies:
@@ -431,3 +616,103 @@ def extract_economic_hypothesis(
 
     return None
 
+
+class ThematicResearchIngestor:
+    """Ingest, paginate, and parse quantitative academic research and macroeconomic data."""
+
+    def __init__(
+        self,
+        allowed_hosts: Iterable[str] | None = None,
+    ) -> None:
+        self.allowed_hosts = allowed_hosts
+
+    def build_sources(
+        self,
+        theme: FactorTheme | str | None,
+        hypothesis: str | None = None,
+        start: int = 0,
+        start_index: int | None = None,
+        iteration_index: int | None = None,
+        max_results: int = 3,
+    ) -> list[str]:
+        """Build structured query URIs tailored to the factor theme or hypothesis."""
+        return build_thematic_sources(
+            theme=theme,
+            hypothesis=hypothesis,
+            allowed_hosts=self.allowed_hosts,
+            start=start,
+            start_index=start_index,
+            iteration_index=iteration_index,
+            max_results=max_results,
+        )
+
+    def fetch_arxiv_papers(
+        self,
+        theme: FactorTheme | str | None = None,
+        hypothesis: str | None = None,
+        start: int = 0,
+        start_index: int | None = None,
+        iteration_index: int | None = None,
+        max_results: int = 5,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        xml_text: str | None = None,
+        timeout_seconds: float = 10.0,
+    ) -> list[dict[str, Any]]:
+        """Fetch and parse arXiv papers with dynamic pagination and deduplication."""
+        return fetch_arxiv_papers(
+            theme=theme,
+            hypothesis=hypothesis,
+            start=start,
+            start_index=start_index,
+            iteration_index=iteration_index,
+            max_results=max_results,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+            xml_text=xml_text,
+            timeout_seconds=timeout_seconds,
+        )
+
+    def fetch_thematic_papers(
+        self,
+        theme: FactorTheme | str | None = None,
+        hypothesis: str | None = None,
+        start: int = 0,
+        start_index: int | None = None,
+        iteration_index: int | None = None,
+        max_results: int = 5,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        xml_text: str | None = None,
+        timeout_seconds: float = 10.0,
+    ) -> list[dict[str, Any]]:
+        """Fetch thematic papers via arXiv Atom API."""
+        return fetch_thematic_papers(
+            theme=theme,
+            hypothesis=hypothesis,
+            start=start,
+            start_index=start_index,
+            iteration_index=iteration_index,
+            max_results=max_results,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+            xml_text=xml_text,
+            timeout_seconds=timeout_seconds,
+        )
+
+    def extract_economic_hypothesis(
+        self,
+        text: str,
+        uri: str = "",
+        selected_index: int | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+    ) -> ResearchHypothesisPayload | None:
+        """Extract structured economic hypothesis components."""
+        return extract_economic_hypothesis(
+            text=text,
+            uri=uri,
+            selected_index=selected_index,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+        )

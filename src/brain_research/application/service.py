@@ -156,16 +156,24 @@ class AutonomousRunService:
         theme: FactorTheme | str | None = None,
     ) -> GraphStateModel:
         selected_theme: FactorTheme | str | None = theme
+        iter_num = 0
+        if iteration_id:
+            if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
+                iter_num = int(iteration_id.split("-")[-1])
+            elif iteration_id.isdigit():
+                iter_num = int(iteration_id)
+            else:
+                import hashlib
+                iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+
         if selected_theme is None:
-            iter_num = 0
-            if "-" in iteration_id:
-                tail = iteration_id.split("-")[-1]
-                if tail.isdigit():
-                    iter_num = int(tail)
             theme_selector = ThemeSelector(strategy="round_robin")
             selected_theme = theme_selector.select_next_theme(iteration_index=iter_num)
 
-        resolved_sources = source_uris or self._resolve_sources(selected_theme)
+        resolved_sources = source_uris or self._resolve_sources(
+            selected_theme,
+            iteration_index=iter_num,
+        )
         try:
             packet = self._build_research_packet(
                 resolved_sources,
@@ -495,11 +503,15 @@ class AutonomousRunService:
         self,
         theme: FactorTheme | str | None = None,
         hypothesis: str | None = None,
+        start_index: int | None = None,
+        iteration_index: int | None = None,
     ) -> list[str]:
         thematic = build_thematic_sources(
             theme,
             hypothesis=hypothesis,
             allowed_hosts=self.settings.research_allowed_hosts,
+            start_index=start_index,
+            iteration_index=iteration_index,
         )
         return thematic or _default_sources(self.settings.research_allowed_hosts)
 
@@ -508,6 +520,9 @@ class AutonomousRunService:
         uris: list[str],
         theme: FactorTheme | str | None = None,
         hypothesis: str | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        selected_index: int | None = None,
     ) -> ResearchPacket:
         theme_val = theme.value if isinstance(theme, FactorTheme) else (str(theme) if theme else None)
         initial_hyp = hypothesis or (f"Thematic alpha research on {theme_val}" if theme_val else "Exploratory cross-sectional alpha research")
@@ -515,6 +530,9 @@ class AutonomousRunService:
         packet = self.research_agent.build_packet(
             uris,
             hypothesis=initial_hyp,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+            selected_index=selected_index,
         )
         if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
             resolved_hyp = f"{packet.hypothesis_payload.anomaly_name}: {packet.hypothesis_payload.economic_mechanism}"

@@ -458,13 +458,42 @@ def _hypothesis_agent(
                 )
                 horizon_days = packet.horizon.value if packet.horizon else 20
 
+                existing_hyp_texts: list[str] = []
+                for h in current.hypotheses:
+                    txt = f"'{h.title}': {h.statement}" if h.title else h.statement
+                    if txt and txt not in existing_hyp_texts:
+                        existing_hyp_texts.append(txt)
+
+                if current.research_memory:
+                    try:
+                        mem = (
+                            ResearchMemory.model_validate(current.research_memory)
+                            if isinstance(current.research_memory, dict)
+                            else current.research_memory
+                        )
+                        for h in getattr(mem, "hypotheses", []):
+                            txt = f"'{h.title}': {h.statement}" if h.title else h.statement
+                            if txt and txt not in existing_hyp_texts:
+                                existing_hyp_texts.append(txt)
+                    except Exception:
+                        pass
+
+                prior_hyp_context = ""
+                if existing_hyp_texts:
+                    hyp_list_str = "\n".join([f"- {h[:300]}" for h in existing_hyp_texts[-10:]])
+                    prior_hyp_context = (
+                        f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{hyp_list_str}\n"
+                    )
+
                 system_prompt = (
                     "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                     "economically grounded, falsifiable market hypotheses.\n"
                     "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
                     "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                    "and at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70)."
+                    "and at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70).\n"
+                    "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
+                    "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics."
                 )
                 user_prompt = (
                     f"Research Topic / Anomaly: {anomaly_name}\n"
@@ -472,8 +501,10 @@ def _hypothesis_agent(
                     f"Academic Claims & Evidence:\n{claims_summary}\n"
                     f"Candidate Target Proxies: {', '.join(target_proxies) if target_proxies else 'unspecified'}\n"
                     f"Expected Direction: {expected_dir}\n"
-                    f"Optimal Holding Horizon Days: {horizon_days}\n\n"
-                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds."
+                    f"Optimal Holding Horizon Days: {horizon_days}\n"
+                    f"{prior_hyp_context}\n"
+                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds, "
+                    "ensuring it is distinct and orthogonal to prior hypotheses."
                 )
 
                 try:

@@ -896,17 +896,27 @@ class ThemeSelector:
     def select_next_theme(
         self,
         cartography: FactorCartography | None = None,
-        iteration_index: int | None = None,
+        iteration_index: int | str | None = None,
     ) -> FactorTheme:
         """Select next theme based on configured strategy."""
         if not self.themes:
             return FactorTheme.PRICE_MOMENTUM_REVERSAL
 
+        idx_num = 0
+        if iteration_index is not None:
+            if isinstance(iteration_index, int):
+                idx_num = iteration_index
+            elif isinstance(iteration_index, str):
+                if "-" in iteration_index and iteration_index.split("-")[-1].isdigit():
+                    idx_num = int(iteration_index.split("-")[-1])
+                elif iteration_index.isdigit():
+                    idx_num = int(iteration_index)
+                else:
+                    import hashlib
+                    idx_num = int(hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16)
+
         if self.strategy == "round_robin" or cartography is None:
-            idx = (
-                (iteration_index if iteration_index is not None else 0)
-                % len(self.themes)
-            )
+            idx = idx_num % len(self.themes)
             return self.themes[idx]
 
         # Multi-Armed Bandit (UCB1)
@@ -915,10 +925,7 @@ class ThemeSelector:
             t for t in self.themes if cartography.get_experiment_count(t) == 0
         ]
         if unexplored:
-            idx = (
-                (iteration_index if iteration_index is not None else 0)
-                % len(unexplored)
-            )
+            idx = idx_num % len(unexplored)
             return unexplored[idx]
 
         best_theme = self.themes[0]

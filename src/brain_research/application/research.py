@@ -7,6 +7,7 @@ import html
 import ipaddress
 import re
 import socket
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -125,6 +126,9 @@ class ResearchPacketBuilder:
         *,
         contract: HypothesisContract | None = None,
         auto_contract: bool = True,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        selected_index: int | None = None,
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
@@ -135,7 +139,13 @@ class ResearchPacketBuilder:
             excerpt, patterns = _research_excerpt(artifact.text, uri=artifact.uri)
             formula_patterns.update(patterns)
             if hypothesis_payload is None:
-                hypothesis_payload = extract_economic_hypothesis(artifact.text, uri=artifact.uri)
+                hypothesis_payload = extract_economic_hypothesis(
+                    artifact.text,
+                    uri=artifact.uri,
+                    selected_index=selected_index,
+                    seen_titles=seen_titles,
+                    seen_ids=seen_ids,
+                )
             pub_date = artifact.publication_date
             if pub_date is None:
                 _, _, extracted_pub = extract_thematic_evidence(artifact.text, uri=artifact.uri)
