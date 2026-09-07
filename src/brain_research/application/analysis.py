@@ -1261,20 +1261,37 @@ def detect_sub_universe_risk(
         su_sharpe_attr = getattr(sim_result, "sub_universe_sharpe", None)
         w_conc_attr = getattr(sim_result, "weight_concentration", None)
 
-    check_names: list[str] = []
+    failed_checks: list[str] = []
     if isinstance(checks, list):
         for c in checks:
             if isinstance(c, str):
-                check_names.append(c)
+                c_str = c.strip()
+                c_upper = c_str.upper()
+                if c_upper.startswith("WQ_CHECK_FAILED:"):
+                    failed_checks.append(c_str)
+                    check_name = c_str.split(":", 1)[1].strip()
+                    if check_name:
+                        failed_checks.append(check_name)
+                elif c_upper.startswith("FAIL:") or c_upper.startswith("FAILED:") or c_upper.startswith("ERROR:"):
+                    failed_checks.append(c_str)
+                    check_name = c_str.split(":", 1)[1].strip()
+                    if check_name:
+                        failed_checks.append(check_name)
+                elif any(pass_term in c_upper for pass_term in (":PASS", "PASS:", "PASSED", "OK")) or c_upper == "PASS":
+                    continue
+                else:
+                    failed_checks.append(c_str)
             elif isinstance(c, dict):
-                c_name = c.get("name") or c.get("check", "")
-                c_res = c.get("result") or c.get("status", "")
+                c_name = str(c.get("name") or c.get("check", "")).strip()
+                c_res = str(c.get("result") or c.get("status", "")).strip().upper()
                 if c_name:
-                    if c_res in ("FAIL", "FAILED"):
-                        check_names.append(f"WQ_CHECK_FAILED:{c_name}")
-                        check_names.append(c_name)
+                    if c_res in ("FAIL", "FAILED", "ERROR"):
+                        failed_checks.append(f"WQ_CHECK_FAILED:{c_name}")
+                        failed_checks.append(c_name)
+                    elif c_res in ("PASS", "PASSED", "OK"):
+                        continue
                     else:
-                        check_names.append(c_name)
+                        continue
 
     su_sharpe: float | None = su_sharpe_attr
     if su_sharpe is None:
@@ -1287,7 +1304,7 @@ def detect_sub_universe_risk(
     if su_sharpe is not None and su_sharpe < sub_universe_sharpe_threshold:
         low_su_sharpe = True
         reasons.append("LOW_SUB_UNIVERSE_SHARPE")
-    elif any("LOW_SUB_UNIVERSE_SHARPE" in c or ("SUB_UNIVERSE" in c and "SHARPE" in c) for c in check_names):
+    elif any("LOW_SUB_UNIVERSE_SHARPE" in c or ("SUB_UNIVERSE" in c and "SHARPE" in c) for c in failed_checks):
         low_su_sharpe = True
         reasons.append("LOW_SUB_UNIVERSE_SHARPE")
 
@@ -1302,7 +1319,7 @@ def detect_sub_universe_risk(
     if w_conc is not None and w_conc > weight_concentration_threshold:
         conc_weight = True
         reasons.append("CONCENTRATED_WEIGHT")
-    elif any("CONCENTRATED_WEIGHT" in c or ("CONCENTRATED" in c and "WEIGHT" in c) for c in check_names):
+    elif any("CONCENTRATED_WEIGHT" in c or ("CONCENTRATED" in c and "WEIGHT" in c) for c in failed_checks):
         conc_weight = True
         reasons.append("CONCENTRATED_WEIGHT")
 

@@ -77,6 +77,7 @@ from brain_research.domain.models import (
     HorizonUnit,
     HypothesisFormulation,
     HypothesisStatus,
+    ResearchDecision,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
@@ -327,14 +328,25 @@ def _hypothesis_agent(
     )
 
     # If previous hypothesis was abandoned/rejected or new hypothesis requested
-    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS or (
-        current.current_hypothesis is not None
-        and current.current_hypothesis.status
+    is_pivot = (
+        current.research_decision
         in {
-            HypothesisStatus.REJECTED,
-            HypothesisStatus.ABANDONED,
+            ExperimentDecision.NEW_HYPOTHESIS,
+            getattr(ExperimentDecision, "PIVOT", "PIVOT"),
+            getattr(ResearchDecision, "PIVOT", "PIVOT"),
+            "PIVOT",
+            "NEW_HYPOTHESIS",
         }
-    ):
+        or (
+            current.current_hypothesis is not None
+            and current.current_hypothesis.status
+            in {
+                HypothesisStatus.REJECTED,
+                HypothesisStatus.ABANDONED,
+            }
+        )
+    )
+    if is_pivot:
         # Look for proposed/active hypothesis in current.hypotheses
         next_hyp = next(
             (h for h in current.hypotheses if h.status == HypothesisStatus.PROPOSED),
@@ -416,9 +428,33 @@ def _hypothesis_agent(
                 }
             )
         hyp = next_hyp
+        updated_packet = current.research_packet.model_copy(
+            update={
+                "hypothesis": next_hyp.statement[:8192],
+                "mechanism": next_hyp.mechanism,
+                "expected_direction": next_hyp.expected_direction,
+                "horizon": next_hyp.horizon,
+                "conditioning": list(next_hyp.conditioning)[:64],
+                "falsification_criteria": list(next_hyp.falsification_criteria),
+            }
+        )
+        current_packet = updated_packet
+        current = current.model_copy(update={"research_packet": updated_packet})
     else:
         if current.current_hypothesis is not None:
             hyp = current.current_hypothesis
+            updated_packet = current_packet.model_copy(
+                update={
+                    "hypothesis": hyp.statement[:8192],
+                    "mechanism": hyp.mechanism,
+                    "expected_direction": hyp.expected_direction,
+                    "horizon": hyp.horizon,
+                    "conditioning": list(hyp.conditioning)[:64],
+                    "falsification_criteria": list(hyp.falsification_criteria),
+                }
+            )
+            current_packet = updated_packet
+            current = current.model_copy(update={"research_packet": updated_packet})
         else:
             client = llm_client
             if client is None:
@@ -578,6 +614,9 @@ def _hypothesis_agent(
                 updated_packet = current_packet.model_copy(
                     update={
                         "hypothesis": statement[:8192],
+                        "mechanism": rationale[:8192] or current_packet.mechanism,
+                        "expected_direction": exp_dir,
+                        "horizon": horiz,
                         "falsification_criteria": parsed_criteria,
                         "conditioning": cond[:64],
                     }
@@ -625,6 +664,7 @@ def _hypothesis_agent(
                     provenance_refs=list(current_packet.provenance_refs),
                     tags=["initial_hypothesis"],
                 )
+                updated_packet = current_packet
 
     if not current_packet.has_falsifiable_contract:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
@@ -647,6 +687,7 @@ def _hypothesis_agent(
     )
     output.update(
         {
+            "research_packet": updated_packet.model_dump(mode="json"),
             "current_hypothesis": hyp.model_dump(mode="json"),
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
             "research_decision": cast(Any, None),
@@ -677,8 +718,11 @@ def _planner_agent(
             hypothesis=current.current_hypothesis,
             prior_experiments=current.experiments,
             findings=current.findings,
-            decision=current.research_decision
-            or ExperimentDecision.CONTINUE_HYPOTHESIS,
+            decision=(
+                current.research_decision
+                if isinstance(current.research_decision, ExperimentDecision)
+                else ExperimentDecision.CONTINUE_HYPOTHESIS
+            ),
             base_expression=(current.candidate.expression if hyp_exps else None),
             matrix_profile=current.simulation_settings,
         )
@@ -707,6 +751,15 @@ def _expression_agent(
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
+            packet_to_use = current.research_packet
+            if current.current_hypothesis is not None:
+                packet_to_use = packet_to_use.model_copy(
+                    update={
+                        "hypothesis": current.current_hypothesis.statement[:8192],
+                        "mechanism": current.current_hypothesis.mechanism,
+                        "conditioning": list(current.current_hypothesis.conditioning)[:64],
+                    }
+                )
             try:
                 memory_obj = (
                     ResearchMemory.model_validate(current.research_memory)
@@ -737,7 +790,7 @@ def _expression_agent(
                 try:
                     if alpha_agent is not None:
                         generated = alpha_agent.generate(
-                            current.research_packet,
+                            packet_to_use,
                             mode=mode,
                             parent_candidate=parent_candidate,
                             prior_experiments=current.experiments,
@@ -750,7 +803,7 @@ def _expression_agent(
                     else:
                         assert generator is not None
                         generated = generator.generate(
-                            current.research_packet,
+                            packet_to_use,
                             mode=mode,
                             parent_candidate=parent_candidate,
                             prior_experiments=current.experiments,
@@ -763,7 +816,7 @@ def _expression_agent(
                     try:
                         if alpha_agent is not None:
                             generated = alpha_agent.generate(
-                                current.research_packet,
+                                packet_to_use,
                                 mode=mode,
                                 parent_candidate=parent_candidate,
                                 prior_experiments=current.experiments,
@@ -773,7 +826,7 @@ def _expression_agent(
                         else:
                             assert generator is not None
                             generated = generator.generate(
-                                current.research_packet,
+                                packet_to_use,
                                 mode=mode,
                                 parent_candidate=parent_candidate,
                                 prior_experiments=current.experiments,
@@ -784,7 +837,7 @@ def _expression_agent(
                         try:
                             if alpha_agent is not None:
                                 generated = alpha_agent.generate(
-                                    current.research_packet,
+                                    packet_to_use,
                                     prior_experiments=current.experiments,
                                     cartography=cartography_obj,
                                     memory=memory_obj,
@@ -792,17 +845,17 @@ def _expression_agent(
                             else:
                                 assert generator is not None
                                 generated = generator.generate(
-                                    current.research_packet,
+                                    packet_to_use,
                                     prior_experiments=current.experiments,
                                     cartography=cartography_obj,
                                     memory=memory_obj,
                                 )
                         except TypeError:
                             if alpha_agent is not None:
-                                generated = alpha_agent.generate(current.research_packet)
+                                generated = alpha_agent.generate(packet_to_use)
                             else:
                                 assert generator is not None
-                                generated = generator.generate(current.research_packet)
+                                generated = generator.generate(packet_to_use)
             except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,

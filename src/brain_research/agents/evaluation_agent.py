@@ -77,10 +77,22 @@ class EvaluationAgent:
                 if "LOW_TURNOVER" not in extracted:
                     extracted.append("LOW_TURNOVER")
 
-        if any(
-            k in r
-            for r in reasons_set
-            for k in ("CONCENTRATED", "WEIGHT", "VARIANCE", "SUB_UNIVERSE")
+        # Stop conflating 'SUB_UNIVERSE' and 'VARIANCE' into 'CONCENTRATED_WEIGHT'.
+        # Separate SUB_UNIVERSE risk from CONCENTRATED_WEIGHT.
+        weight_concentration = (
+            metrics.get("weight_concentration")
+            or metrics.get("weight_concentration_ratio")
+            or 0.0
+        )
+        if (
+            weight_concentration > 0.20
+            or "CONCENTRATED_WEIGHT" in reasons_set
+            or "THRESHOLD_FAILED:weight_concentration" in reasons_set
+            or any(
+                "CONCENTRATED" in r.upper()
+                or ("WEIGHT" in r.upper() and "CONCENTRAT" in r.upper())
+                for r in reasons_set
+            )
         ):
             if "CONCENTRATED_WEIGHT" not in extracted:
                 extracted.append("CONCENTRATED_WEIGHT")
@@ -88,7 +100,7 @@ class EvaluationAgent:
         if (
             (sharpe < 1.25 and sharpe != 0.0)
             or "THRESHOLD_FAILED:sharpe" in reasons_set
-            or any("SHARPE" in r for r in reasons_set)
+            or any("SHARPE" in r and "SUB_UNIVERSE" not in r for r in reasons_set)
         ):
             if "LOW_SHARPE" not in extracted:
                 extracted.append("LOW_SHARPE")
@@ -101,10 +113,17 @@ class EvaluationAgent:
             if "LOW_FITNESS" not in extracted:
                 extracted.append("LOW_FITNESS")
 
-        if any(
-            "LOW_SUB_UNIVERSE_SHARPE" in r or ("SUB_UNIVERSE" in r and "SHARPE" in r)
-            for r in reasons_set
-        ) or (simulation and (simulation.metrics or {}).get("sub_universe_sharpe", 0.0) < -0.40):
+        su_sharpe = metrics.get("sub_universe_sharpe")
+        if (
+            any(
+                "LOW_SUB_UNIVERSE_SHARPE" in r.upper()
+                or ("SUB_UNIVERSE" in r.upper() and "SHARPE" in r.upper())
+                or "SUB_UNIVERSE" in r.upper()
+                for r in reasons_set
+            )
+            or (simulation and (simulation.metrics or {}).get("sub_universe_sharpe", 0.0) < -0.40)
+            or (su_sharpe is not None and su_sharpe < -0.40)
+        ):
             if "LOW_SUB_UNIVERSE_SHARPE" not in extracted:
                 extracted.append("LOW_SUB_UNIVERSE_SHARPE")
 

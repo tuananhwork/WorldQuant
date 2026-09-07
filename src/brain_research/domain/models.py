@@ -648,6 +648,10 @@ class ExperimentType(StrEnum):
     CROSS_CATEGORY_PAIRING = "CROSS_CATEGORY_PAIRING"
 
 
+class ResearchDecision(StrEnum):
+    PIVOT = "PIVOT"
+
+
 class ExperimentDecision(StrEnum):
     CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
     MODIFY_HYPOTHESIS = "MODIFY_HYPOTHESIS"
@@ -659,6 +663,7 @@ class ExperimentDecision(StrEnum):
     PROMOTE = "PROMOTE"
     CROSSOVER = "CROSSOVER"
     EXPLORATION_JUMP = "EXPLORATION_JUMP"
+    PIVOT = "PIVOT"
 
 
 class ExperimentPlan(StrictModel):

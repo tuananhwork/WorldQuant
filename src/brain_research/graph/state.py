@@ -20,6 +20,7 @@ from brain_research.domain.models import (
     ExperimentPlan,
     ExternalOperation,
     PolicySnapshot,
+    ResearchDecision,
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
@@ -244,7 +245,7 @@ class GraphStateModel(StrictModel):
     findings: list[ResearchFinding] = Field(default_factory=list)
     research_memory: dict[str, Any] = Field(default_factory=dict)
     experiment_plan: ExperimentPlan | None = None
-    research_decision: ExperimentDecision | None = None
+    research_decision: ExperimentDecision | ResearchDecision | str | None = None
     research_allocation: ResearchAllocation | None = None
     research_budget: ResearchBudget | None = None
     robustness_report: RobustnessReport | None = None

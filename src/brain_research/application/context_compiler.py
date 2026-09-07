@@ -176,6 +176,40 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
     return "\n".join(lines)
 
 
+COMMON_STOPWORDS: set[str] = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "by",
+    "for",
+    "from",
+    "in",
+    "is",
+    "of",
+    "on",
+    "that",
+    "the",
+    "to",
+    "with",
+}
+
+
+def _metric_stem(name: str) -> str:
+    """Extract base metric stem family by stripping periodic, quarterly, annual, and numbered suffixes."""
+    stem = name.lower()
+    pattern = re.compile(
+        r"_(?:[0-9]+|[a-z]|[0-9]+[a-z]|[a-z][0-9]+|ttm|mrq|mry|ltm|ytd)$"
+    )
+    while True:
+        new_stem = pattern.sub("", stem)
+        if new_stem == stem or not new_stem:
+            break
+        stem = new_stem
+    return stem
+
+
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -221,17 +255,19 @@ def retrieve_semantic_fields(
         return {
             tok.lower()
             for tok in re.findall(r"[a-z0-9]+", str(value).replace("_", " ").lower())
-            if len(tok) > 1
+            if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
         }
 
-    # Query tokens from hypothesis, mechanism, topic, formula patterns
+    # Query tokens from hypothesis, mechanism, topic, formula patterns, and target proxies
+    conditioning_list = list(getattr(packet, "conditioning", ()) or [])
     query_parts = [
         str(getattr(packet, "hypothesis", "") or ""),
         str(getattr(packet, "mechanism", "") or ""),
         topic or "",
         " ".join(getattr(packet, "formula_patterns", ()) or ()),
+        " ".join(conditioning_list),
     ]
-    query = tokens(" ".join(query_parts))
+    query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS
 
     # Calculate token document frequency for BM25-like weighting
     documents: dict[str, set[str]] = {}
@@ -336,10 +372,33 @@ def retrieve_semantic_fields(
     # Target between min_fields and max_fields (e.g. 10 to 25)
     target_count = max(min_fields, min(max_fields, 25))
     selected: list[str] = list(selected_group_fields)
+    stem_counts: dict[str, int] = {}
+    for g in selected_group_fields:
+        stem = _metric_stem(g)
+        stem_counts[stem] = stem_counts.get(stem, 0) + 1
+
+    # Pass 1: Allow at most 1 field per metric stem family to prevent metric crowding
     for f in valid_candidates:
         if len(selected) >= target_count:
             break
+        stem = _metric_stem(f)
+        if stem_counts.get(stem, 0) >= 1:
+            continue
+        stem_counts[stem] = stem_counts.get(stem, 0) + 1
         selected.append(f)
+
+    # Pass 2: If still below target_count, allow up to 2 fields per metric stem family
+    if len(selected) < target_count:
+        for f in valid_candidates:
+            if len(selected) >= target_count:
+                break
+            if f in selected:
+                continue
+            stem = _metric_stem(f)
+            if stem_counts.get(stem, 0) >= 2:
+                continue
+            stem_counts[stem] = stem_counts.get(stem, 0) + 1
+            selected.append(f)
 
     # If still below min_fields and more candidates exist in available, add top ranked
     if len(selected) < min_fields and candidate_fields:
@@ -350,6 +409,9 @@ def retrieve_semantic_fields(
                 break
 
     return sorted(selected)
+
+
+compile_alpha_generation_context = retrieve_semantic_fields
 
 
 def compile_operator_contracts(

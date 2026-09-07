@@ -31,7 +31,10 @@ from brain_research.application.evaluator import (
 from brain_research.application.submission import request_hash
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
+from brain_research.domain.catalog_data import (
+    BRAIN_FIELDS_CATALOG,
+    BRAIN_OPERATORS_CATALOG,
+)
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -256,14 +259,55 @@ def _field_specs(value: object) -> list[CatalogField]:
     return [fields[name] for name in sorted(fields)]
 
 
+_KNOWN_OPERATORS_MAP: dict[str, dict[str, Any]] = {
+    str(op["name"]).strip().lower(): op
+    for op in BRAIN_OPERATORS_CATALOG
+    if isinstance(op, dict) and "name" in op
+}
+
+
+def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
+    """Enrich CatalogOperator with canonical BRAIN_OPERATORS_CATALOG metadata if incomplete."""
+    known = _KNOWN_OPERATORS_MAP.get(op.name.lower())
+    if not known:
+        return op
+    is_default_arity = (op.min_args == 0 and op.max_args == 16)
+    min_args = known["min_args"] if is_default_arity and "min_args" in known else op.min_args
+    max_args = known.get("max_args", min_args) if is_default_arity and "max_args" in known else op.max_args
+    category = op.category or known.get("category")
+    description = op.description or known.get("description")
+    signature = op.signature or known.get("signature")
+    definition = op.definition or known.get("signature") or known.get("definition")
+    example = op.example or known.get("example")
+    return op.model_copy(update={
+        "min_args": min_args,
+        "max_args": max_args,
+        "category": category,
+        "description": description,
+        "signature": signature,
+        "definition": definition,
+        "example": example,
+    })
+
+
 def _is_rich_catalog(catalog: BrainCatalog) -> bool:
-    """Check if catalog snapshot contains rich semantic metadata."""
-    if not catalog.fields:
+    """Check if catalog snapshot contains rich semantic metadata for both fields and operators."""
+    if not catalog.fields or not catalog.operators:
         return False
-    return any(
+    has_rich_fields = any(
         f.category not in {"unknown", "account", ""} and bool(f.description.strip())
         for f in catalog.fields
     )
+    if not has_rich_fields:
+        return False
+
+    rich_operators_count = sum(
+        1
+        for op in catalog.operators
+        if (bool((op.category or "").strip()) or bool((op.description or "").strip()))
+        and not (op.min_args == 0 and op.max_args == 16)
+    )
+    return (rich_operators_count / len(catalog.operators)) >= 0.8
 
 
 def _parse_signature_arity(op_name: str, definition: str | None) -> tuple[int, int] | None:
@@ -375,6 +419,12 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
     level_val = value.get("level")
     level = str(level_val).strip() if level_val is not None else None
 
+    sig_val = value.get("signature")
+    signature = str(sig_val).strip() if sig_val is not None else None
+
+    ex_val = value.get("example")
+    example = str(ex_val).strip() if ex_val is not None else None
+
     # Determine positional arity bounds
     min_args: int | None = None
     max_args: int | None = None
@@ -401,7 +451,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
 
     # If arity not explicit, attempt conservative parsing from definition signature
     if min_args is None:
-        parsed = _parse_signature_arity(op_name, definition)
+        parsed = _parse_signature_arity(op_name, definition or signature)
         if parsed is not None:
             min_args, max_args = parsed
         else:
@@ -411,6 +461,23 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
 
     if max_args is None:
         max_args = max(min_args, 16)
+
+    # Enrich from BRAIN_OPERATORS_CATALOG if definition/signature missing or arity is default 0..16
+    known = _KNOWN_OPERATORS_MAP.get(op_name.lower())
+    if known:
+        if (min_args == 0 and max_args == 16) and "min_args" in known:
+            min_args = known["min_args"]
+            max_args = known.get("max_args", min_args)
+        if not category and known.get("category"):
+            category = known["category"]
+        if not description and known.get("description"):
+            description = known["description"]
+        if not signature and known.get("signature"):
+            signature = known["signature"]
+        if not definition:
+            definition = known.get("signature") or known.get("definition")
+        if not example and known.get("example"):
+            example = known["example"]
 
     return [
         CatalogOperator(
@@ -423,6 +490,8 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
             description=description,
             documentation=documentation,
             level=level,
+            signature=signature,
+            example=example,
         )
     ]
 
@@ -1411,6 +1480,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         if self.catalog_cache_path.is_file():
             try:
                 cached = self._read_catalog_cache()
+                if not _is_rich_catalog(cached):
+                    enriched_ops = [enrich_catalog_operator(op) for op in cached.operators]
+                    cached = cached.model_copy(update={"operators": enriched_ops})
                 if _is_rich_catalog(cached):
                     return cached
             except Exception as exc:
@@ -1427,15 +1499,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
                 cached_ops = load_operators_snapshot(self.settings)
                 if cached_ops is not None:
-                    operators, _ = cached_ops
+                    raw_ops, _ = cached_ops
+                    operators = [enrich_catalog_operator(op) for op in raw_ops]
                 else:
                     operators_data = self._api_get(client_ctx, "/operators")
                     operators = _operator_specs(operators_data)
                     if not operators:
                         operators = [
-                            CatalogOperator(name=name, min_args=0, max_args=16)
+                            enrich_catalog_operator(CatalogOperator(name=name, min_args=0, max_args=16))
                             for name in _names(operators_data)
                         ]
+                    else:
+                        operators = [enrich_catalog_operator(op) for op in operators]
                     if operators:
                         save_operators_snapshot(self.settings, operators)
 
