@@ -18,8 +18,8 @@ from brain_research.domain.models import (
 THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     InvestmentThemeEnum.ANALYST_CONSENSUS: {
         "description": (
-            "Khai thác sự bất cân xứng thông tin, hiệu ứng bầy đàn và độ trễ "
-            "phản ứng giá khi giới phân tích điều chỉnh dự phóng lợi nhuận hoặc giá mục tiêu."
+            "Exploit information asymmetry, analyst herd behavior, and post-revision price drift "
+            "following earnings and target price revisions."
         ),
         "target_categories": ["analyst"],
         "target_keywords": [
@@ -33,8 +33,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.SHORT_INTEREST: {
         "description": (
-            "Đo lường áp lực bán khống từ các quỹ phòng hộ tinh vi, chi phí vay "
-            "cổ phiếu và rủi ro ép giá bán khống (Short Squeeze)."
+            "Measure aggregate short selling pressure, borrow fee friction, utilization, "
+            "and short squeeze asymmetry."
         ),
         "target_categories": ["model", "sentiment", "short_interest"],
         "target_keywords": [
@@ -47,8 +47,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.INSTITUTIONAL_FLOW: {
         "description": (
-            "Bắt nhịp tín hiệu dẫn dắt từ dòng vốn tổ chức dài hạn và niềm tin "
-            "của lãnh đạo doanh nghiệp qua lệnh mua ròng nội bộ."
+            "Capture persistent institutional capital accumulation and insider executive conviction signals."
         ),
         "target_categories": ["holding", "sentiment", "ownership"],
         "target_keywords": [
@@ -62,8 +61,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.FOOTNOTES_CONSERVATISM: {
         "description": (
-            "Phát hiện các rủi ro kế toán tiềm ẩn, mức độ bảo thủ trong ghi nhận "
-            "doanh thu và các khoản nợ ngoại bảng cân đối kế toán."
+            "Detect latent accounting anomalies, accrual quality, revenue conservatism, "
+            "and off-balance-sheet commitments."
         ),
         "target_categories": ["fundamental"],
         "target_keywords": [
@@ -78,8 +77,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.MARKET_MICROSTRUCTURE: {
         "description": (
-            "Bắt tín hiệu mất cân bằng cung cầu trong phiên, chi phí thanh khoản "
-            "và sự bất đối xứng giữa biến động tăng/giảm."
+            "Capture intraday order flow imbalance, liquidity friction, spread skew, "
+            "and asymmetric volatility."
         ),
         "target_categories": ["pv", "intraday", "microstructure"],
         "target_keywords": [
@@ -94,8 +93,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.ESG_ALTERNATIVE: {
         "description": (
-            "Đo lường chi phí tuân thủ môi trường, rủi ro đứt gãy chuỗi cung ứng "
-            "từ nhà cung cấp/khách hàng lớn và giá trị tài sản vô hình."
+            "Measure environmental compliance drag, supply chain dependency bottlenecks, "
+            "and intangible asset innovation."
         ),
         "target_categories": ["esg", "alternative", "model"],
         "target_keywords": [
@@ -110,8 +109,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.FUNDAMENTAL_QUALITY: {
         "description": (
-            "Khai thác chất lượng lợi nhuận, hiệu quả sử dụng vốn và dòng tiền "
-            "tự do vượt trội so với đối thủ cùng ngành."
+            "Exploit earnings quality, operating efficiency, return on invested capital, "
+            "and robust free cash flow generation."
         ),
         "target_categories": ["fundamental"],
         "target_keywords": [
@@ -126,8 +125,8 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.PRICE_VOLUME_REVERSION: {
         "description": (
-            "Khai thác phản ứng thái quá của nhà đầu tư nhỏ lẻ đối với các cú sốc "
-            "thanh khoản và giá ngắn hạn."
+            "Exploit short-term behavioral overreaction to liquidity shocks, overnight return gaps, "
+            "and volume spikes."
         ),
         "target_categories": ["pv"],
         "target_keywords": [

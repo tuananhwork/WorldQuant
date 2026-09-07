@@ -59,6 +59,7 @@ def build_simulation_diagnostics(
     checks: list[dict[str, Any]],
     scorecard: dict[str, float],
     expression: str | None = None,
+    policy: Any | None = None,
 ) -> list[DiagnosticFeedback]:
     """Analyze simulation checks and scorecard to identify quantitative failure modes.
 
@@ -72,6 +73,18 @@ def build_simulation_diagnostics(
     Returns a prioritized list of DiagnosticFeedback objects with unbiased operator family
     recommendations and trade-off analyses.
     """
+    raw_max_to = getattr(policy, "max_turnover", 0.70)
+    max_to = float(raw_max_to if raw_max_to is not None else 0.70)
+
+    raw_min_to = getattr(policy, "min_turnover", 0.01)
+    min_to = float(raw_min_to if raw_min_to is not None else 0.01)
+
+    raw_min_sh = getattr(policy, "min_sharpe", 1.25)
+    min_sh = float(raw_min_sh if raw_min_sh is not None else 1.25)
+
+    raw_min_fit = getattr(policy, "min_fitness", 1.00)
+    min_fit = float(raw_min_fit if raw_min_fit is not None else 1.00)
+
     diagnostics: list[DiagnosticFeedback] = []
 
     # -------------------------------------------------------------------------
@@ -140,7 +153,7 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Safe Denominator Offset",
-                suggested_operators=["add(abs(x), 0.001)"],
+                suggested_operators=["add", "abs"],
                 rationale=(
                     "Stabilizing denominators with an absolute offset safeguards unconstrained "
                     "division from division-by-zero or near-zero spikes that inflate allocation weights."
@@ -215,7 +228,7 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Liquidity / Capitalization Scaling",
-                suggested_operators=["rank(volume)", "rank(cap)"],
+                suggested_operators=["rank", "multiply"],
                 rationale=(
                     "Weighting or filtering alpha signals by liquidity and market capitalization "
                     "mitigates reliance on illiquid micro-cap stocks."
