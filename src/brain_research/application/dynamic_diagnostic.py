@@ -1,0 +1,489 @@
+"""Dynamic diagnostic reflection engine for WorldQuant BRAIN simulation failures.
+
+Provides unbiased quantitative failure diagnosis, operator family recommendations,
+and zero-template prompt context compilation across the 5 core WQB simulation error categories.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from brain_research.domain.models import (
+    DiagnosticCategory,
+    DiagnosticCue,
+    DiagnosticFeedback,
+    DiagnosticSeverity,
+    OperatorFamilyRecommendation,
+)
+
+
+def _safe_float(val: Any) -> float | None:
+    """Safely convert value to float, returning None on failure."""
+    if val is None:
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return None
+
+
+def _extract_metric(scorecard: dict[str, Any], *candidate_keys: str) -> float | None:
+    """Extract first matching metric from scorecard case-insensitively."""
+    lower_map = {k.lower().replace("_", ""): v for k, v in scorecard.items()}
+    for key in candidate_keys:
+        norm = key.lower().replace("_", "")
+        if norm in lower_map:
+            val = _safe_float(lower_map[norm])
+            if val is not None:
+                return val
+    return None
+
+
+def _is_check_failed(check: dict[str, Any], target_name: str) -> bool:
+    """Check if a check dict corresponds to target_name and failed."""
+    name = str(check.get("name", "")).upper()
+    target = target_name.upper()
+    if name != target and target not in name:
+        return False
+    result = check.get("result")
+    if isinstance(result, str) and result.upper() in ("FAIL", "FAILED", "ERROR"):
+        return True
+    if result is False:
+        return True
+    if check.get("passed") is False:
+        return True
+    return False
+
+
+def build_simulation_diagnostics(
+    checks: list[dict[str, Any]],
+    scorecard: dict[str, float],
+    expression: str | None = None,
+) -> list[DiagnosticFeedback]:
+    """Analyze simulation checks and scorecard to identify quantitative failure modes.
+
+    Covers 5 core WQB simulation error categories:
+      1. CONCENTRATED_WEIGHT
+      2. LOW_SUB_UNIVERSE_SHARPE
+      3. HIGH_TURNOVER / LOW_TURNOVER
+      4. LOW_SHARPE
+      5. LOW_FITNESS
+
+    Returns a prioritized list of DiagnosticFeedback objects with unbiased operator family
+    recommendations and trade-off analyses.
+    """
+    diagnostics: list[DiagnosticFeedback] = []
+
+    # -------------------------------------------------------------------------
+    # 1. CONCENTRATED_WEIGHT
+    # -------------------------------------------------------------------------
+    cw_check_failed = any(_is_check_failed(c, "CONCENTRATED_WEIGHT") for c in checks)
+    weight_val = _extract_metric(scorecard, "weight", "max_weight", "maxWeight", "concentrated_weight")
+    long_count = _extract_metric(scorecard, "longCount", "long_count")
+    short_count = _extract_metric(scorecard, "shortCount", "short_count")
+
+    is_cw = (
+        cw_check_failed
+        or (weight_val is not None and weight_val > 0.10)
+        or (long_count is not None and long_count < 50)
+        or (short_count is not None and short_count < 50)
+    )
+
+    if is_cw:
+        cues: list[DiagnosticCue] = []
+        if weight_val is not None and weight_val > 0.10:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="max_weight",
+                    observed_value=weight_val,
+                    threshold_value=0.10,
+                    message="Portfolio weight exceeded maximum allowable single-stock concentration limit (0.10).",
+                )
+            )
+        if long_count is not None and long_count < 50:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="long_count",
+                    observed_value=long_count,
+                    threshold_value=50.0,
+                    message="Long position count fell below minimum universe diversification threshold (50 stocks).",
+                )
+            )
+        if short_count is not None and short_count < 50:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="short_count",
+                    observed_value=short_count,
+                    threshold_value=50.0,
+                    message="Short position count fell below minimum universe diversification threshold (50 stocks).",
+                )
+            )
+        if not cues and cw_check_failed:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="concentrated_weight_check",
+                    observed_value=None,
+                    threshold_value=0.10,
+                    message="WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed.",
+                )
+            )
+
+        cw_families = [
+            OperatorFamilyRecommendation(
+                family_name="Ranking / Distribution Bounding",
+                suggested_operators=["group_rank", "rank", "quantile", "winsorize"],
+                rationale=(
+                    "Cross-sectional ranking and distribution truncation normalize fat-tailed "
+                    "outliers into bounded, uniform representations, preventing single-instrument weight spikes."
+                ),
+                trade_offs="Reduces outlier leverage and dampens extreme conviction signals from genuine fundamental anomalies.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="Safe Denominator Offset",
+                suggested_operators=["add(abs(x), 0.001)"],
+                rationale=(
+                    "Stabilizing denominators with an absolute offset safeguards unconstrained "
+                    "division from division-by-zero or near-zero spikes that inflate allocation weights."
+                ),
+                trade_offs="Introduces minor distortion when denominator values are legitimately small but non-zero.",
+            ),
+        ]
+
+        evidence: dict[str, Any] = {}
+        if weight_val is not None:
+            evidence["max_weight"] = weight_val
+        if long_count is not None:
+            evidence["longCount"] = long_count
+        if short_count is not None:
+            evidence["shortCount"] = short_count
+        if expression:
+            evidence["expression"] = expression
+
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.CONCENTRATED_WEIGHT,
+                severity=DiagnosticSeverity.FATAL,
+                title="Concentrated Weight / Low Diversification",
+                summary="Portfolio weight concentration limits violated or stock counts fell below diversification threshold.",
+                cues=cues,
+                recommended_operator_families=cw_families,
+                quantitative_evidence=evidence,
+            )
+        )
+
+    # -------------------------------------------------------------------------
+    # 2. LOW_SUB_UNIVERSE_SHARPE
+    # -------------------------------------------------------------------------
+    sub_sharpe_check_failed = any(
+        _is_check_failed(c, "SUB_UNIVERSE_SHARPE") or _is_check_failed(c, "LOW_SUB_UNIVERSE_SHARPE")
+        for c in checks
+    )
+    sub_sharpe = _extract_metric(scorecard, "sub_universe_sharpe", "subUniverseSharpe", "sub_sharpe")
+
+    is_low_sub_sharpe = sub_sharpe_check_failed or (sub_sharpe is not None and sub_sharpe < 0.37)
+
+    if is_low_sub_sharpe:
+        cues = []
+        if sub_sharpe is not None:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="sub_universe_sharpe",
+                    observed_value=sub_sharpe,
+                    threshold_value=0.37,
+                    message="Sub-universe Sharpe ratio is below the minimum viability threshold of 0.37.",
+                )
+            )
+        else:
+            cues.append(
+                DiagnosticCue(
+                    metric_name="sub_universe_sharpe_check",
+                    observed_value=None,
+                    threshold_value=0.37,
+                    message="WorldQuant simulation check 'SUB_UNIVERSE_SHARPE' failed.",
+                )
+            )
+
+        sub_sharpe_families = [
+            OperatorFamilyRecommendation(
+                family_name="Group Neutralization / Relative Demotion",
+                suggested_operators=["group_neutralize", "group_zscore"],
+                rationale=(
+                    "Neutralizing signals within industry or sector groups removes systemic "
+                    "sector bets and small-cap bias, ensuring alpha viability on liquid assets."
+                ),
+                trade_offs="Removes broad industry momentum and increases computation complexity.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="Liquidity / Capitalization Scaling",
+                suggested_operators=["rank(volume)", "rank(cap)"],
+                rationale=(
+                    "Weighting or filtering alpha signals by liquidity and market capitalization "
+                    "mitigates reliance on illiquid micro-cap stocks."
+                ),
+                trade_offs="May reduce raw gross returns if anomaly profitability is predominantly concentrated in smaller market-cap tiers.",
+            ),
+        ]
+
+        evidence = {}
+        if sub_sharpe is not None:
+            evidence["sub_universe_sharpe"] = sub_sharpe
+
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.LOW_SUB_UNIVERSE_SHARPE,
+                severity=DiagnosticSeverity.CRITICAL,
+                title="Low Sub-Universe Sharpe Ratio",
+                summary="Alpha performance degrades severely on liquid large-cap sub-universes (e.g. TOP1000/TOP500).",
+                cues=cues,
+                recommended_operator_families=sub_sharpe_families,
+                quantitative_evidence=evidence,
+            )
+        )
+
+    # -------------------------------------------------------------------------
+    # 3. TURNOVER (HIGH_TURNOVER / LOW_TURNOVER)
+    # -------------------------------------------------------------------------
+    turnover = _extract_metric(scorecard, "turnover")
+    turnover_check_failed = any(_is_check_failed(c, "TURNOVER") for c in checks)
+    high_turnover_check = any(_is_check_failed(c, "HIGH_TURNOVER") for c in checks)
+    low_turnover_check = any(_is_check_failed(c, "LOW_TURNOVER") for c in checks)
+
+    is_high_turnover = high_turnover_check or (turnover is not None and turnover > 0.70)
+    is_low_turnover = low_turnover_check or (turnover is not None and turnover < 0.01)
+
+    if turnover_check_failed and not (is_high_turnover or is_low_turnover):
+        if turnover is not None:
+            if turnover > 0.70:
+                is_high_turnover = True
+            elif turnover < 0.01:
+                is_low_turnover = True
+            else:
+                is_high_turnover = True  # default to high turnover when ambiguous
+        else:
+            is_high_turnover = True
+
+    if is_high_turnover:
+        cues = [
+            DiagnosticCue(
+                metric_name="turnover",
+                observed_value=turnover,
+                threshold_value=0.70,
+                message="Daily portfolio turnover exceeds the upper limit of 0.70.",
+            )
+        ]
+        high_to_families = [
+            OperatorFamilyRecommendation(
+                family_name="Temporal Smoothing",
+                suggested_operators=["ts_decay_linear", "ts_mean"],
+                rationale=(
+                    "Smoothing position transitions over rolling lookback windows reduces "
+                    "high-frequency rebalancing and transaction drag."
+                ),
+                trade_offs="Increases position holding periods and may delay exits during rapid reversals.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="State Persistence / Hysteresis",
+                suggested_operators=["trade_when"],
+                rationale=(
+                    "Employing trigger bands with hysteresis prevents constant re-allocation "
+                    "around neutral signal thresholds."
+                ),
+                trade_offs="Requires calibration of distinct entry and exit threshold parameters.",
+            ),
+        ]
+        evidence = {"turnover": turnover} if turnover is not None else {}
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.HIGH_TURNOVER,
+                severity=DiagnosticSeverity.CRITICAL,
+                title="Excessive Portfolio Turnover",
+                summary="Turnover exceeds maximum allowable threshold (0.70), indicating excessive portfolio churn.",
+                cues=cues,
+                recommended_operator_families=high_to_families,
+                quantitative_evidence=evidence,
+            )
+        )
+    elif is_low_turnover:
+        cues = [
+            DiagnosticCue(
+                metric_name="turnover",
+                observed_value=turnover,
+                threshold_value=0.01,
+                message="Daily portfolio turnover is below the minimum threshold of 0.01.",
+            )
+        ]
+        low_to_families = [
+            OperatorFamilyRecommendation(
+                family_name="Lookback Window Shortening",
+                suggested_operators=["ts_delta", "ts_pct_change"],
+                rationale=(
+                    "Shortening long lookback windows (e.g. from 60-250 days down to 5-20 days) "
+                    "restores responsiveness to changing market signals."
+                ),
+                trade_offs="Increases susceptibility to short-term market noise and whipsaws.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="Differential Dynamic Operators",
+                suggested_operators=["ts_delta", "ts_pct_change", "ts_momentum"],
+                rationale=(
+                    "Replacing static cumulative aggregates with dynamic change-of-state "
+                    "operators reactivates dormant position updates."
+                ),
+                trade_offs="Higher allocation turnover and potential sensitivity to temporary price spikes.",
+            ),
+        ]
+        evidence = {"turnover": turnover} if turnover is not None else {}
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.LOW_TURNOVER,
+                severity=DiagnosticSeverity.CRITICAL,
+                title="Insufficient Portfolio Turnover",
+                summary="Turnover falls below minimum threshold (0.01), indicating frozen or excessively static allocations.",
+                cues=cues,
+                recommended_operator_families=low_to_families,
+                quantitative_evidence=evidence,
+            )
+        )
+
+    # -------------------------------------------------------------------------
+    # 4. LOW_SHARPE
+    # -------------------------------------------------------------------------
+    sharpe = _extract_metric(scorecard, "sharpe", "is_sharpe")
+    if sharpe is not None and sharpe < 1.25:
+        cues = [
+            DiagnosticCue(
+                metric_name="sharpe",
+                observed_value=sharpe,
+                threshold_value=1.25,
+                message="Annualized in-sample Sharpe ratio is below the required hurdle rate of 1.25.",
+            )
+        ]
+        sharpe_families = [
+            OperatorFamilyRecommendation(
+                family_name="Multi-factor Orthogonal Integration",
+                suggested_operators=["multiply", "add", "rank"],
+                rationale=(
+                    "Combining orthogonal factor dimensions (e.g. Fundamental quality x Price/Volume momentum) "
+                    "improves signal-to-noise ratio and dampens idiosyncratic drawdowns."
+                ),
+                trade_offs="Increases expression parameter complexity and introduces potential factor interaction sensitivities.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="Time-Series Signal Filtering",
+                suggested_operators=["ts_decay_linear", "ts_mean"],
+                rationale=(
+                    "Filtering noisy high-frequency daily variations with linear decay or rolling "
+                    "averages isolates persistent structural trends."
+                ),
+                trade_offs="Introduces signal latency and delays adaptation to abrupt market turning points.",
+            ),
+        ]
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.LOW_SHARPE,
+                severity=DiagnosticSeverity.CRITICAL,
+                title="Low In-Sample Sharpe Ratio",
+                summary="In-sample Sharpe ratio fails to achieve the minimum hurdle rate (1.25).",
+                cues=cues,
+                recommended_operator_families=sharpe_families,
+                quantitative_evidence={"sharpe": sharpe},
+            )
+        )
+
+    # -------------------------------------------------------------------------
+    # 5. LOW_FITNESS
+    # -------------------------------------------------------------------------
+    fitness = _extract_metric(scorecard, "fitness")
+    if fitness is not None and fitness < 1.0:
+        cues = [
+            DiagnosticCue(
+                metric_name="fitness",
+                observed_value=fitness,
+                threshold_value=1.0,
+                message="Fitness is below 1.0, indicating poor return per unit of portfolio turnover.",
+            )
+        ]
+        fitness_families = [
+            OperatorFamilyRecommendation(
+                family_name="Temporal Turnover Smoothing",
+                suggested_operators=["ts_decay_linear", "trade_when"],
+                rationale=(
+                    "Applying temporal decay smoothing and conditional execution dampens "
+                    "unnecessary churn, directly elevating the returns-to-turnover ratio."
+                ),
+                trade_offs="Smoothing increases lookback lag, which may soften immediate response to sharp catalysts.",
+            ),
+            OperatorFamilyRecommendation(
+                family_name="High-Conviction Filtering",
+                suggested_operators=["trade_when", "quantile"],
+                rationale=(
+                    "Restricting capital allocation to high-conviction signal regimes eliminates "
+                    "marginal transactions that erode fitness."
+                ),
+                trade_offs="Decreases overall market exposure and portfolio time-in-market.",
+            ),
+        ]
+        diagnostics.append(
+            DiagnosticFeedback(
+                category=DiagnosticCategory.LOW_FITNESS,
+                severity=DiagnosticSeverity.CRITICAL,
+                title="Low Simulation Fitness",
+                summary="Fitness score is below 1.0 due to high turnover relative to annualized returns.",
+                cues=cues,
+                recommended_operator_families=fitness_families,
+                quantitative_evidence={"fitness": fitness},
+            )
+        )
+
+    return diagnostics
+
+
+def format_diagnostic_cues_for_prompt(diagnostics: list[DiagnosticFeedback]) -> str:
+    """Format diagnostic feedback items into an academic, unbiased English prompt context.
+
+    Mandates:
+      - Zero-Template Mandate: Never emit hardcoded AST wrapper templates.
+      - Quantitative Evidence: Explicitly display observed values vs policy thresholds.
+      - Operator Families & Trade-offs: Provide multiple operator choices with mathematical rationale
+        and trade-offs to allow autonomous LLM reasoning.
+    """
+    if not diagnostics:
+        return ""
+
+    lines: list[str] = [
+        "[QUANTITATIVE DIAGNOSTIC REFLECTION - Simulation Failures & Remediation Guidance]",
+        "The following quantitative failure modes were detected during simulation.",
+        "Review the quantitative root causes, observed metrics, and feasible operator families.",
+        "Select structurally appropriate operators according to your economic rationale; "
+        "do NOT apply a fixed syntactic wrapper or template.",
+        "",
+    ]
+
+    for diag in diagnostics:
+        lines.append(f"- Category: {diag.category.value} (Severity: {diag.severity.value})")
+        lines.append(f"  Summary: {diag.summary}")
+
+        if diag.quantitative_evidence:
+            ev_str = ", ".join(f"{k}={v}" for k, v in diag.quantitative_evidence.items() if k != "expression")
+            if ev_str:
+                lines.append(f"  Observed Evidence: {ev_str}")
+
+        if diag.cues:
+            lines.append("  Quantitative Cues:")
+            for cue in diag.cues:
+                obs_str = f"{cue.observed_value:.4f}" if cue.observed_value is not None else "N/A"
+                thresh_str = f"{cue.threshold_value:.4f}" if cue.threshold_value is not None else "N/A"
+                lines.append(f"    * {cue.metric_name.upper()}: Observed {obs_str} vs Threshold {thresh_str} -> {cue.message}")
+
+        if diag.recommended_operator_families:
+            lines.append("  Feasible Operator Families to Consider (Choose structurally appropriate operators):")
+            for rec in diag.recommended_operator_families:
+                ops = ", ".join(rec.suggested_operators)
+                lines.append(f"    * {rec.family_name} ({ops}):")
+                lines.append(f"      Rationale: {rec.rationale}")
+                if rec.trade_offs:
+                    lines.append(f"      Trade-offs: {rec.trade_offs}")
+
+        lines.append("")
+
+    return "\n".join(lines).rstrip()

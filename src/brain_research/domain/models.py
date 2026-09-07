@@ -202,6 +202,8 @@ class HypothesisFormulation(StrictModel):
     holding_horizon_days: int = 20
     falsification_criteria: list[str] = Field(default_factory=list)
     falsification_thresholds: list[FalsificationMetricThreshold] = Field(default_factory=list)
+    target_categories: list[str] = Field(default_factory=list)
+    target_field_keywords: list[str] = Field(default_factory=list)
 
 
 class FalsificationCriterion(StrictModel):
@@ -269,6 +271,8 @@ class ResearchPacket(StrictModel):
     falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     hypothesis_payload: ResearchHypothesisPayload | None = None
+    target_categories: list[str] = Field(default_factory=list, max_length=16)
+    target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
 
     @property
     def has_falsifiable_contract(self) -> bool:
@@ -538,6 +542,101 @@ class SubmissionRecord(StrictModel):
     updated_at: datetime = Field(default_factory=utc_now)
 
 
+class DiagnosticCategory(StrEnum):
+    """Categorized root causes of simulation failures on WorldQuant BRAIN."""
+    CONCENTRATED_WEIGHT = "CONCENTRATED_WEIGHT"
+    LOW_SUB_UNIVERSE_SHARPE = "LOW_SUB_UNIVERSE_SHARPE"
+    LOW_SHARPE = "LOW_SHARPE"
+    LOW_FITNESS = "LOW_FITNESS"
+    LOW_TURNOVER = "LOW_TURNOVER"
+    HIGH_TURNOVER = "HIGH_TURNOVER"
+    SELF_CORRELATION = "SELF_CORRELATION"
+    UNPROTECTED_DIVISION = "UNPROTECTED_DIVISION"
+    LOW_COVERAGE = "LOW_COVERAGE"
+    GENERAL_SIMULATION_ERROR = "GENERAL_SIMULATION_ERROR"
+    OTHER = "OTHER"
+
+
+class DiagnosticSeverity(StrEnum):
+    """Severity level of simulation diagnosis."""
+    FATAL = "FATAL"
+    CRITICAL = "CRITICAL"
+    WARNING = "WARNING"
+    INFO = "INFO"
+
+
+class OperatorFamilyRecommendation(StrictModel):
+    """Recommended mathematical operator families with theoretical rationale and trade-offs."""
+    family_name: str
+    suggested_operators: list[str]
+    rationale: str
+    trade_offs: str = ""
+
+
+class DiagnosticCue(StrictModel):
+    """Specific quantitative failure observation."""
+    metric_name: str
+    observed_value: float | None = None
+    threshold_value: float | None = None
+    message: str
+
+
+class DiagnosticFeedback(StrictModel):
+    """Complete diagnostic reflection payload passed to subsequent generation iterations."""
+    category: DiagnosticCategory
+    severity: DiagnosticSeverity
+    title: str
+    summary: str
+    cues: list[DiagnosticCue] = Field(default_factory=list)
+    recommended_operator_families: list[OperatorFamilyRecommendation] = Field(default_factory=list)
+    quantitative_evidence: dict[str, Any] = Field(default_factory=dict)
+
+
+class CoverageGateAction(StrEnum):
+    """Action determined by pre-simulation coverage validation."""
+    ALLOW = "ALLOW"
+    WARN = "WARN"
+    BLOCK = "BLOCK"
+
+
+class CoverageGateResult(StrictModel):
+    """Validation result of field coverage across candidate AST."""
+    passed: bool
+    action: CoverageGateAction
+    min_coverage: float
+    violating_fields: list[dict[str, Any]] = Field(default_factory=list)
+    message: str = ""
+
+
+class SafeDivisionLintResult(StrictModel):
+    """Static linter result for unprotected division detection."""
+    is_safe: bool
+    unprotected_div_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
+    shielded_expression: str | None = None
+
+
+class InvestmentThemeEnum(StrEnum):
+    """Orthogonal investment research themes spanning 84 Datasets."""
+    ANALYST_CONSENSUS = "analyst_consensus"
+    SHORT_INTEREST = "short_interest"
+    INSTITUTIONAL_FLOW = "institutional_flow"
+    FOOTNOTES_CONSERVATISM = "footnotes_conservatism"
+    MARKET_MICROSTRUCTURE = "market_microstructure"
+    ESG_ALTERNATIVE = "esg_alternative"
+    FUNDAMENTAL_QUALITY = "fundamental_quality"
+    PRICE_VOLUME_REVERSION = "price_volume_reversion"
+
+
+class DecorrelationPreCheckResult(StrictModel):
+    """In-memory decorrelation pre-check result against known submitted alphas."""
+    passed: bool
+    max_jaccard_similarity: float
+    correlated_alpha_id: str | None = None
+    conflicting_fields: list[str] = Field(default_factory=list)
+    message: str = ""
+
+
 class SubUniverseRiskSummary(StrictModel):
     """Summary of sub-universe performance degradation and weight concentration risk."""
 
@@ -570,6 +669,7 @@ class EvaluationDecision(StrictModel):
     inverted_scorecard: dict[str, float] = Field(default_factory=dict)
     remediation_variants: list[str] = Field(default_factory=list)
     risk_summary: SubUniverseRiskSummary | None = None
+    diagnostic_feedback: list[DiagnosticFeedback] = Field(default_factory=list)
 
 
 class ResearchGoal(StrictModel):
@@ -613,6 +713,8 @@ class ResearchHypothesis(StrictModel):
     conditioning: list[str] = Field(default_factory=list, max_length=64)
     falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
+    target_categories: list[str] = Field(default_factory=list)
+    target_field_keywords: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

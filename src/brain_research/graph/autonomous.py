@@ -25,6 +25,9 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
+from brain_research.application.dynamic_diagnostic import (
+    build_simulation_diagnostics,
+)
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
 from brain_research.application.manager import (
@@ -40,12 +43,20 @@ from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
+from brain_research.application.theme_diversification import (
+    ThemeBanditEngine,
+    check_in_memory_decorrelation,
+)
 from brain_research.application.tracing import traced_graph_node
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
+)
+from brain_research.domain.ast_evaluator import (
+    extract_field_nodes,
+    parse_ast,
 )
 from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
@@ -521,13 +532,20 @@ def _hypothesis_agent(
                         f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{hyp_list_str}\n"
                     )
 
+                bandit = ThemeBanditEngine()
+                recent_theme_tags = [h.tags[0] for h in current.hypotheses if h.tags]
+                active_theme = bandit.select_next_theme(recent_theme_tags)
+                theme_guidance = bandit.get_theme_guidance(active_theme)
+
                 system_prompt = (
                     "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                     "economically grounded, falsifiable market hypotheses.\n"
                     "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
                     "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                    "and at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70).\n"
+                    "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70), "
+                    "top 2-3 relevant dataset categories (e.g. ['ANALYST_ESTIMATES', 'FUNDAMENTAL', 'OPTIONS', 'PRICE_VOLUME', 'NEWS_SENTIMENT']), "
+                    "and 5-8 concrete financial data field keywords/proxies likely to appear in catalog descriptions (e.g. ['eps_forecast', 'analyst_dispersion', 'target_price']).\n"
                     "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                     "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics."
                 )
@@ -538,8 +556,12 @@ def _hypothesis_agent(
                     f"Candidate Target Proxies: {', '.join(target_proxies) if target_proxies else 'unspecified'}\n"
                     f"Expected Direction: {expected_dir}\n"
                     f"Optimal Holding Horizon Days: {horizon_days}\n"
+                    f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
+                    f"Theme Rationale: {theme_guidance['economic_rationale']}\n"
+                    f"Suggested Target Categories: {', '.join(theme_guidance['target_categories'])}\n"
+                    f"Suggested Target Keywords: {', '.join(theme_guidance['target_keywords'])}\n"
                     f"{prior_hyp_context}\n"
-                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds, "
+                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds, target categories, and target field keywords, "
                     "ensuring it is distinct and orthogonal to prior hypotheses."
                 )
 
@@ -610,6 +632,8 @@ def _hypothesis_agent(
                     unit=HorizonUnit.DAYS,
                 )
                 cond = formulation.target_proxies or list(current_packet.conditioning)
+                target_cats = list(getattr(formulation, "target_categories", []) or [])
+                target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
 
                 updated_packet = current_packet.model_copy(
                     update={
@@ -619,6 +643,8 @@ def _hypothesis_agent(
                         "horizon": horiz,
                         "falsification_criteria": parsed_criteria,
                         "conditioning": cond[:64],
+                        "target_categories": target_cats[:16],
+                        "target_field_keywords": target_kws[:32],
                     }
                 )
                 current_packet = updated_packet
@@ -641,6 +667,8 @@ def _hypothesis_agent(
                     conditioning=cond[:64],
                     falsification_criteria=parsed_criteria,
                     provenance_refs=list(current_packet.provenance_refs),
+                    target_categories=target_cats,
+                    target_field_keywords=target_kws,
                     tags=["llm_formulated_hypothesis", "initial_hypothesis"],
                 )
             else:
@@ -758,8 +786,16 @@ def _expression_agent(
                         "hypothesis": current.current_hypothesis.statement[:8192],
                         "mechanism": current.current_hypothesis.mechanism,
                         "conditioning": list(current.current_hypothesis.conditioning)[:64],
+                        "target_categories": list(getattr(current.current_hypothesis, "target_categories", []))[:16],
+                        "target_field_keywords": list(getattr(current.current_hypothesis, "target_field_keywords", []))[:32],
                     }
                 )
+            target_reg = current.research_goal.target_region if current.research_goal else "USA"
+            target_univ = current.research_goal.target_universe if current.research_goal else "TOP3000"
+            raw_del = current.research_goal.target_delay if current.research_goal else "1"
+            target_del = int(raw_del) if str(raw_del).isdigit() else 1
+            target_kws = list(packet_to_use.target_field_keywords)
+            target_cats = list(packet_to_use.target_categories)
             try:
                 memory_obj = (
                     ResearchMemory.model_validate(current.research_memory)
@@ -799,6 +835,11 @@ def _expression_agent(
                             excluded_expressions=current.excluded_expressions,
                             temperature=dynamic_temp,
                             force_subspace=force_subspace,
+                            region=target_reg,
+                            delay=target_del,
+                            universe=target_univ,
+                            target_keywords=target_kws,
+                            target_categories=target_cats,
                         )
                     else:
                         assert generator is not None
@@ -811,6 +852,11 @@ def _expression_agent(
                             memory=memory_obj,
                             excluded_expressions=current.excluded_expressions,
                             temperature=dynamic_temp,
+                            region=target_reg,
+                            delay=target_del,
+                            universe=target_univ,
+                            target_keywords=target_kws,
+                            target_categories=target_cats,
                         )
                 except TypeError:
                     try:
@@ -1829,6 +1875,9 @@ def _evaluate(
                     test_dataset_id=sim_res.test_dataset_id,
                 )
             )
+            diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+            if diagnostics:
+                decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
             evaluated_candidate = cand.model_copy(
                 update={"status": CandidateStatus.EVALUATED}
             )
@@ -1939,6 +1988,13 @@ def _evaluate(
         if (not decision.passed and has_to_single)
         else None
     )
+    single_diagnostics = build_simulation_diagnostics(
+        current.simulation.checks,
+        current.simulation.metrics,
+        current.candidate.expression if current.candidate else None,
+    )
+    if single_diagnostics:
+        decision = decision.model_copy(update={"diagnostic_feedback": single_diagnostics})
     output = _with_event(
         current,
         "evaluate",
@@ -3023,6 +3079,18 @@ def _browser_submit(
             output["status"] = RunStatus.BLOCKED.value
             return output
         request = current.submission_request
+        # In-Memory Decorrelation Pre-Check
+        if request.expression:
+            try:
+                ast_tree = parse_ast(request.expression)
+                cand_fields = [f.name for f in extract_field_nodes(ast_tree) if f.name]
+                known_alphas = browser.get_known_submitted_alphas() if hasattr(browser, "get_known_submitted_alphas") else []
+                decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=0.75)
+                if not decorr.passed:
+                    logger.warning("In-memory decorrelation pre-check warning: %s", decorr.message)
+            except Exception as decorr_exc:
+                logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
+
         try:
             result = service.submit(request)
         except BrowserOperationTimeoutError as exc:

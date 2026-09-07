@@ -1,6 +1,16 @@
 """Domain entities, contracts, and core value objects for WorldQuant BRAIN alpha research."""
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.ast_evaluator import (
+    ConstantNode,
+    FieldNode,
+    Node,
+    OperatorNode,
+    auto_shield_division_expression,
+    check_field_coverage,
+    evaluate_pre_simulation_coverage,
+    lint_safe_division,
+)
 from brain_research.domain.ledger import (
     GlobalExperimentLedger,
     GlobalLedgerReport,
@@ -32,6 +42,14 @@ from brain_research.domain.robustness import (
 
 __all__ = [
     "AlphaCandidate",
+    "ConstantNode",
+    "FieldNode",
+    "Node",
+    "OperatorNode",
+    "auto_shield_division_expression",
+    "check_field_coverage",
+    "evaluate_pre_simulation_coverage",
+    "lint_safe_division",
     "BrainCatalog",
     "CandidateExperiment",
     "CandidateStatus",
