@@ -1,0 +1,594 @@
+"""Unit tests for WorldQuant Brain observability and tracing upgrades."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock, call, patch
+
+from brain_research.application.tracing import (
+    _ACTIVE_TRACE_CONTEXT,
+    LangfuseTracer,
+    _extract_node_input_summary,
+    _extract_node_output_summary,
+    traced_graph_node,
+)
+from brain_research.graph.state import GraphState
+
+
+def test_record_score_multi_tier_fallback() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+
+    # Tier 1: Explicit trace_id takes highest precedence even when SDK context is None
+    mock_client.get_current_trace_id.return_value = None
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        LangfuseTracer.record_score(
+            name="sharpe_ratio",
+            value=1.85,
+            data_type="NUMERIC",
+            trace_id="explicit-trace-tier-1",
+            observation_id="obs-1",
+        )
+        mock_client.create_score.assert_called_once_with(
+            trace_id="explicit-trace-tier-1",
+            observation_id="obs-1",
+            name="sharpe_ratio",
+            value=1.85,
+            data_type="NUMERIC",
+            metadata=None,
+        )
+
+    # Tier 2: SDK context when trace_id is not passed
+    mock_client.reset_mock()
+    mock_client.get_current_trace_id.return_value = "client-trace-tier-2"
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        LangfuseTracer.record_score(
+            name="evaluation_verdict",
+            value="PASSED",
+            data_type="CATEGORICAL",
+        )
+        mock_client.create_score.assert_called_once_with(
+            trace_id="client-trace-tier-2",
+            name="evaluation_verdict",
+            value="PASSED",
+            data_type="CATEGORICAL",
+            metadata=None,
+        )
+
+    # Tier 3: ContextVar _ACTIVE_TRACE_CONTEXT fallback when SDK returns None
+    mock_client.reset_mock()
+    mock_client.get_current_trace_id.return_value = None
+    token = _ACTIVE_TRACE_CONTEXT.set({"trace_id": "contextvar-trace-tier-3"})
+    try:
+        with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+            LangfuseTracer.record_score(
+                name="evaluation_passed",
+                value=True,
+                data_type="BOOLEAN",
+            )
+            mock_client.create_score.assert_called_once_with(
+                trace_id="contextvar-trace-tier-3",
+                name="evaluation_passed",
+                value=True,
+                data_type="BOOLEAN",
+                metadata=None,
+            )
+    finally:
+        _ACTIVE_TRACE_CONTEXT.reset(token)
+
+    # When no trace_id can be resolved at all, no call is made
+    mock_client.reset_mock()
+    mock_client.get_current_trace_id.return_value = None
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        LangfuseTracer.record_score("turnover", 0.3)
+        mock_client.create_score.assert_not_called()
+
+
+def test_evaluate_node_extracts_scorecard_and_records_scores() -> None:
+    LangfuseTracer.reset()
+    mock_obs = MagicMock()
+    mock_obs.trace_id = "trace-eval-test"
+    mock_obs.id = "obs-eval-test"
+
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = "trace-eval-test"
+    obs_cm = MagicMock()
+    obs_cm.__enter__.return_value = mock_obs
+    mock_client.start_as_current_observation.return_value = obs_cm
+
+    @traced_graph_node("evaluate", as_type="agent")
+    def evaluate_node(state: GraphState) -> GraphState:
+        return {
+            **state,
+            "status": "RUNNING",
+            "evaluation": {
+                "candidate_id": "cand-001",
+                "policy_version": "v1.0.0",
+                "passed": True,
+                "scorecard": {
+                    "sharpe": 1.75,
+                    "fitness": 1.25,
+                    "turnover": 0.28,
+                },
+                "rejection_reasons": [],
+            },
+        }
+
+    input_state: GraphState = {
+        "status": "RUNNING",
+        "iteration_id": "iter-001",
+        "trace_context": {"trace_id": "trace-eval-test", "parent_span_id": "root-span"},
+        "candidate": {"candidate_id": "cand-001", "expression": "ts_rank(close, 10)"},
+        "simulation": {"status": "SUCCESS", "metrics": {"sharpe": 1.75, "fitness": 1.25}},
+    }
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        result = evaluate_node(input_state)
+
+    assert result["status"] == "RUNNING"
+
+    # Verify input_summary on start_as_current_observation
+    start_call = mock_client.start_as_current_observation.call_args
+    assert start_call is not None
+    input_data = start_call.kwargs["input"]
+    assert input_data["candidate_id"] == "cand-001"
+    assert input_data["expression"] == "ts_rank(close, 10)"
+    assert input_data["simulation_status"] == "SUCCESS"
+    assert input_data["sim_metrics"] == {"sharpe": 1.75, "fitness": 1.25}
+
+    # Verify output_summary updated on observation
+    mock_obs.update.assert_called_once()
+    update_call = mock_obs.update.call_args
+    output = update_call.kwargs["output"]
+    assert output["status"] == "RUNNING"
+    assert output["passed"] is True
+    assert output["verdict"] == "PASSED"
+    assert output["sharpe"] == 1.75
+    assert output["fitness"] == 1.25
+    assert output["turnover"] == 0.28
+    assert output["rejection_reasons"] == []
+
+    # Verify all 5 scores recorded to Langfuse
+    expected_calls = [
+        call(
+            trace_id="trace-eval-test",
+            observation_id="obs-eval-test",
+            name="sharpe_ratio",
+            value=1.75,
+            data_type="NUMERIC",
+            metadata=None,
+        ),
+        call(
+            trace_id="trace-eval-test",
+            observation_id="obs-eval-test",
+            name="fitness",
+            value=1.25,
+            data_type="NUMERIC",
+            metadata=None,
+        ),
+        call(
+            trace_id="trace-eval-test",
+            observation_id="obs-eval-test",
+            name="turnover",
+            value=0.28,
+            data_type="NUMERIC",
+            metadata=None,
+        ),
+        call(
+            trace_id="trace-eval-test",
+            observation_id="obs-eval-test",
+            name="evaluation_verdict",
+            value="PASSED",
+            data_type="CATEGORICAL",
+            metadata=None,
+        ),
+        call(
+            trace_id="trace-eval-test",
+            observation_id="obs-eval-test",
+            name="evaluation_passed",
+            value=True,
+            data_type="BOOLEAN",
+            metadata=None,
+        ),
+    ]
+    mock_client.create_score.assert_has_calls(expected_calls, any_order=True)
+
+
+def test_evaluate_node_rejected_verdict() -> None:
+    LangfuseTracer.reset()
+    mock_obs = MagicMock()
+    mock_obs.trace_id = "trace-eval-rej"
+    mock_obs.id = "obs-eval-rej"
+
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = "trace-eval-rej"
+    obs_cm = MagicMock()
+    obs_cm.__enter__.return_value = mock_obs
+    mock_client.start_as_current_observation.return_value = obs_cm
+
+    @traced_graph_node("evaluate", as_type="agent")
+    def evaluate_rejected(state: GraphState) -> GraphState:
+        return {
+            **state,
+            "status": "BLOCKED",
+            "evaluation": {
+                "candidate_id": "cand-002",
+                "policy_version": "v1.0.0",
+                "passed": False,
+                "scorecard": {
+                    "sharpe": 0.85,
+                    "fitness": 0.45,
+                    "turnover": 0.72,
+                },
+                "rejection_reasons": ["LOW_SHARPE", "LOW_FITNESS"],
+            },
+        }
+
+    input_state: GraphState = {
+        "status": "RUNNING",
+        "iteration_id": "iter-002",
+        "candidate": {"candidate_id": "cand-002", "expression": "ts_mean(returns, 5)"},
+        "simulation": {"status": "SUCCESS", "metrics": {"sharpe": 0.85}},
+    }
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        evaluate_rejected(input_state)
+
+    output = mock_obs.update.call_args.kwargs["output"]
+    assert output["status"] == "BLOCKED"
+    assert output["passed"] is False
+    assert output["verdict"] == "REJECTED"
+    assert output["sharpe"] == 0.85
+    assert output["fitness"] == 0.45
+    assert output["turnover"] == 0.72
+    assert output["rejection_reasons"] == ["LOW_SHARPE", "LOW_FITNESS"]
+
+    mock_client.create_score.assert_any_call(
+        trace_id="trace-eval-rej",
+        observation_id="obs-eval-rej",
+        name="evaluation_verdict",
+        value="REJECTED",
+        data_type="CATEGORICAL",
+        metadata=None,
+    )
+    mock_client.create_score.assert_any_call(
+        trace_id="trace-eval-rej",
+        observation_id="obs-eval-rej",
+        name="evaluation_passed",
+        value=False,
+        data_type="BOOLEAN",
+        metadata=None,
+    )
+
+
+def test_telemetry_matrix_nodes() -> None:
+    # 1. load_catalog
+    inp = _extract_node_input_summary(
+        "load_catalog",
+        {"status": "RUNNING", "simulation_settings": {"universe": "TOP3000"}},  # type: ignore[arg-type]
+    )
+    assert inp == {"status": "RUNNING", "universe": "TOP3000"}
+    out = _extract_node_output_summary(
+        "load_catalog",
+        {
+            "status": "RUNNING",
+            "catalog": {
+                "catalog_version": "2026.1",
+                "fields": [{"id": "f1"}, {"id": "f2"}],
+                "operators": [{"id": "op1"}],
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "catalog_version": "2026.1",
+        "field_count": 2,
+        "operator_count": 1,
+    }
+
+    # 2. research_agent
+    inp = _extract_node_input_summary(
+        "research_agent",
+        {"research_topic": "momentum reversals", "iteration_id": "iter-10"},  # type: ignore[arg-type]
+    )
+    assert inp == {"topic": "momentum reversals", "iteration_id": "iter-10"}
+    out = _extract_node_output_summary(
+        "research_agent",
+        {
+            "status": "RUNNING",
+            "research_packet": {
+                "packet_id": "pkt-1",
+                "topic": "momentum reversals",
+                "source_manifest": ["src1", "src2"],
+                "has_falsifiable_contract": True,
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "packet_id": "pkt-1",
+        "topic": "momentum reversals",
+        "source_count": 2,
+        "has_falsifiable_contract": True,
+    }
+
+    # 3. hypothesis_agent
+    inp = _extract_node_input_summary(
+        "hypothesis_agent",
+        {
+            "research_topic": "momentum",
+            "research_packet": {"packet_id": "pkt-1", "hypothesis": "Mean reversion after 5d"},
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "packet_id": "pkt-1",
+        "packet_hypothesis": "Mean reversion after 5d",
+        "research_topic": "momentum",
+    }
+    out = _extract_node_output_summary(
+        "hypothesis_agent",
+        {
+            "status": "RUNNING",
+            "current_hypothesis": {
+                "hypothesis_id": "hyp-10",
+                "statement": "Mean reversion after 5d",
+                "status": "ACCEPTED",
+                "has_falsifiable_contract": True,
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "hypothesis_id": "hyp-10",
+        "statement": "Mean reversion after 5d",
+        "hypothesis_status": "ACCEPTED",
+        "contract_complete": True,
+    }
+
+    # 4. planner_agent
+    inp = _extract_node_input_summary(
+        "planner_agent",
+        {
+            "current_hypothesis": {"hypothesis_id": "hyp-10", "statement": "Test hyp"},
+            "experiments": [{"id": "exp-1"}],
+            "research_decision": "CONTINUE_HYPOTHESIS",
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "hypothesis_id": "hyp-10",
+        "hypothesis_statement": "Test hyp",
+        "prior_experiments_count": 1,
+        "research_decision": "CONTINUE_HYPOTHESIS",
+    }
+    out = _extract_node_output_summary(
+        "planner_agent",
+        {
+            "status": "RUNNING",
+            "experiment_plan": {
+                "plan_id": "plan-1",
+                "experiment_type": "INITIAL_ALPHA",
+                "objective": "Test objective",
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "plan_id": "plan-1",
+        "experiment_type": "INITIAL_ALPHA",
+        "objective": "Test objective",
+    }
+
+    # 5. expression_agent
+    inp = _extract_node_input_summary(
+        "expression_agent",
+        {
+            "experiment_plan": {"plan_id": "plan-1", "experiment_type": "INITIAL_ALPHA"},
+            "current_hypothesis": {"hypothesis_id": "hyp-10"},
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "plan_id": "plan-1",
+        "experiment_type": "INITIAL_ALPHA",
+        "hypothesis_id": "hyp-10",
+    }
+    out = _extract_node_output_summary(
+        "expression_agent",
+        {
+            "status": "RUNNING",
+            "candidate": {
+                "candidate_id": "cand-01",
+                "expression": "ts_rank(close, 5)",
+                "fingerprint": "fp-123",
+            },
+            "candidate_batch": [{"id": "c1"}, {"id": "c2"}],
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "candidate_id": "cand-01",
+        "expression": "ts_rank(close, 5)",
+        "fingerprint": "fp-123",
+        "batch_count": 2,
+    }
+
+    # 6. static_validate
+    inp = _extract_node_input_summary(
+        "static_validate",
+        {
+            "candidate": {"candidate_id": "cand-01", "expression": "ts_rank(close, 5)"},
+            "candidate_batch": [{"id": "c1"}],
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "candidate_id": "cand-01",
+        "expression": "ts_rank(close, 5)",
+        "batch_count": 1,
+    }
+    out = _extract_node_output_summary(
+        "static_validate",
+        {
+            "status": "RUNNING",
+            "static_validation_failed": False,
+            "candidate_batch": [{"id": "c1"}],
+            "errors": [],
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "is_valid": True,
+        "valid_count": 1,
+        "errors": [],
+    }
+
+    # 7. dedupe
+    inp = _extract_node_input_summary(
+        "dedupe",
+        {
+            "candidate": {
+                "candidate_id": "cand-01",
+                "expression": "ts_rank(close, 5)",
+                "fingerprint": "fp-123",
+            }
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "candidate_id": "cand-01",
+        "expression": "ts_rank(close, 5)",
+        "fingerprint": "fp-123",
+    }
+    out = _extract_node_output_summary(
+        "dedupe",
+        {
+            "status": "RUNNING",
+            "candidate": {
+                "candidate_id": "cand-01",
+                "status": "DEDUPLICATED",
+                "fingerprint": "fp-123",
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "is_duplicate": False,
+        "fingerprint": "fp-123",
+        "candidate_status": "DEDUPLICATED",
+    }
+
+    # 8. browser_simulate
+    inp = _extract_node_input_summary(
+        "browser_simulate",
+        {
+            "candidate": {"candidate_id": "cand-01", "expression": "ts_rank(close, 5)"},
+            "simulation_settings": {"universe": "TOP3000", "delay": "1"},
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "candidate_id": "cand-01",
+        "expression": "ts_rank(close, 5)",
+        "simulation_settings": {"universe": "TOP3000", "delay": "1"},
+    }
+    out = _extract_node_output_summary(
+        "browser_simulate",
+        {
+            "status": "RUNNING",
+            "simulation": {
+                "status": "SUCCESS",
+                "external_id": "sim-999",
+                "metrics": {
+                    "sharpe": 1.6,
+                    "fitness": 1.1,
+                    "turnover": 0.2,
+                    "returns": 0.15,
+                    "margin": 0.002,
+                    "draw_down": 0.08,
+                },
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "simulation_status": "SUCCESS",
+        "external_id": "sim-999",
+        "metrics_summary": {
+            "sharpe": 1.6,
+            "fitness": 1.1,
+            "turnover": 0.2,
+            "returns": 0.15,
+            "margin": 0.002,
+            "draw_down": 0.08,
+        },
+    }
+
+    # 9. analyze
+    inp = _extract_node_input_summary(
+        "analyze",
+        {
+            "candidate": {"candidate_id": "cand-01"},
+            "evaluation": {
+                "passed": False,
+                "rejection_reasons": ["LOW_SHARPE"],
+                "scorecard": {"sharpe": 0.9},
+            },
+        },  # type: ignore[arg-type]
+    )
+    assert inp == {
+        "candidate_id": "cand-01",
+        "passed": False,
+        "rejection_reasons": ["LOW_SHARPE"],
+        "scorecard": {"sharpe": 0.9},
+    }
+    out = _extract_node_output_summary(
+        "analyze",
+        {
+            "status": "RUNNING",
+            "evaluation": {"remediation_variants": ["variant_1"]},
+            "findings": [{"id": "f1"}],
+        },  # type: ignore[arg-type]
+    )
+    assert out == {
+        "status": "RUNNING",
+        "remediation_variants": ["variant_1"],
+        "findings_count": 1,
+    }
+
+    # 10. research_decision
+    inp = _extract_node_input_summary(
+        "research_decision",
+        {"findings": [{"id": "f1"}], "experiments": [{"id": "e1"}, {"id": "e2"}]},  # type: ignore[arg-type]
+    )
+    assert inp == {"findings_count": 1, "experiments_count": 2}
+    out = _extract_node_output_summary(
+        "research_decision",
+        {"status": "RUNNING", "research_decision": "CONTINUE_HYPOTHESIS"},  # type: ignore[arg-type]
+    )
+    assert out == {"status": "RUNNING", "research_decision": "CONTINUE_HYPOTHESIS"}
+
+    # 11. persist_memory
+    inp = _extract_node_input_summary(
+        "persist_memory",
+        {"run_id": "run-001", "iteration_id": "iter-001"},  # type: ignore[arg-type]
+    )
+    assert inp == {"run_id": "run-001", "iteration_id": "iter-001"}
+    out = _extract_node_output_summary(
+        "persist_memory",
+        {"status": "COMPLETED"},  # type: ignore[arg-type]
+    )
+    assert out == {"status": "COMPLETED", "persisted": True}
+
+
+def test_safe_fallbacks_on_empty_or_malformed_state() -> None:
+    # None / empty state should not raise
+    inp = _extract_node_input_summary("evaluate", {})
+    assert inp["candidate_id"] is None
+    assert inp["expression"] is None
+
+    out = _extract_node_output_summary("evaluate", {})
+    assert out["status"] is None
+    assert out["passed"] is None
+    assert out["verdict"] is None
+    assert out["sharpe"] is None
+
+    # Completely unknown node
+    unknown_inp = _extract_node_input_summary("unknown_custom_node", {"status": "CUSTOM", "iteration_id": "iter-x"})
+    assert unknown_inp == {"status": "CUSTOM", "iteration_id": "iter-x"}
+    unknown_out = _extract_node_output_summary("unknown_custom_node", {"status": "CUSTOM_OUT"})
+    assert unknown_out == {"status": "CUSTOM_OUT"}

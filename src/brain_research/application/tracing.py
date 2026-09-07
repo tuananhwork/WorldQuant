@@ -77,12 +77,16 @@ class LangfuseTracer:
 
         cls._initialized = True
         try:
-            cfg = settings or load_settings()
-            env_flag = os.getenv("LANGFUSE_ENABLED", "false").lower()
-            enabled = bool(
-                getattr(cfg, "langfuse_enabled", False)
-                or env_flag in ("true", "1", "yes")
-            )
+            if settings is not None:
+                cfg = settings
+                enabled = bool(getattr(cfg, "langfuse_enabled", False))
+            else:
+                cfg = load_settings()
+                env_flag = os.getenv("LANGFUSE_ENABLED", "false").lower()
+                enabled = bool(
+                    getattr(cfg, "langfuse_enabled", False)
+                    or env_flag in ("true", "1", "yes")
+                )
             pub_key = getattr(cfg, "langfuse_public_key", None) or os.getenv(
                 "LANGFUSE_PUBLIC_KEY"
             )
@@ -364,24 +368,47 @@ class LangfuseTracer:
     def record_score(
         cls,
         name: str,
-        value: float | str,
+        value: float | str | bool,
         data_type: str = "NUMERIC",
         metadata: dict[str, Any] | None = None,
+        trace_id: str | None = None,
+        observation_id: str | None = None,
     ) -> None:
-        """Record an evaluation metric/score on the active trace."""
+        """Record an evaluation metric/score on the active trace with multi-tier trace_id resolution."""
         client = cls.get_client()
         if client is None:
             return
+
+        # Multi-tier trace_id resolution
+        target_trace_id = trace_id or None
+        if not target_trace_id:
+            try:
+                target_trace_id = client.get_current_trace_id()
+            except Exception:
+                target_trace_id = None
+
+        if not target_trace_id:
+            ctx = _ACTIVE_TRACE_CONTEXT.get()
+            if isinstance(ctx, dict):
+                target_trace_id = ctx.get("trace_id")
+            elif ctx is not None:
+                target_trace_id = getattr(ctx, "trace_id", None)
+
+        if not target_trace_id:
+            return
+
+        score_kwargs: dict[str, Any] = {
+            "trace_id": str(target_trace_id),
+            "name": name,
+            "value": value,
+            "data_type": data_type,
+            "metadata": metadata,
+        }
+        if observation_id:
+            score_kwargs["observation_id"] = str(observation_id)
+
         try:
-            trace_id = client.get_current_trace_id()
-            if trace_id:
-                client.create_score(
-                    trace_id=trace_id,
-                    name=name,
-                    value=value,
-                    data_type=data_type,
-                    metadata=metadata,
-                )
+            client.create_score(**score_kwargs)
         except Exception:
             pass
 
@@ -395,6 +422,291 @@ class LangfuseTracer:
                 pass
 
 
+def _safe_get(data: Any, key: str, default: Any = None) -> Any:
+    if data is None:
+        return default
+    if isinstance(data, dict):
+        val = data.get(key, default)
+    elif hasattr(data, key):
+        val = getattr(data, key, default)
+    elif hasattr(data, "get"):
+        val = data.get(key, default)
+    else:
+        return default
+    return default if val is None else val
+
+
+def _safe_dict(data: Any, key: str | None = None) -> dict[str, Any]:
+    target = _safe_get(data, key) if key is not None else data
+    if target is None:
+        return {}
+    if isinstance(target, dict):
+        return target
+    if hasattr(target, "model_dump"):
+        try:
+            dumped = target.model_dump(mode="json")
+            if isinstance(dumped, dict):
+                return dumped
+        except Exception:
+            pass
+    if hasattr(target, "__dict__"):
+        return {k: v for k, v in target.__dict__.items() if not k.startswith("_")}
+    return {}
+
+
+def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
+    """Safely extract node-specific input summary according to the telemetry matrix."""
+    try:
+        if not isinstance(state, dict):
+            return {
+                "status": _safe_get(state, "status"),
+                "iteration_id": _safe_get(state, "iteration_id"),
+            }
+
+        if name == "load_policy":
+            return {
+                "status": state.get("status"),
+                "iteration_id": state.get("iteration_id"),
+            }
+        elif name == "load_catalog":
+            sim_settings = _safe_dict(state, "simulation_settings")
+            return {
+                "status": state.get("status"),
+                "universe": sim_settings.get("universe"),
+            }
+        elif name == "research_agent":
+            return {
+                "topic": state.get("research_topic"),
+                "iteration_id": state.get("iteration_id"),
+            }
+        elif name == "research_manager":
+            packet = _safe_dict(state, "research_packet")
+            return {
+                "topic": state.get("research_topic"),
+                "packet_id": packet.get("packet_id"),
+            }
+        elif name == "hypothesis_agent":
+            packet = _safe_dict(state, "research_packet")
+            return {
+                "packet_id": packet.get("packet_id"),
+                "packet_hypothesis": packet.get("hypothesis"),
+                "research_topic": state.get("research_topic"),
+            }
+        elif name == "planner_agent":
+            hyp = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
+            experiments = state.get("experiments") or []
+            return {
+                "hypothesis_id": hyp.get("hypothesis_id"),
+                "hypothesis_statement": hyp.get("statement"),
+                "prior_experiments_count": len(experiments) if isinstance(experiments, list) else 0,
+                "research_decision": state.get("research_decision"),
+            }
+        elif name == "expression_agent":
+            plan = _safe_dict(state, "experiment_plan") or _safe_dict(state, "plan")
+            hyp = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
+            return {
+                "plan_id": plan.get("plan_id"),
+                "experiment_type": plan.get("experiment_type"),
+                "hypothesis_id": hyp.get("hypothesis_id"),
+            }
+        elif name == "static_validate":
+            cand = _safe_dict(state, "candidate")
+            cand_batch = state.get("candidate_batch") or []
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "expression": cand.get("expression"),
+                "batch_count": len(cand_batch) if isinstance(cand_batch, list) else 0,
+            }
+        elif name == "dedupe":
+            cand = _safe_dict(state, "candidate")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "expression": cand.get("expression"),
+                "fingerprint": cand.get("fingerprint"),
+            }
+        elif name == "screening_simulate":
+            cand = _safe_dict(state, "candidate")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "expression": cand.get("expression"),
+            }
+        elif name == "screening_evaluate":
+            screening_sim = _safe_dict(state, "screening_simulation")
+            return {
+                "screening_status": screening_sim.get("status"),
+            }
+        elif name == "browser_simulate":
+            cand = _safe_dict(state, "candidate")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "expression": cand.get("expression"),
+                "simulation_settings": state.get("simulation_settings"),
+            }
+        elif name == "evaluate":
+            cand = _safe_dict(state, "candidate")
+            sim = _safe_dict(state, "simulation")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "expression": cand.get("expression"),
+                "simulation_status": sim.get("status"),
+                "sim_metrics": sim.get("metrics"),
+            }
+        elif name == "analyze":
+            cand = _safe_dict(state, "candidate")
+            eval_res = _safe_dict(state, "evaluation")
+            scorecard = _safe_dict(eval_res, "scorecard")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "passed": eval_res.get("passed"),
+                "rejection_reasons": eval_res.get("rejection_reasons"),
+                "scorecard": scorecard,
+            }
+        elif name == "research_decision":
+            findings = state.get("findings") or []
+            experiments = state.get("experiments") or []
+            return {
+                "findings_count": len(findings) if isinstance(findings, list) else 0,
+                "experiments_count": len(experiments) if isinstance(experiments, list) else 0,
+            }
+        elif name == "submit_preflight":
+            cand = _safe_dict(state, "candidate")
+            eval_res = _safe_dict(state, "evaluation")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "evaluation_passed": eval_res.get("passed"),
+            }
+        elif name == "browser_submit":
+            cand = _safe_dict(state, "candidate")
+            return {
+                "candidate_id": cand.get("candidate_id"),
+                "submission_request": state.get("submission_request"),
+            }
+        elif name == "persist_memory":
+            return {
+                "run_id": state.get("run_id"),
+                "iteration_id": state.get("iteration_id"),
+            }
+        else:
+            return {
+                "status": state.get("status"),
+                "iteration_id": state.get("iteration_id"),
+            }
+    except Exception:
+        return {
+            "status": _safe_get(state, "status"),
+            "iteration_id": _safe_get(state, "iteration_id"),
+        }
+
+
+def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any]:
+    """Safely extract node-specific output summary according to the telemetry matrix."""
+    try:
+        if not isinstance(result, dict):
+            return {"status": _safe_get(result, "status")}
+
+        output: dict[str, Any] = {"status": result.get("status")}
+
+        if name == "load_policy":
+            output["policy_version"] = result.get("policy_version")
+        elif name == "load_catalog":
+            catalog = _safe_dict(result, "catalog")
+            fields = catalog.get("fields") or []
+            operators = catalog.get("operators") or []
+            output["catalog_version"] = catalog.get("catalog_version")
+            output["field_count"] = len(fields) if isinstance(fields, list) else 0
+            output["operator_count"] = len(operators) if isinstance(operators, list) else 0
+        elif name == "research_agent":
+            packet = _safe_dict(result, "research_packet")
+            sources = packet.get("source_manifest") or []
+            output["packet_id"] = packet.get("packet_id")
+            output["topic"] = packet.get("topic")
+            output["source_count"] = len(sources) if isinstance(sources, list) else 0
+            output["has_falsifiable_contract"] = packet.get("has_falsifiable_contract")
+        elif name == "research_manager":
+            alloc = _safe_dict(result, "research_allocation")
+            output["allocation_action"] = alloc.get("action")
+        elif name == "hypothesis_agent":
+            hyp = _safe_dict(result, "current_hypothesis") or _safe_dict(result, "hypothesis")
+            output["hypothesis_id"] = hyp.get("hypothesis_id")
+            output["statement"] = hyp.get("statement")
+            output["hypothesis_status"] = hyp.get("status")
+            output["contract_complete"] = hyp.get("has_falsifiable_contract")
+        elif name == "planner_agent":
+            plan = _safe_dict(result, "experiment_plan") or _safe_dict(result, "plan")
+            output["plan_id"] = plan.get("plan_id")
+            output["experiment_type"] = plan.get("experiment_type")
+            output["objective"] = plan.get("objective")
+        elif name == "expression_agent":
+            cand = _safe_dict(result, "candidate")
+            batch = result.get("candidate_batch") or []
+            output["candidate_id"] = cand.get("candidate_id")
+            output["expression"] = cand.get("expression")
+            output["fingerprint"] = cand.get("fingerprint")
+            output["batch_count"] = len(batch) if isinstance(batch, list) else 0
+        elif name == "static_validate":
+            batch = result.get("candidate_batch") or []
+            errors = result.get("errors") or []
+            output["is_valid"] = not result.get("static_validation_failed")
+            output["valid_count"] = len(batch) if isinstance(batch, list) else 0
+            output["errors"] = errors[:5] if isinstance(errors, list) else []
+        elif name == "dedupe":
+            cand = _safe_dict(result, "candidate")
+            status = cand.get("status")
+            output["is_duplicate"] = (status == "DUPLICATE")
+            output["fingerprint"] = cand.get("fingerprint")
+            output["candidate_status"] = status
+        elif name == "screening_simulate":
+            screening_sim = _safe_dict(result, "screening_simulation")
+            output["screening_status"] = screening_sim.get("status")
+        elif name == "screening_evaluate":
+            screening_eval = _safe_dict(result, "screening_evaluation")
+            output["screening_passed"] = screening_eval.get("passed")
+        elif name == "browser_simulate":
+            sim = _safe_dict(result, "simulation")
+            sim_metrics = _safe_dict(sim, "metrics")
+            output["simulation_status"] = sim.get("status")
+            output["external_id"] = sim.get("external_id")
+            output["metrics_summary"] = {
+                "sharpe": sim_metrics.get("sharpe"),
+                "fitness": sim_metrics.get("fitness"),
+                "turnover": sim_metrics.get("turnover"),
+                "returns": sim_metrics.get("returns"),
+                "margin": sim_metrics.get("margin"),
+                "draw_down": sim_metrics.get("draw_down"),
+            }
+        elif name == "evaluate":
+            eval_res = _safe_dict(result, "evaluation")
+            scorecard = _safe_dict(eval_res, "scorecard")
+            passed = eval_res.get("passed")
+            verdict = "PASSED" if passed is True else ("REJECTED" if passed is False else None)
+            output["passed"] = passed
+            output["verdict"] = verdict
+            output["sharpe"] = scorecard.get("sharpe")
+            output["fitness"] = scorecard.get("fitness")
+            output["turnover"] = scorecard.get("turnover")
+            output["rejection_reasons"] = eval_res.get("rejection_reasons")
+        elif name == "analyze":
+            eval_res = _safe_dict(result, "evaluation")
+            findings = result.get("findings") or []
+            output["remediation_variants"] = eval_res.get("remediation_variants", [])
+            output["findings_count"] = len(findings) if isinstance(findings, list) else 0
+        elif name == "research_decision":
+            output["research_decision"] = result.get("research_decision")
+        elif name == "submit_preflight":
+            sub_req = _safe_dict(result, "submission_request")
+            output["preflight_passed"] = sub_req.get("passed")
+        elif name == "browser_submit":
+            sub = _safe_dict(result, "submission")
+            output["submission_status"] = sub.get("status")
+            output["alpha_id"] = sub.get("alpha_id")
+        elif name == "persist_memory":
+            output["persisted"] = True
+
+        return output
+    except Exception:
+        return {"status": _safe_get(result, "status")}
+
+
 def traced_graph_node(
     name: str,
     as_type: str = "span",
@@ -405,14 +717,12 @@ def traced_graph_node(
         fn: Callable[[GraphState], GraphState],
     ) -> Callable[[GraphState], GraphState]:
         def wrapped(state: GraphState) -> GraphState:
+            input_summary = _extract_node_input_summary(name, state)
             with LangfuseTracer.trace_node(
                 name=name,
                 as_type=as_type,
-                trace_context=state.get("trace_context"),
-                input_data={
-                    "status": state.get("status"),
-                    "iteration_id": state.get("iteration_id"),
-                },
+                trace_context=state.get("trace_context") if isinstance(state, dict) else None,
+                input_data=input_summary,
             ) as obs:
                 try:
                     result = fn(state)
@@ -430,44 +740,73 @@ def traced_graph_node(
 
                 if obs is not None and hasattr(obs, "update"):
                     try:
-                        output_summary: dict[str, Any] = {
-                            "status": result.get("status"),
-                        }
-                        if name == "research_agent" and result.get("research_packet"):
-                            output_summary["source_count"] = len(
-                                result["research_packet"].get("source_manifest", [])
+                        output_summary = _extract_node_output_summary(name, result)
+
+                        if name == "evaluate":
+                            trace_ctx = (
+                                state.get("trace_context")
+                                if isinstance(state, dict)
+                                else getattr(state, "trace_context", None)
                             )
-                        elif name == "expression_agent" and result.get("candidate"):
-                            output_summary["candidate_id"] = result["candidate"].get(
-                                "candidate_id"
+                            target_trace_id = None
+                            if isinstance(trace_ctx, dict):
+                                target_trace_id = trace_ctx.get("trace_id")
+                            elif trace_ctx is not None:
+                                target_trace_id = getattr(trace_ctx, "trace_id", None)
+                            if not target_trace_id and obs is not None:
+                                target_trace_id = getattr(obs, "trace_id", None)
+
+                            obs_id = (
+                                getattr(obs, "id", None) if obs is not None else None
                             )
-                            output_summary["expression"] = result["candidate"].get(
-                                "expression"
-                            )
-                        elif name == "evaluate" and result.get("evaluation"):
-                            eval_res = result["evaluation"]
-                            output_summary["verdict"] = eval_res.get("verdict")
-                            output_summary["sharpe"] = eval_res.get("sharpe")
-                            output_summary["fitness"] = eval_res.get("fitness")
-                            # Record scores to Langfuse trace
-                            if eval_res.get("sharpe") is not None:
+
+                            sharpe = output_summary.get("sharpe")
+                            fitness = output_summary.get("fitness")
+                            turnover = output_summary.get("turnover")
+                            verdict = output_summary.get("verdict")
+                            passed = output_summary.get("passed")
+
+                            if sharpe is not None:
                                 LangfuseTracer.record_score(
-                                    "sharpe_ratio",
-                                    float(eval_res["sharpe"]),
+                                    name="sharpe_ratio",
+                                    value=float(sharpe),
                                     data_type="NUMERIC",
+                                    trace_id=target_trace_id,
+                                    observation_id=obs_id,
                                 )
-                            if eval_res.get("fitness") is not None:
+                            if fitness is not None:
                                 LangfuseTracer.record_score(
-                                    "fitness",
-                                    float(eval_res["fitness"]),
+                                    name="fitness",
+                                    value=float(fitness),
                                     data_type="NUMERIC",
+                                    trace_id=target_trace_id,
+                                    observation_id=obs_id,
                                 )
-                            if eval_res.get("verdict"):
+                            if turnover is not None:
                                 LangfuseTracer.record_score(
-                                    "evaluation_verdict",
-                                    str(eval_res["verdict"]),
+                                    name="turnover",
+                                    value=float(turnover),
+                                    data_type="NUMERIC",
+                                    trace_id=target_trace_id,
+                                    observation_id=obs_id,
+                                )
+                            if verdict is not None:
+                                LangfuseTracer.record_score(
+                                    name="evaluation_verdict",
+                                    value=str(verdict),
                                     data_type="CATEGORICAL",
+                                    trace_id=target_trace_id,
+                                    observation_id=obs_id,
                                 )
+                            if passed is not None:
+                                LangfuseTracer.record_score(
+                                    name="evaluation_passed",
+                                    value=bool(passed),
+                                    data_type="BOOLEAN",
+                                    trace_id=target_trace_id,
+                                    observation_id=obs_id,
+                                )
+
                         obs.update(output=output_summary)
                     except Exception:
                         pass
