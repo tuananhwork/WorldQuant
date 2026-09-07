@@ -22,7 +22,7 @@ node_modules/
 *.db
 .local/
 artifacts/
-reports/
+/reports/
 
 # IDE
 .idea/
