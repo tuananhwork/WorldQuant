@@ -102,10 +102,24 @@ class LangfuseTracer:
             if enabled and pub_key and sec_key:
                 from langfuse import Langfuse
 
+                release = os.getenv("LANGFUSE_RELEASE") or os.getenv("APP_RELEASE")
+                if not release:
+                    try:
+                        import subprocess
+
+                        release = subprocess.check_output(
+                            ["git", "rev-parse", "--short", "HEAD"],
+                            stderr=subprocess.DEVNULL,
+                            text=True,
+                        ).strip()
+                    except Exception:
+                        release = "2026.1"
+
                 cls._client = Langfuse(
                     public_key=pub_key,
                     secret_key=sec_key,
                     host=host,
+                    release=release,
                 )
             else:
                 cls._client = None
@@ -134,8 +148,29 @@ class LangfuseTracer:
             yield None
             return
 
+        user_id = os.getenv("AUTH_USER") or os.getenv("USER") or "worldquant-agent-worker"
+        release = os.getenv("APP_RELEASE")
+        if not release:
+            try:
+                import subprocess
+
+                release = subprocess.check_output(
+                    ["git", "rev-parse", "--short", "HEAD"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip()
+            except Exception:
+                release = "2026.1"
+        version = (
+            getattr(settings, "policy_version", None)
+            or os.getenv("POLICY_VERSION")
+            or "runtime-2026-09-07"
+        )
+
         full_meta = {
             "run_id": run_id,
+            "version": version,
+            "release": release,
             **(metadata or {}),
         }
         prop_cm = None
@@ -147,6 +182,8 @@ class LangfuseTracer:
             prop_cm = propagate_attributes(
                 trace_name="worldquant:autonomous_run",
                 session_id=run_id,
+                user_id=user_id,
+                version=version,
                 metadata=full_meta,
                 tags=tags or ["worldquant", "langgraph", "alpha-research"],
             )
@@ -166,6 +203,11 @@ class LangfuseTracer:
             with _activate_observation(obs):
                 yield obs
         finally:
+            if obs is not None and hasattr(obs, "update"):
+                try:
+                    obs.update(output={"status": "COMPLETED", "run_id": run_id, "persisted": True})
+                except Exception:
+                    pass
             if obs_cm is not None:
                 try:
                     obs_cm.__exit__(None, None, None)
@@ -495,12 +537,14 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
         elif name == "planner_agent":
             hyp = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
             experiments = state.get("experiments") or []
-            return {
+            planner_input: dict[str, Any] = {
                 "hypothesis_id": hyp.get("hypothesis_id"),
                 "hypothesis_statement": hyp.get("statement"),
                 "prior_experiments_count": len(experiments) if isinstance(experiments, list) else 0,
-                "research_decision": state.get("research_decision"),
             }
+            if state.get("research_decision") is not None:
+                planner_input["research_decision"] = state.get("research_decision")
+            return planner_input
         elif name == "expression_agent":
             plan = _safe_dict(state, "experiment_plan") or _safe_dict(state, "plan")
             hyp = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
@@ -602,9 +646,16 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
     """Safely extract node-specific output summary according to the telemetry matrix."""
     try:
         if not isinstance(result, dict):
-            return {"status": _safe_get(result, "status")}
+            status = _safe_get(result, "status")
+            return {"status": str(status) if status is not None else "COMPLETED"}
 
-        output: dict[str, Any] = {"status": result.get("status")}
+        output: dict[str, Any] = {}
+        if not result:
+            output["status"] = None
+        elif result.get("status") is not None:
+            output["status"] = str(result.get("status"))
+        else:
+            output["status"] = "COMPLETED"
 
         if name == "load_policy":
             output["policy_version"] = result.get("policy_version")
@@ -619,9 +670,13 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             packet = _safe_dict(result, "research_packet")
             sources = packet.get("source_manifest") or []
             output["packet_id"] = packet.get("packet_id")
-            output["topic"] = packet.get("topic")
+            topic = packet.get("topic") or result.get("research_topic")
+            if topic is not None:
+                output["topic"] = topic
             output["source_count"] = len(sources) if isinstance(sources, list) else 0
-            output["has_falsifiable_contract"] = packet.get("has_falsifiable_contract")
+            has_contract = packet.get("has_falsifiable_contract")
+            if has_contract is not None:
+                output["has_falsifiable_contract"] = has_contract
         elif name == "research_manager":
             alloc = _safe_dict(result, "research_allocation")
             output["allocation_action"] = alloc.get("action")
@@ -629,8 +684,10 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             hyp = _safe_dict(result, "current_hypothesis") or _safe_dict(result, "hypothesis")
             output["hypothesis_id"] = hyp.get("hypothesis_id")
             output["statement"] = hyp.get("statement")
-            output["hypothesis_status"] = hyp.get("status")
-            output["contract_complete"] = hyp.get("has_falsifiable_contract")
+            if hyp.get("status") is not None:
+                output["hypothesis_status"] = hyp.get("status")
+            if hyp.get("has_falsifiable_contract") is not None:
+                output["contract_complete"] = hyp.get("has_falsifiable_contract")
         elif name == "planner_agent":
             plan = _safe_dict(result, "experiment_plan") or _safe_dict(result, "plan")
             output["plan_id"] = plan.get("plan_id")
@@ -704,7 +761,8 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
 
         return output
     except Exception:
-        return {"status": _safe_get(result, "status")}
+        fallback_status = _safe_get(result, "status")
+        return {"status": str(fallback_status) if fallback_status is not None else "COMPLETED"}
 
 
 def traced_graph_node(

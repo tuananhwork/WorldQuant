@@ -122,3 +122,47 @@ def test_trace_run_and_iteration_hierarchy_mocked() -> None:
             assert r_obs is run_obs
             with LangfuseTracer.trace_iteration("run-100", "iter-1") as i_obs:
                 assert i_obs is iter_obs
+
+def test_extract_node_output_summary_has_no_null_status() -> None:
+    from brain_research.application.tracing import _extract_node_output_summary
+
+    # Node returning delta state without status key
+    delta_result: GraphState = {
+        "candidate": {"candidate_id": "c-1", "expression": "rank(close)", "status": "DUPLICATE"}
+    }
+    summary = _extract_node_output_summary("dedupe", delta_result)
+    assert summary.get("status") is not None
+    assert summary.get("status") in ("COMPLETED", "DUPLICATE")
+    assert summary.get("is_duplicate") is True
+
+
+def test_trace_run_injects_metadata_and_updates_root_output() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+    run_obs = MagicMock()
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = run_obs
+
+    with patch("langfuse.propagate_attributes") as mock_prop, patch.object(
+        LangfuseTracer, "get_client", return_value=mock_client
+    ):
+        mock_prop.return_value.__enter__ = MagicMock()
+        mock_prop.return_value.__exit__ = MagicMock()
+
+        with LangfuseTracer.trace_run("run-audit-meta") as obs:
+            assert obs is run_obs
+
+        # Verify propagate_attributes received user_id, release, version
+        _, kwargs = mock_prop.call_args
+        assert "user_id" in kwargs
+        assert kwargs["user_id"] is not None
+        assert "release" in kwargs.get("metadata", {})
+        assert kwargs["metadata"]["release"] is not None
+        assert "version" in kwargs
+        assert kwargs["version"] is not None
+
+        # Verify root observation output was updated before exit
+        run_obs.update.assert_called()
+        update_call = run_obs.update.call_args
+        assert "output" in update_call.kwargs
+        assert update_call.kwargs["output"] is not None
+

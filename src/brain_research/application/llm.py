@@ -157,10 +157,12 @@ class OpenAICompatibleClient:
                 content = payload["choices"][0]["message"]["content"]
                 if generation_obs is not None and hasattr(generation_obs, "update"):
                     try:
+                        prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
+                        completion_tok = int(self._last_usage.get("completion_tokens", 0))
                         usage_details = {
-                            "input": int(self._last_usage.get("prompt_tokens", 0)),
-                            "output": int(self._last_usage.get("completion_tokens", 0)),
-                            "total": int(self._last_usage.get("total_tokens", 0)),
+                            "input": prompt_tok,
+                            "output": completion_tok,
+                            "total": prompt_tok + completion_tok,
                         }
                         generation_obs.update(
                             output=content,
@@ -223,6 +225,9 @@ class OpenAICompatibleClient:
             value = raw_usage.get(name)
             if isinstance(value, (int, float)) and not isinstance(value, bool):
                 usage[name] = float(value)
+        prompt_val = usage.get("prompt_tokens", usage.get("input_tokens", 0.0))
+        comp_val = usage.get("completion_tokens", usage.get("output_tokens", 0.0))
+        usage["total_tokens"] = float(int(prompt_val) + int(comp_val))
         self._last_usage = usage
         for name, value in usage.items():
             self._total_usage[name] = self._total_usage.get(name, 0) + value
