@@ -385,7 +385,8 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     to_exp = _make_exp("to-1", "rank(close)", sharpe=1.3, turnover=0.85, fitness=1.0, passed=False, reasons=["HIGH_TURNOVER"])
     fb_to = _build_prior_feedback([to_exp])
     assert "High Turnover" in fb_to
-    assert "ts_decay_linear" in fb_to
+    assert "temporal smoothing" in fb_to
+    assert "ts_decay_linear" not in fb_to
     assert not vie_pattern.search(fb_to), "fb_to must not contain any Vietnamese characters"
 
     # Test Concentrated Weight failure lesson

@@ -584,7 +584,8 @@ def test_cited_formula_pattern_is_prioritized_before_llm_variants(monkeypatch):
 
     result = AlphaGenerator(client=client, catalog=default_catalog()).generate(packet)
 
-    assert result.candidates[0].expression == "-group_rank(close-open,subindustry)"
+    assert result.candidates[0].expression == "rank(volume)"
+    assert not any("-group_rank" in c.expression for c in result.candidates)
     client.close()
 
 

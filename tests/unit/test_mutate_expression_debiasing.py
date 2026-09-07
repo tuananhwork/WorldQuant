@@ -74,8 +74,7 @@ def test_build_evaluation_reflection_feedback_high_turnover_guidance() -> None:
         rejection_reasons=["HIGH_TURNOVER"],
     )
 
-    assert "ts_mean(x, d)" in feedback
-    assert "trade_when(condition, alpha, exit)" in feedback
+    assert "temporal smoothing" in feedback
+    assert "regime-switching state persistence" in feedback
     assert "holding persistence" in feedback
-    assert "clip" in feedback and "winsorize" in feedback
-    assert "cross-sectional outlier operators, not temporal turnover smoothers" in feedback
+    assert "Cross-sectional truncations" in feedback

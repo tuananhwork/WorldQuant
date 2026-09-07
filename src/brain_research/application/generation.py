@@ -397,6 +397,7 @@ class CrossDatasetPairingEngine:
         return [expr for expr in candidates if compiler.validate(expr).valid]
 
 
+# DEPRECATED: Retained for backward-compatibility only; dynamic catalog field retrieval should be used.
 CORE_PROMPT_FIELDS: tuple[str, ...] = (
     # Group fields (essential for grouping & neutralization)
     "subindustry",
@@ -806,11 +807,12 @@ def _legacy_select_prompt_fields(
                 break
             add_catalog_field(field_name)
 
-    # 6. Core prompt fields
-    for f in CORE_PROMPT_FIELDS:
-        if len(selected_set) >= 64:
-            break
-        add_catalog_field(f)
+    # 6. Dynamic catalog fallback (no dependence on static field lists)
+    if len(selected_set) < 64:
+        for f in sorted(available):
+            if len(selected_set) >= 64:
+                break
+            add_catalog_field(f)
 
     if not selected_set:
         return sorted(available)[:64]
@@ -1141,7 +1143,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
-            f"Fix: Remediation Directive: Turnover exceeded the policy limit ({max_turnover:.2f}). Apply ts_decay_linear or group_rank to reduce churn."
+            f"Fix: Remediation Directive: Turnover exceeded the policy limit ({max_turnover:.2f}). Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -1161,13 +1163,13 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
-            f"Fix: Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. Incorporate group neutralization to balance portfolio exposure."
+            f"Fix: Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. Consider cross-sectional normalization or group neutralization to balance portfolio exposure."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         return (
             f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-            "Fix: Remediation Directive: Expression exhibited sub-threshold Sharpe. Explore structurally distinct hypotheses and diverse operator families."
+            "Fix: Remediation Directive: sub-threshold Sharpe. Explore distinct hypotheses and diverse operator families."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
@@ -1524,7 +1526,7 @@ class AlphaGenerator:
                 f"- Parent Expression: '{parent_expr}'",
                 f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
                 f"- Targeted Mutation Goals: {', '.join(targets)}",
-                "- Directed Mutation Directives: Perform focused structural parameter mutation (e.g. optimize ts_decay_linear lookback d in [10, 60], deepen group neutralization, winsorize/quantile outliers) while strictly preserving the core economic mechanism.",
+                "- Directed Mutation Directives: Perform focused structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism.",
             ]
             parent_telemetry_section = "\n".join(parent_telemetry_lines)
             feedback_section = ""
@@ -1635,10 +1637,6 @@ class AlphaGenerator:
             ),
             dynamic_exploration_section,
         ]
-        if packet.formula_patterns:
-            user_prompt_parts.append(
-                f"Formula patterns extracted from cited sources: {', '.join(packet.formula_patterns)}"
-            )
         if parent_telemetry_section:
             user_prompt_parts.append(parent_telemetry_section)
         if feedback_section:
@@ -1688,10 +1686,7 @@ class AlphaGenerator:
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         seen: set[str] = set()
-        raw_expressions = [
-            *packet.formula_patterns,
-            *response.expressions,
-        ]
+        raw_expressions = [*response.expressions]
 
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}
@@ -1710,12 +1705,6 @@ class AlphaGenerator:
         def _expression_priority(expr: str) -> int:
             score = 0
             low = expr.lower()
-            norm_expr = re.sub(r"\s+", "", low)
-            if any(
-                norm_expr == re.sub(r"\s+", "", pat.lower())
-                for pat in packet.formula_patterns
-            ):
-                score += 100
             tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
 
             # 1. Catalog-derived operator family/category coverage & entropy
