@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from brain_research.application.generation import (
     CrossDatasetPairingEngine,
@@ -413,6 +413,8 @@ class AlphaGenerationPort(Protocol):
         self,
         packet: ResearchPacket,
         *,
+        mode: Literal["exploration", "exploitation"] | str = "exploration",
+        parent_candidate: Any | None = None,
         prior_experiments: list[CandidateExperiment] | None = None,
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
@@ -422,6 +424,7 @@ class AlphaGenerationPort(Protocol):
         policy: Any | None = None,
         excluded_expressions: list[str] | None = None,
         temperature: float | None = None,
+        **kwargs: Any,
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
 
@@ -452,6 +455,8 @@ class AlphaAgent:
         self,
         packet: ResearchPacket,
         *,
+        mode: Literal["exploration", "exploitation"] | str = "exploration",
+        parent_candidate: Any | None = None,
         prior_experiments: list[CandidateExperiment] | None = None,
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
@@ -499,21 +504,35 @@ class AlphaAgent:
         try:
             return self.generator.generate(
                 effective_packet,
+                mode=mode,
+                parent_candidate=parent_candidate,
                 prior_experiments=prior_experiments,
                 cartography=cartography,
                 known_correlations=known_correlations,
                 memory=memory,
                 excluded_expressions=excluded_expressions,
                 temperature=temperature,
+                **kwargs,
             )
         except TypeError:
-            return self.generator.generate(
-                effective_packet,
-                prior_experiments=prior_experiments,
-                cartography=cartography,
-                known_correlations=known_correlations,
-                memory=memory,
-            )
+            try:
+                return self.generator.generate(
+                    effective_packet,
+                    prior_experiments=prior_experiments,
+                    cartography=cartography,
+                    known_correlations=known_correlations,
+                    memory=memory,
+                    excluded_expressions=excluded_expressions,
+                    temperature=temperature,
+                )
+            except TypeError:
+                return self.generator.generate(
+                    effective_packet,
+                    prior_experiments=prior_experiments,
+                    cartography=cartography,
+                    known_correlations=known_correlations,
+                    memory=memory,
+                )
 
     def compile_plan(
         self,

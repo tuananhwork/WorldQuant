@@ -10,7 +10,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -1025,14 +1025,16 @@ def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
 
 def _build_correlation_feedback(
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
+    catalog: Any | None = None,
 ) -> str:
     """Format known self-correlated alpha expressions into structural fingerprints and negative factor patterns."""
-    return compress_correlation_feedback(known_correlations)
+    return compress_correlation_feedback(known_correlations, catalog=catalog)
 
 
 def _build_cartography_feedback(
     cartography: Any | None,
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
+    catalog: Any | None = None,
 ) -> str:
     """Build diversity guidelines from factor space cartography and known correlations."""
     if cartography is None and not known_correlations:
@@ -1041,22 +1043,29 @@ def _build_cartography_feedback(
     lines: list[str] = []
     if cartography is not None:
         lines.append("Cartography & Diversity Directives:")
-        theme_counts = getattr(cartography, "theme_experiment_counts", {})
-        if isinstance(theme_counts, dict) and theme_counts:
-            high_fail_themes = []
-            for theme, count in theme_counts.items():
-                fail_rate = (
-                    cartography.get_failure_rate(theme)
-                    if hasattr(cartography, "get_failure_rate")
-                    else 0.0
-                )
-                if (fail_rate >= 0.80 and count >= 5) or (fail_rate >= 0.99 and count >= 2):
-                    high_fail_themes.append(str(theme))
-            if high_fail_themes:
-                lines.append(
-                    f"- Saturated Themes (Observed high failure rate across >= 5 iterations): "
-                    f"{', '.join(high_fail_themes)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
-                )
+        high_fail_themes = (
+            list(getattr(cartography, "saturated_themes", []))
+            if hasattr(cartography, "saturated_themes")
+            else []
+        )
+        if not high_fail_themes:
+            theme_counts = getattr(cartography, "theme_experiment_counts", {})
+            if isinstance(theme_counts, dict) and theme_counts:
+                total_exp = sum(theme_counts.values())
+                for theme, count in theme_counts.items():
+                    fail_rate = (
+                        cartography.get_failure_rate(theme)
+                        if hasattr(cartography, "get_failure_rate")
+                        else 0.0
+                    )
+                    ratio = (count / total_exp) if total_exp > 0 else 0.0
+                    if count >= 20 and (ratio >= 0.30 or count >= 20) and fail_rate >= 0.85:
+                        high_fail_themes.append(str(theme))
+        if high_fail_themes:
+            lines.append(
+                f"- Saturated Themes (Observed high failure rate across >= 20 iterations): "
+                f"{', '.join(high_fail_themes)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
+            )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:
             lines.append(
@@ -1073,11 +1082,97 @@ def _build_cartography_feedback(
         corr_data = getattr(getattr(cartography, "memory"), "known_correlations", None)
 
     if corr_data:
-        corr_feedback = _build_correlation_feedback(corr_data)
+        corr_feedback = _build_correlation_feedback(corr_data, catalog=catalog)
         if corr_feedback:
             lines.append(corr_feedback)
 
     return "\n".join(lines)
+
+
+def _format_compact_experiment_feedback(
+    expr: str,
+    sharpe: float,
+    turnover: float,
+    fitness: float,
+    reasons: list[str],
+    sim_status: str | None,
+    error_code: str | None,
+    max_turnover: float,
+    min_turnover: float,
+    min_sharpe: float,
+    min_fitness: float,
+    is_positive: bool = False,
+) -> str:
+    """Format a single experiment into a single-line directive."""
+    if is_positive:
+        return (
+            f"- [PASSED (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '[Masked Formula]' -> "
+            "Fix: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations."
+        )
+
+    reasons_upper = [r.upper() for r in reasons]
+    reasons_combined = " ".join(reasons_upper)
+
+    if sim_status == "FAILED" or error_code:
+        reason = error_code or (reasons[0] if reasons else "Simulation error on backend")
+        return (
+            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            "Fix: Avoid invalid operator usage or event-type arguments."
+        )
+
+    if (
+        turnover > max_turnover
+        or "HIGH_TURNOVER" in reasons_combined
+        or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
+    ):
+        return (
+            f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            f"Fix: Remediation Directive: Turnover exceeded the policy limit ({max_turnover:.2f}). Apply ts_decay_linear or group_rank to reduce churn."
+        )
+
+    if (
+        (0.0 < turnover <= min_turnover)
+        or "LOW_TURNOVER" in reasons_combined
+        or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
+    ):
+        return (
+            f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
+            "Fix: Remediation Directive: Shorten lookback window or reduce excessive smoothing."
+        )
+
+    if (
+        "CONCENTRATED_WEIGHT" in reasons_combined
+        or "SUB_UNIVERSE" in reasons_combined
+        or "VARIANCE" in reasons_combined
+    ):
+        return (
+            f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            f"Fix: Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. Incorporate group neutralization to balance portfolio exposure."
+        )
+
+    if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
+        return (
+            f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
+            "Fix: Remediation Directive: Expression exhibited sub-threshold Sharpe. Explore structurally distinct hypotheses and diverse operator families."
+        )
+
+    if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
+        return (
+            f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
+            "Fix: Remediation Directive: Fitness below policy threshold. Explore alternative catalog field domains to avoid signal crowding."
+        )
+
+    if reasons:
+        reason = reasons[0]
+        return (
+            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            "Fix: Check syntax and valid field/operator usage."
+        )
+
+    return (
+        f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+        "Fix: Check syntax and valid field/operator usage."
+    )
 
 
 def _build_prior_feedback(
@@ -1093,7 +1188,11 @@ def _build_prior_feedback(
     settings: dict[str, str] | None = None,
     regime: str | None = None,
 ) -> str:
-    """Format contextually relevant and historical simulation results into actionable feedback."""
+    """Format contextually relevant and historical simulation results into actionable feedback.
+
+    Deduplicates identical expressions/AST fingerprints, limits output to at most 2 items,
+    and formats each item as a single concise line (<= 450 characters total budget).
+    """
     # Dynamic policy threshold resolution
     max_turnover = 0.70
     min_turnover = 0.01
@@ -1131,7 +1230,7 @@ def _build_prior_feedback(
                 current_hypothesis=current_hypothesis or "",
                 target_fields=target_fields or [],
                 theme=theme or "",
-                top_k=5,
+                top_k=2,
                 catalog_version=catalog_version,
                 settings=settings,
                 regime=regime,
@@ -1147,173 +1246,63 @@ def _build_prior_feedback(
                     current_hypothesis=current_hypothesis or "",
                     target_fields=target_fields or [],
                     theme=theme or "",
-                    top_k=5,
+                    top_k=2,
                 )
             except Exception:
                 items_to_format = []
 
-    lines: list[str] = [
-        "Prior Simulation Results & Metric Feedback:",
-        "Relevant Historical Experiments for this Signal Theme:",
-    ]
+    formatted_lines: list[str] = []
+    seen_fingerprints: set[str] = set()
 
-    count = 0
     if items_to_format:
         for item in items_to_format:
-            count += 1
-            expr = item.expression
-            sharpe = item.sharpe
-            turnover = item.turnover
-            fitness = item.fitness
-            reasons = item.rejection_reasons
-            reasons_str = ", ".join(reasons) or "None"
-            reasons_upper = [r.upper() for r in reasons]
-            reasons_combined = " ".join(reasons_upper)
+            if len(formatted_lines) >= 2:
+                break
+            expr = getattr(item, "expression", "").strip()
+            if not expr:
+                continue
 
-            if item.is_positive:
-                theme_str = getattr(item, "theme", None) or "cross-asset"
-                lines.append(
-                    f"- [PASSED - Sharpe {sharpe:.2f}]: Hypothesis evaluated successfully (Theme: {theme_str}). "
-                    f"Do NOT copy exact historical syntax; explore distinct mathematical formulations."
-                )
-                lines.append(
-                    f"- Alpha: [Masked Formula] | Sharpe: {sharpe:.2f} | "
-                    f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                    f"Rejections: None"
-                )
-                lines.append(
-                    "  => Positive Pattern: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations, alternate operator families, and diverse time horizons."
-                )
-            else:
-                if item.sim_status == "FAILED" or item.error_code:
-                    reason = item.error_code or (
-                        reasons[0] if reasons else "Simulation error on backend"
-                    )
-                    lines.append(
-                        f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Avoid invalid operator usage or event-type arguments."
-                    )
-                    lines.append(f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}")
-                    lines.append(
-                        "  => Lesson: Avoid invalid operator usage or event-type arguments."
-                    )
-                elif (
-                    turnover > max_turnover
-                    or "HIGH_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > max_turnover)
-                ):
-                    lines.append(
-                        f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded policy ceiling (> {max_turnover:.2f}). Fix: reduce trading churn "
-                        "or sensitivity using available Time Series smoothing or regime-filtering options in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but failed Turnover constraint (Turnover={turnover:.2f} > {max_turnover:.2f}). "
-                        "Formulate catalog-valid variations that improve execution stability via regime conditioning, structural persistence, or long-window aggregation."
-                    )
-                elif (
-                    (0.0 < turnover <= min_turnover)
-                    or "LOW_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
-                ):
-                    lines.append(
-                        f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover below policy floor (<= {min_turnover:.2f}), indicating an inactive/stagnant signal. "
-                        "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but turnover is stagnant ({turnover:.2f} <= {min_turnover:.2f}). "
-                        "Reactivate signal dynamics by evaluating shorter lookback windows or removing excessive lag operators."
-                    )
-                elif (
-                    "CONCENTRATED_WEIGHT" in reasons_combined
-                    or "SUB_UNIVERSE" in reasons_combined
-                    or "VARIANCE" in reasons_combined
-                ):
-                    lines.append(
-                        f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
-                        "or cross-sectional sensitivity using available Group, Cross Sectional, or Transformational options in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. "
-                        "Incorporate catalog-valid group neutralization or cross-sectional dispersion operators to balance portfolio exposure."
-                    )
-                elif sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
-                    lines.append(
-                        f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below the policy threshold (< {min_sharpe:.2f}). Fix: propose independent alternative hypotheses "
-                        "and explore diverse operator categories available in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' yielded sub-threshold Sharpe ({sharpe:.2f} < {min_sharpe:.2f}). "
-                        "Explore structurally distinct economic hypotheses and alternative operator formulations."
-                    )
-                elif fitness < min_fitness:
-                    lines.append(
-                        f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        f"Reason: Fitness below the policy threshold (< {min_fitness:.2f}). Fix: explore alternative catalog field categories "
-                        "(e.g. fundamental or ratio domains) and normalization options available in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Low Fitness ({fitness:.2f} < {min_fitness:.2f}) despite acceptable Sharpe: Signal is likely overcrowded. "
-                        "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
-                    )
-                elif reasons:
-                    reason = reasons[0]
-                    lines.append(
-                        f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Check syntax and valid field/operator usage."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
-                    )
-                    lines.append(
-                        "  => Lesson: Check syntax and valid field/operator usage."
-                    )
-                else:
-                    lines.append(
-                        f"- [FAILED]: '{expr}' -> Reason: Unverified simulation."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Status: FAILED | "
-                        "Reason: Experiment unverified or failed static validation"
-                    )
-                    lines.append(
-                        "  => Lesson: Check syntax and valid field/operator usage."
-                    )
+            # AST deduplication key: normalized whitespace + lower
+            fp = re.sub(r"\s+", "", expr.lower())
+            if fp in seen_fingerprints or expr in seen_fingerprints:
+                continue
+            seen_fingerprints.add(fp)
+            seen_fingerprints.add(expr)
+
+            line = _format_compact_experiment_feedback(
+                expr=expr,
+                sharpe=getattr(item, "sharpe", 0.0),
+                turnover=getattr(item, "turnover", 0.0),
+                fitness=getattr(item, "fitness", 0.0),
+                reasons=getattr(item, "rejection_reasons", []) or [],
+                sim_status=getattr(item, "sim_status", None),
+                error_code=getattr(item, "error_code", None),
+                max_turnover=max_turnover,
+                min_turnover=min_turnover,
+                min_sharpe=min_sharpe,
+                min_fitness=min_fitness,
+                is_positive=getattr(item, "is_positive", False),
+            )
+            formatted_lines.append(line)
     elif prior_experiments:
         for exp in reversed(prior_experiments):
-            if count >= 4:
+            if len(formatted_lines) >= 2:
                 break
             expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
             if not expr:
                 continue
-            count += 1
+            expr = expr.strip()
+            fp = re.sub(r"\s+", "", expr.lower())
+            if fp in seen_fingerprints or expr in seen_fingerprints:
+                continue
+            seen_fingerprints.add(fp)
+            seen_fingerprints.add(expr)
+
             sim_status = None
+            error_code = None
+            sharpe = 0.0
+            turnover = 0.0
+            fitness = 0.0
             if sim is not None:
                 status_val = getattr(sim, "status", None)
                 sim_status = (
@@ -1321,175 +1310,46 @@ def _build_prior_feedback(
                     if status_val is not None
                     else None
                 )
-
-            if sim_status == "FAILED":
                 error_code = getattr(sim, "error_code", None)
-                reason = error_code or (
-                    reasons[0] if reasons else "Simulation error on backend"
-                )
-                lines.append(
-                    f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Avoid invalid operator usage."
-                )
-                lines.append(
-                    f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
-                )
-                lines.append(
-                    "  => Lesson: Avoid invalid operator usage or event-type arguments."
-                )
-            elif sim_status == "SUCCEEDED":
                 metrics = getattr(sim, "metrics", {}) or {}
                 sharpe = metrics.get("sharpe", 0.0)
                 turnover = metrics.get("turnover", 0.0)
                 fitness = metrics.get("fitness", 0.0)
-                reasons_str = ", ".join(reasons) or "None"
 
-                checks = getattr(sim, "checks", []) or []
-                failed_checks = [
-                    str(c.get("name"))
-                    for c in checks
-                    if isinstance(c, dict)
-                    and c.get("result") == "FAIL"
-                    and c.get("name") is not None
-                ]
-                checks_str = (
-                    f" | Failed Checks: {', '.join(failed_checks)}"
-                    if failed_checks
-                    else ""
-                )
+            eval_passed = (
+                getattr(eval_dec, "passed", False)
+                if eval_dec is not None
+                else (sim_status == "SUCCEEDED" and not reasons)
+            )
+            is_positive = (
+                eval_passed
+                and sim_status == "SUCCEEDED"
+                and not reasons
+                and sharpe >= min_sharpe
+                and fitness >= min_fitness
+            )
 
-                reasons_upper = [r.upper() for r in reasons] + [
-                    str(fc).upper() for fc in failed_checks
-                ]
-                reasons_combined = " ".join(reasons_upper)
+            line = _format_compact_experiment_feedback(
+                expr=expr,
+                sharpe=sharpe,
+                turnover=turnover,
+                fitness=fitness,
+                reasons=reasons or [],
+                sim_status=sim_status,
+                error_code=error_code,
+                max_turnover=max_turnover,
+                min_turnover=min_turnover,
+                min_sharpe=min_sharpe,
+                min_fitness=min_fitness,
+                is_positive=is_positive,
+            )
+            formatted_lines.append(line)
 
-                if (
-                    turnover > max_turnover
-                    or "HIGH_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > max_turnover)
-                ):
-                    lines.append(
-                        f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover exceeded policy ceiling (> {max_turnover:.2f}). Fix: reduce trading churn "
-                        "or sensitivity using available Time Series smoothing or regime-filtering options in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but failed Turnover constraint (Turnover={turnover:.2f} > {max_turnover:.2f}). "
-                        "Formulate catalog-valid variations that improve execution stability via regime conditioning, structural persistence, or long-window aggregation."
-                    )
-                elif (
-                    (0.0 < turnover <= min_turnover)
-                    or "LOW_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
-                ):
-                    lines.append(
-                        f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
-                        f"Reason: Turnover below policy floor (<= {min_turnover:.2f}), indicating an inactive/stagnant signal. "
-                        "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but turnover is stagnant ({turnover:.2f} <= {min_turnover:.2f}). "
-                        "Reactivate signal dynamics by evaluating shorter lookback windows or removing excessive lag operators."
-                    )
-                elif (
-                    "CONCENTRATED_WEIGHT" in reasons_combined
-                    or "SUB_UNIVERSE" in reasons_combined
-                    or "VARIANCE" in reasons_combined
-                ):
-                    lines.append(
-                        f"- [FAILED - Concentrated Weight]: '{expr}' -> "
-                        "Reason: Concentrated weight exceeded the policy limit. Fix: reduce exposure concentration "
-                        "or cross-sectional sensitivity using available Group, Cross Sectional, or Transformational options in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. "
-                        "Incorporate catalog-valid group neutralization or cross-sectional dispersion operators to balance portfolio exposure."
-                    )
-                elif sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
-                    lines.append(
-                        f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        f"Reason: Sharpe below the policy threshold (< {min_sharpe:.2f}). Fix: propose independent alternative hypotheses "
-                        "and explore diverse operator categories available in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Expression '{expr}' yielded sub-threshold Sharpe ({sharpe:.2f} < {min_sharpe:.2f}). "
-                        "Explore structurally distinct economic hypotheses and alternative operator formulations."
-                    )
-                elif fitness < min_fitness:
-                    lines.append(
-                        f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        f"Reason: Fitness below the policy threshold (< {min_fitness:.2f}). Fix: explore alternative catalog field categories "
-                        "(e.g. fundamental or ratio domains) and normalization options available in context."
-                    )
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        f"  => Remediation Directive: Low Fitness ({fitness:.2f} < {min_fitness:.2f}) despite acceptable Sharpe: Signal is likely overcrowded. "
-                        "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
-                    )
-                else:
-                    lines.append(f"- [PASSED - Sharpe {sharpe:.2f}]: '{expr}'")
-                    lines.append(
-                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
-                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
-                        f"Rejections: {reasons_str}{checks_str}"
-                    )
-                    lines.append(
-                        "  => Positive Pattern: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations, alternate operator families, and diverse time horizons."
-                    )
-            elif reasons:
-                reason = reasons[0]
-                lines.append(
-                    f"- [FAILED - {reason}]: '{expr}' -> Reason: {reason}. Fix: Check syntax and valid field/operator usage."
-                )
-                lines.append(
-                    f"- Alpha: '{expr}' | Status: FAILED | Reason: {reason}"
-                )
-                lines.append(
-                    "  => Lesson: Check syntax and valid field/operator usage."
-                )
-            else:
-                lines.append(
-                    f"- [FAILED]: '{expr}' -> Reason: Unverified simulation."
-                )
-                lines.append(
-                    f"- Alpha: '{expr}' | Status: FAILED | "
-                    "Reason: Experiment unverified or failed static validation"
-                )
-                lines.append(
-                    "  => Lesson: Check syntax and valid field/operator usage."
-                )
-
-    if count == 0:
+    if not formatted_lines:
         return ""
 
-    lines.append(
-        f"Directives: Learn from prior feedback above. "
-        f"Align candidate performance with evaluation policy (Sharpe >= {min_sharpe:.2f}, Fitness >= {min_fitness:.2f}, Turnover <= {max_turnover:.2f})."
-    )
-    return "\n".join(lines)
+    header = "Relevant Historical Experiments for this Signal Theme:\nPrior Simulation Telemetry (Top 2 Concise Directives):"
+    return "\n".join([header, *formatted_lines])
 
 
 class GeneratedAlphaBatch(StrictModel):
@@ -1554,6 +1414,10 @@ class AlphaGenerator:
         self,
         packet: ResearchPacket,
         *,
+        mode: Literal["exploration", "exploitation"] | str = "exploration",
+        parent_candidate: AlphaCandidate | CandidateExperiment | dict[str, Any] | None = None,
+        mutation_targets: list[str] | None = None,
+        ast_distance_constraints: tuple[float, float] | None = None,
         prior_experiments: list[CandidateExperiment] | None = None,
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
@@ -1563,29 +1427,73 @@ class AlphaGenerator:
         policy: Any | None = None,
         excluded_expressions: list[str] | None = None,
         temperature: float | None = None,
+        **kwargs: Any,
     ) -> GenerationResult:
+        is_exploitation = mode == "exploitation"
         evidence_section = compress_research_evidence(packet)
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog, packet, topic=topic, max_fields=20
-        )
-        current_hyp = packet.hypothesis or (
-            packet.claims[0].text if packet.claims else ""
         )
         theme_inferred = topic
         if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
             theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
 
-        feedback_section = _build_prior_feedback(
-            prior_experiments,
-            policy=policy,
-            current_hypothesis=current_hyp,
-            target_fields=prompt_fields,
-            theme=theme_inferred,
-            memory=memory,
-            catalog_version=self.compiler.catalog.catalog_version,
-            settings=self.compiler.catalog.settings,
-            regime=regime,
-        )
+        parent_telemetry_section = ""
+        if is_exploitation:
+            parent_expr = ""
+            parent_id = "unknown"
+            parent_sharpe = 0.0
+            parent_turnover = 0.0
+            parent_fitness = 0.0
+            parent_item = (
+                parent_candidate
+                or kwargs.get("parent_experiment")
+                or kwargs.get("parent_alpha")
+                or (prior_experiments[-1] if prior_experiments else None)
+            )
+            if parent_item is not None:
+                if isinstance(parent_item, dict):
+                    cand = parent_item.get("candidate", {})
+                    if isinstance(cand, dict):
+                        parent_expr = str(cand.get("expression", ""))
+                        parent_id = str(cand.get("candidate_id", "unknown"))
+                    else:
+                        parent_expr = getattr(cand, "expression", str(parent_item.get("expression", "")))
+                        parent_id = getattr(cand, "candidate_id", str(parent_item.get("candidate_id", "unknown")))
+                    sim = parent_item.get("simulation", {})
+                    metrics = sim.get("metrics", {}) if isinstance(sim, dict) else getattr(sim, "metrics", {})
+                    parent_sharpe = float(metrics.get("sharpe", 0.0))
+                    parent_turnover = float(metrics.get("turnover", 0.0))
+                    parent_fitness = float(metrics.get("fitness", 0.0))
+                else:
+                    cand = getattr(parent_item, "candidate", None) or parent_item
+                    parent_expr = getattr(cand, "expression", str(cand))
+                    parent_id = getattr(cand, "candidate_id", getattr(parent_item, "experiment_id", "unknown"))
+                    sim = getattr(parent_item, "simulation", None)
+                    metrics = getattr(sim, "metrics", {}) or {} if sim is not None else {}
+                    parent_sharpe = float(metrics.get("sharpe", 0.0))
+                    parent_turnover = float(metrics.get("turnover", 0.0))
+                    parent_fitness = float(metrics.get("fitness", 0.0))
+
+            targets = list(mutation_targets) if mutation_targets else []
+            if not targets:
+                if parent_turnover > 0.70:
+                    targets.append("REDUCE_TURNOVER")
+                targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
+
+            parent_telemetry_lines = [
+                "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
+                f"- Parent Alpha ID: {parent_id}",
+                f"- Parent Expression: '{parent_expr}'",
+                f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
+                f"- Targeted Mutation Goals: {', '.join(targets)}",
+                "- Directed Mutation Directives: Perform focused structural parameter mutation (e.g. optimize ts_decay_linear lookback d in [10, 60], deepen group neutralization, winsorize/quantile outliers) while strictly preserving the core economic mechanism.",
+            ]
+            parent_telemetry_section = "\n".join(parent_telemetry_lines)
+            feedback_section = ""
+        else:
+            # Band 1 Stateless Exploration: suppress prior failed experiments feedback
+            feedback_section = ""
 
         corr_data = known_correlations
         if corr_data is None and memory is not None:
@@ -1694,6 +1602,8 @@ class AlphaGenerator:
             user_prompt_parts.append(
                 f"Formula patterns extracted from cited sources: {', '.join(packet.formula_patterns)}"
             )
+        if parent_telemetry_section:
+            user_prompt_parts.append(parent_telemetry_section)
         if feedback_section:
             user_prompt_parts.append(feedback_section)
         if cartography_section:
@@ -1725,9 +1635,12 @@ class AlphaGenerator:
             ).encode()
         ).hexdigest()
 
-        effective_temperature = (
-            self.temperature if temperature is None else max(0.0, min(float(temperature), 1.5))
-        )
+        if temperature is not None:
+            effective_temperature = max(0.0, min(float(temperature), 1.5))
+        elif is_exploitation:
+            effective_temperature = max(0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50))
+        else:
+            effective_temperature = max(0.70, min(self.temperature if self.temperature >= 0.70 else 0.75, 0.80))
         response = self.client.complete_json(
             system=system_prompt,
             user=user_prompt,

@@ -685,10 +685,30 @@ def _expression_agent(
                 cartography_obj = memory_obj.cartography if memory_obj else None
                 force_subspace = current.dedup_consecutive_failures >= 2
                 dynamic_temp = current.dynamic_temperature if current.dynamic_temperature > 0 else 0.6
+                if (
+                    current.experiment_plan
+                    and current.experiment_plan.experiment_type
+                    in (
+                        ExperimentType.ROBUSTNESS_TEST,
+                        ExperimentType.MUTATION_SEARCH,
+                        ExperimentType.PARAMETER_OPTIMIZATION,
+                    )
+                    and current.current_experiment is not None
+                ):
+                    mode = "exploitation"
+                else:
+                    mode = "exploration"
+
+                parent_candidate = (
+                    current.current_experiment if mode == "exploitation" else None
+                )
+
                 try:
                     if alpha_agent is not None:
                         generated = alpha_agent.generate(
                             current.research_packet,
+                            mode=mode,
+                            parent_candidate=parent_candidate,
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
@@ -700,6 +720,8 @@ def _expression_agent(
                         assert generator is not None
                         generated = generator.generate(
                             current.research_packet,
+                            mode=mode,
+                            parent_candidate=parent_candidate,
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
@@ -711,6 +733,8 @@ def _expression_agent(
                         if alpha_agent is not None:
                             generated = alpha_agent.generate(
                                 current.research_packet,
+                                mode=mode,
+                                parent_candidate=parent_candidate,
                                 prior_experiments=current.experiments,
                                 cartography=cartography_obj,
                                 memory=memory_obj,
@@ -719,16 +743,35 @@ def _expression_agent(
                             assert generator is not None
                             generated = generator.generate(
                                 current.research_packet,
+                                mode=mode,
+                                parent_candidate=parent_candidate,
                                 prior_experiments=current.experiments,
                                 cartography=cartography_obj,
                                 memory=memory_obj,
                             )
                     except TypeError:
-                        if alpha_agent is not None:
-                            generated = alpha_agent.generate(current.research_packet)
-                        else:
-                            assert generator is not None
-                            generated = generator.generate(current.research_packet)
+                        try:
+                            if alpha_agent is not None:
+                                generated = alpha_agent.generate(
+                                    current.research_packet,
+                                    prior_experiments=current.experiments,
+                                    cartography=cartography_obj,
+                                    memory=memory_obj,
+                                )
+                            else:
+                                assert generator is not None
+                                generated = generator.generate(
+                                    current.research_packet,
+                                    prior_experiments=current.experiments,
+                                    cartography=cartography_obj,
+                                    memory=memory_obj,
+                                )
+                        except TypeError:
+                            if alpha_agent is not None:
+                                generated = alpha_agent.generate(current.research_packet)
+                            else:
+                                assert generator is not None
+                                generated = generator.generate(current.research_packet)
             except LLMContractError, ValueError, RuntimeError:
                 output = _with_event(
                     current,
