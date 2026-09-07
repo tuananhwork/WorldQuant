@@ -116,10 +116,18 @@ def test_theme_bandit_guidance() -> None:
     analyst_guide = engine.get_theme_guidance(InvestmentThemeEnum.ANALYST_CONSENSUS)
     assert "analyst" in analyst_guide["target_categories"]
     assert any("eps" in kw or "target_price" in kw for kw in analyst_guide["target_keywords"])
+    assert "Exploit information asymmetry" in analyst_guide["description"]
 
     short_guide = engine.get_theme_guidance(InvestmentThemeEnum.SHORT_INTEREST)
     assert any(cat in ["model", "sentiment", "short_interest"] for cat in short_guide["target_categories"])
     assert any("short_interest" in kw or "borrow_fee" in kw for kw in short_guide["target_keywords"])
+    assert "short selling pressure" in short_guide["description"]
+
+    # Verify 100% pure English standardization (zero non-ASCII / Vietnamese characters)
+    for theme in InvestmentThemeEnum:
+        guide = engine.get_theme_guidance(theme)
+        desc = guide["description"]
+        assert desc.isascii(), f"Theme {theme} description contains non-ASCII characters: {desc}"
 
 
 def test_check_in_memory_decorrelation_high_overlap_rejected() -> None:

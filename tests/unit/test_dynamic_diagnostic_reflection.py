@@ -56,7 +56,9 @@ class TestDynamicDiagnosticEngine:
             r for r in diag.recommended_operator_families
             if r.family_name == "Safe Denominator Offset"
         )
-        assert any("add" in op for op in safe_div_rec.suggested_operators)
+        assert "add" in safe_div_rec.suggested_operators
+        assert "abs" in safe_div_rec.suggested_operators
+        assert not any("(" in op for op in safe_div_rec.suggested_operators)
 
     def test_diagnose_concentrated_weight_metrics(self) -> None:
         """Should detect CONCENTRATED_WEIGHT if longCount/shortCount < 50 or weight > 0.10."""
@@ -90,6 +92,12 @@ class TestDynamicDiagnosticEngine:
         assert "group_neutralize" in rec.suggested_operators
         assert "group_zscore" in rec.suggested_operators
         assert "sector" in rec.rationale.lower() or "industry" in rec.rationale.lower() or "small-cap" in rec.rationale.lower()
+
+        assert "Liquidity / Capitalization Scaling" in family_names
+        liq_rec = next(r for r in diag.recommended_operator_families if r.family_name == "Liquidity / Capitalization Scaling")
+        assert "rank" in liq_rec.suggested_operators
+        assert "multiply" in liq_rec.suggested_operators
+        assert not any("(" in op for op in liq_rec.suggested_operators)
 
     def test_diagnose_low_sharpe(self) -> None:
         """Should detect LOW_SHARPE if sharpe < 1.25."""
@@ -178,6 +186,38 @@ class TestDynamicDiagnosticEngine:
 
         # CONCENTRATED_WEIGHT should be prioritized first
         assert categories[0] == DiagnosticCategory.CONCENTRATED_WEIGHT
+
+    def test_dynamic_policy_thresholds_override(self) -> None:
+        """Dynamic policy thresholds should override default values."""
+        from types import SimpleNamespace
+
+        # Policy with stricter turnover (max 0.40, min 0.05) and higher sharpe (1.50) / fitness (1.20)
+        custom_policy = SimpleNamespace(
+            max_turnover=0.40,
+            min_turnover=0.05,
+            min_sharpe=1.50,
+            min_fitness=1.20,
+        )
+        scorecard = {
+            "sharpe": 1.35,  # Passes default 1.25, fails custom 1.50
+            "turnover": 0.45,  # Passes default 0.70, fails custom 0.40
+            "fitness": 1.10,  # Passes default 1.00, fails custom 1.20
+        }
+        diagnostics = build_simulation_diagnostics([], scorecard, policy=custom_policy)
+        categories = {d.category for d in diagnostics}
+
+        assert DiagnosticCategory.HIGH_TURNOVER in categories
+        assert DiagnosticCategory.LOW_SHARPE in categories
+        assert DiagnosticCategory.LOW_FITNESS in categories
+
+        to_diag = next(d for d in diagnostics if d.category == DiagnosticCategory.HIGH_TURNOVER)
+        assert to_diag.cues[0].threshold_value == 0.40
+
+        sh_diag = next(d for d in diagnostics if d.category == DiagnosticCategory.LOW_SHARPE)
+        assert sh_diag.cues[0].threshold_value == 1.50
+
+        fit_diag = next(d for d in diagnostics if d.category == DiagnosticCategory.LOW_FITNESS)
+        assert fit_diag.cues[0].threshold_value == 1.20
 
 
 class TestDiagnosticCuesPromptFormatting:

@@ -825,9 +825,11 @@ class FindingSynthesizer:
         self,
         generator: Any | None = None,
         catalog_operators: list[str] | None = None,
+        policy: Any | None = None,
     ) -> None:
         self.generator = generator
         self._catalog_operators = list(catalog_operators) if catalog_operators else None
+        self.policy = policy
 
     def _get_catalog_operators(self) -> list[str]:
         if self._catalog_operators is not None:
@@ -847,12 +849,25 @@ class FindingSynthesizer:
         experiments: list[Experiment],
         *,
         prior_findings: list[ResearchFinding] | None = None,
+        policy: Any | None = None,
     ) -> ResearchFinding | None:
         hyp_exps = [
             e for e in experiments if e.hypothesis_id == hypothesis.hypothesis_id
         ]
         if not hyp_exps:
             return None
+
+        active_policy = policy or self.policy
+        sharpe_hurdle = (
+            float(active_policy.min_sharpe)
+            if active_policy is not None and getattr(active_policy, "min_sharpe", None) is not None
+            else 1.25
+        )
+        max_turnover_limit = (
+            float(active_policy.max_turnover)
+            if active_policy is not None and getattr(active_policy, "max_turnover", None) is not None
+            else 0.70
+        )
 
         supporting: list[str] = []
         contradicting: list[str] = []
@@ -868,7 +883,7 @@ class FindingSynthesizer:
             turnover = metrics.get("turnover", 0.0)
             passed = exp.evaluation.passed if exp.evaluation else False
 
-            if passed or (sharpe >= 1.25 and turnover <= 0.70):
+            if passed or (sharpe >= sharpe_hurdle and turnover <= max_turnover_limit):
                 supporting.append(exp.experiment_id)
                 has_passed = True
             elif (

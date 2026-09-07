@@ -261,14 +261,14 @@ def build_simulation_diagnostics(
     high_turnover_check = any(_is_check_failed(c, "HIGH_TURNOVER") for c in checks)
     low_turnover_check = any(_is_check_failed(c, "LOW_TURNOVER") for c in checks)
 
-    is_high_turnover = high_turnover_check or (turnover is not None and turnover > 0.70)
-    is_low_turnover = low_turnover_check or (turnover is not None and turnover < 0.01)
+    is_high_turnover = high_turnover_check or (turnover is not None and turnover > max_to)
+    is_low_turnover = low_turnover_check or (turnover is not None and turnover < min_to)
 
     if turnover_check_failed and not (is_high_turnover or is_low_turnover):
         if turnover is not None:
-            if turnover > 0.70:
+            if turnover > max_to:
                 is_high_turnover = True
-            elif turnover < 0.01:
+            elif turnover < min_to:
                 is_low_turnover = True
             else:
                 is_high_turnover = True  # default to high turnover when ambiguous
@@ -280,8 +280,8 @@ def build_simulation_diagnostics(
             DiagnosticCue(
                 metric_name="turnover",
                 observed_value=turnover,
-                threshold_value=0.70,
-                message="Daily portfolio turnover exceeds the upper limit of 0.70.",
+                threshold_value=max_to,
+                message=f"Daily portfolio turnover exceeds the upper limit of {max_to:.2f}.",
             )
         ]
         high_to_families = [
@@ -310,7 +310,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.HIGH_TURNOVER,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Excessive Portfolio Turnover",
-                summary="Turnover exceeds maximum allowable threshold (0.70), indicating excessive portfolio churn.",
+                summary=f"Turnover exceeds maximum allowable threshold ({max_to:.2f}), indicating excessive portfolio churn.",
                 cues=cues,
                 recommended_operator_families=high_to_families,
                 quantitative_evidence=evidence,
@@ -321,8 +321,8 @@ def build_simulation_diagnostics(
             DiagnosticCue(
                 metric_name="turnover",
                 observed_value=turnover,
-                threshold_value=0.01,
-                message="Daily portfolio turnover is below the minimum threshold of 0.01.",
+                threshold_value=min_to,
+                message=f"Daily portfolio turnover is below the minimum threshold of {min_to:.2f}.",
             )
         ]
         low_to_families = [
@@ -351,7 +351,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.LOW_TURNOVER,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Insufficient Portfolio Turnover",
-                summary="Turnover falls below minimum threshold (0.01), indicating frozen or excessively static allocations.",
+                summary=f"Turnover falls below minimum threshold ({min_to:.2f}), indicating frozen or excessively static allocations.",
                 cues=cues,
                 recommended_operator_families=low_to_families,
                 quantitative_evidence=evidence,
@@ -362,13 +362,13 @@ def build_simulation_diagnostics(
     # 4. LOW_SHARPE
     # -------------------------------------------------------------------------
     sharpe = _extract_metric(scorecard, "sharpe", "is_sharpe")
-    if sharpe is not None and sharpe < 1.25:
+    if sharpe is not None and sharpe < min_sh:
         cues = [
             DiagnosticCue(
                 metric_name="sharpe",
                 observed_value=sharpe,
-                threshold_value=1.25,
-                message="Annualized in-sample Sharpe ratio is below the required hurdle rate of 1.25.",
+                threshold_value=min_sh,
+                message=f"Annualized in-sample Sharpe ratio is below the required hurdle rate of {min_sh:.2f}.",
             )
         ]
         sharpe_families = [
@@ -396,7 +396,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.LOW_SHARPE,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Low In-Sample Sharpe Ratio",
-                summary="In-sample Sharpe ratio fails to achieve the minimum hurdle rate (1.25).",
+                summary=f"In-sample Sharpe ratio fails to achieve the minimum hurdle rate ({min_sh:.2f}).",
                 cues=cues,
                 recommended_operator_families=sharpe_families,
                 quantitative_evidence={"sharpe": sharpe},
@@ -407,13 +407,13 @@ def build_simulation_diagnostics(
     # 5. LOW_FITNESS
     # -------------------------------------------------------------------------
     fitness = _extract_metric(scorecard, "fitness")
-    if fitness is not None and fitness < 1.0:
+    if fitness is not None and fitness < min_fit:
         cues = [
             DiagnosticCue(
                 metric_name="fitness",
                 observed_value=fitness,
-                threshold_value=1.0,
-                message="Fitness is below 1.0, indicating poor return per unit of portfolio turnover.",
+                threshold_value=min_fit,
+                message=f"Fitness is below {min_fit:.2f}, indicating poor return per unit of portfolio turnover.",
             )
         ]
         fitness_families = [
@@ -441,7 +441,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.LOW_FITNESS,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Low Simulation Fitness",
-                summary="Fitness score is below 1.0 due to high turnover relative to annualized returns.",
+                summary=f"Fitness score is below {min_fit:.2f} due to high turnover relative to annualized returns.",
                 cues=cues,
                 recommended_operator_families=fitness_families,
                 quantitative_evidence={"fitness": fitness},

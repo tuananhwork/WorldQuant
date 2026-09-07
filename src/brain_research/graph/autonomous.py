@@ -543,7 +543,7 @@ def _hypothesis_agent(
                     "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
                     "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                    "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe < 1.25, Turnover > 0.70), "
+                    "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                     "top 2-3 relevant dataset categories (e.g. ['ANALYST_ESTIMATES', 'FUNDAMENTAL', 'OPTIONS', 'PRICE_VOLUME', 'NEWS_SENTIMENT']), "
                     "and 5-8 concrete financial data field keywords/proxies likely to appear in catalog descriptions (e.g. ['eps_forecast', 'analyst_dispersion', 'target_price']).\n"
                     "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
@@ -1806,11 +1806,9 @@ def build_evaluation_reflection_feedback(
         parts.append(
             f"Candidate evaluation failed with HIGH_TURNOVER (turnover={turnover_val:.4f}). "
             f"Alpha expression: '{candidate_expr}'. "
-            "Educational guidance: To reduce excessive turnover, apply temporal smoothing operators "
-            "such as ts_mean(x, d) or ts_decay_linear(x, d) with an appropriate lookback window, "
-            "or regime-switching state persistence using trade_when(condition, alpha, exit) for holding persistence. "
-            "Clarification: clip and winsorize are cross-sectional outlier operators, not temporal turnover smoothers, "
-            "and cannot reduce turnover for daily-reversing price signals."
+            "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons "
+            "aligned with signal frequency, or regime-switching state persistence to improve holding persistence. "
+            "Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals."
         )
     if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
         parts.append(
@@ -1875,7 +1873,13 @@ def _evaluate(
                     test_dataset_id=sim_res.test_dataset_id,
                 )
             )
-            diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+            active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+            try:
+                diagnostics = build_simulation_diagnostics(
+                    sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
+                )
+            except TypeError:
+                diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
             if diagnostics:
                 decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
             evaluated_candidate = cand.model_copy(
@@ -1988,11 +1992,20 @@ def _evaluate(
         if (not decision.passed and has_to_single)
         else None
     )
-    single_diagnostics = build_simulation_diagnostics(
-        current.simulation.checks,
-        current.simulation.metrics,
-        current.candidate.expression if current.candidate else None,
-    )
+    active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+    try:
+        single_diagnostics = build_simulation_diagnostics(
+            current.simulation.checks,
+            current.simulation.metrics,
+            current.candidate.expression if current.candidate else None,
+            policy=active_policy,
+        )
+    except TypeError:
+        single_diagnostics = build_simulation_diagnostics(
+            current.simulation.checks,
+            current.simulation.metrics,
+            current.candidate.expression if current.candidate else None,
+        )
     if single_diagnostics:
         decision = decision.model_copy(update={"diagnostic_feedback": single_diagnostics})
     output = _with_event(
