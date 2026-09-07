@@ -119,6 +119,16 @@ relevant plan/report SHOULD preserve as a reviewable repository artifact):
 - the audit performed and findings disposition; and
 - the evidence bundle: commands, exit codes, and concrete outputs.
 
+## 6. LLM Prompt Architecture: English Standard, Zero Sample Bias, and Generic Creative Freedom
+
+All LLM prompts across the system must strictly adhere to `docs/dev_rules/LLM_PROMPT_RULES.md`:
+
+- **100% Pure Standard English**: All system prompts, user prompts, context compiler assemblies, hypothesis generation contexts, diagnostic cues, and reflection/remediation directives must be written strictly in standard technical English. Vietnamese is strictly reserved for human-facing surfaces (`docs/`, UI dashboard, CLI developer logs).
+- **Zero Sample Alpha Hardcoding / No Prompt Priming**: Never hardcode sample alpha expressions, formula examples (e.g. `rank(...)`, `add(abs(x), 0.001)`, `rank(volume)`), or prescriptive formula templates into prompts. Never inject raw paper formula patterns into prompts or prioritize them over LLM generation.
+- **Generic & Creative Exploration**: Keep prompts generic. Supply foundational primitives (FASTEXPR grammar, catalog operators and signatures, dynamically retrieved fields with metadata, economic intuition, policy constraints) without dictating structural archetypes or formula recipes. Allow the LLM full freedom to innovate and explore novel alpha spaces.
+- **Dynamic Policy & Dynamic Catalog**: Never hardcode magic threshold numbers (Sharpe, turnover, fitness) or static field lists (`CORE_PROMPT_FIELDS`). All thresholds and fields must be dynamically resolved from the active `EvaluationPolicy` and `BrainCatalog`.
+- **Objective Diagnostic Feedback**: When simulation fails, report objective quantitative metrics and trade-offs; never prescribe specific operators or formula fixes.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

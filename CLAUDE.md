@@ -128,6 +128,12 @@ docker compose -f docker-compose.langfuse.yml up -d
   - *Security-first*: Validate all inputs at domain boundaries, enforce rate limits/auth boundaries, and never hardcode secrets.
   - *Surgical execution*: Touch only what is strictly required to satisfy the goal; avoid speculative abstractions.
 - **Workflow surface**: `skills/` is the canonical workflow surface; `commands/` is retained only for legacy compatibility.
+- **LLM prompt architecture & de-biasing**: Adhere strictly to `docs/dev_rules/LLM_PROMPT_RULES.md`:
+  - *100% Pure Standard English*: All prompts, feedback, cues, and directives must be in standard technical English (Vietnamese is strictly for human documentation, UI, and CLI logs).
+  - *Zero Sample Alpha Hardcoding*: Never hardcode sample alpha formulas, formula examples, or prescriptive formula recipes in prompts.
+  - *Generic & Creative Exploration*: Keep prompts generic, supplying grammar, operators, dynamically retrieved fields, and economic intuition without steering toward fixed archetypes.
+  - *Dynamic Policy & Catalog*: Dynamically inject policy thresholds and catalog metadata; never hardcode magic numbers or static field lists.
+  - *Objective Diagnostic Feedback*: Report quantitative observed vs threshold metrics and trade-offs without dictating specific formula fixes.
 
 ### Test-Driven Development (TDD) rules
 
