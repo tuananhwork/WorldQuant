@@ -481,7 +481,7 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
     prompt_text = captured_user_prompt[0]
     assert "Prior Simulation Results & Metric Feedback:" in prompt_text
     assert "subtract(close, open)" in prompt_text
-    assert "bị vi phạm Turnover" in prompt_text
+    assert "Remediation Directive" in prompt_text and "Turnover" in prompt_text
     assert "Sharpe: 1.82" in prompt_text
     assert len(result.candidates) == 1
     client.close()

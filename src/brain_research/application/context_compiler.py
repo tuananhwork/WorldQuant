@@ -555,11 +555,10 @@ def build_dynamic_exploration_guidance(
     core_cats = {"FUNDAMENTAL_BASIC", "PRICE_VOLUME"}
     alt_in_context = categories_in_context - core_cats - {"UNKNOWN", "OTHER", "CLASSIFICATION"}
 
-    # Dynamic: If the currently injected prompt fields have NO alternative categories,
-    # NEVER demand alternative fields (prevents Double Bind Trap / Hallucination)!
+    # Dynamic: Open exploration guidance derived from catalog metadata without mandatory constraints
     if not alt_in_context:
         return (
-            "CROSS-DATASET & EXPLORATION MANDATE: Formulate diverse signals across the batch exploring "
+            "CROSS-DATASET & EXPLORATION GUIDANCE: Formulate diverse signals across the batch exploring "
             "statistical moments, regressions, non-linear transforms, and conditional triggers "
             "using the allowed field catalog."
         )
@@ -575,8 +574,9 @@ def build_dynamic_exploration_guidance(
         else (" or ".join(sorted(categories_in_context & core_cats)) if (categories_in_context & core_cats) else "PRICE_VOLUME")
     )
     return (
-        f"CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
-        f"(e.g. {', '.join(target_alts)}) with a core economic driver ({core_desc}). "
+        f"CROSS-DATASET & EXPLORATION GUIDANCE: Diverse candidate signals may explore both deep single-domain "
+        f"formulations ({core_desc}) and orthogonal cross-dataset combinations (e.g. {', '.join(target_alts)}) "
+        f"leveraging catalog-resolved statistical operators, conditional filters, and moment estimators. "
         f"Formulate diverse signals across the batch exploring statistical moments, regressions, "
         f"non-linear transforms, and conditional triggers."
     )

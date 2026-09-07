@@ -1049,12 +1049,12 @@ def _build_cartography_feedback(
                     if hasattr(cartography, "get_failure_rate")
                     else 0.0
                 )
-                if fail_rate >= 0.60 and count >= 2:
+                if (fail_rate >= 0.80 and count >= 5) or (fail_rate >= 0.99 and count >= 2):
                     high_fail_themes.append(str(theme))
             if high_fail_themes:
                 lines.append(
-                    f"- Highly saturated themes with high failure rates (AVOID over-using): "
-                    f"{', '.join(high_fail_themes)}"
+                    f"- Saturated Themes (Observed high failure rate across >= 5 iterations): "
+                    f"{', '.join(high_fail_themes)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
                 )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:
@@ -1062,8 +1062,7 @@ def _build_cartography_feedback(
                 f"- Explored fields so far: {', '.join([str(f) for f in explored_fields[:8]])}"
             )
         lines.append(
-            "- Prioritize orthogonal signals combining fundamental multiples, volume dynamics, "
-            "or volatility normalization."
+            "- Prioritize orthogonal signals across diverse catalog domains tailored to the hypothesis."
         )
 
     corr_data = known_correlations
@@ -1083,6 +1082,7 @@ def _build_cartography_feedback(
 def _build_prior_feedback(
     prior_experiments: list[CandidateExperiment] | list[Any] | None = None,
     *,
+    policy: Any | None = None,
     relevant_items: list[RelevantMemoryItem] | None = None,
     current_hypothesis: str | None = None,
     target_fields: list[str] | None = None,
@@ -1093,6 +1093,33 @@ def _build_prior_feedback(
     regime: str | None = None,
 ) -> str:
     """Format contextually relevant and historical simulation results into actionable feedback."""
+    # Dynamic policy threshold resolution
+    max_turnover = 0.70
+    min_turnover = 0.01
+    min_sharpe = 1.25
+    min_fitness = 1.00
+    if policy is not None:
+        max_turnover = float(getattr(policy, "max_turnover", max_turnover))
+        min_turnover = float(getattr(policy, "min_turnover", min_turnover))
+        min_sharpe = float(getattr(policy, "min_sharpe", min_sharpe))
+        min_fitness = float(getattr(policy, "min_fitness", min_fitness))
+    elif settings is not None and isinstance(settings, dict):
+        if "evaluation_max_turnover" in settings:
+            try:
+                max_turnover = float(settings["evaluation_max_turnover"])
+            except Exception:
+                pass
+        if "evaluation_min_sharpe" in settings:
+            try:
+                min_sharpe = float(settings["evaluation_min_sharpe"])
+            except Exception:
+                pass
+        if "evaluation_min_fitness" in settings:
+            try:
+                min_fitness = float(settings["evaluation_min_fitness"])
+            except Exception:
+                pass
+
     items_to_format: list[RelevantMemoryItem] = []
 
     if relevant_items is not None and len(relevant_items) > 0:
@@ -1169,13 +1196,13 @@ def _build_prior_feedback(
                         "  => Lesson: Avoid invalid operator usage or event-type arguments."
                     )
                 elif (
-                    turnover > 0.70
+                    turnover > max_turnover
                     or "HIGH_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > 0.70)
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > max_turnover)
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover exceeded policy ceiling (> 0.70). Fix: reduce trading churn "
+                        f"Reason: Turnover exceeded policy ceiling (> {max_turnover:.2f}). Fix: reduce trading churn "
                         "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
@@ -1184,17 +1211,17 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (High Turnover > 0.70). "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover (làm mượt chuỗi thời gian)."
+                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but failed Turnover constraint (Turnover={turnover:.2f} > {max_turnover:.2f}). "
+                        "Formulate catalog-valid variations that improve execution stability via regime conditioning, structural persistence, or long-window aggregation."
                     )
                 elif (
-                    (0.0 < turnover <= 0.01)
+                    (0.0 < turnover <= min_turnover)
                     or "LOW_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= 0.01)
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
                 ):
                     lines.append(
                         f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover below policy floor (< 0.01), indicating an inactive/stagnant signal. "
+                        f"Reason: Turnover below policy floor (<= {min_turnover:.2f}), indicating an inactive/stagnant signal. "
                         "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
                     )
                     lines.append(
@@ -1203,8 +1230,8 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (Low Turnover < 0.01). "
-                        "Tín hiệu bị đóng băng hoặc làm mượt quá mức. Hãy rút ngắn cửa sổ trễ hoặc loại bỏ các toán tử làm chậm tín hiệu."
+                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but turnover is stagnant ({turnover:.2f} <= {min_turnover:.2f}). "
+                        "Reactivate signal dynamics by evaluating shorter lookback windows or removing excessive lag operators."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1222,13 +1249,13 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm concentration và kiểm chứng độc lập qua simulation."
+                        f"  => Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. "
+                        "Incorporate catalog-valid group neutralization or cross-sectional dispersion operators to balance portfolio exposure."
                     )
-                elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
+                elif sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
+                        f"Reason: Sharpe below the policy threshold (< {min_sharpe:.2f}). Fix: propose independent alternative hypotheses "
                         "and explore diverse operator categories available in context."
                     )
                     lines.append(
@@ -1237,13 +1264,13 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy đề xuất các giả thiết độc lập và biểu thức hợp lệ khác biệt về cấu trúc."
+                        f"  => Remediation Directive: Expression '{expr}' yielded sub-threshold Sharpe ({sharpe:.2f} < {min_sharpe:.2f}). "
+                        "Explore structurally distinct economic hypotheses and alternative operator formulations."
                     )
-                elif fitness < 1.0:
+                elif fitness < min_fitness:
                     lines.append(
                         f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        "Reason: Fitness below the policy threshold. Fix: explore alternative catalog field categories "
+                        f"Reason: Fitness below the policy threshold (< {min_fitness:.2f}). Fix: explore alternative catalog field categories "
                         "(e.g. fundamental or ratio domains) and normalization options available in context."
                     )
                     lines.append(
@@ -1252,7 +1279,7 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
+                        f"  => Remediation Directive: Low Fitness ({fitness:.2f} < {min_fitness:.2f}) despite acceptable Sharpe: Signal is likely overcrowded. "
                         "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
                     )
                 elif reasons:
@@ -1335,13 +1362,13 @@ def _build_prior_feedback(
                 reasons_combined = " ".join(reasons_upper)
 
                 if (
-                    turnover > 0.70
+                    turnover > max_turnover
                     or "HIGH_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > 0.70)
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > max_turnover)
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover exceeded policy ceiling (> 0.70). Fix: reduce trading churn "
+                        f"Reason: Turnover exceeded policy ceiling (> {max_turnover:.2f}). Fix: reduce trading churn "
                         "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
@@ -1350,17 +1377,17 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (High Turnover > 0.70). "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover (làm mượt chuỗi thời gian)."
+                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but failed Turnover constraint (Turnover={turnover:.2f} > {max_turnover:.2f}). "
+                        "Formulate catalog-valid variations that improve execution stability via regime conditioning, structural persistence, or long-window aggregation."
                     )
                 elif (
-                    (0.0 < turnover <= 0.01)
+                    (0.0 < turnover <= min_turnover)
                     or "LOW_TURNOVER" in reasons_combined
-                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= 0.01)
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
                 ):
                     lines.append(
                         f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover below policy floor (< 0.01), indicating an inactive/stagnant signal. "
+                        f"Reason: Turnover below policy floor (<= {min_turnover:.2f}), indicating an inactive/stagnant signal. "
                         "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
                     )
                     lines.append(
@@ -1369,8 +1396,8 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (Low Turnover < 0.01). "
-                        "Tín hiệu bị đóng băng hoặc làm mượt quá mức. Hãy rút ngắn cửa sổ trễ hoặc loại bỏ các toán tử làm chậm tín hiệu."
+                        f"  => Remediation Directive: Expression '{expr}' achieved Sharpe={sharpe:.2f} but turnover is stagnant ({turnover:.2f} <= {min_turnover:.2f}). "
+                        "Reactivate signal dynamics by evaluating shorter lookback windows or removing excessive lag operators."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1388,13 +1415,13 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' bị vi phạm CONCENTRATED_WEIGHT. "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm concentration và kiểm chứng độc lập qua simulation."
+                        f"  => Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. "
+                        "Incorporate catalog-valid group neutralization or cross-sectional dispersion operators to balance portfolio exposure."
                     )
-                elif sharpe < 1.25 or "LOW_SHARPE" in reasons_combined:
+                elif sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
                     lines.append(
                         f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
-                        "Reason: Sharpe below the policy threshold. Fix: propose independent alternative hypotheses "
+                        f"Reason: Sharpe below the policy threshold (< {min_sharpe:.2f}). Fix: propose independent alternative hypotheses "
                         "and explore diverse operator categories available in context."
                     )
                     lines.append(
@@ -1403,13 +1430,13 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' có Sharpe={sharpe:.2f} < 1.25. "
-                        "Hãy đề xuất các giả thiết độc lập và biểu thức hợp lệ khác biệt về cấu trúc."
+                        f"  => Remediation Directive: Expression '{expr}' yielded sub-threshold Sharpe ({sharpe:.2f} < {min_sharpe:.2f}). "
+                        "Explore structurally distinct economic hypotheses and alternative operator formulations."
                     )
-                elif fitness < 1.0:
+                elif fitness < min_fitness:
                     lines.append(
                         f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
-                        "Reason: Fitness below the policy threshold. Fix: explore alternative catalog field categories "
+                        f"Reason: Fitness below the policy threshold (< {min_fitness:.2f}). Fix: explore alternative catalog field categories "
                         "(e.g. fundamental or ratio domains) and normalization options available in context."
                     )
                     lines.append(
@@ -1418,7 +1445,7 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        "  => Low Fitness despite good Sharpe: Signal is likely overcrowded. "
+                        f"  => Remediation Directive: Low Fitness ({fitness:.2f} < {min_fitness:.2f}) despite acceptable Sharpe: Signal is likely overcrowded. "
                         "Explore an independent hypothesis using catalog-valid fields and structurally distinct transformations."
                     )
                 else:
@@ -1458,8 +1485,8 @@ def _build_prior_feedback(
         return ""
 
     lines.append(
-        "Directives: Learn from prior feedback above. "
-        "Aim for Sharpe > 1.25, Fitness > 1.0, and Turnover < 0.30-0.40."
+        f"Directives: Learn from prior feedback above. "
+        f"Align candidate performance with evaluation policy (Sharpe >= {min_sharpe:.2f}, Fitness >= {min_fitness:.2f}, Turnover <= {max_turnover:.2f})."
     )
     return "\n".join(lines)
 
@@ -1532,6 +1559,9 @@ class AlphaGenerator:
         memory: Any | None = None,
         topic: str | None = None,
         regime: str | None = None,
+        policy: Any | None = None,
+        excluded_expressions: list[str] | None = None,
+        temperature: float | None = None,
     ) -> GenerationResult:
         evidence_section = compress_research_evidence(packet)
         prompt_fields = _select_prompt_fields(
@@ -1546,6 +1576,7 @@ class AlphaGenerator:
 
         feedback_section = _build_prior_feedback(
             prior_experiments,
+            policy=policy,
             current_hypothesis=current_hyp,
             target_fields=prompt_fields,
             theme=theme_inferred,
@@ -1635,8 +1666,6 @@ class AlphaGenerator:
             "- Never use add(field, 0.001) or subtract(1, price-expression) as an unverified denominator guard; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- DO NOT use close-open as the SOLE primary signal.\n"
-            "- DO NOT nest identical ranking or scaling operators more than 2 times.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
@@ -1645,7 +1674,6 @@ class AlphaGenerator:
             f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -1670,6 +1698,12 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
             user_prompt_parts.append(correlation_section)
+        if excluded_expressions:
+            clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
+            if clean_excluded:
+                user_prompt_parts.append(
+                    f"STRICT NEGATIVE CONSTRAINTS: DO NOT generate or reuse any of the following expressions: [{', '.join(repr(e) for e in clean_excluded)}]"
+                )
 
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "
@@ -1689,11 +1723,14 @@ class AlphaGenerator:
             ).encode()
         ).hexdigest()
 
+        effective_temperature = (
+            self.temperature if temperature is None else max(0.0, min(float(temperature), 1.5))
+        )
         response = self.client.complete_json(
             system=system_prompt,
             user=user_prompt,
             response_model=GeneratedAlphaBatch,
-            temperature=self.temperature,
+            temperature=effective_temperature,
         )
 
         candidates: list[AlphaCandidate] = []

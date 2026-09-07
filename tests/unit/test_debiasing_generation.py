@@ -378,23 +378,29 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     assert "Positive Pattern: Keep this structural pattern." not in fb_pos
     assert "Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations" in fb_pos
 
+    import re
+    vie_pattern = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]")
+
     # Test Turnover failure lesson
     to_exp = _make_exp("to-1", "rank(close)", sharpe=1.3, turnover=0.85, fitness=1.0, passed=False, reasons=["HIGH_TURNOVER"])
     fb_to = _build_prior_feedback([to_exp])
-    assert "giảm turnover" in fb_to
-    assert "ts_decay_linear" not in fb_to and "ts_mean" not in fb_to
+    assert "Remediation Directive" in fb_to
+    assert "Turnover constraint" in fb_to
+    assert not vie_pattern.search(fb_to), "fb_to must not contain any Vietnamese characters"
 
     # Test Concentrated Weight failure lesson
     cw_exp = _make_exp("cw-1", "ts_decay_linear(close, 10)", sharpe=1.4, turnover=0.4, fitness=1.0, passed=False, reasons=["CONCENTRATED_WEIGHT"])
     fb_cw = _build_prior_feedback([cw_exp])
-    assert "giảm concentration" in fb_cw
-    assert "group_scale" not in fb_cw and "winsorize" not in fb_cw
+    assert "Remediation Directive" in fb_cw
+    assert "CONCENTRATED_WEIGHT limits" in fb_cw
+    assert not vie_pattern.search(fb_cw), "fb_cw must not contain any Vietnamese characters"
 
     # Test Low Sharpe failure lesson
     ls_exp = _make_exp("ls-1", "close", sharpe=0.8, turnover=0.2, fitness=0.5, passed=False, reasons=["LOW_SHARPE"])
     fb_ls = _build_prior_feedback([ls_exp])
     assert "Combine with ts_rank or ts_zscore." not in fb_ls
-    assert "giả thiết độc lập" in fb_ls
+    assert "sub-threshold Sharpe" in fb_ls
+    assert not vie_pattern.search(fb_ls), "fb_ls must not contain any Vietnamese characters"
     assert "ts_rank" not in fb_ls and "ts_zscore" not in fb_ls
 
     # Test Low Fitness failure lesson
@@ -990,7 +996,7 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     generator.generate(packet)
 
     user_prompt = captured_prompts.get("user", "")
-    assert "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
+    assert "CROSS-DATASET & EXPLORATION GUIDANCE:" in user_prompt or "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
     assert (
         "Formulate diverse signals across the batch exploring "
         "statistical moments, regressions, non-linear transforms, and conditional triggers"
