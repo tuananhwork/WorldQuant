@@ -98,7 +98,7 @@ def test_invalid_direction_and_horizon_are_rejected():
 
 
 def test_graph_marks_legacy_packet_exploration_only_and_audits_reason():
-    packet = ResearchPacketBuilder().build([_artifact()], "legacy claim")
+    packet = ResearchPacketBuilder().build([_artifact()], "legacy claim", auto_contract=False)
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 

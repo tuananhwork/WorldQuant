@@ -14,13 +14,21 @@ from uuid import uuid4
 import httpx
 
 from brain_research.application.artifacts import FileArtifactStore
-from brain_research.application.thematic_research import extract_thematic_evidence
+from brain_research.application.thematic_research import (
+    extract_economic_hypothesis,
+    extract_thematic_evidence,
+)
 from brain_research.config import Settings
 from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (
     EvidenceQuality,
+    ExpectedDirection,
+    FalsificationCriterion,
+    Horizon,
+    HorizonUnit,
     HypothesisContract,
     ResearchClaim,
+    ResearchHypothesisPayload,
     ResearchPacket,
     SourceArtifact,
     SourceSpec,
@@ -53,6 +61,8 @@ class SourceCollector:
         if not source.allowlisted:
             raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
         parsed = urlparse(source.uri)
+        if parsed.path.lower().endswith(".pdf"):
+            raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
         host = (parsed.hostname or "").lower().rstrip(".")
         if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
             raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
@@ -60,13 +70,18 @@ class SourceCollector:
             raise SourcePolicyError(f"source resolves to a private address: {host}")
         try:
             with httpx.Client(
-                timeout=min(3.0, self.settings.source_timeout_seconds),
+                timeout=float(self.settings.source_timeout_seconds),
                 follow_redirects=True,
                 headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
             ) as client:
                 response = client.get(source.uri)
                 response.raise_for_status()
+                content_type_header = response.headers.get("content-type", "").lower()
+                if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
+                    raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
                 content = response.content
+        except SourcePolicyError:
+            raise
         except Exception as exc:
             raise SourcePolicyError(
                 f"failed to fetch source {source.uri}: {exc}"
@@ -109,14 +124,18 @@ class ResearchPacketBuilder:
         hypothesis: str,
         *,
         contract: HypothesisContract | None = None,
+        auto_contract: bool = True,
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
         claims: list[ResearchClaim] = []
         formula_patterns: set[str] = set()
+        hypothesis_payload: ResearchHypothesisPayload | None = None
         for artifact in artifacts:
             excerpt, patterns = _research_excerpt(artifact.text, uri=artifact.uri)
             formula_patterns.update(patterns)
+            if hypothesis_payload is None:
+                hypothesis_payload = extract_economic_hypothesis(artifact.text, uri=artifact.uri)
             pub_date = artifact.publication_date
             if pub_date is None:
                 _, _, extracted_pub = extract_thematic_evidence(artifact.text, uri=artifact.uri)
@@ -143,6 +162,68 @@ class ResearchPacketBuilder:
                     evidence_quality=artifact.evidence_quality,
                 )
             )
+
+        if contract is None and auto_contract:
+            default_mech = (
+                hypothesis_payload.economic_mechanism
+                if hypothesis_payload and hypothesis_payload.economic_mechanism
+                else (hypothesis or "Cross-sectional alpha signal exploiting market anomaly with risk-adjusted hurdle")
+            )
+            default_exp_dir = (
+                hypothesis_payload.expected_direction
+                if hypothesis_payload and hypothesis_payload.expected_direction
+                else ExpectedDirection.POSITIVE
+            )
+            default_horizon = (
+                hypothesis_payload.horizon
+                if hypothesis_payload and hypothesis_payload.horizon
+                else Horizon(value=20, unit=HorizonUnit.DAYS)
+            )
+            default_conditioning = (
+                list(hypothesis_payload.target_proxies)
+                if hypothesis_payload and hypothesis_payload.target_proxies
+                else []
+            )
+            default_criteria = [
+                FalsificationCriterion(
+                    metric="sharpe",
+                    operator="<",
+                    threshold=1.25,
+                    window="in-sample",
+                ),
+                FalsificationCriterion(
+                    metric="turnover",
+                    operator=">",
+                    threshold=0.70,
+                    window="in-sample",
+                ),
+            ]
+            contract = HypothesisContract(
+                mechanism=default_mech[:8192],
+                expected_direction=default_exp_dir,
+                horizon=default_horizon,
+                conditioning=default_conditioning[:64],
+                falsification_criteria=default_criteria,
+                provenance_refs=[artifact.sha256 for artifact in artifacts][:128],
+            )
+
+        if hypothesis_payload is None and contract is not None:
+            hypothesis_payload = ResearchHypothesisPayload(
+                anomaly_name=(hypothesis or "Cross-sectional alpha anomaly")[:256],
+                economic_mechanism=contract.mechanism[:4096],
+                expected_direction=contract.expected_direction,
+                horizon=contract.horizon,
+                target_proxies=list(contract.conditioning)[:32],
+                source_citation="Hypothesis contract",
+            )
+
+        mech = contract.mechanism if contract else (hypothesis_payload.economic_mechanism if hypothesis_payload else None)
+        exp_dir = contract.expected_direction if contract else (hypothesis_payload.expected_direction if hypothesis_payload else None)
+        horiz = contract.horizon if contract else (hypothesis_payload.horizon if hypothesis_payload else None)
+        cond = list(contract.conditioning) if contract else (hypothesis_payload.target_proxies if hypothesis_payload else [])
+        falsif = list(contract.falsification_criteria) if contract else []
+        prov = list(contract.provenance_refs) if contract else []
+
         return ResearchPacket(
             packet_id=str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
@@ -161,12 +242,13 @@ class ResearchPacketBuilder:
                 else (EvidenceQuality.AUTHORITATIVE if all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts) else EvidenceQuality.CITED)
             ),
             fallback_reason=("no authoritative source artifact was fetched; synthetic fallback used" if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts) else None),
-            mechanism=contract.mechanism if contract else None,
-            expected_direction=contract.expected_direction if contract else None,
-            horizon=contract.horizon if contract else None,
-            conditioning=list(contract.conditioning) if contract else [],
-            falsification_criteria=list(contract.falsification_criteria) if contract else [],
-            provenance_refs=list(contract.provenance_refs) if contract else [],
+            mechanism=mech,
+            expected_direction=exp_dir,
+            horizon=horiz,
+            conditioning=cond,
+            falsification_criteria=falsif,
+            provenance_refs=prov,
+            hypothesis_payload=hypothesis_payload,
         )
 
 
@@ -318,6 +400,9 @@ def _is_valid_formula_pattern(expr: str) -> bool:
         return False
     if "\n" in expr or "<" in expr or ">" in expr:
         return False
+    # Reject expressions containing non-printable or non-ASCII characters to avoid binary junk
+    if any(ord(c) < 32 or ord(c) > 126 for c in expr):
+        return False
     if PLURAL_GRAMMATICAL_RE.match(expr):
         return False
 
@@ -354,6 +439,8 @@ def _is_valid_formula_pattern(expr: str) -> bool:
 
 def _extract_formula_patterns(text: str) -> set[str]:
     """Extract formula-shaped expressions validated against quant heuristics."""
+    if not text or "\x00" in text or "%PDF-" in text:
+        return set()
     patterns = set()
     func_re = re.compile(r"[-+]?[A-Za-z_][A-Za-z0-9_]*\(", re.I)
     for match in func_re.finditer(text):
@@ -370,7 +457,7 @@ def _extract_formula_patterns(text: str) -> set[str]:
                 if depth == 0:
                     end = i + 1
                     break
-            elif char in "\n<>":
+            elif char in "\n<>" or ord(char) < 32 or ord(char) > 126:
                 break
         if depth == 0 and end > open_paren_idx:
             expr = text[start:end].strip()

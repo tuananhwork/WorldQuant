@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from brain_research.application.research import ResearchPacketBuilder, _research_excerpt
 from brain_research.application.thematic_research import (
     build_thematic_sources,
+    extract_economic_hypothesis,
     extract_thematic_evidence,
     parse_arxiv_atom,
     parse_fred_csv,
     parse_sec_facts,
 )
 from brain_research.domain.cartography import FactorTheme
+from brain_research.domain.models import ExpectedDirection, HorizonUnit
 from brain_research.domain.research import EvidenceQuality, SourceArtifact
 
 SAMPLE_ARXIV_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -121,14 +123,33 @@ def test_extract_thematic_evidence_fred():
 def test_research_excerpt_with_thematic_arxiv():
     excerpt, patterns = _research_excerpt(SAMPLE_ARXIV_XML)
     assert "Network Momentum across Asset Classes" in excerpt
-    assert any("ts_decay_linear" in p for p in patterns)
+    assert patterns == set()
+
+
+def test_extract_economic_hypothesis_arxiv():
+    payload = extract_economic_hypothesis(SAMPLE_ARXIV_XML)
+    assert payload is not None
+    assert payload.anomaly_name == "Network Momentum across Asset Classes"
+    assert "momentum" in payload.economic_mechanism.lower()
+    assert payload.expected_direction == ExpectedDirection.POSITIVE
+    assert payload.horizon.value == 20
+    assert payload.horizon.unit == HorizonUnit.DAYS
+    assert "momentum_returns" in payload.target_proxies
+
+
+def test_extract_economic_hypothesis_fred():
+    payload = extract_economic_hypothesis(SAMPLE_FRED_CSV, uri="https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y")
+    assert payload is not None
+    assert "T10Y2Y" in payload.anomaly_name
+    assert payload.expected_direction == ExpectedDirection.POSITIVE
+    assert "macro_yield_curve" in payload.target_proxies
 
 
 def test_packet_builder_with_thematic_artifact():
     now = datetime.now(timezone.utc)
     artifact = SourceArtifact(
         source_id="source-arxiv-1",
-        uri="http://export.arxiv.org/api/query?search_query=cat:q-fin.PM",
+        uri="https://export.arxiv.org/api/query?search_query=cat:q-fin.PM",
         tier="academic-paper",
         retrieved_at=now,
         content_type="application/atom+xml",
@@ -142,3 +163,6 @@ def test_packet_builder_with_thematic_artifact():
     assert len(packet.claims) == 1
     assert "Network Momentum across Asset Classes" in packet.claims[0].text
     assert packet.evidence_quality == EvidenceQuality.CITED
+    assert packet.hypothesis_payload is not None
+    assert packet.hypothesis_payload.anomaly_name == "Network Momentum across Asset Classes"
+    assert packet.expected_direction == ExpectedDirection.POSITIVE

@@ -187,6 +187,93 @@ def test_research_excerpt_extracts_nested_formula_expression():
     assert "ts_decay_linear(rank(close), 10)" in patterns
 
 
+def test_source_collector_rejects_pdf_extension():
+    collector = SourceCollector(Settings(), {"arxiv.org"})
+    spec = SourceSpec(
+        source_id="pdf-ext",
+        uri="https://arxiv.org/pdf/2301.00001.pdf",
+        tier="academic-paper",
+        allowlisted=True,
+    )
+    with pytest.raises(SourcePolicyError, match="Binary PDF sources are rejected"):
+        collector.fetch(spec)
+
+
+def test_source_collector_rejects_pdf_content_type(monkeypatch):
+    class Response:
+        content = b"%PDF-1.5 test binary content"
+        headers = {"content-type": "application/pdf"}
+
+        def raise_for_status(self):
+            return None
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def get(self, _uri):
+            return Response()
+
+    monkeypatch.setattr(research_module.httpx, "Client", Client)
+    monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
+    collector = SourceCollector(Settings(), {"example.org"})
+    spec = SourceSpec(
+        source_id="pdf-content",
+        uri="https://example.org/download?doc=123",
+        tier="academic-paper",
+        allowlisted=True,
+    )
+    with pytest.raises(SourcePolicyError, match="Binary PDF sources are rejected"):
+        collector.fetch(spec)
+
+
+def test_source_collector_respects_source_timeout_seconds(monkeypatch):
+    captured_timeout = None
+
+    class Client:
+        def __init__(self, timeout=None, **_kwargs):
+            nonlocal captured_timeout
+            captured_timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def get(self, _uri):
+            class Response:
+                content = b"content"
+                headers = {"content-type": "text/plain"}
+
+                def raise_for_status(self):
+                    return None
+
+            return Response()
+
+    monkeypatch.setattr(research_module.httpx, "Client", Client)
+    monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
+    collector = SourceCollector(Settings(source_timeout_seconds=25.0), {"example.org"})
+    collector.fetch(
+        SourceSpec(source_id="timeout-check", uri="https://example.org/data", tier="paper", allowlisted=True)
+    )
+    assert captured_timeout == 25.0
+
+
+def test_extract_formula_patterns_rejects_binary_junk():
+    from brain_research.application.research import _extract_formula_patterns
+
+    # Raw corrupted binary PDF bytes with unprintable characters
+    binary_junk = "%PDF-1.5\n10 0 obj\ni(\x7f\x15\x00R) j(\x05\x08!Anamg) w(H2x\x06)"
+    patterns = _extract_formula_patterns(binary_junk)
+    assert patterns == set()
+
 def test_source_collector_wraps_http_error_in_source_policy_error(monkeypatch):
     monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
 

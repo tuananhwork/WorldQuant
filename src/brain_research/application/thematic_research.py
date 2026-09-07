@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -16,6 +15,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from brain_research.domain.cartography import FactorTheme
+from brain_research.domain.models import (
+    ExpectedDirection,
+    Horizon,
+    HorizonUnit,
+    ResearchHypothesisPayload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +96,7 @@ def build_thematic_sources(
         arxiv_q = 'cat:q-fin.PM AND (alpha OR factor OR cross-sectional)'
 
     arxiv_url = (
-        f"http://export.arxiv.org/api/query?search_query={_clean_query_string(arxiv_q)}"
+        f"https://export.arxiv.org/api/query?search_query={_clean_query_string(arxiv_q)}"
         "&start=0&max_results=3&sortBy=submittedDate&sortOrder=descending"
     )
 
@@ -255,7 +260,7 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
 def extract_thematic_evidence(
     text: str, uri: str = ""
 ) -> tuple[str, set[str], datetime | None]:
-    """Extract structured evidence, quant formula patterns, and publication date from rich API data."""
+    """Extract structured evidence and publication date without fake FASTEXPR extraction."""
     patterns: set[str] = set()
     pub_date: datetime | None = None
 
@@ -276,14 +281,7 @@ def extract_thematic_evidence(
                             pub_date = datetime.fromisoformat(p["published"].replace("Z", "+00:00"))
                         except Exception:
                             pass
-                lines.append(f"  Abstract: {p['summary'][:500]}")
-                # Search for quant operator patterns in paper title & summary
-                full_text = f"{p['title']} {p['summary']}"
-                pattern_re = re.compile(r"([a-zA-Z_][a-zA-Z0-9_]*\([^)\r\n]{2,60}\))")
-                for m in pattern_re.finditer(full_text):
-                    candidate = m.group(1).strip()
-                    if any(op in candidate.lower() for op in ("ts_", "group_", "rank", "decay", "corr", "std")):
-                        patterns.add(candidate)
+                lines.append(f"  Abstract: {p['summary'][:1500]}")
 
             return "\n".join(lines), patterns, pub_date
 
@@ -320,3 +318,116 @@ def extract_thematic_evidence(
 
     # Fallback to general text
     return text, patterns, pub_date
+
+
+def extract_economic_hypothesis(
+    text: str, uri: str = ""
+) -> ResearchHypothesisPayload | None:
+    """Extract structured economic hypothesis components from academic paper or macro observations."""
+    if "<feed" in text and "<entry" in text:
+        papers = parse_arxiv_atom(text)
+        if not papers:
+            return None
+        p = papers[0]
+        title = (p.get("title") or "Academic Market Anomaly").strip()
+        summary = (p.get("summary") or "").strip()
+        pub = p.get("published", "")
+        lower = f"{title} {summary}".lower()
+
+        # Expected direction
+        if any(
+            kw in lower
+            for kw in (
+                "reversal",
+                "mean-revert",
+                "mean reversion",
+                "contrarian",
+                "overreaction",
+                "negative relation",
+                "negatively correlated",
+            )
+        ):
+            direction = ExpectedDirection.NEGATIVE
+        else:
+            direction = ExpectedDirection.POSITIVE
+
+        # Horizon
+        if any(
+            kw in lower
+            for kw in (
+                "intraday",
+                "high-frequency",
+                "microstructure",
+                "order flow",
+                "tick data",
+            )
+        ):
+            horizon = Horizon(value=1, unit=HorizonUnit.DAYS)
+        elif any(
+            kw in lower
+            for kw in (
+                "long-term",
+                "long term",
+                "quarterly",
+                "annual",
+                "macro",
+                "multi-year",
+            )
+        ):
+            horizon = Horizon(value=60, unit=HorizonUnit.DAYS)
+        else:
+            horizon = Horizon(value=20, unit=HorizonUnit.DAYS)
+
+        # Proxies
+        proxies: list[str] = []
+        kw_map = [
+            ("momentum", "momentum_returns"),
+            ("reversal", "short_term_reversal"),
+            ("liquidity", "volume_liquidity"),
+            ("volatility", "volatility_dispersion"),
+            ("earnings", "earnings_surprise"),
+            ("analyst", "analyst_revisions"),
+            ("valuation", "valuation_multiples"),
+            ("sentiment", "sentiment_score"),
+            ("order flow", "order_flow_imbalance"),
+            ("spread", "bid_ask_spread"),
+            ("quality", "capital_efficiency"),
+            ("profitability", "operating_profitability"),
+        ]
+        for kw, proxy in kw_map:
+            if kw in lower and proxy not in proxies:
+                proxies.append(proxy)
+        if not proxies:
+            proxies = ["cross_sectional_factor"]
+
+        citation = f"arXiv: {title} ({pub[:10] if pub else 'n.d.'})"
+
+        return ResearchHypothesisPayload(
+            anomaly_name=title[:256],
+            economic_mechanism=(summary[:4000] or title),
+            expected_direction=direction,
+            horizon=horizon,
+            target_proxies=proxies[:16],
+            source_citation=citation[:512],
+        )
+
+    if "observation_date" in text:
+        sid = ""
+        if "id=" in uri:
+            sid = uri.split("id=")[-1].split("&")[0]
+        macro = parse_fred_csv(text, series_id=sid)
+        if macro.get("latest_value") is not None:
+            return ResearchHypothesisPayload(
+                anomaly_name=f"Macro Regime: {macro['series_id']}",
+                economic_mechanism=(
+                    f"Macroeconomic regime conditioning from FRED series {macro['series_id']} "
+                    f"(latest value: {macro['latest_value']}, regime insight: {macro['regime']})."
+                ),
+                expected_direction=ExpectedDirection.POSITIVE,
+                horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
+                target_proxies=["macro_yield_curve", "macro_regime"],
+                source_citation=f"FRED: {macro['series_id']} ({macro['latest_date']})",
+            )
+
+    return None
+

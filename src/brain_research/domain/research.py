@@ -10,8 +10,13 @@ from pydantic import Field
 
 from brain_research.domain.models import (
     EvidenceQuality,
+    ExpectedDirection,
+    FalsificationCriterion,
+    Horizon,
+    HorizonUnit,
     HypothesisContract,
     ResearchClaim,
+    ResearchHypothesisPayload,
     ResearchPacket,
     StrictModel,
 )
@@ -134,8 +139,13 @@ __all__ = [
     "MultiFactorCategory",
     "EvidenceQuality",
     "ResearchClaim",
+    "ResearchHypothesisPayload",
     "ResearchPacket",
     "HypothesisContract",
+    "ExpectedDirection",
+    "FalsificationCriterion",
+    "Horizon",
+    "HorizonUnit",
     "SourceArtifact",
     "SourceSpec",
 ]
