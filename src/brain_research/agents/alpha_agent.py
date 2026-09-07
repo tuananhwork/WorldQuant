@@ -599,7 +599,7 @@ class AlphaAgent:
         price_field = next((f for f in ("vwap", "close", "open") if f in avail_fields), None)
 
         has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
-        has_turnover = "HIGH_TURNOVER" in reason_upper or "TURNOVER" in reason_upper
+        has_turnover = "HIGH_TURNOVER" in reason_upper or ("TURNOVER" in reason_upper and "LOW_TURNOVER" not in reason_upper)
         has_fitness = "LOW_FITNESS" in reason_upper or "LOW_SHARPE" in reason_upper
         has_weight = (
             "CONCENTRATED_WEIGHT" in reason_upper or "SUB_UNIVERSE" in reason_upper

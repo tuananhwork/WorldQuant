@@ -198,8 +198,8 @@ def test_catalog_field_metadata_normalizes_missing_and_malformed_values():
     from brain_research.adapters.direct_api import _field_specs
     fields = _field_specs({"data": [{"name": "close", "category": {"raw": "x"}, "description": 7, "type": "float", "operators": ["rank", 3]}]})
     assert fields[0].name == "close"
-    assert fields[0].category == "unknown"
-    assert fields[0].description == ""
+    assert fields[0].category == "PRICE_VOLUME"
+    assert bool(fields[0].description)
     assert fields[0].data_type == "float"
     assert fields[0].recommended_operators == ["rank"]
 

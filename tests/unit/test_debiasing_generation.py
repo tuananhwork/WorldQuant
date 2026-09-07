@@ -990,11 +990,10 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     generator.generate(packet)
 
     user_prompt = captured_prompts.get("user", "")
+    assert "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
     assert (
-        "CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
-        "(e.g. OPTIONS, NEWS_SENTIMENT, ANALYST_ESTIMATES, MICROSTRUCTURE_SHORT) with a core economic driver "
-        "(FUNDAMENTAL_BASIC or PRICE_VOLUME). Formulate diverse signals across the batch exploring "
-        "statistical moments, regressions, non-linear transforms, and conditional triggers."
+        "Formulate diverse signals across the batch exploring "
+        "statistical moments, regressions, non-linear transforms, and conditional triggers"
     ) in user_prompt
     assert "Allowed fields by Category:" in user_prompt
     assert "Allowed operators by Category:" in user_prompt

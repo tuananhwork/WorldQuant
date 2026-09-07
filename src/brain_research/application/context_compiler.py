@@ -1,0 +1,582 @@
+"""Context Compiler for Alpha Generation.
+
+Compiles research evidence, semantic fields, operator contracts, and decorrelation
+directives into compact, structured prompts for the Alpha Generation LLM without
+context pollution or dangling sections.
+"""
+
+from __future__ import annotations
+
+import html
+import math
+import re
+from typing import Any
+
+from brain_research.domain.alpha import BrainCatalog, CatalogOperator
+from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.transformations import (
+    extract_expression_skeleton,
+    parse_fast_expr,
+)
+
+
+def clean_evidence_text(text: str) -> str:
+    """Clean raw crawl/webpage noise, HTML tags, and boilerplate from research text."""
+    if not text:
+        return ""
+    # Strip HTML tags
+    plain = re.sub(r"<[^>]+>", " ", text)
+    plain = html.unescape(plain)
+    plain = re.sub(r"\s+", " ", plain).strip()
+
+    # Remove common webpage / crawler noise lines
+    noise_patterns = [
+        r"Source available:\s*https?://\S+",
+        r"Source available:[^\n<]*?(?:\.\s|\Z)",
+        r"Skip to (?:main )?content[^\n<]*?(?:\.\s|\Z)",
+        r"Cookie(?:s)? policy[^\n<]*?(?:\.\s|\Z)",
+        r"All rights reserved[^\n<]*?(?:\.\s|\Z)",
+        r"Terms of (?:use|service)[^\n<]*?(?:\.\s|\Z)",
+        r"Sign (?:in|up)[^\n<]*?(?:\.\s|\Z)",
+        r"Privacy policy[^\n<]*?(?:\.\s|\Z)",
+        r"Subscribe to[^\n<]*?(?:\.\s|\Z)",
+        r"Share this article[^\n<]*?(?:\.\s|\Z)",
+        r"Download PDF[^\n<]*?(?:\.\s|\Z)",
+    ]
+    cleaned = plain
+    for pat in noise_patterns:
+        cleaned = re.sub(pat, " ", cleaned, flags=re.IGNORECASE)
+
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def extract_signal_structural_fingerprint(expr: str) -> str:
+    """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers."""
+    if not expr or not isinstance(expr, str):
+        return ""
+    try:
+        node = parse_fast_expr(expr.strip())
+    except Exception:
+        root, child = extract_expression_skeleton(expr)
+        if root and child:
+            return f"{root}({child}(...))"
+        return root or "custom-signal"
+
+    root_op = node.value.strip().lower() if node.value else ""
+    if root_op == "trade_when" and len(node.children) >= 2:
+        signal_node = node.children[1]
+        sig_root = signal_node.value.strip().lower() if signal_node.value else ""
+        sig_child = ""
+        for sc in signal_node.children:
+            if sc.kind in ("function", "operator", "binary_op") and sc.value:
+                sig_child = sc.value.strip().lower()
+                break
+        if sig_root and sig_child:
+            return f"trade_when(signal: {sig_root}({sig_child}(...)))"
+        elif sig_root:
+            return f"trade_when(signal: {sig_root}(...))"
+        else:
+            return f"trade_when(signal: {signal_node.to_expr()})"
+
+    child_op = ""
+    for child_node in node.children:
+        if child_node.kind in ("function", "operator", "binary_op") and child_node.value:
+            child_op = child_node.value.strip().lower()
+            break
+    if root_op and child_op:
+        return f"{root_op}({child_op}(...))"
+    elif root_op:
+        return f"{root_op}(...)"
+    return root_op or "custom-signal"
+
+
+def compress_research_evidence(packet: ResearchPacket) -> str:
+    """Convert research evidence into concise structured insight:
+
+    mechanism -> empirical claim -> alpha implication.
+    Eliminates raw webpage crawl and citation homepage noise.
+    Never hallucinates ungrounded research claims or defaults when evidence is absent.
+    """
+    # 1. Mechanism
+    mechanism = (getattr(packet, "mechanism", None) or "").strip()
+    if not mechanism:
+        hyp = (getattr(packet, "hypothesis", None) or "").strip()
+        if hyp:
+            mechanism = f"Hypothesis premise: {hyp}"
+        else:
+            mechanism = "Unspecified"
+
+    # 2. Empirical Claim (Cleaned and compressed without first-sentence truncation bias)
+    claims_list: list[ResearchClaim] = list(getattr(packet, "claims", []) or [])
+    cleaned_sentences: list[str] = []
+    total_chars = 0
+
+    def is_error_or_artifact(s: str) -> bool:
+        low = s.lower().strip()
+        error_markers = [
+            "404 not found", "page not found", "error 404", "access denied",
+            "forbidden", "internal server error", "502 bad gateway", "503 service unavailable",
+            "unauthorized", "captcha", "security check", "enable javascript",
+            "document not found", "not found",
+        ]
+        return any(m in low for m in error_markers) or len(low) < 15
+
+    for claim in claims_list:
+        raw_text = getattr(claim, "text", "")
+        cleaned = clean_evidence_text(raw_text)
+        if not cleaned or cleaned.lower().startswith("source available:"):
+            continue
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()]
+        for s in sentences:
+            if is_error_or_artifact(s):
+                continue
+            if not s.endswith((".", "!", "?")):
+                s += "."
+            if total_chars + len(s) > 350 and cleaned_sentences:
+                break
+            cleaned_sentences.append(s[:180])
+            total_chars += len(s)
+        if total_chars >= 300:
+            break
+
+    empirical_text = " ".join(cleaned_sentences) if cleaned_sentences else "Insufficient evidence."
+
+    # 3. Alpha Implication (Never infer direction or horizon when unspecified)
+    direction_val = getattr(packet, "expected_direction", None)
+    direction_str = (
+        str(getattr(direction_val, "value", direction_val)).upper()
+        if direction_val is not None
+        else "Unspecified"
+    )
+    horizon_val = getattr(packet, "horizon", None)
+    if horizon_val is not None and hasattr(horizon_val, "value") and hasattr(horizon_val, "unit"):
+        unit_attr = getattr(horizon_val, "unit", None)
+        unit_val = getattr(unit_attr, "value", unit_attr)
+        val = getattr(horizon_val, "value", "")
+        horizon_str = f"{val} {unit_val}"
+    elif horizon_val is not None:
+        horizon_str = str(getattr(horizon_val, "value", horizon_val))
+    else:
+        horizon_str = "Unspecified"
+
+    lines = [
+        "STRUCTURED RESEARCH INSIGHT:",
+        f"- Economic Mechanism: {mechanism[:300]}",
+        f"- Empirical Claim: {empirical_text[:350]}",
+        f"- Alpha Implication: Direction={direction_str} | Horizon={horizon_str} | Goal=Construct orthogonal alpha expressing this specific mechanism with controlled turnover.",
+    ]
+    return "\n".join(lines)
+
+
+def retrieve_semantic_fields(
+    catalog: BrainCatalog | Any,
+    packet: ResearchPacket,
+    topic: str | None = None,
+    *,
+    min_fields: int = 10,
+    max_fields: int = 25,
+) -> list[str]:
+    """Retrieve Top-K (10-25) relevant fields from catalog based on research hypothesis and mechanism.
+
+    Prioritizes fields with clear category, type, and description.
+    Penalizes / excludes unknown fields with no clear relevance.
+    Always ensures essential classification group fields are present.
+    """
+    raw_names = getattr(catalog, "field_names", ())
+    names_value = raw_names() if callable(raw_names) else raw_names
+    if not isinstance(names_value, (set, list, tuple, frozenset)):
+        return []
+    available = {str(name) for name in names_value if str(name)}
+    if not available:
+        return []
+
+    fields = list(getattr(catalog, "fields", ()) or ())
+    metadata: dict[str, Any] = {}
+    known_categories: dict[str, list[str]] = {}
+
+    for item in fields:
+        name = str(getattr(item, "name", getattr(item, "field_name", "")))
+        if name not in available:
+            continue
+        raw_category = str(getattr(item, "category", "") or "").strip()
+        cat_key = re.sub(r"[^a-z0-9]+", "_", raw_category.lower()).strip("_") or "unknown"
+        metadata[name] = item
+        if cat_key != "unknown":
+            known_categories.setdefault(cat_key, []).append(name)
+
+    # Note: fields in available without catalog metadata are unknown
+    unknown_fields = available - set(metadata.keys())
+    for name in unknown_fields:
+        metadata[name] = None
+
+    def tokens(value: object) -> set[str]:
+        return {
+            tok.lower()
+            for tok in re.findall(r"[a-z0-9]+", str(value).replace("_", " ").lower())
+            if len(tok) > 1
+        }
+
+    # Query tokens from hypothesis, mechanism, topic, formula patterns
+    query_parts = [
+        str(getattr(packet, "hypothesis", "") or ""),
+        str(getattr(packet, "mechanism", "") or ""),
+        topic or "",
+        " ".join(getattr(packet, "formula_patterns", ()) or ()),
+    ]
+    query = tokens(" ".join(query_parts))
+
+    # Calculate token document frequency for BM25-like weighting
+    documents: dict[str, set[str]] = {}
+    for name, meta in metadata.items():
+        doc_str = name
+        if meta:
+            desc = str(getattr(meta, "description", "") or "")
+            cat = str(getattr(meta, "category", "") or "")
+            data_type = str(getattr(meta, "data_type", "") or "")
+            doc_str += f" {desc} {cat} {data_type}"
+        documents[name] = tokens(doc_str)
+
+    df: dict[str, int] = {}
+    for doc_tokens in documents.values():
+        for t in doc_tokens:
+            df[t] = df.get(t, 0) + 1
+
+    from brain_research.domain.catalog_data import TOPIC_CLUSTERS
+    topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
+
+    def score_field(name: str) -> float:
+        meta = metadata[name]
+        has_meta = meta is not None
+        cat = str(getattr(meta, "category", "") or "").upper()
+        desc = str(getattr(meta, "description", "") or "").strip()
+
+        score = 0.0
+        doc = documents[name]
+        overlap = query & doc
+        for t in overlap:
+            idf = 1.0 + math.log((len(documents) + 1.0) / (df.get(t, 0) + 1.0))
+            score += idf
+
+        # Direct name token match bonus
+        score += 3.0 * len(query & tokens(name))
+
+        if name in topic_cluster_fields:
+            score += 4.0
+
+        # Metadata quality weighting:
+        # Heavily penalize unknown fields with no description or unknown category
+        if not has_meta or cat in {"UNKNOWN", ""}:
+            if score == 0.0:
+                # No relevance at all -> exclude
+                return -100.0
+            score -= 5.0
+        else:
+            # Reward well-specified metadata
+            if desc and desc.lower() != "unknown":
+                score += 1.5
+            if cat not in {"UNKNOWN", "OTHER"}:
+                score += 1.0
+
+        return score
+
+    # Separate group/classification fields with equity cross-sectional preference:
+    # subindustry > industry > sector > country > exchange
+    def is_group(name: str) -> bool:
+        meta = metadata.get(name)
+        if not meta:
+            return False
+        cat = str(getattr(meta, "category", "") or "").upper()
+        field_type = str(getattr(meta, "data_type", "") or "").upper()
+        role = str(getattr(meta, "field_role", "") or "").upper()
+        return (
+            bool(getattr(meta, "is_group", False))
+            or cat == "CLASSIFICATION"
+            or field_type == "GROUP"
+            or role in {"GROUP", "CLASSIFICATION"}
+            or name in {"subindustry", "industry", "sector", "country", "exchange"}
+        )
+
+    _group_tier = {
+        "subindustry": 1,
+        "industry": 2,
+        "sector": 3,
+        "country": 4,
+        "exchange": 5,
+    }
+
+    all_group_fields = [name for name in available if is_group(name)]
+    selected_group_fields = sorted(
+        all_group_fields,
+        key=lambda n: (
+            -len(query & tokens(n)),
+            _group_tier.get(n.lower(), 10),
+            -score_field(n),
+            n,
+        ),
+    )[:2]
+
+    # Rank non-group fields by semantic score
+    candidate_fields = [n for n in available if n not in selected_group_fields]
+    ranked_candidates = sorted(
+        candidate_fields,
+        key=lambda n: (-score_field(n), n),
+    )
+
+    # Filter out fields with negative scores (unknown / completely irrelevant)
+    valid_candidates = [n for n in ranked_candidates if score_field(n) > -50.0]
+
+    # Target between min_fields and max_fields (e.g. 10 to 25)
+    target_count = max(min_fields, min(max_fields, 25))
+    selected: list[str] = list(selected_group_fields)
+    for f in valid_candidates:
+        if len(selected) >= target_count:
+            break
+        selected.append(f)
+
+    # If still below min_fields and more candidates exist in available, add top ranked
+    if len(selected) < min_fields and candidate_fields:
+        for f in candidate_fields:
+            if f not in selected:
+                selected.append(f)
+            if len(selected) >= min_fields:
+                break
+
+    return sorted(selected)
+
+
+def compile_operator_contracts(
+    catalog: BrainCatalog | Any,
+    selected_operators: list[str] | None = None,
+) -> str:
+    """Compile compact operator contracts with signatures and arity constraints grouped by category."""
+    op_map: dict[str, CatalogOperator] = {}
+    if hasattr(catalog, "operator_map"):
+        try:
+            op_map = catalog.operator_map
+        except Exception:
+            op_map = {}
+    if not op_map and hasattr(catalog, "operators"):
+        raw_ops = getattr(catalog, "operators", [])
+        if isinstance(raw_ops, list):
+            op_map = {getattr(op, "name", str(op)): op for op in raw_ops}
+
+    ops_to_format = selected_operators if selected_operators is not None else sorted(op_map.keys())
+    if not ops_to_format:
+        return "Allowed operators by Category:\n- None: none"
+
+    category_groups: dict[str, list[str]] = {}
+
+    for name in ops_to_format:
+        op = op_map.get(name)
+        raw_cat = getattr(op, "category", None) if op is not None else None
+        if isinstance(op, dict):
+            raw_cat = op.get("category")
+        category = str(raw_cat).strip() if raw_cat else "Other"
+
+        definition = getattr(op, "definition", None) if op is not None else None
+        if isinstance(op, dict):
+            definition = op.get("definition") or op.get("signature")
+
+        if definition and str(definition).strip():
+            rendered = str(definition).strip()
+        else:
+            min_args = getattr(op, "min_args", None) if not isinstance(op, dict) else op.get("min_args")
+            max_args = getattr(op, "max_args", None) if not isinstance(op, dict) else op.get("max_args")
+            if min_args == 1 and max_args == 1:
+                rendered = f"{name}(x)"
+            elif min_args == 2 and max_args == 2:
+                rendered = f"{name}(x, y)"
+            elif min_args is not None and max_args is not None:
+                rendered = f"{name} [args: {min_args}-{max_args}]"
+            else:
+                rendered = name
+
+        category_groups.setdefault(category, []).append(rendered)
+
+    _category_priority = {
+        "Time Series": 1,
+        "Cross Sectional": 2,
+        "Group": 3,
+        "Math": 4,
+        "Transformational": 5,
+        "Logical": 6,
+        "Vector": 7,
+    }
+
+    sorted_categories = sorted(
+        category_groups.keys(),
+        key=lambda c: (_category_priority.get(c, 50), c),
+    )
+
+    lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
+    return "Allowed operators by Category:\n" + "\n".join(lines)
+
+
+def compress_correlation_feedback(
+    known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
+) -> str:
+    """Format known self-correlated alphas into structural fingerprints and negative factor patterns.
+
+    Guarantees no dangling empty section headers.
+    """
+    if known_correlations is None:
+        return ""
+
+    if isinstance(known_correlations, list):
+        known_corrs = known_correlations
+    else:
+        known_corrs = getattr(known_correlations, "known_correlations", [])
+
+    is_feedback_obj = hasattr(known_correlations, "detected_toxic_denominators") or hasattr(
+        known_correlations, "failed_check"
+    )
+
+    if not known_corrs and not is_feedback_obj:
+        return ""
+
+    records: list[tuple[str, str | None, float | None]] = []
+    explicit_denoms: list[str] = list(
+        getattr(known_correlations, "detected_toxic_denominators", [])
+    )
+
+    for rec in known_corrs:
+        if isinstance(rec, dict):
+            expr = rec.get("expression") or rec.get("alpha_id", "")
+            corr_id = rec.get("correlated_alpha_id") or rec.get("target_alpha_id")
+            max_corr = rec.get("max_correlation") or rec.get("correlation")
+            if rec.get("toxic_denominators"):
+                explicit_denoms.extend(rec["toxic_denominators"])
+        else:
+            expr = getattr(rec, "expression", str(rec))
+            corr_id = getattr(rec, "correlated_alpha_id", None) or getattr(
+                rec, "target_alpha_id", None
+            )
+            max_corr = getattr(rec, "max_correlation", None) or getattr(
+                rec, "correlation", None
+            )
+        if expr:
+            records.append((
+                str(expr),
+                str(corr_id) if corr_id else None,
+                float(max_corr) if max_corr is not None else None,
+            ))
+
+    combined_denoms = sorted(set(explicit_denoms))
+
+    if not records and not combined_denoms:
+        return ""
+
+    lines: list[str] = [
+        "Known High Self-Correlation Directives (Server Feedback):",
+        "The following factor themes and expressions exhibited high self-correlation on the WQB server:",
+    ]
+
+    # Convert raw expressions into structural fingerprints / patterns
+    seen_skeletons: set[str] = set()
+    for expr, corr_id, max_corr in records[:3]:
+        corr_info = f", correlated with {corr_id or 'WQB Alpha'}"
+        if max_corr is not None:
+            corr_info += f", r={max_corr:.4f}"
+
+        skeleton = extract_signal_structural_fingerprint(expr)
+        seen_skeletons.add(skeleton)
+        lines.append(
+            f"- AVOID expressions structurally similar to: '{expr}' (negative structural pattern: '{skeleton}'{corr_info})"
+        )
+
+    if len(records) > 3:
+        remaining = len(records) - 3
+        lines.append(
+            f"- Note: {remaining} additional correlated expressions summarized above to prevent prompt saturation."
+        )
+
+    if combined_denoms:
+        lines.append(f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}")
+
+    # Prompt Integrity: ONLY render negative constraints header if there is actual content
+    neg_rules: list[str] = []
+    if combined_denoms:
+        neg_rules.append(
+            "Avoid reusing the explicitly detected saturated denominator tokens above; "
+            "choose any other catalog-valid scaling approach independently."
+        )
+    # Filter out primitive single-operator skeletons (like ts_decay_linear(...)) to prevent banning basic operators
+    primitive_skeletons = {"ts_decay_linear(...)", "ts_mean(...)", "rank(...)", "zscore(...)", "scale(...)", "group_rank(...)", "group_neutralize(...)", "group_zscore(...)"}
+    compound_skeletons = {s for s in seen_skeletons if s not in primitive_skeletons and not (s.count("(") == 1 and s.endswith("(...))"))}
+    if compound_skeletons:
+        neg_rules.append(
+            f"DO NOT generate expressions matching the saturated structural patterns: {', '.join(sorted(compound_skeletons))}."
+        )
+    elif seen_skeletons:
+        neg_rules.append(
+            "Avoid duplicating the exact factor interactions and parameter combinations of the correlated alphas listed above."
+        )
+
+    if neg_rules:
+        lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
+        lines.extend(neg_rules)
+
+    return "\n".join(lines)
+
+
+def build_objective_hierarchy() -> str:
+    """Return explicit objective hierarchy prioritizing hypothesis fidelity over exploratory diversity."""
+    return (
+        "OBJECTIVE HIERARCHY (Strict Priority Order):\n"
+        "1. HYPOTHESIS FIDELITY: Every generated expression must directly embody the economic mechanism "
+        "and empirical insight provided in the context.\n"
+        "2. FASTEXPR VALIDITY: Expressions must strictly satisfy FASTEXPR syntax, operator arity bounds, "
+        "and catalog field constraints.\n"
+        "3. DECORRELATION: Strictly avoid prohibited structural skeletons, saturated denominators, and canonical traps.\n"
+        "4. DIVERSITY: Explore mathematically distinct candidate variations across the batch WITHOUT deviating "
+        "from the core economic mechanism."
+    )
+
+
+def build_dynamic_exploration_guidance(
+    catalog: BrainCatalog | Any,
+    injected_fields: list[str],
+) -> str:
+    """Generate dynamic exploration guidance strictly derived from the actually injected fields and catalog.
+
+    Does not hardcode News Sentiment, Options, or Short Interest if absent.
+    """
+    fields_list = getattr(catalog, "fields", [])
+    by_name = {getattr(f, "name", str(f)): f for f in fields_list} if fields_list else {}
+
+    categories_in_context: set[str] = set()
+    for fname in injected_fields:
+        f = by_name.get(fname)
+        if f:
+            raw_cat = str(getattr(f, "category", "") or "").upper()
+            if raw_cat and raw_cat not in {"UNKNOWN", "OTHER", "CLASSIFICATION"}:
+                categories_in_context.add(raw_cat)
+
+    core_cats = {"FUNDAMENTAL_BASIC", "PRICE_VOLUME"}
+    alt_in_context = categories_in_context - core_cats - {"UNKNOWN", "OTHER", "CLASSIFICATION"}
+
+    # Dynamic: If the currently injected prompt fields have NO alternative categories,
+    # NEVER demand alternative fields (prevents Double Bind Trap / Hallucination)!
+    if not alt_in_context:
+        return (
+            "CROSS-DATASET & EXPLORATION MANDATE: Formulate diverse signals across the batch exploring "
+            "statistical moments, regressions, non-linear transforms, and conditional triggers "
+            "using the allowed field catalog."
+        )
+
+    canonical_order = ["OPTIONS", "NEWS_SENTIMENT", "ANALYST_ESTIMATES", "MICROSTRUCTURE_SHORT"]
+    ordered_alts = [c for c in canonical_order if c in alt_in_context]
+    remaining_alts = sorted(alt_in_context - set(canonical_order))
+    target_alts = ordered_alts[:4] if ordered_alts else remaining_alts
+
+    core_desc = (
+        "FUNDAMENTAL_BASIC or PRICE_VOLUME"
+        if "FUNDAMENTAL_BASIC" in categories_in_context and "PRICE_VOLUME" in categories_in_context
+        else (" or ".join(sorted(categories_in_context & core_cats)) if (categories_in_context & core_cats) else "PRICE_VOLUME")
+    )
+    return (
+        f"CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
+        f"(e.g. {', '.join(target_alts)}) with a core economic driver ({core_desc}). "
+        f"Formulate diverse signals across the batch exploring statistical moments, regressions, "
+        f"non-linear transforms, and conditional triggers."
+    )

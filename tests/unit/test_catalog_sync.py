@@ -243,10 +243,10 @@ def test_direct_api_enriches_bare_fields_when_no_rich_cache(tmp_path: Path):
     assert close_f.description != ""
     assert close_f.data_type == "matrix"
 
-    # 'unknown_future_field' not in baseline -> remains unknown safely
+    # 'unknown_future_field' not in baseline -> enriched via heuristic inference (zero 'unknown')
     unk_f = next(f for f in cat.fields if f.name == "unknown_future_field")
-    assert unk_f.category == "unknown"
-    assert unk_f.description == ""
+    assert unk_f.category != "unknown"
+    assert bool(unk_f.description)
 
 def test_check_catalog_delta_detects_new_operators(tmp_path: Path):
     settings = _mock_settings(tmp_path)

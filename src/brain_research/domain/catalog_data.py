@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import Enum
 from typing import Any
 
@@ -1723,3 +1724,50 @@ def get_catalog_subset(topic: str | None = None, limit: int = 50) -> list[str]:
 
 def get_all_catalog_fields() -> list[dict[str, Any]]:
     return BRAIN_FIELDS_CATALOG
+
+
+def infer_field_metadata(name: str) -> tuple[str, str, str]:
+    """Heuristically infer (category, data_type, description) from bare field name tokens.
+
+    Ensures zero 'unknown' fields reach LLM prompts and eliminates hallucinations.
+    """
+    low = name.lower().strip()
+    words = [w for w in re.split(r"[^a-zA-Z0-9]+", low) if w]
+
+    # 1. Classifications & Groups
+    if any(k in words or low == k for k in ("country", "exchange", "sector", "industry", "subindustry", "market", "currency")):
+        readable = " ".join(words).capitalize()
+        return "CLASSIFICATION", "group", f"{readable} grouping code"
+
+    # 2. Options & Volatility
+    if any(k in words for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")):
+        readable = " ".join(words).replace("iv", "implied volatility").capitalize()
+        return "OPTIONS", "matrix", readable
+
+    # 3. Analyst Estimates & Recommendations
+    if any(k in words for k in ("estimate", "recommendation", "target", "analyst", "revisions", "consensus")):
+        readable = " ".join(words).capitalize()
+        return "ANALYST_ESTIMATES", "matrix", readable
+
+    # 4. Financial Ratios & Derived Performance
+    if any(k in words for k in ("fscore", "ratio", "margin", "roe", "roa", "roic", "derivative", "spread", "yield")):
+        readable = " ".join(words).capitalize()
+        return "FINANCIAL_RATIOS", "matrix", readable
+
+    # 5. Price & Volume
+    if any(k in words for k in ("price", "volume", "high", "low", "open", "close", "vwap", "adv", "returns", "turnover", "split", "dividend")):
+        readable = " ".join(words).capitalize()
+        return "PRICE_VOLUME", "matrix", readable
+
+    # 6. Fundamental Basic
+    if any(k in words for k in (
+        "capex", "capital", "expenditure", "working", "debt", "equity", "assets",
+        "liabilities", "cash", "cashflow", "earnings", "ebitda", "ebit", "sales",
+        "revenue", "income", "profit", "inventory", "retained", "interest"
+    )):
+        readable = " ".join(words).capitalize()
+        return "FUNDAMENTAL_BASIC", "matrix", readable
+
+    # Fallback to FUNDAMENTAL_BASIC for financial fields, or OTHER
+    readable = " ".join(words).capitalize()
+    return "FUNDAMENTAL_BASIC", "matrix", f"{readable} financial indicator"

@@ -349,8 +349,8 @@ def test_prompt_feedback_formatting() -> None:
 
     assert "Relevant Historical Experiments for this Signal Theme:" in feedback_text
     assert "[FAILED - High Turnover (0.85)]: 'ts_rank(volume, 5)'" in feedback_text
-    assert "policy limit" in feedback_text
-    assert "[PASSED - Sharpe 1.65]: 'ts_decay_linear(group_rank(close / open, sector), 10)'" in feedback_text
+    assert "Turnover exceeded" in feedback_text
+    assert "[PASSED - Sharpe 1.65]: Hypothesis evaluated successfully" in feedback_text
 
 
 def test_persistence_domain_state_repository_semantic_query(tmp_path: Path) -> None:

@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 
+from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.manager import (
     FactorCartography,
     FactorTheme,
@@ -168,36 +169,85 @@ def _compute_match_score(query_tokens: set[str], target_tokens: set[str]) -> flo
     return intersection / len(query_tokens | target_tokens)
 
 
-COMMON_ALPHA_OPERATORS = {
-    "rank",
-    "zscore",
-    "ts_decay_linear",
-    "ts_mean",
-    "ts_delta",
-    "ts_rank",
-    "ts_std_dev",
-    "ts_delay",
-    "group_rank",
-    "group_neutralize",
-    "group_zscore",
-    "multiply",
-    "divide",
-    "add",
-    "subtract",
-    "abs",
-    "signed_power",
-    "max",
-    "min",
-    "if_else",
-    "ts_corr",
-    "ts_covariance",
-    "ts_product",
-    "trade_when",
+_CATALOG_OPS_NAMES = {op["name"].lower() for op in BRAIN_OPERATORS_CATALOG}
+_GROUPING_CLASSIFICATION_TOKENS = {
     "subindustry",
     "sector",
     "industry",
     "market",
+    "country",
+    "exchange",
 }
+
+COMMON_ALPHA_OPERATORS = (
+    _CATALOG_OPS_NAMES
+    | _GROUPING_CLASSIFICATION_TOKENS
+    | {
+        "group_scale",
+        "group_backfill",
+        "group_mean",
+        "group_median",
+        "group_std_dev",
+        "group_sum",
+        "group_max",
+        "group_min",
+        "scale",
+        "normalize",
+        "quantile",
+        "densify",
+        "purify",
+        "bucket",
+        "winsorize",
+        "truncate",
+        "top",
+        "bottom",
+        "vector_neut",
+        "ts_zscore",
+        "ts_kurtosis",
+        "ts_skewness",
+        "ts_av_diff",
+        "ts_step",
+        "ts_theilsen",
+        "ts_regression",
+        "ts_decay_exp_window",
+        "ts_min",
+        "ts_max",
+        "ts_argmin",
+        "ts_argmax",
+        "ts_scale",
+        "ts_quantile",
+        "ts_count_nans",
+        "ts_backfill",
+        "kth_element",
+        "hump",
+        "last_diff_value",
+        "days_from_last_change",
+        "vec_sum",
+        "vec_avg",
+        "and",
+        "or",
+        "not",
+        "equal",
+        "not_equal",
+        "greater",
+        "less",
+        "greater_equal",
+        "less_equal",
+        "is_nan",
+        "is_finite",
+        "log",
+        "exp",
+        "sqrt",
+        "power",
+        "floor",
+        "ceiling",
+        "round",
+        "clip",
+        "sign",
+        "reverse",
+        "inverse",
+    }
+)
 
 
 def normalize_theme_str(theme: str | FactorTheme | None) -> str:
@@ -793,22 +843,29 @@ class MemoryRetriever:
                     f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}. Fix: Avoid invalid operator usage or event-type arguments."
                     if (idx_item.sim_status == "FAILED" or idx_item.error_code)
                     else (
-                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded 0.70. {turnover_fix}"
+                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit (0.70). {turnover_fix}"
                         if (
                             idx_item.turnover > 0.70
-                            or "TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
+                            or "HIGH_TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
                         )
                         else (
-                            f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. {weight_fix}"
-                            if "CONCENTRATED_WEIGHT"
-                            in " ".join(idx_item.rejection_reasons).upper()
+                            f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< 0.01). Fix: Shorten lookback window or increase signal sensitivity."
+                            if (
+                                (0.0 < idx_item.turnover <= 0.01)
+                                or "LOW_TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
+                            )
                             else (
-                                f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. {sharpe_fix}"
-                                if idx_item.sharpe < 1.25
+                                f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. {weight_fix}"
+                                if "CONCENTRATED_WEIGHT"
+                                in " ".join(idx_item.rejection_reasons).upper()
                                 else (
-                                    f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
-                                    if idx_item.rejection_reasons
-                                    else f"[FAILED]: '{idx_item.expression}'"
+                                    f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. {sharpe_fix}"
+                                    if idx_item.sharpe < 1.25
+                                    else (
+                                        f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
+                                        if idx_item.rejection_reasons
+                                        else f"[FAILED]: '{idx_item.expression}'"
+                                    )
                                 )
                             )
                         )

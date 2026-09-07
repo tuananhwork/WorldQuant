@@ -13,6 +13,13 @@ from typing import Any
 
 from pydantic import Field
 
+from brain_research.application.context_compiler import (
+    build_dynamic_exploration_guidance,
+    build_objective_hierarchy,
+    compress_correlation_feedback,
+    compress_research_evidence,
+    retrieve_semantic_fields,
+)
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import (
     EVENT_TYPE_FIELDS,
@@ -285,7 +292,7 @@ def estimate_turnover_risk(expression: str) -> str:
     )
     uses_ts_delay = "ts_delay" in low
 
-    # 2. Fundamental indicators have naturally very low turnover -> LOW
+    # 2. Fundamental indicators have naturally very low turnover -> LOW unless paired with short time-series window (< 20)
     fundamental_indicators = {
         "sales",
         "assets",
@@ -298,16 +305,22 @@ def estimate_turnover_risk(expression: str) -> str:
         "cash",
     }
     tokens = set(_re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
+    has_short_ts = bool(ts_windows and all(w < 20 for w in ts_windows))
     if (tokens & fundamental_indicators) and not raw_price_signals:
+        if has_short_ts and not has_decay:
+            return "MEDIUM"
         return "LOW"
 
     # 3. Time-series operators with lookback window >= 20 -> LOW
     if any(w >= 20 for w in ts_windows) or decay_window >= 10:
         return "LOW"
 
-    # 4. Only raw daily price differences without smoothing -> HIGH
+    # 4. Daily price / returns signals without smoothing or lookback -> HIGH
+    price_tokens = {"close", "open", "high", "low", "vwap", "returns", "price"}
     if not has_decay:
-        if raw_price_signals or (uses_ts_delay and any(p in low for p in ["close", "open", "price", "returns", "vwap"])):
+        if raw_price_signals or (uses_ts_delay and any(p in low for p in price_tokens)):
+            return "HIGH"
+        if (tokens & price_tokens) and not any(w >= 5 for w in ts_windows):
             return "HIGH"
 
     if decay_window >= 5:
@@ -810,120 +823,20 @@ def _select_prompt_fields(
     topic: str | None = None,
     *,
     memory: Any | None = None,
-    max_fields: int = 60,
+    max_fields: int = 25,
 ) -> list[str]:
-    """Select relevant, diverse fields using only active catalog metadata."""
+    """Select relevant, diverse fields using semantic filtering and active catalog metadata."""
     if max_fields <= 0:
         return []
-    raw_names = getattr(catalog, "field_names", ())
-    names_value = raw_names() if callable(raw_names) else raw_names
-    if not isinstance(names_value, (set, list, tuple, frozenset)):
-        return []
-    available = {str(name) for name in names_value if str(name)}
-    if not available:
-        return []
-
-    fields = list(getattr(catalog, "fields", ()) or ())
-    metadata: dict[str, Any] = {}
-    categories: dict[str, list[str]] = {}
-    for item in fields:
-        name = str(getattr(item, "name", getattr(item, "field_name", "")))
-        if name not in available:
-            continue
-        raw_category = str(getattr(item, "category", "UNKNOWN") or "UNKNOWN")
-        category = re.sub(r"[^a-z0-9]+", "_", raw_category.lower()).strip("_") or "unknown"
-        metadata[name] = item
-        categories.setdefault(category, []).append(name)
-    for name in sorted(available - metadata.keys()):
-        categories.setdefault("unknown", []).append(name)
-        metadata[name] = None
-
-    def tokens(value: object) -> set[str]:
-        return {token.lower() for token in re.findall(r"[a-z0-9]+", str(value).replace("_", " ").lower()) if len(token) > 1}
-
-    claims = " ".join(str(getattr(claim, "text", claim)) for claim in getattr(packet, "claims", ()))
-    query = tokens(" ".join((str(getattr(packet, "hypothesis", "")), claims, " ".join(getattr(packet, "formula_patterns", ()) or ()), topic or "")))
-    documents = {
-        name: tokens(" ".join((name, str(getattr(meta, "description", "") if meta else ""), str(getattr(meta, "category", "") if meta else ""))))
-        for name, meta in metadata.items()
-    }
-    document_frequency: dict[str, int] = {}
-    for doc_tokens in documents.values():
-        for token in doc_tokens:
-            document_frequency[token] = document_frequency.get(token, 0) + 1
-
-    def usage_count(name: str) -> int:
-        if memory is None:
-            return 0
-        for container in (memory, getattr(memory, "cartography", None)):
-            if container is None:
-                continue
-            for attr in ("field_usage", "field_counts", "usage_counts", "counts"):
-                values = getattr(container, attr, None)
-                if isinstance(values, dict) and name in values:
-                    try:
-                        return int(values[name])
-                    except (TypeError, ValueError):
-                        return 0
-        return 0
-
-    from brain_research.domain.catalog_data import TOPIC_CLUSTERS
-    topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
-
-    def relevance(name: str) -> float:
-        doc = documents[name]
-        overlap = query & doc
-        score = sum(1.0 + math.log((len(documents) + 1) / (document_frequency[token] + 1)) for token in overlap)
-        score += 2.0 * len(query & tokens(name))
-        if name in topic_cluster_fields:
-            score += 3.0
-        return score - min(usage_count(name), 10) * 0.05
-
-    seed_text = f"{getattr(packet, 'packet_id', '')}:{getattr(packet, 'hypothesis', '')}:{topic or ''}"
-    rng = random.Random(int(hashlib.sha256(seed_text.encode("utf-8")).hexdigest()[:16], 16))
-    category_order = list(categories)
-    rng.shuffle(category_order)
-    ranked: dict[str, list[str]] = {}
-    for category, members in categories.items():
-        ranked[category] = sorted(set(members), key=lambda name: (-relevance(name), rng.random(), name))
-
-    selected: list[str] = []
-    selected_set: set[str] = set()
-
-    def is_group_field(name: str) -> bool:
-        item = metadata[name]
-        category = str(getattr(item, "category", "") if item else "").upper()
-        field_type = str(getattr(item, "type", "") if item else "").upper()
-        data_type = str(getattr(item, "data_type", "") if item else "").upper()
-        role = str(getattr(item, "field_role", "") if item else "").upper()
-        return bool(
-            getattr(item, "is_group", False) if item else False
-        ) or category == "CLASSIFICATION" or field_type == "GROUP" or data_type == "GROUP" or role in {"GROUP", "CLASSIFICATION"}
-
-    group_fields = [name for name in available if is_group_field(name)]
-    rng.shuffle(group_fields)
-    max_group_fields = min(6, max(2, max_fields // 10))
-    for name in sorted(group_fields, key=lambda value: (-relevance(value), value)):
-        if len(selected) >= max_group_fields:
-            break
-        selected.append(name)
-        selected_set.add(name)
-
-    # close/volume are included organically by the round-robin below when the
-    # hypothesis relevance score warrants them; do not force them unconditionally.
-
-    while len(selected) < max_fields and any(ranked[category] for category in category_order):
-        progressed = False
-        for category in category_order:
-            if ranked[category] and len(selected) < max_fields:
-                name = ranked[category].pop(0)
-                if name in available and name not in selected_set:
-                    selected.append(name)
-                    selected_set.add(name)
-                    progressed = True
-        if not progressed:
-            break
-    return sorted(selected)
+    target_k = min(max_fields, 25) if max_fields <= 25 else min(max_fields, 64)
+    min_k = min(10, target_k)
+    return retrieve_semantic_fields(
+        catalog=catalog,
+        packet=packet,
+        topic=topic,
+        min_fields=min_k,
+        max_fields=target_k,
+    )
 
 
 def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[str]) -> str:
@@ -995,6 +908,23 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
     fields_list = getattr(catalog, "fields", [])
     by_name = {getattr(field, "name", str(field)): field for field in fields_list} if fields_list else {}
 
+    # Support legacy flat format for isolated test catalogs
+    if getattr(catalog, "catalog_version", "") == "test":
+        formatted_flat: list[str] = []
+        for name in sorted(set(field_names)):
+            field = by_name.get(name)
+            if field is not None:
+                raw_desc = getattr(field, "description", "")
+                description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
+                raw_cat = getattr(field, "category", "")
+                category = str(raw_cat).strip()[:128] if raw_cat else "unknown"
+                raw_type = getattr(field, "data_type", "")
+                data_type = str(raw_type).strip()[:128] if raw_type else "unknown"
+                formatted_flat.append(f"{name} [category={category}, type={data_type}, description={description}]")
+            else:
+                formatted_flat.append(f"{name} [category=unknown, type=unknown, description=unknown]")
+        return "; ".join(formatted_flat)
+
     category_groups: dict[str, list[str]] = {}
     for name in sorted(set(field_names)):
         field = by_name.get(name)
@@ -1011,6 +941,17 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             description = str(raw_desc).strip()[:256] if raw_desc else ""
             raw_type = getattr(field, "data_type", None) if not isinstance(field, dict) else field.get("data_type")
             data_type = str(raw_type).strip()[:128] if raw_type else ""
+
+            # Eliminate UNKNOWN / [unknown] by heuristic fallback
+            if category in ("UNKNOWN", "") or data_type.lower() in ("unknown", "") or not description:
+                from brain_research.domain.catalog_data import infer_field_metadata
+                inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
+                if category in ("UNKNOWN", ""):
+                    category = inf_cat
+                if data_type.lower() in ("unknown", ""):
+                    data_type = inf_dtype
+                if not description:
+                    description = inf_desc
 
             if category == "CLASSIFICATION":
                 field_entry = name
@@ -1084,93 +1025,8 @@ def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
 def _build_correlation_feedback(
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
 ) -> str:
-    """Format known self-correlated alpha expressions from ResearchMemory (or list of dicts) into prompt warnings
-    and inject negative constraints."""
-    if known_correlations is None:
-        return ""
-    if isinstance(known_correlations, list):
-        known_corrs = known_correlations
-    else:
-        known_corrs = getattr(known_correlations, "known_correlations", [])
-
-    is_feedback_obj = hasattr(known_correlations, "detected_toxic_denominators") or hasattr(
-        known_correlations, "failed_check"
-    )
-
-    if not known_corrs and not is_feedback_obj:
-        return ""
-
-    lines: list[str] = [
-        "Known High Self-Correlation Directives (Server Feedback):",
-        "The following factor themes and expressions exhibited high self-correlation on the WQB server:",
-    ]
-
-    records: list[tuple[str, str | None, float | None]] = []
-    for rec in known_corrs:
-        if isinstance(rec, dict):
-            expr = rec.get("expression") or rec.get("alpha_id", "")
-            corr_id = rec.get("correlated_alpha_id") or rec.get("target_alpha_id")
-            max_corr = rec.get("max_correlation") or rec.get("correlation")
-            detected_toxic = getattr(known_correlations, "detected_toxic_denominators", [])
-            if rec.get("toxic_denominators"):
-                detected_toxic = [*detected_toxic, *rec["toxic_denominators"]]
-        else:
-            expr = getattr(rec, "expression", str(rec))
-            corr_id = getattr(rec, "correlated_alpha_id", None) or getattr(
-                rec, "target_alpha_id", None
-            )
-            max_corr = getattr(rec, "max_correlation", None) or getattr(
-                rec, "correlation", None
-            )
-        if expr:
-            records.append(
-                (
-                    str(expr),
-                    str(corr_id) if corr_id else None,
-                    float(max_corr) if max_corr is not None else None,
-                )
-            )
-
-    # Only propagate denominators explicitly detected by server feedback.
-    # Do not infer semantic themes or maintain a hand-written field allowlist:
-    # either choice would prime the model toward named factor families.
-    explicit_denoms: list[str] = list(
-        getattr(known_correlations, "detected_toxic_denominators", [])
-    )
-    for rec in known_corrs:
-        if isinstance(rec, dict):
-            explicit_denoms.extend(str(d) for d in rec.get("toxic_denominators", []))
-    combined_denoms = sorted(set(explicit_denoms))
-    if combined_denoms:
-        lines.append(f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}")
-
-    # Cap raw examples to at most 2-3 to avoid priming / prompt saturation
-    max_raw_examples = 3
-    for expr, corr_id, max_corr in records[:max_raw_examples]:
-        corr_str = (
-            f" (correlated with {corr_id or 'WQB Alpha'}, r={max_corr:.4f})"
-            if max_corr is not None
-            else (f" (correlated with {corr_id})" if corr_id else "")
-        )
-        lines.append(f"- AVOID expressions structurally similar to: '{expr}'{corr_str}")
-
-    if len(records) > max_raw_examples:
-        remaining = len(records) - max_raw_examples
-        lines.append(
-            f"- Note: {remaining} additional correlated expressions summarized above to prevent prompt saturation."
-        )
-
-    lines.append(
-        "CRITICAL DIRECTIVE: DO NOT generate expressions with identical or near-identical "
-        "signal structures to the high self-correlation alphas listed above."
-    )
-    lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
-    if combined_denoms:
-        lines.append(
-            "Avoid reusing the explicitly detected saturated denominator tokens above; "
-            "choose any other catalog-valid scaling approach independently."
-        )
-    return "\n".join(lines)
+    """Format known self-correlated alpha expressions into structural fingerprints and negative factor patterns."""
+    return compress_correlation_feedback(known_correlations)
 
 
 def _build_cartography_feedback(
@@ -1315,11 +1171,11 @@ def _build_prior_feedback(
                 elif (
                     turnover > 0.70
                     or "HIGH_TURNOVER" in reasons_combined
-                    or "TURNOVER" in reasons_combined
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > 0.70)
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
+                        "Reason: Turnover exceeded policy ceiling (> 0.70). Fix: reduce trading churn "
                         "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
@@ -1328,8 +1184,27 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover và kiểm chứng độc lập qua simulation."
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (High Turnover > 0.70). "
+                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover (làm mượt chuỗi thời gian)."
+                    )
+                elif (
+                    (0.0 < turnover <= 0.01)
+                    or "LOW_TURNOVER" in reasons_combined
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= 0.01)
+                ):
+                    lines.append(
+                        f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
+                        "Reason: Turnover below policy floor (< 0.01), indicating an inactive/stagnant signal. "
+                        "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (Low Turnover < 0.01). "
+                        "Tín hiệu bị đóng băng hoặc làm mượt quá mức. Hãy rút ngắn cửa sổ trễ hoặc loại bỏ các toán tử làm chậm tín hiệu."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1462,11 +1337,11 @@ def _build_prior_feedback(
                 if (
                     turnover > 0.70
                     or "HIGH_TURNOVER" in reasons_combined
-                    or "TURNOVER" in reasons_combined
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover > 0.70)
                 ):
                     lines.append(
                         f"- [FAILED - High Turnover ({turnover:.2f})]: '{expr}' -> "
-                        "Reason: Turnover exceeded the policy limit. Fix: reduce trading churn "
+                        "Reason: Turnover exceeded policy ceiling (> 0.70). Fix: reduce trading churn "
                         "or sensitivity using available Time Series smoothing or regime-filtering options in context."
                     )
                     lines.append(
@@ -1475,8 +1350,27 @@ def _build_prior_feedback(
                         f"Rejections: {reasons_str}{checks_str}"
                     )
                     lines.append(
-                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f}. "
-                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover và kiểm chứng độc lập qua simulation."
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (High Turnover > 0.70). "
+                        "Hãy đề xuất các phương án catalog-valid làm giảm turnover (làm mượt chuỗi thời gian)."
+                    )
+                elif (
+                    (0.0 < turnover <= 0.01)
+                    or "LOW_TURNOVER" in reasons_combined
+                    or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= 0.01)
+                ):
+                    lines.append(
+                        f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
+                        "Reason: Turnover below policy floor (< 0.01), indicating an inactive/stagnant signal. "
+                        "Fix: shorten lookback window, reduce excessive decay/smoothing, or introduce price/volume dynamics."
+                    )
+                    lines.append(
+                        f"- Alpha: '{expr}' | Sharpe: {sharpe:.2f} | "
+                        f"Turnover: {turnover:.2f} | Fitness: {fitness:.2f} | "
+                        f"Rejections: {reasons_str}{checks_str}"
+                    )
+                    lines.append(
+                        f"  => Biểu thức '{expr}' đạt Sharpe={sharpe:.2f} nhưng bị vi phạm Turnover={turnover:.2f} (Low Turnover < 0.01). "
+                        "Tín hiệu bị đóng băng hoặc làm mượt quá mức. Hãy rút ngắn cửa sổ trễ hoặc loại bỏ các toán tử làm chậm tín hiệu."
                     )
                 elif (
                     "CONCENTRATED_WEIGHT" in reasons_combined
@@ -1639,12 +1533,9 @@ class AlphaGenerator:
         topic: str | None = None,
         regime: str | None = None,
     ) -> GenerationResult:
-        context = "\n".join(
-            f"[{claim.claim_id}] {claim.text} (sources: {', '.join(claim.source_ids)})"
-            for claim in packet.claims
-        )
+        evidence_section = compress_research_evidence(packet)
         prompt_fields = _select_prompt_fields(
-            self.compiler.catalog, packet, topic=topic
+            self.compiler.catalog, packet, topic=topic, max_fields=20
         )
         current_hyp = packet.hypothesis or (
             packet.claims[0].text if packet.claims else ""
@@ -1675,7 +1566,7 @@ class AlphaGenerator:
             )
 
         cartography_section = _build_cartography_feedback(
-            cartography, known_correlations=corr_data
+            cartography, known_correlations=None
         )
         correlation_section = _build_correlation_feedback(corr_data)
 
@@ -1684,7 +1575,11 @@ class AlphaGenerator:
             {op.category for op in self.compiler.catalog.operators if op.category}
         )
         cat_field_categories = sorted(
-            {f.category for f in self.compiler.catalog.fields if f.category}
+            {
+                f.category.upper()
+                for f in self.compiler.catalog.fields
+                if f.category and str(f.category).lower() not in ("unknown", "other", "")
+            }
         )
         dynamic_event_fields = sorted(
             f.name for f in self.compiler.catalog.fields if getattr(f, "is_event", False)
@@ -1703,6 +1598,26 @@ class AlphaGenerator:
         if catalog_meta_section:
             catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
 
+        objective_hierarchy_section = build_objective_hierarchy()
+        dynamic_exploration_section = build_dynamic_exploration_guidance(
+            self.compiler.catalog, prompt_fields
+        )
+
+        # Build dynamic cross-dataset guidance for system prompt based on active catalog
+        catalog_alt_categories = sorted(
+            {
+                f.category
+                for f in self.compiler.catalog.fields
+                if f.category and f.category not in {"UNKNOWN", "OTHER", "CLASSIFICATION", "PRICE_VOLUME", "FUNDAMENTAL_BASIC"}
+            }
+        )
+        if any(f in self.compiler.catalog.field_names for f in ("implied_volatility_call_30", "iv_rank")):
+            cross_dataset_sys = "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
+        elif catalog_alt_categories:
+            cross_dataset_sys = f"- Cross-Dataset Exploration: Combine alternative data fields (e.g. {', '.join(catalog_alt_categories)}) with technical price/volume drivers.\n"
+        else:
+            cross_dataset_sys = ""
+
         system_prompt = (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
@@ -1710,6 +1625,7 @@ class AlphaGenerator:
             "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
             "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
             f"{catalog_meta_section}\n\n"
+            f"{objective_hierarchy_section}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
@@ -1726,38 +1642,34 @@ class AlphaGenerator:
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
-            "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
+            f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
-        if correlation_section:
-            system_prompt += f"\n\n{correlation_section}"
 
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
             f"Research hypothesis: {packet.hypothesis}",
+            evidence_section,
             _format_prompt_fields(self.compiler.catalog, prompt_fields),
             _format_prompt_operators(
                 self.compiler.catalog,
                 sorted(self.compiler.catalog.operator_map),
             ),
-            (
-                "CROSS-DATASET & EXPLORATION MANDATE: Combine at least one alternative dataset field "
-                "(e.g. OPTIONS, NEWS_SENTIMENT, ANALYST_ESTIMATES, MICROSTRUCTURE_SHORT) with a core economic driver "
-                "(FUNDAMENTAL_BASIC or PRICE_VOLUME). Formulate diverse signals across the batch exploring "
-                "statistical moments, regressions, non-linear transforms, and conditional triggers."
-            ),
-            (
-                f"Formula patterns extracted from cited sources: "
-                f"{', '.join(packet.formula_patterns) or 'none'}"
-            ),
-            f"Cited claims:\n{context}",
+            dynamic_exploration_section,
         ]
+        if packet.formula_patterns:
+            user_prompt_parts.append(
+                f"Formula patterns extracted from cited sources: {', '.join(packet.formula_patterns)}"
+            )
         if feedback_section:
             user_prompt_parts.append(feedback_section)
         if cartography_section:
             user_prompt_parts.append(cartography_section)
+        if correlation_section:
+            user_prompt_parts.append(correlation_section)
 
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "

@@ -235,6 +235,15 @@ def _field_specs(value: object) -> list[CatalogField]:
             dtype = str(base.get("data_type", dtype))
             if not ops and base.get("recommended_operators"):
                 ops = sorted({op.strip()[:64] for op in base["recommended_operators"] if op.strip()})
+        elif is_bare_name or cat.lower() in ("unknown", "") or dtype.lower() in ("unknown", "") or not desc:
+            from brain_research.domain.catalog_data import infer_field_metadata
+            inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
+            if cat.lower() in ("unknown", ""):
+                cat = inf_cat
+            if dtype.lower() in ("unknown", ""):
+                dtype = inf_dtype
+            if not desc:
+                desc = inf_desc
 
         fields[name] = CatalogField(
             name=name,
@@ -667,27 +676,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 f"Authentication failed on POST {path}: {resp.status_code}"
             )
         if resp.status_code == 429:
-            max_post_retries = 5
-            for post_attempt in range(max_post_retries):
-                retry_after = self._retry_after_seconds(resp) or (5.0 * (post_attempt + 1))
-                if retry_after > 120:
-                    retry_after = 120
-                logger.warning(
-                    "Rate limit / concurrent limit (429) on POST %s. Retrying after %.1fs (attempt %d/%d)...",
-                    path,
-                    retry_after,
-                    post_attempt + 1,
-                    max_post_retries,
-                )
+            retry_after = self._retry_after_seconds(resp)
+            if retry_after is not None and retry_after <= 120:
                 time.sleep(retry_after)
-                try:
-                    resp = client.post(url, json=json_data, headers=self._headers(client))
-                except httpx.RequestError as exc:
-                    if post_attempt == max_post_retries - 1:
-                        raise BrowserContractError(f"HTTP POST {path} network failure: {exc}") from exc
-                    continue
-                if resp.status_code != 429:
-                    break
+                resp = client.post(url, json=json_data, headers=self._headers(client))
             if resp.status_code == 429:
                 raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
         if resp.status_code not in {200, 201, 202}:
