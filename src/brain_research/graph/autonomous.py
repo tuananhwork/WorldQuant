@@ -2081,11 +2081,13 @@ def _analyze(
 
     findings = list(current.findings)
     if current.current_hypothesis:
-        synthesizer = FindingSynthesizer(generator=generator)
+        active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+        synthesizer = FindingSynthesizer(generator=generator, policy=active_policy)
         new_finding = synthesizer.synthesize(
             hypothesis=current.current_hypothesis,
             experiments=current.experiments,
             prior_findings=findings,
+            policy=active_policy,
         )
         if new_finding:
             existing_idx = next(
