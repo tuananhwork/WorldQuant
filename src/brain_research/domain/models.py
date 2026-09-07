@@ -311,6 +311,7 @@ class AlphaCandidate(StrictModel):
     alpha_id: str | None = Field(default=None, max_length=128)
     version: int = Field(default=1, ge=1)
     hypothesis_id: str | None = Field(default=None, max_length=128)
+    is_orphaned: bool = False
 
 
 class SimulationRequest(StrictModel):

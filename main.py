@@ -166,6 +166,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prune_cp.set_defaults(handler=_prune_checkpoints)
 
+    prune_orphaned = subparsers.add_parser(
+        "prune-orphaned-experiments",
+        help="purge orphaned experiment records from database",
+    )
+    prune_orphaned.add_argument(
+        "--confirm",
+        action="store_true",
+        default=False,
+        help="execute deletion of orphaned experiment records (default: False, dry-run only)",
+    )
+    prune_orphaned.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="explicit dry-run flag (default behavior without --confirm)",
+    )
+    prune_orphaned.set_defaults(handler=_prune_orphaned_experiments)
+
     return parser
 
 
@@ -602,6 +620,24 @@ def _prune_checkpoints(args: argparse.Namespace) -> int:
     except Exception as exc:
         print(json.dumps({"error": str(exc), "status": "FAILED"}))
         return 1
+
+
+def _prune_orphaned_experiments(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    service = AutonomousRunService(settings)
+    try:
+        if not args.confirm:
+            count = service.repository.count_orphaned_experiments()
+            print(json.dumps({"dry_run": True, "orphaned_experiments": count}))
+            return 0
+        purged = service.repository.purge_orphaned_experiments()
+        print(json.dumps({"purged_experiments": purged}))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "status": "FAILED"}))
+        return 1
+    finally:
+        service.close()
 
 
 if __name__ == "__main__":

@@ -13,7 +13,17 @@ from typing import Any, cast
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine, event, func, inspect, or_, select, text
+from sqlalchemy import (
+    Engine,
+    create_engine,
+    delete,
+    event,
+    func,
+    inspect,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -1217,9 +1227,10 @@ class DomainStateRepository:
                         "fingerprint": cand_rec.fingerprint,
                         "status": cand_rec.status,
                         "lineage": cand_rec.lineage or [],
+                        "is_orphaned": False,
                     }
                 else:
-                    logger.warning(
+                    logger.debug(
                         "Missing candidate join for historical experiment %s (candidate_id=%s)",
                         exp_rec.experiment_id,
                         exp_rec.candidate_id,
@@ -1228,8 +1239,9 @@ class DomainStateRepository:
                         "candidate_id": exp_rec.candidate_id,
                         "expression": "UNKNOWN",
                         "fingerprint": f"fp-{exp_rec.candidate_id}",
-                        "status": "GENERATED",
+                        "status": "ORPHANED",
                         "lineage": [],
+                        "is_orphaned": True,
                     }
 
                 eval_rec = latest_evaluations.get(exp_rec.candidate_id)
@@ -1639,6 +1651,32 @@ class DomainStateRepository:
                 )
             return entries
 
+    def count_orphaned_experiments(self) -> int:
+        """Count records in 'experiments' table whose candidate_id does not exist in 'candidates' table."""
+        with Session(self.engine) as session:
+            subquery = select(CandidateRecord.candidate_id)
+            stmt = select(func.count()).select_from(ExperimentRecord).where(
+                ExperimentRecord.candidate_id.not_in(subquery)
+            )
+            return int(session.scalar(stmt) or 0)
+
+    def purge_orphaned_experiments(self) -> int:
+        """Delete records from 'experiments' table whose candidate_id does not exist in 'candidates' table (and clean corresponding entries in 'experiment_ledger' if any). Returns count of purged experiment records."""
+        with Session(self.engine) as session:
+            subquery = select(CandidateRecord.candidate_id)
+            ledger_stmt = delete(LedgerRecord).where(
+                LedgerRecord.candidate_id.is_not(None),
+                LedgerRecord.candidate_id.not_in(subquery),
+            )
+            session.execute(ledger_stmt)
+            exp_stmt = delete(ExperimentRecord).where(
+                ExperimentRecord.candidate_id.not_in(subquery)
+            )
+            result = session.execute(exp_stmt)
+            session.commit()
+            rowcount = getattr(result, "rowcount", 0)
+            return int(rowcount or 0)
+
     def load_global_ledger(self) -> GlobalExperimentLedger:
         """Load full GlobalExperimentLedger across all runs."""
         entries = self.load_ledger_entries()
@@ -1684,3 +1722,4 @@ def _update_simulation_record(
 
 
 RuntimeDatabase = DomainStateRepository
+SqlAlchemyRunRepository = DomainStateRepository
