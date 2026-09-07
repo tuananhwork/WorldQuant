@@ -95,13 +95,11 @@ def _select_decay_window(
         if match:
             curr_w = int(match.group(2))
 
-    if is_high_turnover:
-        if curr_w is not None:
-            higher = [w for w in [3, 5, 8, 10, 15, 20] if w > curr_w]
-            if higher:
-                return higher[0]
-            return 20
-        return 8
+    if curr_w is not None:
+        higher = [w for w in [3, 5, 8, 10, 15, 20] if w > curr_w]
+        if higher:
+            return higher[0]
+        return 20
 
     if hypothesis is not None:
         text = (
@@ -111,7 +109,7 @@ def _select_decay_window(
             kw in text
             for kw in ["intraday", "reversal", "fast", "short-term", "high-frequency"]
         ):
-            return 3 if ("fast" in text or "intraday" in text) else 5
+            return 3 if "fast" in text else 5
         elif any(
             kw in text
             for kw in ["slow", "trend", "fundamental", "multi-day", "low-turnover"]
@@ -120,7 +118,10 @@ def _select_decay_window(
         elif "momentum" in text:
             return 8
 
-    return curr_w or 10
+    if is_high_turnover:
+        return 8
+
+    return 10
 
 
 class PlannerConfig(StrictModel):
@@ -704,7 +705,7 @@ class ExperimentPlanner:
             )
 
         # 3. Targeted adjustments for specific failure modes
-        if "HIGH_TURNOVER" in failure_str or "TURNOVER" in failure_str:
+        if "HIGH_TURNOVER" in failure_str or ("TURNOVER" in failure_str and "LOW_TURNOVER" not in failure_str):
             decay_window = _select_decay_window(
                 hypothesis=hypothesis,
                 target_expr=target_expr,
@@ -1032,13 +1033,15 @@ class ExperimentPlanner:
         latest_exp: Experiment | None,
         target_expr: str,
     ) -> ExperimentPlan:
+        decay_op = next((op for op in ("ts_decay_linear", "ts_decay_exp_window") if op in self.catalog.operator_map), None)
+        proposed = f"{decay_op}({target_expr}, 8)" if decay_op and "decay" not in target_expr else target_expr
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
             objective="Perform multi-decay robustness test on promising candidate",
             experiment_type=ExperimentType.ROBUSTNESS_TEST,
-            proposed_expression=target_expr,
-            parameters={"test_type": "DECAY", "windows": []},
+            proposed_expression=proposed,
+            parameters={"test_type": "DECAY", "windows": [3, 5, 8, 12]},
             rationale=(
                 "Candidate passed primary checks; evaluating parameter stability."
             ),

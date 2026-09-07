@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any, Literal, cast
@@ -105,6 +106,30 @@ from brain_research.persistence.runtime import (
 ResearchProvider = Callable[[str], ResearchPacket]
 PersistCallback = Callable[[GraphStateModel], None]
 DuplicateCheck = Callable[..., bool]
+
+
+def safe_candidate_id(
+    base_id: str | None = None,
+    action: str = "cand",
+    extra: str = "",
+    max_len: int = 48,
+) -> str:
+    """Sinh candidate_id an toàn với độ dài chặn cứng <= max_len (mặc định 48).
+
+    Đảm bảo triệt tiêu hoàn toàn rủi ro vượt quá max_length=128 của Pydantic schema.
+    Trích xuất root slug của base_id thay vì cộng dồn chuỗi.
+    """
+    clean_root = "cand"
+    if base_id:
+        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+)", base_id)[0][:12]
+        clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
+    seed_str = f"{base_id}_{action}_{extra}"
+    entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
+    action_tag = action[:5]
+    candidate_id = f"{clean_root}-{action_tag}-{entropy_hash}"
+    if len(candidate_id) > max_len:
+        candidate_id = candidate_id[:max_len]
+    return candidate_id
 
 
 def _load_catalog(
@@ -653,7 +678,7 @@ def _expression_agent(
         )
         queue_payload = (
             [c.model_dump(mode="json") for c in candidates[1:]]
-            if (alpha_agent is not None or generator is not None) and current.research_packet is not None
+            if len(candidates) > 1
             else [c.model_dump(mode="json") for c in current.candidate_queue]
         )
         output.update(
@@ -661,7 +686,8 @@ def _expression_agent(
                 "candidate": candidates[0].model_dump(mode="json"),
                 "candidate_id": candidates[0].candidate_id,
                 "candidate_queue": queue_payload,
-                "candidate_batch": [c.model_dump(mode="json") for c in candidates],
+                "candidate_batch": [],
+                "next_candidate_queued": False,
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,
             }
@@ -809,6 +835,17 @@ def _dedupe(
                     return duplicate_check(current.run_id, cand.fingerprint)
 
         def _is_duplicate(cand: AlphaCandidate) -> bool:
+            if (
+                current.research_decision in {
+                    ExperimentDecision.ROBUSTNESS_TEST,
+                    ExperimentDecision.ROBUSTNESS_TEST.value,
+                }
+                or (
+                    current.experiment_plan
+                    and current.experiment_plan.experiment_type == ExperimentType.ROBUSTNESS_TEST
+                )
+            ):
+                return False
             key = (current.run_id, cand.fingerprint)
             return (
                 key in seen
@@ -847,6 +884,7 @@ def _dedupe(
                 ).model_dump(mode="json")
                 output["candidate_batch"] = []
                 output["next_candidate_queued"] = False
+                output["consecutive_duplicates"] = current.consecutive_duplicates + 1
                 return output
 
             seen.add((current.run_id, unique_batch[0].fingerprint))
@@ -862,6 +900,7 @@ def _dedupe(
             output["candidate_id"] = unique_batch[0].candidate_id
             output["candidate_batch"] = [c.model_dump(mode="json") for c in unique_batch]
             output["next_candidate_queued"] = False
+            output["consecutive_duplicates"] = 0
             return output
 
         key = (current.run_id, current.candidate.fingerprint)
@@ -878,6 +917,7 @@ def _dedupe(
             ).model_dump(mode="json")
             output["candidate_batch"] = []
             output["next_candidate_queued"] = False
+            output["consecutive_duplicates"] = current.consecutive_duplicates + 1
             return output
         seen.add(key)
         output = _with_event(
@@ -891,6 +931,7 @@ def _dedupe(
         ).model_dump(mode="json")
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
+        output["consecutive_duplicates"] = 0
         return output
 
     return node
@@ -1495,13 +1536,8 @@ def _evaluate(
             *[item[3].model_dump(mode="json") for item in batch_evals],
         ]
         output["candidate_batch"] = []
-        output["candidate_queue"] = []
         output["simulation_batch"] = []
-        output["status"] = (
-            RunStatus.RUNNING.value
-            if best_dec.passed and not current.static_validation_failed
-            else RunStatus.BLOCKED.value
-        )
+        output["status"] = RunStatus.RUNNING.value
         return output
 
     if current.simulation is None:
@@ -1593,9 +1629,7 @@ def _evaluate(
     output["current_experiment"] = new_experiment.model_dump(mode="json")
     output["candidate_batch"] = []
     output["simulation_batch"] = []
-    output["status"] = (
-        RunStatus.RUNNING.value if decision.passed else RunStatus.BLOCKED.value
-    )
+    output["status"] = RunStatus.RUNNING.value
     return output
 
 
@@ -1705,7 +1739,11 @@ def _research_decision(
                 val = compiler.validate(plan.proposed_expression)
                 if val.valid:
                     compiled = compiler.compile(
-                        candidate_id=f"{current.candidate.candidate_id}-rob-{plan.plan_id[:8]}",
+                        candidate_id=safe_candidate_id(
+                            base_id=current.candidate.candidate_id,
+                            action="rob",
+                            extra=plan.plan_id,
+                        ),
                         expression=val.normalized_expression,
                         lineage=[
                             *current.candidate.lineage,
@@ -1735,6 +1773,7 @@ def _research_decision(
                             "submission_request": cast(Any, None),
                             "next_candidate_queued": True,
                             "status": RunStatus.RUNNING.value,
+                            "consecutive_jump_failures": 0,
                         }
                     )
                     return output
@@ -1755,6 +1794,7 @@ def _research_decision(
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
         output["status"] = RunStatus.RUNNING.value
+        output["consecutive_jump_failures"] = 0
         return output
 
     # 2. Evaluation failed -> check existing candidate queue
@@ -1788,6 +1828,23 @@ def _research_decision(
 
     # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> EXPLORATION_JUMP
     if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
+        if current.consecutive_jump_failures >= 3:
+            output = _with_event(
+                current,
+                "research_decision",
+                "CIRCUIT_BREAKER_MAX_JUMPS_EXCEEDED",
+                reason="FORCE_NEW_HYPOTHESIS_AFTER_STAGNATION_JUMPS",
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "consecutive_jump_failures": 0,
+                    "status": RunStatus.RUNNING.value,
+                    "next_candidate_queued": False,
+                }
+            )
+            return output
+
         hyp = current.current_hypothesis or ResearchHypothesis(
             hypothesis_id="hyp-stagnation-jump",
             goal_id=current.research_goal.goal_id if current.research_goal else "goal-1",
@@ -1807,7 +1864,11 @@ def _research_decision(
             if val.valid:
                 cand_base = current.candidate
                 compiled_jump = compiler.compile(
-                    candidate_id=f"{cand_base.candidate_id if cand_base else 'cand'}-jump-{jump_plan.plan_id[:8]}",
+                    candidate_id=safe_candidate_id(
+                        base_id=cand_base.candidate_id if cand_base else None,
+                        action="jump",
+                        extra=jump_plan.plan_id,
+                    ),
                     expression=val.normalized_expression,
                     lineage=[
                         *(cand_base.lineage if cand_base else []),
@@ -1839,6 +1900,7 @@ def _research_decision(
                         "submission_request": cast(Any, None),
                         "next_candidate_queued": True,
                         "status": RunStatus.RUNNING.value,
+                        "consecutive_jump_failures": current.consecutive_jump_failures + 1,
                     }
                 )
                 return output
@@ -1938,7 +2000,11 @@ def _research_decision(
                             if mem_obj is not None and mem_obj.is_known_correlated(c_val.normalized_expression, threshold=0.70)[0]:
                                 continue
                             c_cand = compiler.compile(
-                                candidate_id=f"{current.candidate.candidate_id}-cross-{idx+1}-{uuid.uuid4().hex[:6]}",
+                                candidate_id=safe_candidate_id(
+                                    base_id=current.candidate.candidate_id,
+                                    action=f"cr{idx+1}",
+                                    extra=c_val.normalized_expression,
+                                ),
                                 expression=c_val.normalized_expression,
                                 lineage=[
                                     *current.candidate.lineage,
@@ -1986,7 +2052,11 @@ def _research_decision(
             val = compiler.validate(best_transform.transformed_expression)
             if val.valid:
                 compiled_opt = compiler.compile(
-                    candidate_id=f"{current.candidate.candidate_id}-opt-{uuid.uuid4().hex[:8]}",
+                    candidate_id=safe_candidate_id(
+                        base_id=current.candidate.candidate_id,
+                        action="opt",
+                        extra=best_transform.transformation_name,
+                    ),
                     expression=val.normalized_expression,
                     lineage=[
                         *current.candidate.lineage,
@@ -2076,7 +2146,11 @@ def _research_decision(
                 val = compiler.validate(plan.proposed_expression)
                 if val.valid:
                     mod_compiled = compiler.compile(
-                        candidate_id=f"{current.candidate.candidate_id}-plan-{plan.plan_id[:8]}",
+                        candidate_id=safe_candidate_id(
+                            base_id=current.candidate.candidate_id,
+                            action="plan",
+                            extra=plan.plan_id,
+                        ),
                         expression=val.normalized_expression,
                         lineage=[
                             *current.candidate.lineage,
@@ -2307,11 +2381,17 @@ def _robustness_agent(
                 trial_sharpes=trial_sharpes if trial_sharpes else None,
             )
         else:
-            variants = service.generate_full_suite(current.candidate)
+            variants = service.generate_full_suite(
+                current.candidate,
+                windows=(3, 5, 10, 20),
+                groups=("subindustry", "sector"),
+            )
             if not variants:
                 variants = service.generate_decay_suite(
-                    current.candidate
-                ) + service.generate_neutralization_suite(current.candidate)
+                    current.candidate, windows=(3, 5, 10, 20)
+                ) + service.generate_neutralization_suite(
+                    current.candidate, groups=("subindustry", "sector")
+                )
             robustness_variants = variants[:4]
             experiments: list[CandidateExperiment] = []
             early_stopped = False
@@ -2894,6 +2974,14 @@ def _route_after_persist(
     if _run_budget_expired(current):
         return END
 
+    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 5 lần -> Dừng an toàn để tránh vòng lặp vô hạn
+    if current.consecutive_duplicates >= 5:
+        return END
+
+    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
+    if current.consecutive_duplicates >= 3:
+        return "hypothesis_agent"
+
     if current.next_candidate_queued:
         return "static_validate"
 
@@ -2915,31 +3003,31 @@ def _route_after_persist(
 
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None
-    is_cand_done = (
-        cand_status in {
-            CandidateStatus.BLOCKED,
-            CandidateStatus.DUPLICATE,
-            CandidateStatus.EVALUATED,
-            CandidateStatus.REJECTED_EARLY,
-        }
+
+    # Candidate đã hoàn thành vòng đời (được evaluate hoặc failed sim)
+    is_cand_evaluated = (
+        cand_status in {CandidateStatus.EVALUATED}
         or sim_status == ExternalOperationStatus.FAILED
     )
 
-    if is_cand_done and not current.candidate_queue and decision_val is None:
+    # Nếu candidate được đánh giá xong, queue trống và chưa có quyết định mới:
+    # Đi tới research_decision để lên kế hoạch tiếp theo
+    if is_cand_evaluated and not current.candidate_queue and decision_val is None:
         return "research_decision"
+
+    # Nếu candidate bị DUPLICATE hoặc REJECTED_EARLY:
+    # Không được quay lại research_decision cũ nếu không còn candidate trong queue
+    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY}:
+        if current.candidate_queue:
+            return "static_validate"
+        # Hàng đợi trống sau khi duplicate -> chuyển sang sinh giả thuyết mới để thoát kẹt
+        return "hypothesis_agent"
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
         return "hypothesis_agent"
 
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
-
-    if decision_val in {
-        ExperimentDecision.MUTATE_CANDIDATE.value,
-        ExperimentDecision.CROSSOVER.value,
-        ExperimentDecision.EXPLORATION_JUMP.value,
-    }:
-        return "research_decision"
 
     return END
 
@@ -3097,6 +3185,21 @@ def _persist_memory(
         )
         output["status"] = status.value
         output["research_memory"] = memory.model_dump(mode="json")
+        if current.research_decision in {
+            ExperimentDecision.PROMOTE,
+            ExperimentDecision.PORTFOLIO_TEST,
+            ExperimentDecision.ABANDON,
+            ExperimentDecision.PROMOTE.value,
+            ExperimentDecision.PORTFOLIO_TEST.value,
+            ExperimentDecision.ABANDON.value,
+        }:
+            output["research_decision"] = (
+                current.research_decision.value
+                if isinstance(current.research_decision, ExperimentDecision)
+                else current.research_decision
+            )
+        else:
+            output["research_decision"] = None
 
         terminal_statuses = {
             RunStatus.PAUSED.value,

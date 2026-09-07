@@ -630,9 +630,12 @@ def test_llm_json_parser_accepts_fenced_json():
     assert _parse_json_content('```json\n{"ok": true}\n```') == {"ok": True}
 
 
-def test_settings_require_automation_and_submission_quota():
+def test_settings_require_automation_and_submission_quota(monkeypatch):
+    monkeypatch.setenv("WQB_BROWSER_AUTOMATION_ENABLED", "false")
+    monkeypatch.setenv("WQB_DAILY_SUBMISSION_LIMIT", "0")
+    monkeypatch.setenv("WQB_SUBMIT_CONTRACT_VERIFIED", "false")
     with pytest.raises(ValueError):
-        Settings(_env_file=None, wqb_autonomous_submit_enabled=True)
+        Settings(_env_file=None, wqb_autonomous_submit_enabled=True, wqb_browser_automation_enabled=False)
 
 
 def test_httpx_is_available_for_live_compatible_client():

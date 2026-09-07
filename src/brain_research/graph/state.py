@@ -84,7 +84,7 @@ class GraphState(TypedDict, total=False):
     findings: list[dict[str, Any]]
     research_memory: dict[str, Any]
     experiment_plan: dict[str, Any]
-    research_decision: str
+    research_decision: str | None
     research_allocation: dict[str, Any]
     research_budget: dict[str, Any]
     robustness_report: dict[str, Any]
@@ -93,6 +93,8 @@ class GraphState(TypedDict, total=False):
     candidate_readiness: dict[str, Any]
     diagnostic_report: dict[str, Any]
     static_validation_failed: bool
+    consecutive_duplicates: int
+    consecutive_jump_failures: int
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -248,6 +250,8 @@ class GraphStateModel(StrictModel):
     candidate_readiness: CandidateReadinessDecision | None = None
     diagnostic_report: DiagnosticReport | None = None
     static_validation_failed: bool = False
+    consecutive_duplicates: int = Field(default=0, ge=0)
+    consecutive_jump_failures: int = Field(default=0, ge=0)
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

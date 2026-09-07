@@ -8,7 +8,9 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import SubmissionRequest, SubmissionStatus
 
 
-def test_config_resilience_defaults():
+def test_config_resilience_defaults(monkeypatch):
+    monkeypatch.delenv("WQB_SUBMIT_DELAY_SECONDS", raising=False)
+    monkeypatch.delenv("WQB_SIMULATION_MATRIX", raising=False)
     s = Settings(_env_file=None)
     assert s.wqb_submit_delay_seconds >= 45.0
     regions = [m.get("region") for m in s.wqb_simulation_matrix]

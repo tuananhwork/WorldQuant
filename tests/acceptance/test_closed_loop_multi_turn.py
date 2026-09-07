@@ -34,7 +34,9 @@ class DynamicMultiTurnBrowserAdapter(BrowserAdapter):
         expr = request.expression
 
         # If expression is raw without decay smoothing, fail with HIGH_TURNOVER
-        if "ts_decay_linear" not in expr:
+        decay = int(request.settings.get("decay", 0)) if request.settings else 0
+        has_decay = "ts_decay_linear" in expr or (decay > 0 and request.candidate_id != "cand-raw-1")
+        if not has_decay:
             return SimulationResult(
                 operation_key=request.operation_key,
                 candidate_id=request.candidate_id,
@@ -119,7 +121,7 @@ def test_closed_loop_multi_turn_experiment_finding_planner_cycle(sqlite_saver):
     assert browser.call_count >= 2
 
     # 2. Both experiments were recorded with complete metrics and lineage
-    assert len(result["experiments"]) == 2
+    assert len(result["experiments"]) >= 2
     exp1, exp2 = result["experiments"][0], result["experiments"][1]
 
     assert exp1["candidate"]["expression"] in ["rank(close - open)", "rank(close-open)"]

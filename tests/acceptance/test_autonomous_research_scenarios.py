@@ -52,6 +52,11 @@ class ScriptedScenarioBrowserAdapter(BrowserAdapter):
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         self.call_log.append(request.expression)
         matched = self.responses.get(request.expression)
+        if matched is None and request.settings:
+            decay = str(request.settings.get("decay", "0"))
+            if decay and decay != "0":
+                reconstructed = f"ts_decay_linear({request.expression.replace(' ', '')},{decay})"
+                matched = self.responses.get(reconstructed)
         if matched is None:
             # Default to failing metrics if not explicitly specified
             metrics = {"sharpe": 0.35, "turnover": 0.85, "fitness": 0.30}

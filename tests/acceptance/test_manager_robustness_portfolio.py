@@ -63,10 +63,19 @@ class DynamicScriptedBrowserAdapter(BrowserAdapter):
         self.call_count += 1
         clean_expr = request.expression.replace(" ", "")
         matched = None
-        for k, v in self.responses.items():
-            if k.replace(" ", "") == clean_expr:
-                matched = v
-                break
+        if request.settings:
+            decay = str(request.settings.get("decay", "0"))
+            if decay and decay != "0":
+                reconstructed = f"ts_decay_linear({clean_expr},{decay})"
+                for k, v in self.responses.items():
+                    if k.replace(" ", "") == reconstructed:
+                        matched = v
+                        break
+        if matched is None:
+            for k, v in self.responses.items():
+                if k.replace(" ", "") == clean_expr:
+                    matched = v
+                    break
 
         if not matched:
             metrics = {"sharpe": 0.5, "turnover": 0.90, "fitness": 0.4}
@@ -553,15 +562,17 @@ def test_cross_run_memory_changes_research_allocation() -> None:
 # ==============================================================================
 def test_end_to_end_manager_loop(sqlite_saver) -> None:
     """End-to-end multi-turn graph execution with Research Manager in the loop."""
+    passing_metrics = {
+        "metrics": {"sharpe": 1.55, "turnover": 0.35, "fitness": 1.30},
+        "checks": [{"name": "PASS", "result": "PASS"}],
+    }
     responses = {
         "rank(close-open)": {
             "metrics": {"sharpe": 1.60, "turnover": 0.95, "fitness": 0.80},
             "checks": [{"name": "HIGH_TURNOVER", "result": "FAIL"}],
         },
-        "ts_decay_linear(rank(close-open),5)": {
-            "metrics": {"sharpe": 1.55, "turnover": 0.35, "fitness": 1.30},
-            "checks": [{"name": "PASS", "result": "PASS"}],
-        },
+        "ts_decay_linear(rank(close-open),5)": passing_metrics,
+        "ts_decay_exp_window(rank(close-open),5)": passing_metrics,
     }
     browser = DynamicScriptedBrowserAdapter(responses)
     compiler = ExpressionCompiler(default_catalog())
