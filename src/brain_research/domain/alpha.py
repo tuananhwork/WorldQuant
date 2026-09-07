@@ -32,6 +32,15 @@ class CatalogField(StrictModel):
     denominator_safe: bool | None = None
     field_name: str | None = None
     unit: str | None = None
+    # Hierarchical scope and dataset attributes (Decision 36)
+    dataset_id: str | None = None
+    subcategory: str | None = None
+    region: str | None = None
+    universe: str | None = None
+    delay: int | None = Field(default=None, ge=0)
+    coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    date_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    is_licensed: bool = True
 
     @model_validator(mode="after")
     def _sync_field_name(self) -> Self:

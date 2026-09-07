@@ -217,19 +217,26 @@ def retrieve_semantic_fields(
     *,
     min_fields: int = 10,
     max_fields: int = 25,
+    region: str | None = None,
+    delay: int | None = None,
+    universe: str | None = None,
+    min_coverage: float | None = None,
+    target_keywords: list[str] | None = None,
+    target_categories: list[str] | None = None,
+    excluded_field_names: list[str] | set[str] | None = None,
 ) -> list[str]:
-    """Retrieve Top-K (10-25) relevant fields from catalog based on research hypothesis and mechanism.
+    """Retrieve Top-K (10-25) relevant fields using hierarchical filtering and hybrid semantic scoring.
 
-    Prioritizes fields with clear category, type, and description.
-    Penalizes / excludes unknown fields with no clear relevance.
-    Always ensures essential classification group fields are present.
+    Stage 1: Hard Metadata Scope Gate (filters region, delay, universe, coverage, license).
+    Stage 2: Thematic / Category Routing (target_categories and target_keywords weighting).
+    Stage 3: Hybrid BM25 & Semantic Scoring with Stem Deduplication and Group preservation.
     """
     raw_names = getattr(catalog, "field_names", ())
     names_value = raw_names() if callable(raw_names) else raw_names
     if not isinstance(names_value, (set, list, tuple, frozenset)):
         return []
-    available = {str(name) for name in names_value if str(name)}
-    if not available:
+    all_names = {str(name) for name in names_value if str(name)}
+    if not all_names:
         return []
 
     fields = list(getattr(catalog, "fields", ()) or ())
@@ -238,7 +245,7 @@ def retrieve_semantic_fields(
 
     for item in fields:
         name = str(getattr(item, "name", getattr(item, "field_name", "")))
-        if name not in available:
+        if name not in all_names:
             continue
         raw_category = str(getattr(item, "category", "") or "").strip()
         cat_key = re.sub(r"[^a-z0-9]+", "_", raw_category.lower()).strip("_") or "unknown"
@@ -246,10 +253,47 @@ def retrieve_semantic_fields(
         if cat_key != "unknown":
             known_categories.setdefault(cat_key, []).append(name)
 
-    # Note: fields in available without catalog metadata are unknown
-    unknown_fields = available - set(metadata.keys())
+    # Fields in all_names without catalog metadata are unknown
+    unknown_fields = all_names - set(metadata.keys())
     for name in unknown_fields:
         metadata[name] = None
+
+    # Stage 1: Hard Metadata Scope Gate (Decision 36)
+    excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
+    available: set[str] = set()
+    for name in all_names:
+        if name.lower() in excluded_set:
+            continue
+        item = metadata.get(name)
+        if item is not None:
+            # Check license
+            if getattr(item, "is_licensed", True) is False:
+                continue
+            # Check region if specified on field
+            f_region = getattr(item, "region", None)
+            if region and f_region:
+                if str(f_region).upper() not in {str(region).upper(), "GLO", "GLOBAL"}:
+                    continue
+            # Check delay if specified on field
+            f_delay = getattr(item, "delay", None)
+            if delay is not None and f_delay is not None:
+                if int(f_delay) != int(delay):
+                    continue
+            # Check universe if specified on field
+            f_universe = getattr(item, "universe", None)
+            if universe and f_universe:
+                if str(f_universe).upper() != str(universe).upper():
+                    continue
+            # Check coverage threshold
+            f_cov = getattr(item, "coverage", None)
+            if min_coverage is not None and f_cov is not None:
+                if float(f_cov) < float(min_coverage):
+                    continue
+        available.add(name)
+
+    # Fallback to all_names if hard filtering was overly aggressive
+    if len(available) < min_fields:
+        available = {n for n in all_names if n.lower() not in excluded_set}
 
     def tokens(value: object) -> set[str]:
         return {
@@ -258,7 +302,23 @@ def retrieve_semantic_fields(
             if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
         }
 
-    # Query tokens from hypothesis, mechanism, topic, formula patterns, and target proxies
+    # Extract target keywords and categories
+    effective_keywords: list[str] = list(target_keywords or [])
+    if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
+        effective_keywords.extend(packet.target_field_keywords)
+    effective_categories: set[str] = {
+        re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
+        for c in (target_categories or [])
+        if c
+    }
+    if hasattr(packet, "target_categories") and packet.target_categories:
+        effective_categories.update(
+            re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
+            for c in packet.target_categories
+            if c
+        )
+
+    # Query tokens from hypothesis, mechanism, topic, formula patterns, conditioning, and keywords
     conditioning_list = list(getattr(packet, "conditioning", ()) or [])
     query_parts = [
         str(getattr(packet, "hypothesis", "") or ""),
@@ -266,6 +326,7 @@ def retrieve_semantic_fields(
         topic or "",
         " ".join(getattr(packet, "formula_patterns", ()) or ()),
         " ".join(conditioning_list),
+        " ".join(effective_keywords),
     ]
     query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS
 
@@ -306,6 +367,22 @@ def retrieve_semantic_fields(
 
         if name in topic_cluster_fields:
             score += 4.0
+
+        # Target categories bonus (Decision 36 Stage 2 Thematic Routing)
+        cat_key = re.sub(r"[^a-z0-9]+", "_", cat.lower()).strip("_")
+        if effective_categories:
+            if cat_key in effective_categories or any(ec in cat_key for ec in effective_categories):
+                score += 5.0
+
+        # Target keywords bonus (Decision 36 Stage 2 LLM Keywords)
+        if effective_keywords:
+            kw_tokens = {k.lower() for k in effective_keywords if k}
+            score += 4.0 * len(kw_tokens & tokens(name))
+
+        # Coverage bonus (favour high universe coverage)
+        cov_val = getattr(meta, "coverage", None) if has_meta else None
+        if cov_val is not None:
+            score += 2.0 * float(cov_val)
 
         # Metadata quality weighting:
         # Heavily penalize unknown fields with no description or unknown category

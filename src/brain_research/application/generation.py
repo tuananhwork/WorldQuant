@@ -825,8 +825,15 @@ def _select_prompt_fields(
     *,
     memory: Any | None = None,
     max_fields: int = 25,
+    region: str | None = None,
+    delay: int | None = None,
+    universe: str | None = None,
+    min_coverage: float | None = None,
+    target_keywords: list[str] | None = None,
+    target_categories: list[str] | None = None,
+    excluded_field_names: list[str] | set[str] | None = None,
 ) -> list[str]:
-    """Select relevant, diverse fields using semantic filtering and active catalog metadata."""
+    """Select relevant, diverse fields using hierarchical filtering and hybrid semantic scoring."""
     if max_fields <= 0:
         return []
     target_k = min(max_fields, 25) if max_fields <= 25 else min(max_fields, 64)
@@ -837,6 +844,13 @@ def _select_prompt_fields(
         topic=topic,
         min_fields=min_k,
         max_fields=target_k,
+        region=region,
+        delay=delay,
+        universe=universe,
+        min_coverage=min_coverage,
+        target_keywords=target_keywords,
+        target_categories=target_categories,
+        excluded_field_names=excluded_field_names,
     )
 
 
@@ -1431,8 +1445,31 @@ class AlphaGenerator:
     ) -> GenerationResult:
         is_exploitation = mode == "exploitation"
         evidence_section = compress_research_evidence(packet)
+        sim_region = kwargs.get("region") or (getattr(policy, "target_region", None) if policy else None) or "USA"
+        sim_delay = kwargs.get("delay")
+        if sim_delay is None and policy is not None:
+            raw_d = getattr(policy, "target_delay", None)
+            sim_delay = int(raw_d) if raw_d is not None and str(raw_d).isdigit() else 1
+        elif sim_delay is None:
+            sim_delay = 1
+        sim_universe = kwargs.get("universe") or (getattr(policy, "target_universe", None) if policy else None) or "TOP3000"
+        sim_keywords = kwargs.get("target_keywords") or getattr(packet, "target_field_keywords", None)
+        sim_categories = kwargs.get("target_categories") or getattr(packet, "target_categories", None)
+        sim_min_cov = kwargs.get("min_coverage", 0.30)
+        sim_excluded_fields = kwargs.get("excluded_field_names")
+
         prompt_fields = _select_prompt_fields(
-            self.compiler.catalog, packet, topic=topic, max_fields=20
+            self.compiler.catalog,
+            packet,
+            topic=topic,
+            max_fields=20,
+            region=str(sim_region) if sim_region else None,
+            delay=sim_delay,
+            universe=str(sim_universe) if sim_universe else None,
+            min_coverage=sim_min_cov,
+            target_keywords=sim_keywords,
+            target_categories=sim_categories,
+            excluded_field_names=sim_excluded_fields,
         )
         theme_inferred = topic
         if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):

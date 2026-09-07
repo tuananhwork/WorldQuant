@@ -248,6 +248,33 @@ def _field_specs(value: object) -> list[CatalogField]:
             if not desc:
                 desc = inf_desc
 
+        # Extract hierarchical scope (Decision 36)
+        raw_ds = item.get("dataset")
+        ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
+        raw_sub = item.get("subcategory")
+        sub_id = (raw_sub.get("name") or raw_sub.get("id")) if isinstance(raw_sub, dict) else item.get("subcategory")
+        region_val = item.get("region")
+        univ_val = item.get("universe")
+        delay_val = None
+        if item.get("delay") is not None:
+            try:
+                delay_val = int(item["delay"])
+            except (ValueError, TypeError):
+                delay_val = None
+        cov_val = None
+        if item.get("coverage") is not None:
+            try:
+                cov_val = float(item["coverage"])
+            except (ValueError, TypeError):
+                cov_val = None
+        dcov_val = None
+        raw_dcov = item.get("dateCoverage") or item.get("date_coverage")
+        if raw_dcov is not None:
+            try:
+                dcov_val = float(raw_dcov)
+            except (ValueError, TypeError):
+                dcov_val = None
+
         fields[name] = CatalogField(
             name=name,
             field_name=name,
@@ -255,6 +282,13 @@ def _field_specs(value: object) -> list[CatalogField]:
             description=desc,
             data_type=dtype,
             recommended_operators=ops,
+            dataset_id=str(ds_id) if ds_id else None,
+            subcategory=str(sub_id) if sub_id else None,
+            region=str(region_val) if region_val else None,
+            universe=str(univ_val) if univ_val else None,
+            delay=delay_val,
+            coverage=cov_val,
+            date_coverage=dcov_val,
         )
     return [fields[name] for name in sorted(fields)]
 
