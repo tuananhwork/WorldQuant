@@ -198,16 +198,30 @@ COMMON_STOPWORDS: set[str] = {
 
 def _metric_stem(name: str) -> str:
     """Extract base metric stem family by stripping periodic, quarterly, annual, and numbered suffixes."""
-    stem = name.lower()
-    pattern = re.compile(
-        r"_(?:[0-9]+|[a-z]|[0-9]+[a-z]|[a-z][0-9]+|ttm|mrq|mry|ltm|ytd)$"
-    )
-    while True:
-        new_stem = pattern.sub("", stem)
-        if new_stem == stem or not new_stem:
-            break
+    stem = name.lower().strip()
+    stem = re.sub(r"[-.\s]+", "_", stem)
+
+    prefix_pattern = re.compile(r"^(?:fnd|est|sent|mkt)_")
+    new_stem = prefix_pattern.sub("", stem)
+    if new_stem and len(new_stem) > 1:
         stem = new_stem
-    return stem
+
+    num_suffix = re.compile(r"(?<=[a-zA-Z_])[0-9]+$")
+    suffix_pattern = re.compile(
+        r"_(?:[0-9]+[a-z]?|[a-z]?[0-9]+|[a-z]|ttm|mrq|mry|ltm|ytd|fy|ann|annual|quarterly|monthly|daily|intraday|"
+        r"mean|avg|median|sum|std|sd|dev|var|skew|kurt|zscore|score|rank|pct|pct_rank|percentile|"
+        r"ratio|rate|spread|diff|delta|chg|change|ind|sec|subind|peer|peers|mkt|market|"
+        r"revision|revisions|estimate|estimates|actual|consensus|dispersion|"
+        r"close|open|high|low|volume|ret|return|returns|vol|corr|beta)$"
+    )
+
+    while True:
+        s_prev = stem
+        stem = suffix_pattern.sub("", stem)
+        stem = num_suffix.sub("", stem).rstrip("_")
+        if stem == s_prev or not stem:
+            break
+    return stem or name.lower()
 
 
 def retrieve_semantic_fields(
@@ -400,22 +414,71 @@ def retrieve_semantic_fields(
 
         return score
 
-    # Separate group/classification fields with equity cross-sectional preference:
-    # subindustry > industry > sector > country > exchange
+    # Field categorization helpers for stratified quotas and unit safety
     def is_group(name: str) -> bool:
         meta = metadata.get(name)
         if not meta:
-            return False
+            return name.lower() in {"subindustry", "industry", "sector", "country", "exchange"}
         cat = str(getattr(meta, "category", "") or "").upper()
         field_type = str(getattr(meta, "data_type", "") or "").upper()
         role = str(getattr(meta, "field_role", "") or "").upper()
         return (
             bool(getattr(meta, "is_group", False))
-            or cat == "CLASSIFICATION"
+            or cat in {"CLASSIFICATION", "GROUP"}
             or field_type == "GROUP"
             or role in {"GROUP", "CLASSIFICATION"}
-            or name in {"subindustry", "industry", "sector", "country", "exchange"}
+            or name.lower() in {"subindustry", "industry", "sector", "country", "exchange"}
         )
+
+    def is_price(name: str) -> bool:
+        if is_group(name):
+            return False
+        name_low = name.lower()
+        return name_low in {"close", "open", "high", "low", "returns", "return", "vwap", "price"} or (
+            any(k in name_low for k in ["close", "open", "high", "low", "returns", "return", "vwap"])
+        )
+
+    def is_price_volume(name: str) -> bool:
+        if is_group(name):
+            return False
+        meta = metadata.get(name)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        name_low = name.lower()
+        return (
+            cat in {"PRICE_VOLUME", "PV"}
+            or any(k in cat for k in ["PRICE", "VOLUME"])
+            or is_price(name)
+            or name_low in {"volume", "adv20", "adv60", "turnover", "sharesout", "split", "dividend"}
+            or any(k in name_low for k in ["volume", "adv", "turnover"])
+        )
+
+    def is_fundamental(name: str) -> bool:
+        if is_group(name) or is_price_volume(name):
+            return False
+        meta = metadata.get(name)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        name_low = name.lower()
+        fund_keywords = {
+            "pe", "pb", "ps", "ev_ebitda", "book_value", "bookvalue", "roe", "roic", "roa",
+            "gross_margin", "net_margin", "operating_margin", "sales", "net_income", "ebitda",
+            "ebit", "assets", "liabilities", "equity", "fcf", "free_cash_flow", "debt",
+            "debt_equity", "current_ratio", "cashflow_op", "working_capital", "capex",
+            "inventory", "retained_earnings", "gross_profit", "operating_income", "cash",
+            "fnd_pe", "fnd_pb", "fnd_roe", "fnd_roa", "fnd_debt_to_equity", "fnd_current_ratio",
+        }
+        return (
+            any(k in cat for k in ["FUNDAMENTAL", "RATIO", "FINANCIAL", "BALANCE", "INCOME", "CASHFLOW"])
+            or name_low in fund_keywords
+            or any(k in name_low for k in ["earnings", "margin", "profit", "cashflow", "debt_to_equity"])
+        )
+
+    def is_target_category(name: str) -> bool:
+        if not effective_categories:
+            return False
+        meta = metadata.get(name)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        cat_key = re.sub(r"[^a-z0-9]+", "_", cat.lower()).strip("_")
+        return cat_key in effective_categories or any(ec in cat_key or cat_key in ec for ec in effective_categories)
 
     _group_tier = {
         "subindustry": 1,
@@ -425,61 +488,135 @@ def retrieve_semantic_fields(
         "exchange": 5,
     }
 
-    all_group_fields = [name for name in available if is_group(name)]
-    selected_group_fields = sorted(
-        all_group_fields,
+    all_group_fields = sorted(
+        [name for name in available if is_group(name)],
         key=lambda n: (
             -len(query & tokens(n)),
             _group_tier.get(n.lower(), 10),
             -score_field(n),
             n,
         ),
-    )[:2]
+    )
+
+    all_price_fields = sorted(
+        [name for name in available if is_price(name)],
+        key=lambda n: (-score_field(n), n),
+    )
+
+    all_pv_fields = sorted(
+        [name for name in available if is_price_volume(name)],
+        key=lambda n: (not is_price(n), -score_field(n), n),
+    )
+
+    all_fund_fields = sorted(
+        [name for name in available if is_fundamental(name)],
+        key=lambda n: (-score_field(n), n),
+    )
+
+    all_target_fields = sorted(
+        [name for name in available if is_target_category(name) and not is_group(name)],
+        key=lambda n: (-score_field(n), n),
+    )
 
     # Rank non-group fields by semantic score
-    candidate_fields = [n for n in available if n not in selected_group_fields]
+    candidate_fields = [n for n in available if not is_group(n)]
     ranked_candidates = sorted(
         candidate_fields,
         key=lambda n: (-score_field(n), n),
     )
-
-    # Filter out fields with negative scores (unknown / completely irrelevant)
     valid_candidates = [n for n in ranked_candidates if score_field(n) > -50.0]
 
     # Target between min_fields and max_fields (e.g. 10 to 25)
     target_count = max(min_fields, min(max_fields, 25))
-    selected: list[str] = list(selected_group_fields)
-    stem_counts: dict[str, int] = {}
-    for g in selected_group_fields:
-        stem = _metric_stem(g)
-        stem_counts[stem] = stem_counts.get(stem, 0) + 1
+    selected: list[str] = []
+    seen_stems: set[str] = set()
 
-    # Pass 1: Allow at most 1 field per metric stem family to prevent metric crowding
+    def try_add(f: str) -> bool:
+        if f in selected:
+            return False
+        stem = _metric_stem(f)
+        if stem in seen_stems:
+            return False
+        selected.append(f)
+        seen_stems.add(stem)
+        return True
+
+    # 1. Essential Group Gate: always preserve at least 1-2 Group fields (subindustry, sector)
+    # to avoid AST Unit Gate Mismatch, strictly adhering to equity cross-sectional hierarchy
+    # (subindustry > industry > sector > country > exchange)
+    group_target_min = min(2, len(all_group_fields))
+    for g in all_group_fields:
+        if sum(1 for f in selected if is_group(f)) >= group_target_min:
+            break
+        try_add(g)
+
+    # 2. Essential Price Gate: always preserve at least 1-2 Price fields (close, returns)
+    # to avoid AST Unit Gate Mismatch
+    price_target_min = min(2, len(all_price_fields))
+    for p in all_price_fields:
+        if sum(1 for f in selected if is_price(f)) >= price_target_min:
+            break
+        try_add(p)
+
+    # 3. Stratified Quotas when target_categories is specified:
+    # Quota allocation: >=40% Target Category, >=25% Fundamental Control, >=20% Price/Volume, >=15% Group
+    if effective_categories:
+        q_target = max(1, round(0.40 * target_count))
+        q_fund = max(1, round(0.25 * target_count))
+        q_pv = max(1, round(0.20 * target_count))
+        q_group = min(2, max(1, target_count - q_target - q_fund - q_pv))
+
+        # 3a. Target Category Quota (>=40%)
+        for f in all_target_fields:
+            if sum(1 for s in selected if is_target_category(s)) >= q_target or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3b. Fundamental Control Quota (>=25%)
+        for f in all_fund_fields:
+            if sum(1 for s in selected if is_fundamental(s)) >= q_fund or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3c. Price/Volume Quota (>=20%)
+        for f in all_pv_fields:
+            if sum(1 for s in selected if is_price_volume(s)) >= q_pv or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3d. Group Quota (>=15%, capped at 2 to avoid classification crowding)
+        for f in all_group_fields:
+            if sum(1 for s in selected if is_group(s)) >= q_group or len(selected) >= target_count:
+                break
+            try_add(f)
+
+    # 4. Fill remaining slots up to target_count with highest-scoring valid candidates
+    # under strict Metric Stem Deduplication (max 1 variant per stem family)
     for f in valid_candidates:
         if len(selected) >= target_count:
             break
-        stem = _metric_stem(f)
-        if stem_counts.get(stem, 0) >= 1:
-            continue
-        stem_counts[stem] = stem_counts.get(stem, 0) + 1
-        selected.append(f)
+        try_add(f)
 
-    # Pass 2: If still below target_count, allow up to 2 fields per metric stem family
-    if len(selected) < target_count:
+    # 5. Fallback only if distinct stems are fewer than min_fields:
+    # Allow up to 2 fields per metric stem family
+    if len(selected) < min_fields:
+        stem_counts: dict[str, int] = {}
+        for s in selected:
+            stem = _metric_stem(s)
+            stem_counts[stem] = stem_counts.get(stem, 0) + 1
         for f in valid_candidates:
-            if len(selected) >= target_count:
+            if len(selected) >= min_fields:
                 break
             if f in selected:
                 continue
             stem = _metric_stem(f)
-            if stem_counts.get(stem, 0) >= 2:
-                continue
-            stem_counts[stem] = stem_counts.get(stem, 0) + 1
-            selected.append(f)
+            if stem_counts.get(stem, 0) < 2:
+                stem_counts[stem] = stem_counts.get(stem, 0) + 1
+                selected.append(f)
 
-    # If still below min_fields and more candidates exist in available, add top ranked
-    if len(selected) < min_fields and candidate_fields:
-        for f in candidate_fields:
+    # 6. Absolute safety fallback to reach min_fields if candidate pool allows
+    if len(selected) < min_fields and available:
+        for f in ranked_candidates:
             if f not in selected:
                 selected.append(f)
             if len(selected) >= min_fields:
@@ -713,21 +850,23 @@ def compress_correlation_feedback(
 
     lines: list[str] = [
         "Known High Self-Correlation Directives (Server Feedback):",
-        "The following factor themes and expressions exhibited high self-correlation on the WQB server:",
+        "The following structural patterns exhibited high self-correlation on the WQB server:",
     ]
 
-    # Convert raw expressions into structural fingerprints / patterns
+    # Convert raw expressions into abstract structural patterns (NO raw formula strings to prevent Pink Elephant bias)
     seen_skeletons: set[str] = set()
     for expr, corr_id, max_corr in records[:3]:
-        corr_info = f", correlated with {corr_id or 'WQB Alpha'}"
-        if max_corr is not None:
-            corr_info += f", r={max_corr:.4f}"
-
         skeleton = extract_signal_structural_fingerprint(expr)
         seen_skeletons.add(skeleton)
-        lines.append(
-            f"- AVOID expressions structurally similar to: '{expr}' (negative structural pattern: '{skeleton}'{corr_info})"
-        )
+        corr_target = corr_id or "WQB Alpha"
+        if max_corr is not None:
+            lines.append(
+                f"- Saturated Pattern: '{skeleton}' (r={max_corr:.2f}, correlated with {corr_target})"
+            )
+        else:
+            lines.append(
+                f"- Saturated Pattern: '{skeleton}' (correlated with {corr_target})"
+            )
 
     if len(records) > 3:
         remaining = len(records) - 3
@@ -738,7 +877,7 @@ def compress_correlation_feedback(
     if combined_denoms:
         lines.append(f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}")
 
-    # Prompt Integrity: ONLY render negative constraints header if there is actual content
+    # Prompt Integrity: ONLY render decorrelation directives header if there is actual content
     neg_rules: list[str] = []
     if combined_denoms:
         neg_rules.append(
@@ -749,15 +888,15 @@ def compress_correlation_feedback(
     compound_skeletons = extract_negative_patterns(seen_skeletons)
     if compound_skeletons:
         neg_rules.append(
-            f"DO NOT generate expressions matching the saturated structural patterns: {', '.join(sorted(compound_skeletons))}."
+            f"Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: {', '.join(sorted(compound_skeletons))}."
         )
     elif seen_skeletons:
         neg_rules.append(
-            "Avoid duplicating the exact factor interactions and parameter combinations of the correlated alphas listed above."
+            "Decorrelate factor interactions and choose distinct parameter horizons to avoid high correlation with existing alphas."
         )
 
     if neg_rules:
-        lines.append("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
+        lines.append("DECORRELATION DIRECTIVES:")
         lines.extend(neg_rules)
 
     return "\n".join(lines)

@@ -322,6 +322,19 @@ class ResearchPlanner:
                 window="in-sample",
             ),
         ]
+        theme_val = getattr(opportunity.theme, "value", str(opportunity.theme))
+        target_cats_map: dict[str, list[str]] = {
+            "PRICE_MOMENTUM_REVERSAL": ["PRICE_VOLUME"],
+            "VOLUME_LIQUIDITY": ["PRICE_VOLUME"],
+            "FUNDAMENTAL_VALUATION": ["FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS"],
+            "QUALITY_PROFITABILITY": ["FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS"],
+            "ANALYST_SENTIMENT": ["ANALYST_ESTIMATES"],
+            "VOLATILITY_RISK": ["OPTIONS", "PRICE_VOLUME"],
+            "MACRO_CROSS_ASSET": ["MACRO_MARKET", "PRICE_VOLUME"],
+        }
+        opp_cats = target_cats_map.get(theme_val, ["PRICE_VOLUME"])
+        opp_kws = list(opportunity.candidate_fields[:10])
+
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,
             goal_id=goal.goal_id,
@@ -336,6 +349,8 @@ class ResearchPlanner:
             falsification_criteria=falsif,
             provenance_refs=[opportunity.opportunity_id],
             tags=[opportunity.theme.value, "autonomous_opportunity"],
+            target_categories=opp_cats,
+            target_field_keywords=opp_kws,
             created_at=utc_now(),
             updated_at=utc_now(),
         )

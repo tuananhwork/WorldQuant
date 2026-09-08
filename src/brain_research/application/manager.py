@@ -6,6 +6,7 @@ enforcing hard budget gates, factor cartography, and multi-criteria opportunitie
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import uuid
@@ -35,132 +36,241 @@ from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 
 class ResearchOpportunityEngine:
     """Discovers, scores, and ranks quantitative research opportunities."""
+    DYNAMIC_THEME_TEMPLATES: dict[FactorTheme, list[dict[str, Any]]] = {
+        FactorTheme.PRICE_MOMENTUM_REVERSAL: [
+            {
+                "title": "Short-to-Medium Term Price Momentum & Mean Reversion",
+                "rationale": (
+                    "Exploiting investor overreaction and momentum cascades across "
+                    "multi-day price intervals with decay smoothing."
+                ),
+                "candidate_fields": ["close", "open", "high", "low", "returns", "vwap"],
+                "suggested_operators": ["ts_decay_linear", "ts_mean", "rank", "ts_delta"],
+            },
+            {
+                "title": "Cross-Sectional Residual Velocity & Acceleration Drift",
+                "rationale": (
+                    "Capturing intermediate price continuation while hedging systematic "
+                    "factor beta through decay-weighted velocity."
+                ),
+                "candidate_fields": ["returns", "close", "vwap", "open", "high"],
+                "suggested_operators": ["ts_delta", "rank", "ts_decay_linear", "group_neutralize"],
+            },
+            {
+                "title": "Multi-Horizon Trend Exhaustion & Contrarian Reversal",
+                "rationale": (
+                    "Identifying statistically stretched price trends prone to sharp "
+                    "mean reversion at localized support and resistance bounds."
+                ),
+                "candidate_fields": ["close", "high", "low", "returns", "vwap"],
+                "suggested_operators": ["ts_rank", "ts_decay_linear", "rank", "ts_zscore"],
+            },
+        ],
+        FactorTheme.VOLUME_LIQUIDITY: [
+            {
+                "title": "Volume-Weighted Liquidity Imbalance & Order Flow",
+                "rationale": (
+                    "Capturing informed institutional flow and abnormal turnover "
+                    "divergences normalized by volume and market activity."
+                ),
+                "candidate_fields": ["volume", "adv20", "turnover", "vwap", "close"],
+                "suggested_operators": ["multiply", "divide", "ts_decay_linear", "rank", "group_rank"],
+            },
+            {
+                "title": "Abnormal Turnover Shock & Institutional Accumulation",
+                "rationale": (
+                    "Detecting anomalous volume surges relative to trailing baselines "
+                    "indicating unannounced institutional position building."
+                ),
+                "candidate_fields": ["turnover", "adv20", "volume", "adv60", "vwap"],
+                "suggested_operators": ["divide", "ts_mean", "rank", "group_rank"],
+            },
+            {
+                "title": "Microstructure Friction & Illiquidity Premium Spread",
+                "rationale": (
+                    "Exploiting cross-sectional returns dispersion driven by inventory "
+                    "imbalances and temporary liquidity scarcity."
+                ),
+                "candidate_fields": ["illiquidity", "turnover", "volume", "adv20", "close"],
+                "suggested_operators": ["rank", "ts_decay_linear", "divide", "group_neutralize"],
+            },
+        ],
+        FactorTheme.FUNDAMENTAL_VALUATION: [
+            {
+                "title": "Cross-Sectional Fundamental Valuation & Yield Disparities",
+                "rationale": (
+                    "Exploiting cash-flow, book value, and earnings mispricings "
+                    "relative to industry peers with low portfolio turnover."
+                ),
+                "candidate_fields": ["pe", "pb", "ev_ebitda", "book_value", "roe", "fcf"],
+                "suggested_operators": ["group_rank", "group_neutralize", "rank", "divide"],
+            },
+            {
+                "title": "Enterprise Multiple Disconnect & Cash Flow Yield Spread",
+                "rationale": (
+                    "Isolating enterprise value discounts relative to operational "
+                    "cash generation within standardized industry cohorts."
+                ),
+                "candidate_fields": ["ev_ebitda", "fcf", "pe", "book_value", "sales"],
+                "suggested_operators": ["divide", "group_rank", "group_neutralize", "rank"],
+            },
+            {
+                "title": "Asset Tangibility & Book-to-Market Disparity Arbitrage",
+                "rationale": (
+                    "Capitalizing on balance sheet conservatism where tangible book "
+                    "values significantly deviate from equity valuation."
+                ),
+                "candidate_fields": ["pb", "book_value", "assets", "liabilities", "fcf"],
+                "suggested_operators": ["group_neutralize", "group_zscore", "rank", "divide"],
+            },
+        ],
+        FactorTheme.QUALITY_PROFITABILITY: [
+            {
+                "title": "High-Quality Capital Efficiency & Profitability Spread",
+                "rationale": (
+                    "High ROIC, margin expansion, and asset turnover compounding "
+                    "over distressed and low-quality sector peers."
+                ),
+                "candidate_fields": ["gross_margin", "net_income_growth", "roic", "asset_turnover", "roe"],
+                "suggested_operators": ["group_rank", "group_zscore", "rank", "ts_decay_linear"],
+            },
+            {
+                "title": "DuPont Margin Decomposition & Operating Efficiency Vector",
+                "rationale": (
+                    "Deconstructing return on equity into asset efficiency and operational "
+                    "margin trajectories to surface quality leaders."
+                ),
+                "candidate_fields": ["roe", "asset_turnover", "operating_margin", "gross_margin", "net_income"],
+                "suggested_operators": ["multiply", "group_rank", "rank", "ts_decay_linear"],
+            },
+            {
+                "title": "Cash Flow Earnings Quality & Accrual Persistence Arbitrage",
+                "rationale": (
+                    "Differentiating genuine economic earnings from working capital "
+                    "accrual distortions across reporting entities."
+                ),
+                "candidate_fields": ["cashflow_op", "net_income", "assets", "working_capital", "roic"],
+                "suggested_operators": ["subtract", "divide", "group_rank", "rank"],
+            },
+        ],
+        FactorTheme.ANALYST_SENTIMENT: [
+            {
+                "title": "Analyst Consensus Revisions & Estimate Drift",
+                "rationale": (
+                    "Post-earnings announcement drift and revision momentum from "
+                    "institutional analyst consensus updates."
+                ),
+                "candidate_fields": ["target_price", "eps_est_revisions", "recommendation", "earnings"],
+                "suggested_operators": ["ts_delta", "divide", "rank", "group_neutralize"],
+            },
+            {
+                "title": "Sell-Side Disagreement & Target Price Revision Velocity",
+                "rationale": (
+                    "Exploiting rate-of-change in broker target prices and estimate "
+                    "dispersion ahead of scheduled quarterly updates."
+                ),
+                "candidate_fields": ["target_price", "recommendation_mean", "eps_est_revision", "est_eps"],
+                "suggested_operators": ["ts_delta", "group_rank", "rank", "divide"],
+            },
+            {
+                "title": "Earnings Surprise Drift & Long-Horizon Consensus Migration",
+                "rationale": (
+                    "Capturing persistent equity price continuation following clustered "
+                    "positive multi-analyst estimate upgrades."
+                ),
+                "candidate_fields": ["eps_est_revision", "target_price_mean", "recommendation", "est_sales"],
+                "suggested_operators": ["rank", "ts_decay_linear", "group_neutralize", "ts_delta"],
+            },
+        ],
+        FactorTheme.VOLATILITY_RISK: [
+            {
+                "title": "Idiosyncratic Volatility Anomalies & Tail Hedging",
+                "rationale": (
+                    "Risk-premium capture from market demand for lottery-like high "
+                    "volatility stocks versus stable quality equities."
+                ),
+                "candidate_fields": ["historical_volatility", "iv_skew", "atr", "beta", "volume"],
+                "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
+            },
+            {
+                "title": "Downside Volatility Asymmetry & Semivariance Premium",
+                "rationale": (
+                    "Penalizing downside return dispersion while harvesting the premium "
+                    "generated by high lottery-demand equity assets."
+                ),
+                "candidate_fields": ["beta", "historical_volatility", "returns", "iv_skew", "volume"],
+                "suggested_operators": ["ts_std_dev", "rank", "group_neutralize", "multiply"],
+            },
+            {
+                "title": "Implied Volatility Surface Skew & Tail Risk Differential",
+                "rationale": (
+                    "Exploiting pricing divergences between option-implied tail protection "
+                    "demand and realized cross-sectional volatility."
+                ),
+                "candidate_fields": ["iv_skew", "implied_volatility_call_30", "beta", "historical_volatility"],
+                "suggested_operators": ["subtract", "rank", "ts_decay_linear", "group_rank"],
+            },
+        ],
+        FactorTheme.MACRO_CROSS_ASSET: [
+            {
+                "title": "Intermarket Macro Shifts & Sector Rotation",
+                "rationale": (
+                    "Cross-asset spillover and economic regime shifts driving industry "
+                    "leadership and sector return differentials."
+                ),
+                "candidate_fields": ["yield_spread", "crude_oil", "sector_etf_flows", "returns"],
+                "suggested_operators": ["ts_delta", "rank", "group_neutralize", "ts_decay_linear"],
+            },
+            {
+                "title": "Commodity & Interest Rate Yield Curve Transmission",
+                "rationale": (
+                    "Term structure steepening and energy shocks dictating "
+                    "cross-sectional factor spreads and cyclical rotation."
+                ),
+                "candidate_fields": ["yield_spread", "sector_etf_flows", "returns", "close"],
+                "suggested_operators": ["ts_delta", "multiply", "rank", "group_neutralize"],
+            },
+            {
+                "title": "Sovereign Spread & Currency Regime Spillover Dynamics",
+                "rationale": (
+                    "Foreign exchange volatility and sovereign yield differentials "
+                    "inducing persistent capital reallocations across industries."
+                ),
+                "candidate_fields": ["yield_spread", "crude_oil", "returns", "volume"],
+                "suggested_operators": ["ts_decay_linear", "rank", "divide", "group_rank"],
+            },
+        ],
+    }
 
     THEME_TEMPLATES: dict[FactorTheme, dict[str, Any]] = {
-        FactorTheme.PRICE_MOMENTUM_REVERSAL: {
-            "title": "Short-to-Medium Term Price Momentum & Mean Reversion",
-            "rationale": (
-                "Exploiting investor overreaction and momentum cascades across "
-                "multi-day price intervals with decay smoothing."
-            ),
-            "candidate_fields": ["close", "open", "high", "low", "returns", "vwap"],
-            "suggested_operators": [
-                "ts_decay_linear",
-                "ts_mean",
-                "rank",
-                "ts_delta",
-            ],
-        },
-        FactorTheme.VOLUME_LIQUIDITY: {
-            "title": "Volume-Weighted Liquidity Imbalance & Order Flow",
-            "rationale": (
-                "Capturing informed institutional flow and abnormal turnover "
-                "divergences normalized by volume and market activity."
-            ),
-            "candidate_fields": ["volume", "adv20", "turnover", "vwap", "close"],
-            "suggested_operators": [
-                "multiply",
-                "divide",
-                "ts_decay_linear",
-                "rank",
-                "group_rank",
-            ],
-        },
-        FactorTheme.FUNDAMENTAL_VALUATION: {
-            "title": "Cross-Sectional Fundamental Valuation & Yield Disparities",
-            "rationale": (
-                "Exploiting cash-flow, book value, and earnings mispricings "
-                "relative to industry peers with low portfolio turnover."
-            ),
-            "candidate_fields": [
-                "pe",
-                "pb",
-                "ev_ebitda",
-                "book_value",
-                "roe",
-                "fcf",
-            ],
-            "suggested_operators": [
-                "group_rank",
-                "group_neutralize",
-                "rank",
-                "divide",
-            ],
-        },
-        FactorTheme.QUALITY_PROFITABILITY: {
-            "title": "High-Quality Capital Efficiency & Profitability Spread",
-            "rationale": (
-                "High ROIC, margin expansion, and asset turnover compounding "
-                "over distressed and low-quality sector peers."
-            ),
-            "candidate_fields": [
-                "gross_margin",
-                "net_income_growth",
-                "roic",
-                "asset_turnover",
-                "roe",
-            ],
-            "suggested_operators": [
-                "group_rank",
-                "group_zscore",
-                "rank",
-                "ts_decay_linear",
-            ],
-        },
-        FactorTheme.ANALYST_SENTIMENT: {
-            "title": "Analyst Consensus Revisions & Estimate Drift",
-            "rationale": (
-                "Post-earnings announcement drift and revision momentum from "
-                "institutional analyst consensus updates."
-            ),
-            "candidate_fields": [
-                "target_price",
-                "eps_est_revisions",
-                "recommendation",
-                "earnings",
-            ],
-            "suggested_operators": [
-                "ts_delta",
-                "divide",
-                "rank",
-                "group_neutralize",
-            ],
-        },
-        FactorTheme.VOLATILITY_RISK: {
-            "title": "Idiosyncratic Volatility Anomalies & Tail Hedging",
-            "rationale": (
-                "Risk-premium capture from market demand for lottery-like high "
-                "volatility stocks versus stable quality equities."
-            ),
-            "candidate_fields": [
-                "historical_volatility",
-                "iv_skew",
-                "atr",
-                "beta",
-                "volume",
-            ],
-            "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
-        },
-        FactorTheme.MACRO_CROSS_ASSET: {
-            "title": "Intermarket Macro Shifts & Sector Rotation",
-            "rationale": (
-                "Cross-asset spillover and economic regime shifts driving industry "
-                "leadership and sector return differentials."
-            ),
-            "candidate_fields": [
-                "yield_spread",
-                "crude_oil",
-                "sector_etf_flows",
-                "returns",
-            ],
-            "suggested_operators": [
-                "ts_delta",
-                "rank",
-                "group_neutralize",
-                "ts_decay_linear",
-            ],
-        },
+        theme: variants[0] for theme, variants in DYNAMIC_THEME_TEMPLATES.items()
     }
+
+    @classmethod
+    def get_dynamic_theme_template(
+        cls,
+        theme: FactorTheme,
+        cartography: FactorCartography | None = None,
+        offset_seed: int = 0,
+    ) -> dict[str, Any]:
+        """Dynamically resolve diverse titles, rationales, and fields based on cartography state and offset."""
+        variants = cls.DYNAMIC_THEME_TEMPLATES.get(theme)
+        if not variants:
+            return cls.THEME_TEMPLATES.get(theme, {})
+
+        exp_count = cartography.get_experiment_count(theme) if cartography else 0
+        total_exps = (
+            sum(cartography.theme_experiment_counts.values())
+            if cartography and hasattr(cartography, "theme_experiment_counts")
+            else 0
+        )
+        port_count = cartography.get_effective_portfolio_count(theme) if cartography else 0
+        fail_patterns = cartography.theme_failure_patterns.get(theme.value, []) if cartography else []
+
+        key = f"{theme.value}:{exp_count}:{total_exps}:{port_count}:{len(fail_patterns)}:{offset_seed}"
+        hash_val = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
+        idx = int(exp_count * 3 + total_exps + int(port_count) + hash_val) % len(variants)
+        return variants[idx]
 
     @classmethod
     def _derive_theme_candidate_fields(
@@ -378,11 +488,17 @@ class ResearchOpportunityEngine:
                     descriptors.append({"name": name})
                     seen_names.add(name)
 
-        for theme, meta in self.THEME_TEMPLATES.items():
+        for theme in FactorTheme:
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
             portfolio_count = cartography.get_effective_portfolio_count(theme)
+
+            meta = self.get_dynamic_theme_template(
+                theme,
+                cartography=cartography,
+                offset_seed=total_exps,
+            )
 
             # Derive candidate fields: when catalog is supplied, use catalog field metadata without theme template bias
             matched_descriptors: list[Any] = []

@@ -41,7 +41,10 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.domain.predictive import score_candidate
-from brain_research.domain.transformations import ASTGeneticEngine
+from brain_research.domain.transformations import (
+    ASTGeneticEngine,
+    extract_expression_skeleton,
+)
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
     "smoothing_decay": {
@@ -835,11 +838,13 @@ def _select_prompt_fields(
     target_categories: list[str] | None = None,
     excluded_field_names: list[str] | set[str] | None = None,
 ) -> list[str]:
-    """Select relevant, diverse fields using hierarchical filtering and hybrid semantic scoring."""
+    """Select relevant, diverse fields using hierarchical filtering, stratified quotas, and stem deduplication."""
     if max_fields <= 0:
         return []
     target_k = min(max_fields, 25) if max_fields <= 25 else min(max_fields, 64)
     min_k = min(10, target_k)
+    effective_kws = target_keywords or getattr(packet, "target_field_keywords", None)
+    effective_cats = target_categories or getattr(packet, "target_categories", None)
     return retrieve_semantic_fields(
         catalog=catalog,
         packet=packet,
@@ -850,8 +855,8 @@ def _select_prompt_fields(
         delay=delay,
         universe=universe,
         min_coverage=min_coverage,
-        target_keywords=target_keywords,
-        target_categories=target_categories,
+        target_keywords=effective_kws,
+        target_categories=effective_cats,
         excluded_field_names=excluded_field_names,
     )
 
@@ -1520,13 +1525,16 @@ class AlphaGenerator:
                     targets.append("REDUCE_TURNOVER")
                 targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
 
+            parent_skeleton, _ = (
+                extract_expression_skeleton(parent_expr) if parent_expr else ("unknown", "")
+            )
             parent_telemetry_lines = [
                 "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
                 f"- Parent Alpha ID: {parent_id}",
-                f"- Parent Expression: '{parent_expr}'",
+                f"- Parent Lineage Target: Structural Topology '{parent_skeleton}'",
                 f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
                 f"- Targeted Mutation Goals: {', '.join(targets)}",
-                "- Directed Mutation Directives: Perform focused structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism.",
+                "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
             ]
             parent_telemetry_section = "\n".join(parent_telemetry_lines)
             feedback_section = ""
@@ -1621,6 +1629,12 @@ class AlphaGenerator:
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
+            "- 5 Orthogonal Structural Archetypes: Diversify candidate expressions across orthogonal mathematical archetypes:\n"
+            "  1. Valuation Ratios: Fundamental accounting flows normalized by balance-sheet scale or baseline capital.\n"
+            "  2. Momentum Divergences: Multi-horizon trend differences, acceleration, or divergence between price action and volume/activity.\n"
+            "  3. Volatility Dispersions: Higher-order statistical moments, volatility spread, or risk-adjusted variability.\n"
+            "  4. Conditional Regime Triggers: State-dependent selection or regime filters that gate signal activation based on market context.\n"
+            "  5. Group Dispersions: Cross-sectional cohort relative ranking, group-relative z-scores, or peer neutralization.\n"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."

@@ -403,6 +403,9 @@ def _hypothesis_agent(
         else:
             next_hyp = None
 
+        target_cats_source = list(getattr(current.research_packet, "target_categories", []) or [])
+        target_kws_source = list(getattr(current.research_packet, "target_field_keywords", []) or [])
+
         if next_hyp is None:
             claim_text = (
                 current.research_packet.claims[1].text
@@ -426,19 +429,27 @@ def _hypothesis_agent(
                 conditioning=list(current.research_packet.conditioning),
                 falsification_criteria=list(current.research_packet.falsification_criteria),
                 provenance_refs=list(current.research_packet.provenance_refs),
+                target_categories=target_cats_source,
+                target_field_keywords=target_kws_source,
                 tags=["pivoted_hypothesis"],
             )
         else:
+            hyp_cats = list(getattr(next_hyp, "target_categories", []) or target_cats_source)
+            hyp_kws = list(getattr(next_hyp, "target_field_keywords", []) or target_kws_source)
             next_hyp = next_hyp.model_copy(
                 update={
                     "status": (
                         HypothesisStatus.ACTIVE
                         if current.research_packet.has_falsifiable_contract
                         else HypothesisStatus.EXPLORATION_ONLY
-                    )
+                    ),
+                    "target_categories": hyp_cats,
+                    "target_field_keywords": hyp_kws,
                 }
             )
         hyp = next_hyp
+        active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
+        active_target_kws = list(getattr(hyp, "target_field_keywords", []) or target_kws_source)
         updated_packet = current.research_packet.model_copy(
             update={
                 "hypothesis": next_hyp.statement[:8192],
@@ -447,6 +458,8 @@ def _hypothesis_agent(
                 "horizon": next_hyp.horizon,
                 "conditioning": list(next_hyp.conditioning)[:64],
                 "falsification_criteria": list(next_hyp.falsification_criteria),
+                "target_categories": active_target_cats[:16],
+                "target_field_keywords": active_target_kws[:32],
             }
         )
         current_packet = updated_packet
@@ -454,6 +467,15 @@ def _hypothesis_agent(
     else:
         if current.current_hypothesis is not None:
             hyp = current.current_hypothesis
+            target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
+            target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
+            if (not getattr(hyp, "target_categories", None) and target_cats) or (not getattr(hyp, "target_field_keywords", None) and target_kws):
+                hyp = hyp.model_copy(
+                    update={
+                        "target_categories": target_cats,
+                        "target_field_keywords": target_kws,
+                    }
+                )
             updated_packet = current_packet.model_copy(
                 update={
                     "hypothesis": hyp.statement[:8192],
@@ -462,6 +484,8 @@ def _hypothesis_agent(
                     "horizon": hyp.horizon,
                     "conditioning": list(hyp.conditioning)[:64],
                     "falsification_criteria": list(hyp.falsification_criteria),
+                    "target_categories": target_cats[:16],
+                    "target_field_keywords": target_kws[:32],
                 }
             )
             current_packet = updated_packet
@@ -674,6 +698,15 @@ def _hypothesis_agent(
             else:
                 statement = current_packet.hypothesis
                 hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+                target_cats = list(getattr(current_packet, "target_categories", []) or [])
+                target_kws = list(getattr(current_packet, "target_field_keywords", []) or [])
+                if not target_cats or not target_kws:
+                    bandit = ThemeBanditEngine()
+                    guidance = bandit.get_theme_guidance(bandit.select_next_theme([]))
+                    if not target_cats:
+                        target_cats = list(guidance.get("target_categories", []) or [])
+                    if not target_kws:
+                        target_kws = list(guidance.get("target_keywords", []) or [])
                 hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     goal_id=goal.goal_id,
@@ -690,9 +723,16 @@ def _hypothesis_agent(
                     conditioning=list(current_packet.conditioning),
                     falsification_criteria=list(current_packet.falsification_criteria),
                     provenance_refs=list(current_packet.provenance_refs),
+                    target_categories=target_cats,
+                    target_field_keywords=target_kws,
                     tags=["initial_hypothesis"],
                 )
-                updated_packet = current_packet
+                updated_packet = current_packet.model_copy(
+                    update={
+                        "target_categories": target_cats[:16],
+                        "target_field_keywords": target_kws[:32],
+                    }
+                )
 
     if not current_packet.has_falsifiable_contract:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
@@ -781,13 +821,15 @@ def _expression_agent(
         ) and current.research_packet is not None:
             packet_to_use = current.research_packet
             if current.current_hypothesis is not None:
+                hyp_cats = list(getattr(current.current_hypothesis, "target_categories", []) or getattr(current.research_packet, "target_categories", []))[:16]
+                hyp_kws = list(getattr(current.current_hypothesis, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []))[:32]
                 packet_to_use = packet_to_use.model_copy(
                     update={
                         "hypothesis": current.current_hypothesis.statement[:8192],
                         "mechanism": current.current_hypothesis.mechanism,
                         "conditioning": list(current.current_hypothesis.conditioning)[:64],
-                        "target_categories": list(getattr(current.current_hypothesis, "target_categories", []))[:16],
-                        "target_field_keywords": list(getattr(current.current_hypothesis, "target_field_keywords", []))[:32],
+                        "target_categories": hyp_cats,
+                        "target_field_keywords": hyp_kws,
                     }
                 )
             target_reg = current.research_goal.target_region if current.research_goal else "USA"

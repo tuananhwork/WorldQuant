@@ -9,6 +9,7 @@ import copy
 import math
 import random
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Collection, Literal
 
@@ -1517,6 +1518,176 @@ class ASTGeneticEngine:
                     return val_jump.normalized_expression
 
         return clean_expr
+
+    def structural_mutation(
+        self,
+        expr: str,
+        *,
+        failure_reasons: Sequence[str] | None = None,
+        max_variants: int = 10,
+    ) -> list[str]:
+        """Generate catalog-driven structural mutations tailored to evaluation failure modes."""
+        val = self.compiler.validate(expr)
+        if not val.valid:
+            return []
+        clean_expr = val.normalized_expression
+        expr_depth = get_ast_depth(clean_expr)
+
+        avail_ops = self.catalog.operator_map
+        avail_fields = self.catalog.field_names
+
+        reasons_upper = " ".join(failure_reasons).upper() if failure_reasons else ""
+        has_turnover = "HIGH_TURNOVER" in reasons_upper or (
+            "TURNOVER" in reasons_upper and "LOW_TURNOVER" not in reasons_upper
+        )
+        has_fitness = "LOW_FITNESS" in reasons_upper or "LOW_SHARPE" in reasons_upper
+        has_weight = "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper
+
+        smoothing_ops = [op for op in ("ts_decay_linear", "ts_mean") if op in avail_ops]
+        if not smoothing_ops:
+            smoothing_ops = [
+                op_name
+                for op_name, op in avail_ops.items()
+                if op.category
+                and "time" in op.category.lower()
+                and any(k in op_name for k in ("decay", "mean", "smooth"))
+                and op.min_args <= 2 <= op.max_args
+            ]
+
+        group_ops = [
+            op for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
+            if op in avail_ops
+        ]
+        group_candidates = [
+            f.name
+            for f in self.catalog.fields
+            if (f.category or "").lower() == "group"
+            or f.name in ("subindustry", "industry", "sector", "market")
+        ]
+        target_group = group_candidates[0] if group_candidates else None
+        bounding_ops = [
+            op for op in ("winsorize", "clip", "bucket", "signed_power")
+            if op in avail_ops
+        ]
+
+        vol_field = next((f for f in ("volume", "adv20") if f in avail_fields), None)
+        ret_field = next((f for f in ("returns", "close") if f in avail_fields), None)
+        price_field = next((f for f in ("vwap", "close", "open") if f in avail_fields), None)
+        cs_ops = [
+            op
+            for op in ("rank", "zscore", "scale", "normalize")
+            if op in avail_ops and avail_ops[op].min_args <= 1 <= avail_ops[op].max_args
+        ]
+
+        candidates: list[str] = []
+
+        # 0. Combined Turnover + Low Fitness: generate smoothed weighted/normalized variants first
+        if has_turnover and has_fitness:
+            if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field and smoothing_ops:
+                vol_w = f"multiply({cs_ops[0]}({clean_expr}) if cs_ops else clean_expr, ts_rank({vol_field}, 10))"
+                for s_op in smoothing_ops:
+                    for win in (10, 20):
+                        candidates.append(f"{s_op}({vol_w}, {win})")
+            if "divide" in avail_ops and "ts_std_dev" in avail_ops and ret_field and smoothing_ops:
+                volat_n = f"divide({clean_expr}, ts_std_dev({ret_field}, 20))"
+                for s_op in smoothing_ops:
+                    for win in (10, 20):
+                        candidates.append(f"{s_op}({volat_n}, {win})")
+
+        # 1. Turnover remediation
+        if has_turnover:
+            for s_op in smoothing_ops:
+                for win in (10, 20, 15, 5):
+                    candidates.append(f"{s_op}({clean_expr}, {win})")
+                if cs_ops:
+                    candidates.append(f"{s_op}({cs_ops[0]}({clean_expr}), 10)")
+                    candidates.append(f"{cs_ops[0]}({s_op}({clean_expr}, 10))")
+                if group_ops and target_group:
+                    for g_op in group_ops:
+                        if g_op in ("group_rank", "group_zscore", "group_scale"):
+                            candidates.append(f"{s_op}({g_op}({clean_expr}, {target_group}), 15)")
+
+        # 2. Low fitness remediation
+        if has_fitness:
+            if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field:
+                vol_weighted = f"multiply({cs_ops[0]}({clean_expr}) if cs_ops else clean_expr, ts_rank({vol_field}, 10))"
+                candidates.append(vol_weighted)
+                for s_op in smoothing_ops:
+                    candidates.append(f"{s_op}({vol_weighted}, 10)")
+            if "divide" in avail_ops and "ts_std_dev" in avail_ops and ret_field:
+                volat_norm = f"divide({clean_expr}, ts_std_dev({ret_field}, 20))"
+                candidates.append(volat_norm)
+                for s_op in smoothing_ops:
+                    candidates.append(f"{s_op}({volat_norm}, 10)")
+                    candidates.append(f"{s_op}({volat_norm}, 15)")
+                if group_ops and target_group:
+                    g_op = next(
+                        (g for g in ("group_zscore", "group_scale", "group_rank") if g in group_ops),
+                        group_ops[0],
+                    )
+                    candidates.append(f"{g_op}({volat_norm}, {target_group})")
+            if "divide" in avail_ops and price_field and price_field != clean_expr:
+                candidates.append(f"divide({clean_expr}, {price_field})")
+                if "winsorize" in bounding_ops:
+                    candidates.append(f"winsorize(divide({clean_expr}, {price_field}), 3)")
+
+        # 3. Concentrated weight / sub-universe risk
+        if has_weight:
+            if group_ops and target_group:
+                for g_op in group_ops:
+                    candidates.append(f"{g_op}({clean_expr}, {target_group})")
+            if bounding_ops:
+                if "winsorize" in bounding_ops:
+                    candidates.append(f"winsorize({clean_expr}, 3)")
+                    if group_ops and target_group:
+                        candidates.append(f"winsorize({group_ops[0]}({clean_expr}, {target_group}), 3)")
+                if "clip" in bounding_ops:
+                    candidates.append(f"clip({clean_expr}, -2.5, 2.5)")
+                    if group_ops and target_group:
+                        candidates.append(f"clip({group_ops[0]}({clean_expr}, {target_group}), -2.5, 2.5)")
+
+        # 4. Fallback robust / standard transformations when not specifically targeted
+        if not has_turnover and group_ops and target_group:
+            for g_op in group_ops:
+                candidates.append(f"{g_op}({clean_expr}, {target_group})")
+        if not has_turnover and bounding_ops:
+            if "winsorize" in bounding_ops:
+                candidates.append(f"winsorize({clean_expr}, 3)")
+            if "clip" in bounding_ops:
+                candidates.append(f"clip({clean_expr}, -2.5, 2.5)")
+        for cs_op in cs_ops:
+            candidates.append(f"{cs_op}({clean_expr})")
+
+        variants: list[str] = []
+        seen = {clean_expr}
+        max_allowed_depth = max(4, expr_depth + 1)
+        for raw in candidates:
+            if len(variants) >= max_variants:
+                break
+            v = self.compiler.validate(raw)
+            if not v.valid:
+                continue
+            norm = v.normalized_expression
+            if get_ast_depth(norm) > max_allowed_depth:
+                continue
+            if norm not in seen:
+                seen.add(norm)
+                variants.append(norm)
+
+        return variants
+
+
+def ast_structural_mutation(
+    expr: str,
+    failure_reasons: Sequence[str] | None = None,
+    catalog: BrainCatalog | None = None,
+    max_variants: int = 10,
+) -> list[str]:
+    """Perform AST Structural Mutation tailored to evaluation failure modes."""
+    engine = ASTGeneticEngine(catalog)
+    return engine.structural_mutation(
+        expr, failure_reasons=failure_reasons, max_variants=max_variants
+    )
 
 
 def ast_crossover(
