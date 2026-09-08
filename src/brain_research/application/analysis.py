@@ -1002,7 +1002,7 @@ class FindingSynthesizer:
             hypothesis_id=hypothesis.hypothesis_id,
             hypothesis_statement=hypothesis.statement,
             conclusion=conclusion,
-            confidence=round(confidence, 2),
+            confidence=round(max(0.0, min(1.0, confidence)), 2),
             evidence_summary=evidence_summary,
             supporting_experiments=supporting,
             contradicting_experiments=contradicting,
@@ -1249,7 +1249,7 @@ class FindingSynthesizer:
                 f"completed with peak Sharpe {max_sharpe:.2f}. "
                 "Further exploration of structural variants needed."
             )
-            confidence = 0.55 + 0.05 * len(hyp_exps)
+            confidence = min(0.95, 0.55 + 0.05 * len(hyp_exps))
             next_actions = ["Continue testing structural variants and normalization."]
             tags.append("preliminary")
 
