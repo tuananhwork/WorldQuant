@@ -1,0 +1,329 @@
+"""Post-IS Alpha Optimization Engine.
+
+Provides iterative Pareto hill-climbing optimization for alphas that passed
+in-sample evaluation criteria, maximizing composite quality (Sharpe, Fitness, Turnover)
+before final submission.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
+    EvaluationDecision,
+    ExternalOperationStatus,
+    SimulationRequest,
+    SimulationResult,
+    StrictModel,
+)
+from brain_research.domain.transformations import (
+    TransformationLibrary,
+    _detect_group_call,
+    _find_smoothing_call,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def calculate_composite_fitness_score(metrics: dict[str, float]) -> float:
+    """Calculate multi-objective composite fitness score for alpha ranking.
+
+    Higher Sharpe and Fitness increase the score, while higher Turnover penalizes it.
+    Score = (Sharpe * sqrt(max(Fitness, 0.0))) / (1.0 + 0.5 * max(Turnover, 0.01))
+    """
+    sharpe = float(metrics.get("sharpe", 0.0))
+    if sharpe <= 0.0:
+        return 0.0
+    fitness = max(float(metrics.get("fitness", 0.0)), 0.0)
+    turnover = max(float(metrics.get("turnover", 0.0)), 0.01)
+
+    score = (sharpe * (fitness**0.5)) / (1.0 + 0.5 * turnover)
+    return float(max(score, 0.0))
+
+
+class OptimizationResult(StrictModel):
+    """Result summary of a post-IS optimization run."""
+
+    initial_candidate: AlphaCandidate
+    initial_metrics: dict[str, float]
+    initial_score: float
+    best_candidate: AlphaCandidate
+    best_metrics: dict[str, float]
+    best_score: float
+    best_simulation: SimulationResult | None = None
+    best_evaluation: EvaluationDecision | None = None
+    improved: bool
+    iterations_run: int
+    history: list[dict[str, Any]] = []
+
+
+class AlphaOptimizerEngine:
+    """Engine for optimizing candidate expressions after passing initial IS evaluation."""
+
+    def __init__(
+        self,
+        catalog: BrainCatalog | None = None,
+        max_steps: int = 3,
+        min_improvement: float = 0.02,
+    ) -> None:
+        self.catalog = catalog or default_catalog()
+        self.compiler = ExpressionCompiler(self.catalog)
+        self.transformer = TransformationLibrary(self.catalog)
+        self.max_steps = max_steps
+        self.min_improvement = min_improvement
+
+    def generate_optimization_variants(self, expression: str) -> list[str]:
+        """Generate a curated set of valid AST mutations for local parameter & operator tuning."""
+        variants: list[str] = []
+        val = self.compiler.validate(expression)
+        if not val.valid:
+            return variants
+
+        norm_expr = val.normalized_expression
+
+        # 1. Decay and Lookback Tuning
+        smooth_call = _find_smoothing_call(norm_expr)
+        if smooth_call is not None:
+            _, _, _, args = smooth_call
+            try:
+                curr_decay = int(args[1])
+            except (ValueError, IndexError):
+                curr_decay = 5
+            candidate_decays = [
+                d
+                for d in (
+                    max(2, curr_decay - 3),
+                    max(2, curr_decay - 1),
+                    curr_decay + 2,
+                    curr_decay + 4,
+                    curr_decay + 8,
+                )
+                if d != curr_decay and 2 <= d <= 30
+            ]
+            for target_decay in candidate_decays:
+                tuned = self.transformer.apply_decay_tuning(norm_expr, target_decay)
+                if tuned != norm_expr and self.compiler.validate(tuned).valid:
+                    variants.append(tuned)
+
+        # 2. Group Neutralization & Grouping Tuning
+        group_call = _detect_group_call(norm_expr)
+        if group_call is not None:
+            curr_op, _, _, (_, curr_group) = group_call
+            # Test alternate grouping levels (sector, industry, subindustry)
+            for grp in ("sector", "industry", "subindustry"):
+                if grp != curr_group:
+                    alt_expr = self.transformer.apply_factor_interaction(
+                        norm_expr, group=grp
+                    )
+                    if alt_expr != norm_expr and self.compiler.validate(alt_expr).valid:
+                        variants.append(alt_expr)
+            # Test group operator variations (group_zscore, group_scale, group_rank)
+            for g_op in ("group_zscore", "group_rank", "group_scale"):
+                if g_op != curr_op:
+                    alt_op_expr = norm_expr.replace(f"{curr_op}(", f"{g_op}(")
+                    if (
+                        alt_op_expr != norm_expr
+                        and self.compiler.validate(alt_op_expr).valid
+                    ):
+                        variants.append(alt_op_expr)
+        else:
+            # If not yet group-neutralized, test wrapping with group_neutralize
+            for grp in ("subindustry", "sector"):
+                wrapped = f"group_neutralize({norm_expr}, {grp})"
+                v = self.compiler.validate(wrapped)
+                if v.valid:
+                    variants.append(v.normalized_expression)
+
+        # 3. Dynamic Liquidity Weighting
+        vol_weighted = self.transformer.apply_volume_weighting(norm_expr, window=5)
+        if vol_weighted != norm_expr and self.compiler.validate(vol_weighted).valid:
+            variants.append(vol_weighted)
+
+        # 4. Volatility Normalization
+        vol_normed = self.transformer.apply_volatility_normalization(
+            norm_expr, window=20
+        )
+        if vol_normed != norm_expr and self.compiler.validate(vol_normed).valid:
+            variants.append(vol_normed)
+
+        # Deduplicate while preserving order and excluding original expression
+        unique_variants: list[str] = []
+        seen = {norm_expr, expression}
+        for var in variants:
+            clean_var = self.compiler.validate(var).normalized_expression
+            if clean_var not in seen:
+                seen.add(clean_var)
+                unique_variants.append(clean_var)
+
+        return unique_variants
+
+    def optimize(
+        self,
+        candidate: AlphaCandidate,
+        initial_evaluation: EvaluationDecision,
+        initial_simulation: SimulationResult,
+        browser: Any,
+        evaluation_policy: EvaluationPolicy | None = None,
+        base_settings: dict[str, Any] | None = None,
+        run_id: str = "run-opt",
+        iteration_id: str = "iter-0",
+    ) -> OptimizationResult:
+        """Run iterative Pareto hill-climbing optimization on the candidate."""
+        eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
+        initial_metrics = initial_simulation.metrics.copy()
+        if initial_evaluation.scorecard:
+            initial_metrics.update(initial_evaluation.scorecard)
+
+        best_cand = candidate
+        best_metrics = initial_metrics
+        best_sim = initial_simulation
+        best_eval = initial_evaluation
+        best_score = calculate_composite_fitness_score(initial_metrics)
+
+        improved = False
+        iterations_run = 0
+        history: list[dict[str, Any]] = [
+            {
+                "step": 0,
+                "candidate_id": candidate.candidate_id,
+                "expression": candidate.expression,
+                "score": best_score,
+                "metrics": initial_metrics,
+                "passed": initial_evaluation.passed,
+            }
+        ]
+
+        logger.info(
+            f"[Optimizer] Starting Post-IS Optimization for candidate {candidate.candidate_id} "
+            f"(Initial Score: {best_score:.4f}, Sharpe: {initial_metrics.get('sharpe', 0.0):.2f})"
+        )
+
+        for step in range(1, self.max_steps + 1):
+            iterations_run = step
+            variants = self.generate_optimization_variants(best_cand.expression)
+            if not variants:
+                logger.info(
+                    f"[Optimizer] No new variants could be generated at step {step}."
+                )
+                break
+
+            step_improved = False
+            step_best_score = best_score
+            step_best_cand = best_cand
+            step_best_sim = best_sim
+            step_best_eval = best_eval
+            step_best_metrics = best_metrics
+
+            for var_idx, var_expr in enumerate(variants):
+                var_cand_id = (
+                    f"{candidate.candidate_id}-opt-s{step}v{var_idx}"
+                )
+                try:
+                    var_cand = self.compiler.compile(
+                        candidate_id=var_cand_id,
+                        expression=var_expr,
+                        lineage=[*candidate.lineage, candidate.candidate_id, f"opt-s{step}"],
+                        hypothesis_id=candidate.hypothesis_id,
+                    )
+                except ValueError as ex:
+                    logger.warning(
+                        f"[Optimizer] Failed to compile variant {var_cand_id}: {ex}"
+                    )
+                    continue
+
+                # Simulate variant
+                req_settings = base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS.copy()
+                req = SimulationRequest(
+                    operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
+                    candidate_id=var_cand_id,
+                    expression=var_expr,
+                    settings=req_settings,
+                )
+                try:
+                    sim_res = browser.simulate(req)
+                except Exception as ex:
+                    logger.warning(
+                        f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"
+                    )
+                    continue
+
+                if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                    continue
+
+                # Evaluate simulation
+                eval_res = evaluate_simulation(
+                    policy=eval_policy,
+                    metrics=sim_res.metrics,
+                    metric_sets=sim_res.metric_sets,
+                    metrics_source=sim_res.metrics_source,
+                    quality_grade=sim_res.quality_grade,
+                    checks=sim_res.checks,
+                    candidate_id=var_cand_id,
+                )
+
+                var_metrics = sim_res.metrics.copy()
+                if eval_res.scorecard:
+                    var_metrics.update(eval_res.scorecard)
+                var_score = calculate_composite_fitness_score(var_metrics)
+
+                history.append(
+                    {
+                        "step": step,
+                        "candidate_id": var_cand_id,
+                        "expression": var_expr,
+                        "score": var_score,
+                        "metrics": var_metrics,
+                        "passed": eval_res.passed,
+                    }
+                )
+
+                # Must pass all hard IS criteria and exceed prior best score with margin
+                if eval_res.passed and var_score >= (
+                    step_best_score * (1.0 + self.min_improvement)
+                ):
+                    logger.info(
+                        f"[Optimizer] Step {step} variant {var_cand_id} improved score: "
+                        f"{step_best_score:.4f} -> {var_score:.4f} (Sharpe: {var_metrics.get('sharpe', 0.0):.2f})"
+                    )
+                    step_best_score = var_score
+                    step_best_cand = var_cand
+                    step_best_sim = sim_res
+                    step_best_eval = eval_res
+                    step_best_metrics = var_metrics
+                    step_improved = True
+
+            if step_improved:
+                best_cand = step_best_cand
+                best_score = step_best_score
+                best_sim = step_best_sim
+                best_eval = step_best_eval
+                best_metrics = step_best_metrics
+                improved = True
+            else:
+                logger.info(
+                    f"[Optimizer] Early stopping at step {step}: No variant improved score over {best_score:.4f}"
+                )
+                break
+
+        return OptimizationResult(
+            initial_candidate=candidate,
+            initial_metrics=initial_metrics,
+            initial_score=calculate_composite_fitness_score(initial_metrics),
+            best_candidate=best_cand,
+            best_metrics=best_metrics,
+            best_score=best_score,
+            best_simulation=best_sim,
+            best_evaluation=best_eval,
+            improved=improved,
+            iterations_run=iterations_run,
+            history=history,
+        )

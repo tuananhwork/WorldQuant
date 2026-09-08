@@ -1,0 +1,225 @@
+"""Unit tests for Post-IS Alpha Optimization Engine and Graph Integration."""
+
+from __future__ import annotations
+
+from typing import cast
+from unittest.mock import MagicMock
+
+from brain_research.application.optimizer import (
+    AlphaOptimizerEngine,
+    OptimizationResult,
+    calculate_composite_fitness_score,
+)
+from brain_research.domain.alpha import (
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.models import (
+    AlphaCandidate,
+    EvaluationDecision,
+    ExecutionMode,
+    ExternalOperationStatus,
+    SimulationRequest,
+    SimulationResult,
+)
+
+
+def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
+    compiler = ExpressionCompiler(default_catalog())
+    return compiler.compile(
+        candidate_id=cand_id,
+        expression=expr,
+        hypothesis_id="hyp-test-1",
+        lineage=["hyp-test-1"],
+    )
+
+
+def _make_eval(sharpe: float = 1.30, fitness: float = 1.10, turnover: float = 0.35, passed: bool = True) -> EvaluationDecision:
+    return EvaluationDecision(
+        candidate_id="cand-1",
+        passed=passed,
+        policy_version="1.0",
+        scorecard={
+            "sharpe": sharpe,
+            "fitness": fitness,
+            "turnover": turnover,
+            "sub_universe_sharpe": 1.15,
+        },
+        rejection_reasons=[] if passed else ["LOW_SHARPE"],
+    )
+
+
+def _make_sim_result(cand_id: str, expr: str, sharpe: float, fitness: float, turnover: float) -> SimulationResult:
+    return SimulationResult(
+        operation_key=f"sim-{cand_id}",
+        candidate_id=cand_id,
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
+        metrics={
+            "sharpe": sharpe,
+            "fitness": fitness,
+            "turnover": turnover,
+            "sub_universe_sharpe": 1.15,
+        },
+        metric_sets={
+            "is": {
+                "sharpe": sharpe,
+                "fitness": fitness,
+                "turnover": turnover,
+            }
+        },
+    )
+
+
+def test_calculate_composite_fitness_score():
+    score_baseline = calculate_composite_fitness_score({"sharpe": 1.30, "fitness": 1.10, "turnover": 0.40})
+    score_higher_sharpe = calculate_composite_fitness_score({"sharpe": 1.80, "fitness": 1.10, "turnover": 0.40})
+    score_higher_turnover = calculate_composite_fitness_score({"sharpe": 1.30, "fitness": 1.10, "turnover": 0.80})
+
+    assert score_higher_sharpe > score_baseline
+    assert score_higher_turnover < score_baseline
+    assert calculate_composite_fitness_score({"sharpe": -0.5, "fitness": 0.5, "turnover": 0.3}) == 0.0
+
+
+def test_generate_optimization_variants():
+    catalog = default_catalog()
+    optimizer = AlphaOptimizerEngine(catalog=catalog)
+    compiler = ExpressionCompiler(catalog)
+
+    base_expr = "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    variants = optimizer.generate_optimization_variants(base_expr)
+
+    assert len(variants) > 0
+    # Check that all generated variants are AST-valid
+    for var in variants:
+        val = compiler.validate(var)
+        assert val.valid, f"Variant {var} is invalid AST: {val.errors}"
+        assert var != base_expr
+
+
+def test_alpha_optimizer_improves_candidate():
+    catalog = default_catalog()
+    optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=2, min_improvement=0.02)
+
+    base_cand = _make_candidate("cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_eval = _make_eval(sharpe=1.28, fitness=1.05, turnover=0.45)
+    base_sim = _make_sim_result("cand-base", base_cand.expression, 1.28, 1.05, 0.45)
+
+    # Mock browser that gives higher metrics to an optimized variant (e.g., decay 8)
+    mock_browser = MagicMock()
+
+    def mock_simulate(req: SimulationRequest) -> SimulationResult:
+        expr = req.expression
+        if "8" in expr or "sector" in expr:
+            # Better candidate
+            return _make_sim_result(req.candidate_id, expr, sharpe=1.92, fitness=1.65, turnover=0.32)
+        return _make_sim_result(req.candidate_id, expr, sharpe=1.20, fitness=0.95, turnover=0.50)
+
+    mock_browser.simulate.side_effect = mock_simulate
+
+    result = optimizer.optimize(
+        candidate=base_cand,
+        initial_evaluation=base_eval,
+        initial_simulation=base_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        run_id="run-opt-1",
+        iteration_id="iter-1",
+    )
+
+    assert isinstance(result, OptimizationResult)
+    assert result.improved is True
+    assert result.best_score > result.initial_score
+    assert result.best_metrics["sharpe"] > result.initial_metrics["sharpe"]
+    assert result.best_candidate.candidate_id != base_cand.candidate_id
+    assert "opt" in result.best_candidate.candidate_id
+
+
+def test_alpha_optimizer_early_stops_when_no_improvement():
+    catalog = default_catalog()
+    optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=3, min_improvement=0.02)
+
+    base_cand = _make_candidate("cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
+    base_sim = _make_sim_result("cand-base", base_cand.expression, 1.50, 1.30, 0.30)
+
+    mock_browser = MagicMock()
+    # All variants fail to beat base_cand
+    mock_browser.simulate.side_effect = lambda req: _make_sim_result(
+        req.candidate_id, req.expression, sharpe=1.10, fitness=0.80, turnover=0.60
+    )
+
+    result = optimizer.optimize(
+        candidate=base_cand,
+        initial_evaluation=base_eval,
+        initial_simulation=base_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        run_id="run-opt-2",
+        iteration_id="iter-1",
+    )
+
+    assert result.improved is False
+    assert result.best_candidate.expression == base_cand.expression
+    assert result.best_metrics["sharpe"] == 1.50
+    assert result.iterations_run == 1
+
+def test_optimize_node_execution():
+    from brain_research.graph.autonomous import (
+        _optimize_agent,
+        _route_after_optimize,
+        _route_after_research_decision,
+    )
+    from brain_research.graph.state import GraphState, initial_state
+
+    base_cand = _make_candidate("cand-node", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_eval = _make_eval(sharpe=1.28, fitness=1.05, turnover=0.45)
+    base_sim = _make_sim_result("cand-node", base_cand.expression, 1.28, 1.05, 0.45)
+
+    mock_browser = MagicMock()
+    mock_browser.simulate.side_effect = lambda req: _make_sim_result(
+        req.candidate_id, req.expression, sharpe=2.10, fitness=1.85, turnover=0.28
+    )
+
+    state: GraphState = initial_state()
+    state["candidate"] = base_cand.model_dump(mode="json")
+    state["candidate_id"] = base_cand.candidate_id
+    state["evaluation"] = base_eval.model_dump(mode="json")
+    state["simulation"] = base_sim.model_dump(mode="json")
+    state["evaluation_policy"] = EvaluationPolicy(version="1.0").model_dump(mode="json")
+
+    # Verify routing
+    assert _route_after_research_decision(state) == "optimize_agent"
+
+    # Execute optimize node
+    node_fn = _optimize_agent(mock_browser)
+    out_state = node_fn(state)
+
+    assert "optimization_report" in out_state
+    assert out_state["optimization_report"]["improved"] is True
+    assert out_state["candidate_id"] != base_cand.candidate_id
+    assert out_state["candidate"]["expression"] != base_cand.expression
+    assert out_state["simulation"]["metrics"]["sharpe"] == 2.10
+
+    # Verify routing after optimize
+    merged_state = cast(GraphState, {**state, **out_state})
+    assert _route_after_optimize(merged_state) == "robustness_agent"
+
+
+def test_build_autonomous_workflow_includes_optimize_agent():
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from brain_research.graph.autonomous import build_autonomous_workflow
+
+    mock_browser = MagicMock()
+    saver = MemorySaver()
+
+    workflow = build_autonomous_workflow(
+        browser=mock_browser,
+        checkpointer=saver,
+    )
+    assert workflow is not None
+    # Verify optimize_agent is registered in nodes
+    assert "optimize_agent" in workflow.nodes
+

@@ -34,6 +34,7 @@ from brain_research.application.manager import (
     ResearchManager,
     ResearchOpportunityEngine,
 )
+from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.application.planner import (
     ExperimentPlanner,
     ResearchPlanner,
@@ -2939,6 +2940,65 @@ def _improve_or_queue(
     return _research_decision(merged, alpha_agent=alpha_agent, planner=planner)
 
 
+def _optimize_agent(
+    browser: BrowserAdapter,
+    optimizer_engine: AlphaOptimizerEngine | None = None,
+    catalog: BrainCatalog | None = None,
+) -> Callable[[GraphState], GraphState]:
+    engine = optimizer_engine or AlphaOptimizerEngine(
+        catalog=catalog or default_catalog(),
+        max_steps=3,
+        min_improvement=0.02,
+    )
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if (
+            current.candidate is None
+            or current.evaluation is None
+            or not current.evaluation.passed
+            or current.simulation is None
+        ):
+            return state
+
+        result = engine.optimize(
+            candidate=current.candidate,
+            initial_evaluation=current.evaluation,
+            initial_simulation=current.simulation,
+            browser=browser,
+            evaluation_policy=current.evaluation_policy,
+            base_settings=current.simulation_settings,
+            run_id=current.run_id,
+            iteration_id=current.iteration_id,
+        )
+
+        output = _with_event(
+            current,
+            "optimize_agent",
+            "ALPHA_OPTIMIZED",
+            improved=result.improved,
+            initial_score=result.initial_score,
+            best_score=result.best_score,
+            initial_sharpe=result.initial_metrics.get("sharpe", 0.0),
+            best_sharpe=result.best_metrics.get("sharpe", 0.0),
+            iterations_run=result.iterations_run,
+        )
+
+        output["optimization_report"] = result.model_dump(mode="json")
+        if result.improved:
+            output["candidate"] = result.best_candidate.model_dump(mode="json")
+            output["candidate_id"] = result.best_candidate.candidate_id
+            if result.best_simulation is not None:
+                output["simulation"] = result.best_simulation.model_dump(mode="json")
+            if result.best_evaluation is not None:
+                output["evaluation"] = result.best_evaluation.model_dump(mode="json")
+
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
 def _robustness_agent(
     browser: BrowserAdapter,
     robustness_service: RobustnessService | None = None,
@@ -3542,6 +3602,7 @@ def _route_after_analyze(
 def _route_after_research_decision(
     state: GraphState,
 ) -> Literal[
+    "optimize_agent",
     "robustness_agent",
     "promotion_agent",
     "static_validate",
@@ -3556,8 +3617,27 @@ def _route_after_research_decision(
     if current.research_decision == ExperimentDecision.PROMOTE or (
         current.evaluation is not None and current.evaluation.passed
     ):
-        return "robustness_agent"
+        return "optimize_agent"
     return "persist_memory"
+
+
+def _route_after_optimize(
+    state: GraphState,
+) -> Literal["robustness_agent", "persist_memory"]:
+    current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+    }
+    if current.status in terminal_statuses:
+        return "persist_memory"
+    return "robustness_agent"
 
 
 def _route_after_persist(
@@ -3876,6 +3956,7 @@ def build_autonomous_workflow(
     portfolio_intelligence: PortfolioIntelligence | None = None,
     promotion_service: PromotionService | None = None,
     robustness_service: RobustnessService | None = None,
+    optimizer_engine: AlphaOptimizerEngine | None = None,
     enable_screening: bool = False,
     screening_policy: ScreeningEvaluationPolicy | None = None,
     llm_client: Any | None = None,
@@ -4013,6 +4094,15 @@ def build_autonomous_workflow(
         ),
     )
     builder.add_node(
+        "optimize_agent",
+        cast(
+            Any,
+            traced_graph_node("optimize_agent", "agent")(
+                _optimize_agent(browser, optimizer_engine, selected_catalog)
+            ),
+        ),
+    )
+    builder.add_node(
         "robustness_agent",
         cast(
             Any,
@@ -4141,10 +4231,19 @@ def build_autonomous_workflow(
         "research_decision",
         _route_after_research_decision,
         {
+            "optimize_agent": "optimize_agent",
             "robustness_agent": "robustness_agent",
             "promotion_agent": "promotion_agent",
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
+            "persist_memory": "persist_memory",
+        },
+    )
+    builder.add_conditional_edges(
+        "optimize_agent",
+        _route_after_optimize,
+        {
+            "robustness_agent": "robustness_agent",
             "persist_memory": "persist_memory",
         },
     )
