@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     wqb_default_max_trade: str = Field(default="OFF")
     wqb_default_max_position: str = Field(default="OFF")
     wqb_submit_delay_seconds: float = Field(default=45.0, ge=0.0, le=300.0)
+    wqb_check_submission_before_submit: bool = True
     wqb_reconciliation_max_pages: int = Field(default=10, ge=1, le=100)
     wqb_reconciliation_page_size: int = Field(default=50, ge=1, le=100)
     wqb_max_expression_depth: int = Field(default=6, ge=2, le=20)

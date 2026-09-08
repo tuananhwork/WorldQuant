@@ -22,34 +22,33 @@ Tài liệu này quy định 4 hạng mục nâng cấp mã nguồn cốt lõi t
 
 ## 2. Đặc Tả Chi Tiết Từng Module
 
-### 2.1. Module 1: Submit 2-Step & Auth Expiry Renewal
+### 2.1. Module 1: Tiền Kiểm Tra Nộp Bài (Submission Pre-Check via /check) & Quy Trình Submit Bảo Vệ Quota
 
-* **Tệp chỉnh sửa**: `src/brain_research/adapters/direct_api.py`
+* **Tệp chỉnh sửa**: `src/brain_research/adapters/direct_api.py`, `src/brain_research/adapters/browser.py`
 * **Mục tiêu**:
-  * Đảm bảo hàm `submit(request)` thực hiện đủ 2 bước POST lên `/alphas/{alpha_id}/submit`.
-  * Bước 1: POST payload rỗng `{}` -> Nhận response khởi tạo kiểm tra (trả về trạng thái IS/checks).
-  * Chờ 30 giây (WQ server thực hiện tính toán `SELF_CORRELATION`).
-  * Chủ động gia hạn cookie session thông qua `self._client()` hoặc refresh auth nếu nhận HTTP 403.
-  * Bước 2: POST lại payload rỗng `{}` lần 2 để hoàn tất xác nhận chuyển Alpha lên giai đoạn `OS`.
-  * Reconcile chi tiết qua `GET /alphas/{alpha_id}` và trả về `SubmissionRecord` chuẩn trạng thái `SUCCEEDED` / `FAILED`.
+  * Thay thế cơ chế Blind Submit trực tiếp bằng cơ chế Pre-Check an toàn: **Kiểm tra trước (`GET /alphas/{alpha_id}/check') -> Chỉ nộp (`POST /submit') khi 100% checks đạt PASS**.
+  * Bước 0 (Tiền Kiểm Tra): Gửi `GET /alphas/{alpha_id}/check` để lấy kết quả `is.checks` và `selfCorrelated`.
+    - Nếu các kiểm tra IS đạt nhưng `SELF_CORRELATION: PENDING`, thăm dò định kỳ (poll) cho đến khi hoàn tất hoặc timeout.
+    - Nếu phát hiện bất kỳ kiểm tra nào `FAIL` (đặc biệt là `SELF_CORRELATION`, `LOW_SUB_UNIVERSE_SHARPE`, v.v.):
+      - **Chặn đứng ngay lập tức, TUYỆT ĐỐI KHÔNG GỌI `POST /submit`**, bảo toàn hạn ngạch nộp bài và ngăn ngừa mã lỗi HTTP 403.
+      - Bóc tách phản hồi qua `CorrelationFeedbackParser` và nạp vào `ResearchMemory` (`_ingest_correlation_feedback`).
+      - Trả về `SubmissionRecord` với trạng thái `FAILED` kèm danh sách lỗi chi tiết trong `evidence_refs`.
+  * Bước 1 (Submit Chính Thức): Chỉ khi toàn bộ checks đạt `PASS`, gửi `POST /alphas/{alpha_id}/submit` để chuyển Alpha sang `OS`.
+  * Bước 2 (Đối Soát OS): Kiểm tra `GET /alphas/{alpha_id}` xác nhận `stage == 'OS'` hoặc `dateSubmitted is not None` và trả về trạng thái `SUCCEEDED`.
 
 ```python
-# Contract mẫu cho submit() nâng cấp
+# Contract mẫu cho submit() tích hợp Pre-Check
 def submit(self, request: SubmissionRequest) -> SubmissionRecord:
     ...
-    # Bước 1: Request submit ban đầu
-    resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+    # Bước 0: Tiền kiểm tra sàn
+    check_data = self.check_submission(request.alpha_id, client=client_ctx)
+    if self._has_check_failures(check_data):
+        self._ingest_correlation_feedback(...)
+        return SubmissionRecord(status=SubmissionStatus.FAILED, ...)
     
-    # Bước 2: Chờ 30s tính toán correlation
-    time.sleep(30)
-    
-    # Bước 3: Renew auth client & gửi Submit bước 2
-    with self._client() as refreshed_client:
-        resp2 = self._api_post(refreshed_client, f"/alphas/{request.alpha_id}/submit", {})
-        reconciled = self._fetch_alpha_details(refreshed_client, request.alpha_id)
-        
-        # Xác minh stage == 'OS' hoặc dateSubmitted is not None
-        ...
+    # Bước 1: Gửi Submit khi đã đạt 100% checks
+    resp = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+    ...
 ```
 
 ---

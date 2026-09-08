@@ -51,6 +51,16 @@ class BrowserAdapter(Protocol):
     ) -> list[SimulationResult]:
         """Run/read/reconcile multiple simulations concurrently or sequentially."""
 
+    def check_submission(
+        self,
+        alpha_id: str,
+        client: Any = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        """Check alpha submission criteria via /check endpoint before submitting."""
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         """Submit only after the graph has completed policy preflight."""
 

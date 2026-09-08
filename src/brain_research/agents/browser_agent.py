@@ -57,5 +57,24 @@ class BrowserAgent(BrowserAdapter):
                 return list(res)
         return [self.adapter.simulate(req) for req in requests]
 
+    def check_submission(
+        self,
+        alpha_id: str,
+        client: Any = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        if hasattr(self.adapter, "check_submission"):
+            res = getattr(self.adapter, "check_submission")(
+                alpha_id,
+                client=client,
+                poll_pending=poll_pending,
+                timeout=timeout,
+                poll_interval=poll_interval,
+            )
+            return dict(res) if isinstance(res, dict) else {}
+        return {}
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         return self.adapter.submit(request)

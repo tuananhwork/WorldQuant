@@ -46,6 +46,8 @@ class FixtureBrowserAdapter(BrowserAdapter):
         self.simulation_delay_seconds = simulation_delay_seconds
         self.simulation_calls = 0
         self.submit_calls = 0
+        self.check_submission_calls = 0
+        self.check_submission_result: dict[str, Any] | None = None
         self._count_lock = RLock()
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
@@ -115,6 +117,32 @@ class FixtureBrowserAdapter(BrowserAdapter):
                 results[idx] = future.result()
 
         return [r for r in results if r is not None]
+
+    def check_submission(
+        self,
+        alpha_id: str,
+        client: Any = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        self.check_submission_calls += 1
+        if self.check_submission_result is not None:
+            return self.check_submission_result
+        return {
+            "is": {
+                "checks": [
+                    {"name": "LOW_SHARPE", "result": "PASS"},
+                    {"name": "LOW_FITNESS", "result": "PASS"},
+                    {"name": "LOW_TURNOVER", "result": "PASS"},
+                    {"name": "HIGH_TURNOVER", "result": "PASS"},
+                    {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
+                    {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS"},
+                    {"name": "SELF_CORRELATION", "result": "PASS"},
+                    {"name": "MATCHES_COMPETITION", "result": "PASS"},
+                ]
+            }
+        }
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         self.submit_calls += 1

@@ -135,6 +135,30 @@ class BenchmarkEnvironment(BrowserAdapter):
     ) -> list[SimulationResult]:
         return [self.simulate(req) for req in requests]
 
+    def check_submission(
+        self,
+        alpha_id: str,
+        client: Any = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        """Mock check submission for benchmark environment."""
+        return {
+            "is": {
+                "checks": [
+                    {"name": "LOW_SHARPE", "result": "PASS"},
+                    {"name": "LOW_FITNESS", "result": "PASS"},
+                    {"name": "LOW_TURNOVER", "result": "PASS"},
+                    {"name": "HIGH_TURNOVER", "result": "PASS"},
+                    {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
+                    {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS"},
+                    {"name": "SELF_CORRELATION", "result": "PASS"},
+                    {"name": "MATCHES_COMPETITION", "result": "PASS"},
+                ]
+            }
+        }
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         """Mock submission contract for benchmark environment."""
         return SubmissionRecord(

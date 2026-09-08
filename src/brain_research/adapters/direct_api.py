@@ -1589,6 +1589,93 @@ class BrainDirectApiAdapter(BrowserAdapter):
         except (OSError, ValueError) as exc:
             raise BrowserContractError("catalog cache is invalid") from exc
 
+    def check_submission(
+        self,
+        alpha_id: str,
+        client: httpx.Client | None = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
+        """Query GET /alphas/{alpha_id}/check to inspect platform checks before submission.
+
+        If poll_pending is True, polls while any check is PENDING until all finish or timeout.
+        If any check has already failed, returns immediately without waiting for pending checks.
+        """
+        if not alpha_id:
+            raise BrowserContractError("check_submission requires a valid alpha id")
+
+        client_ctx = client or self._client()
+        owns_client = client is None and self._http_client is None
+        try:
+            url_path = f"/alphas/{alpha_id}/check"
+            start_time = time.monotonic()
+            max_wait = (
+                timeout
+                if timeout is not None
+                else getattr(self, "submit_delay_seconds", 30.0)
+            )
+
+            while True:
+                try:
+                    data = self._api_get(client_ctx, url_path)
+                except BrowserContractError as exc:
+                    logger.debug(
+                        "Check endpoint %s not available or returned non-200: %s",
+                        url_path,
+                        exc,
+                    )
+                    return {}
+                except Exception as exc:
+                    logger.warning("Check endpoint %s failed: %s", url_path, exc)
+                    return {}
+
+                if not isinstance(data, dict):
+                    return {}
+
+                checks = (data.get("is", {}) or {}).get("checks", [])
+                if not isinstance(checks, list):
+                    checks = data.get("checks", [])
+                if not isinstance(checks, list):
+                    checks = []
+
+                # If any check has already failed, no need to wait for pending checks
+                has_failed = any(
+                    isinstance(c, dict)
+                    and (
+                        c.get("result") in ("FAIL", "FAILED")
+                        or c.get("status") in ("FAIL", "FAILED")
+                    )
+                    for c in checks
+                )
+                if has_failed:
+                    return data
+
+                has_pending = any(
+                    isinstance(c, dict)
+                    and (c.get("result") == "PENDING" or c.get("status") == "PENDING")
+                    for c in checks
+                )
+
+                if not has_pending or not poll_pending or max_wait <= 0:
+                    return data
+
+                elapsed = time.monotonic() - start_time
+                if elapsed >= max_wait:
+                    logger.warning(
+                        "Check submission timed out after %.1fs with pending checks for alpha %s",
+                        elapsed,
+                        alpha_id,
+                    )
+                    return data
+
+                sleep_time = min(poll_interval, max(0.0, max_wait - elapsed))
+                if sleep_time > 0:
+                    time.sleep(sleep_time)
+        finally:
+            if owns_client:
+                client_ctx.close()
+
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
         if not request.alpha_id:
             raise BrowserContractError("submission requires a reconciled alpha id")
@@ -1596,6 +1683,141 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         client_ctx = self._client()
         try:
+            # Step 0: Pre-check submission checks via GET /alphas/{alpha_id}/check
+            if getattr(self.settings, "wqb_check_submission_before_submit", True):
+                check_data = self.check_submission(
+                    request.alpha_id,
+                    client=client_ctx,
+                    poll_pending=True,
+                    timeout=getattr(self, "submit_delay_seconds", 30.0),
+                )
+            else:
+                check_data = {}
+
+            is_checks = (check_data.get("is", {}) or {}).get("checks", [])
+            if not isinstance(is_checks, list):
+                is_checks = check_data.get("checks", [])
+            if not isinstance(is_checks, list):
+                is_checks = []
+
+            failed_checks = [
+                c
+                for c in is_checks
+                if isinstance(c, dict)
+                and (
+                    c.get("result") in ("FAIL", "FAILED")
+                    or c.get("status") in ("FAIL", "FAILED")
+                )
+            ]
+            pending_checks = [
+                c
+                for c in is_checks
+                if isinstance(c, dict)
+                and (c.get("result") == "PENDING" or c.get("status") == "PENDING")
+            ]
+
+            if failed_checks or pending_checks:
+                failed_names = [c.get("name", "UNKNOWN") for c in failed_checks]
+                pending_names = [c.get("name", "UNKNOWN") for c in pending_checks]
+                logger.warning(
+                    "Submission pre-check failed for alpha %s: failed=%s, pending=%s. Aborting submit request to prevent 403.",
+                    request.alpha_id,
+                    failed_names,
+                    pending_names,
+                )
+
+                # Ingest correlation feedback if self-correlation or similar check failed
+                if hasattr(check_data, "get"):
+                    try:
+                        feedback = CorrelationFeedbackParser.parse_submit_response(
+                            alpha_id=request.alpha_id,
+                            status_code=200,
+                            response_json=check_data,
+                            expression=request.expression or "",
+                            candidate_id=request.candidate_id,
+                        )
+                        if feedback:
+                            self._ingest_correlation_feedback(feedback, request)
+                    except Exception as fb_exc:
+                        logger.debug("Failed parsing pre-check feedback: %s", fb_exc)
+
+                reconciled_details = self._fetch_alpha_details(client_ctx, request.alpha_id)
+                date_submitted = (reconciled_details or {}).get("dateSubmitted")
+                alpha_status = (reconciled_details or {}).get("status")
+                alpha_stage = (reconciled_details or {}).get("stage", "IS")
+
+                check_reasons = [f"CHECK_FAIL:{name}" for name in failed_names]
+                if pending_names:
+                    check_reasons.extend([f"CHECK_PENDING:{name}" for name in pending_names])
+
+                evidence = self._evidence(
+                    {
+                        "operation": "submit_precheck",
+                        "request_key": request.operation_key,
+                        "alpha_id": request.alpha_id,
+                        "check_status": "FAILED",
+                        "failed_checks": failed_names,
+                        "pending_checks": pending_names,
+                        "date_submitted": date_submitted,
+                        "alpha_status": alpha_status,
+                        "alpha_stage": alpha_stage,
+                    }
+                )
+                evidence.extend(check_reasons)
+
+                is_metrics = (
+                    (reconciled_details or {}).get("metrics")
+                    or (reconciled_details or {}).get("is")
+                    or {}
+                )
+                sharpe_val = is_metrics.get("sharpe")
+                fitness_val = is_metrics.get("fitness")
+                turnover_val = is_metrics.get("turnover")
+                returns_val = is_metrics.get("returns")
+
+                record = SubmissionRecord(
+                    operation_key=request.operation_key,
+                    candidate_id=request.candidate_id,
+                    candidate_fingerprint=request.candidate_fingerprint,
+                    request_hash=request_hash(request),
+                    status=SubmissionStatus.FAILED,
+                    external_id=request.alpha_id,
+                    evidence_refs=evidence,
+                    alpha_id=request.alpha_id,
+                    stage=alpha_stage or "IS",
+                    date_submitted=date_submitted,
+                    sharpe=float(sharpe_val) if sharpe_val is not None else None,
+                    fitness=float(fitness_val) if fitness_val is not None else None,
+                    turnover=float(turnover_val) if turnover_val is not None else None,
+                    returns=float(returns_val) if returns_val is not None else None,
+                    expression=request.expression,
+                )
+                if self.submission_store is not None:
+                    try:
+                        self.submission_store.update(
+                            request.operation_key,
+                            status=record.status,
+                            external_id=record.external_id,
+                            evidence_refs=record.evidence_refs,
+                            alpha_id=record.alpha_id,
+                            stage=record.stage,
+                            date_submitted=record.date_submitted,
+                            sharpe=record.sharpe,
+                            fitness=record.fitness,
+                            turnover=record.turnover,
+                            returns=record.returns,
+                        )
+                    except Exception as store_exc:
+                        logger.warning("Failed updating submission store: %s", store_exc)
+                return record
+
+            if is_checks:
+                logger.info(
+                    "Alpha %s passed all %d platform submission checks. Proceeding to submit...",
+                    request.alpha_id,
+                    len(is_checks),
+                )
+
             # Step 1: Initial submit request POST /alphas/{alpha_id}/submit
             resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
             if resp1.status_code in {400, 403, 422}:
