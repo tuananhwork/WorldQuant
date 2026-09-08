@@ -104,10 +104,11 @@ For trivial single-file changes with no contract, architectural, security, or
 operational impact, the agent may skip the separate planning document and
 subagent delegation, but MUST still define a check and report concrete evidence.
 
-### Ad-hoc Scripts
+### Scripts Management (Reusable vs Ad-hoc)
 
-- When writing ad-hoc/temporary scripts (probes, inspection helpers, quick migration/eval thunks), place them inside `.local/`.
-- Once execution finishes in that chat turn and the script is confirmed no longer needed, delete/clean it up immediately so it does not clutter the repository.
+- **Reusable CLI scripts**: When writing scripts or utilities intended for repeated use (maintenance, data fetching, audits, batch operations), place them inside `scripts/` and register them in `scripts/index.md` with their arguments, usage, and a short description.
+- **Ad-hoc / temporary scripts**: When writing quick throwaway scripts (probes, inspection helpers, single-use migration/eval thunks), place them inside `.local/`.
+- Once execution finishes in that chat turn and an ad-hoc script is confirmed no longer needed, delete/clean it up immediately so it does not clutter the repository.
 
 ### Required handoff record
 

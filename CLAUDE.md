@@ -122,7 +122,8 @@ docker compose -f docker-compose.langfuse.yml up -d
   - Quality and security checks: review diffs for vulnerabilities, boundary validation, and leaked secrets before committing.
   - For trivial changes, planning/delegation may be skipped, but a concrete verification check and evidence are still required.
   - See `docs/dev_rules/CLAUDE.md`, section 5, for the mandatory workflow and handoff record.
-  - **Ad-hoc scripts**: save temporary/ad-hoc scripts in `.local/`; clean them up immediately after the interaction round once no longer needed.
+  - **Reusable scripts**: when writing reusable CLI utilities/scripts intended for repeated use, place them in `scripts/` and register them with a short description in `scripts/index.md`.
+  - **Ad-hoc scripts**: save temporary/ad-hoc single-use scripts in `.local/`; clean them up immediately after the interaction round once no longer needed.
 - **Core design principles**:
   - *Immutability*: Always create and return new objects or state structures; never mutate in-place parameters or shared state.
   - *Security-first*: Validate all inputs at domain boundaries, enforce rate limits/auth boundaries, and never hardcode secrets.
