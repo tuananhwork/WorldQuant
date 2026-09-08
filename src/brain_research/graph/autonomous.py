@@ -90,6 +90,7 @@ from brain_research.domain.models import (
     HypothesisFormulation,
     HypothesisStatus,
     ResearchDecision,
+    ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
@@ -1021,6 +1022,21 @@ def _expression_agent(
                     current.current_experiment if mode == "exploitation" else None
                 )
 
+                refl_directives = list(current.reflection_directives)
+                diag_culprits = list(current.diagnostic_culprits)
+                if not refl_directives and current.findings:
+                    latest_finding = current.findings[-1]
+                    if latest_finding.recommended_next_actions:
+                        refl_directives = list(latest_finding.recommended_next_actions)
+                if not diag_culprits:
+                    if current.diagnostic_report and current.diagnostic_report.fault_culprit:
+                        diag_culprits = [current.diagnostic_report.fault_culprit]
+                    elif current.findings:
+                        for f in reversed(current.findings):
+                            if f.failure_patterns:
+                                diag_culprits = list(f.failure_patterns)
+                                break
+
                 try:
                     if alpha_agent is not None:
                         generated = alpha_agent.generate(
@@ -1038,6 +1054,8 @@ def _expression_agent(
                             universe=target_univ,
                             target_keywords=target_kws,
                             target_categories=target_cats,
+                            reflection_directives=refl_directives,
+                            diagnostic_culprits=diag_culprits,
                         )
                     else:
                         assert generator is not None
@@ -1055,6 +1073,8 @@ def _expression_agent(
                             universe=target_univ,
                             target_keywords=target_kws,
                             target_categories=target_cats,
+                            reflection_directives=refl_directives,
+                            diagnostic_culprits=diag_culprits,
                         )
                 except TypeError:
                     try:
@@ -1066,6 +1086,8 @@ def _expression_agent(
                                 prior_experiments=current.experiments,
                                 cartography=cartography_obj,
                                 memory=memory_obj,
+                                reflection_directives=refl_directives,
+                                diagnostic_culprits=diag_culprits,
                             )
                         else:
                             assert generator is not None
@@ -1076,6 +1098,8 @@ def _expression_agent(
                                 prior_experiments=current.experiments,
                                 cartography=cartography_obj,
                                 memory=memory_obj,
+                                reflection_directives=refl_directives,
+                                diagnostic_culprits=diag_culprits,
                             )
                     except TypeError:
                         try:
@@ -1262,6 +1286,8 @@ def _expression_agent(
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
             output["budget_usage"] = budget_usage
+            if "generated" in locals() and hasattr(generated, "selected_prompt_fields"):
+                output["selected_prompt_fields"] = getattr(generated, "selected_prompt_fields", [])
         return output
 
     return node
@@ -2282,6 +2308,8 @@ def _analyze(
     )
 
     findings = list(current.findings)
+    synthesizer: FindingSynthesizer | None = None
+    new_finding: ResearchFinding | None = None
     if current.current_hypothesis:
         active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
         synthesizer = FindingSynthesizer(generator=generator, policy=active_policy)
@@ -2305,6 +2333,36 @@ def _analyze(
             else:
                 findings.append(new_finding)
 
+    # Extract reflection directives and diagnostic culprits to close the feedback loop
+    updated_directives = list(current.reflection_directives)
+    updated_culprits = list(current.diagnostic_culprits)
+
+    extracted_directives: list[str] = []
+    if synthesizer is not None and synthesizer.last_reflection is not None:
+        extracted_directives = list(synthesizer.last_reflection.next_actions)
+    elif new_finding is not None and new_finding.recommended_next_actions:
+        extracted_directives = list(new_finding.recommended_next_actions)
+
+    for directive in extracted_directives:
+        d_clean = str(directive).strip()
+        if d_clean and d_clean not in updated_directives:
+            updated_directives.append(d_clean)
+
+    extracted_culprit: str | None = None
+    if analysis_res.diagnostic_report is not None and analysis_res.diagnostic_report.fault_culprit:
+        extracted_culprit = analysis_res.diagnostic_report.fault_culprit
+    elif (
+        synthesizer is not None
+        and synthesizer.last_diagnostic_report is not None
+        and synthesizer.last_diagnostic_report.fault_culprit
+    ):
+        extracted_culprit = synthesizer.last_diagnostic_report.fault_culprit
+
+    if extracted_culprit:
+        c_clean = str(extracted_culprit).strip()
+        if c_clean and c_clean not in updated_culprits:
+            updated_culprits.append(c_clean)
+
     output = _with_event(
         current,
         "analyze",
@@ -2326,6 +2384,8 @@ def _analyze(
     output["findings"] = [f.model_dump(mode="json") for f in findings]
     if analysis_res.diagnostic_report is not None:
         output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
+    output["reflection_directives"] = updated_directives
+    output["diagnostic_culprits"] = updated_culprits
     return output
 
 
@@ -2735,6 +2795,8 @@ def _research_decision(
             prior_experiments=current.experiments,
             findings=current.findings,
             decision=ExperimentDecision.MODIFY_HYPOTHESIS,
+            reflection_directives=current.reflection_directives,
+            diagnostic_culprits=current.diagnostic_culprits,
         )
         if plan.proposed_expression:
             refined_hyp = ResearchHypothesis(

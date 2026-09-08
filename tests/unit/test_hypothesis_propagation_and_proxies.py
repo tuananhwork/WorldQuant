@@ -47,7 +47,7 @@ class DummyLLMClient:
         self._formulation = formulation
         self.call_count = 0
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.0):
+    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.0, **kwargs: object):
         self.call_count += 1
         return self._formulation
 

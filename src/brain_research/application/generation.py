@@ -19,6 +19,7 @@ from brain_research.application.context_compiler import (
     build_objective_hierarchy,
     compress_correlation_feedback,
     compress_research_evidence,
+    compute_semantic_compatibility,
     retrieve_semantic_fields,
 )
 from brain_research.application.llm import OpenAICompatibleClient
@@ -823,6 +824,23 @@ def _legacy_select_prompt_fields(
     return sorted(selected_set)[:64]
 
 
+class CompatibleFieldList(list[str]):
+    """List of selected field names annotated with semantic compatibility gate results."""
+
+    def __init__(
+        self,
+        iterable: Any = (),
+        *,
+        compatibility: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(iterable)
+        self.compatibility: dict[str, Any] = compatibility or {}
+        self.compatibility_score: float = float(self.compatibility.get("compatibility_score", 1.0))
+        self.is_supported: bool = bool(self.compatibility.get("is_supported", True))
+        self.matched_proxies: list[str] = list(self.compatibility.get("matched_proxies", []))
+        self.unmatched_proxies: list[str] = list(self.compatibility.get("unmatched_proxies", []))
+
+
 def _select_prompt_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -840,12 +858,12 @@ def _select_prompt_fields(
 ) -> list[str]:
     """Select relevant, diverse fields using hierarchical filtering, stratified quotas, and stem deduplication."""
     if max_fields <= 0:
-        return []
+        return CompatibleFieldList([])
     target_k = min(max_fields, 25) if max_fields <= 25 else min(max_fields, 64)
     min_k = min(10, target_k)
     effective_kws = target_keywords or getattr(packet, "target_field_keywords", None)
     effective_cats = target_categories or getattr(packet, "target_categories", None)
-    return retrieve_semantic_fields(
+    fields = retrieve_semantic_fields(
         catalog=catalog,
         packet=packet,
         topic=topic,
@@ -859,6 +877,13 @@ def _select_prompt_fields(
         target_categories=effective_cats,
         excluded_field_names=excluded_field_names,
     )
+    compatibility = compute_semantic_compatibility(
+        target_keywords=list(effective_kws or []),
+        target_categories=list(effective_cats or []),
+        selected_field_names=fields,
+        catalog=catalog,
+    )
+    return CompatibleFieldList(fields, compatibility=compatibility)
 
 
 def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[str]) -> str:
@@ -1107,6 +1132,35 @@ def _build_cartography_feedback(
         if corr_feedback:
             lines.append(corr_feedback)
 
+    return "\n".join(lines)
+
+
+def build_remediation_feedback(
+    reflection_directives: list[str] | None = None,
+    diagnostic_culprits: list[str] | None = None,
+) -> str:
+    """Format structural remediation directives and diagnostic culprits into prompt guidance."""
+    clean_directives = [
+        str(d).strip() for d in (reflection_directives or []) if str(d).strip()
+    ]
+    clean_culprits = [
+        str(c).strip() for c in (diagnostic_culprits or []) if str(c).strip()
+    ]
+    if not clean_directives and not clean_culprits:
+        return ""
+
+    lines = ["STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:"]
+    if clean_directives:
+        lines.append("- Remediation Directives:")
+        for directive in clean_directives:
+            lines.append(f"  * {directive}")
+    if clean_culprits:
+        lines.append("- Diagnostic Culprits to Avoid or Constrain:")
+        for culprit in clean_culprits:
+            lines.append(f"  * {culprit}")
+    lines.append(
+        "Constraint: You MUST adapt your mathematical structure to address these remediation directives and avoid repeating diagnostic culprits."
+    )
     return "\n".join(lines)
 
 
@@ -1395,6 +1449,9 @@ class GenerationResult(StrictModel):
     candidates: list[AlphaCandidate] = Field(default_factory=list)
     rejected_expressions: list[str] = Field(default_factory=list)
     usage: dict[str, float] = Field(default_factory=dict)
+    selected_prompt_fields: list[str] = Field(default_factory=list)
+    compatibility_score: float | None = None
+    is_supported: bool | None = None
 
 
 def _select_diverse_expressions(expressions: list[str], limit: int) -> list[str]:
@@ -1452,6 +1509,8 @@ class AlphaGenerator:
         policy: Any | None = None,
         excluded_expressions: list[str] | None = None,
         temperature: float | None = None,
+        reflection_directives: list[str] | None = None,
+        diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         is_exploitation = mode == "exploitation"
@@ -1655,10 +1714,16 @@ class AlphaGenerator:
             ),
             dynamic_exploration_section,
         ]
+        remediation_section = build_remediation_feedback(
+            reflection_directives=reflection_directives,
+            diagnostic_culprits=diagnostic_culprits,
+        )
         if parent_telemetry_section:
             user_prompt_parts.append(parent_telemetry_section)
         if feedback_section:
             user_prompt_parts.append(feedback_section)
+        if remediation_section:
+            user_prompt_parts.append(remediation_section)
         if cartography_section:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
@@ -1694,12 +1759,42 @@ class AlphaGenerator:
             effective_temperature = max(0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50))
         else:
             effective_temperature = max(0.70, min(self.temperature if self.temperature >= 0.70 else 0.75, 0.80))
-        response = self.client.complete_json(
-            system=system_prompt,
-            user=user_prompt,
-            response_model=GeneratedAlphaBatch,
-            temperature=effective_temperature,
-        )
+        compat_score = getattr(prompt_fields, "compatibility_score", None)
+        is_supported = getattr(prompt_fields, "is_supported", None)
+        compat_dict = getattr(prompt_fields, "compatibility", None)
+        if compat_dict is None or compat_score is None or is_supported is None:
+            compat_dict = compute_semantic_compatibility(
+                target_keywords=list(sim_keywords or []),
+                target_categories=list(sim_categories or []),
+                selected_field_names=list(prompt_fields),
+                catalog=self.compiler.catalog,
+            )
+            compat_score = compat_dict["compatibility_score"]
+            is_supported = compat_dict["is_supported"]
+
+        try:
+            response = self.client.complete_json(
+                system=system_prompt,
+                user=user_prompt,
+                response_model=GeneratedAlphaBatch,
+                temperature=effective_temperature,
+                metadata={
+                    "selected_prompt_fields": list(prompt_fields),
+                    "prompt_fields_count": len(prompt_fields),
+                    "mode": mode,
+                    "compatibility_score": compat_score,
+                    "is_supported": is_supported,
+                    "matched_proxies": compat_dict.get("matched_proxies", []),
+                    "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
+                },
+            )
+        except TypeError:
+            response = self.client.complete_json(
+                system=system_prompt,
+                user=user_prompt,
+                response_model=GeneratedAlphaBatch,
+                temperature=effective_temperature,
+            )
 
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
@@ -1851,10 +1946,14 @@ class AlphaGenerator:
                     seen.add(candidate.fingerprint)
                     candidates.append(candidate)
 
-        usage_data = dict(self.client.last_usage)
+        usage_data = dict(getattr(self.client, "last_usage", {}) or {})
         total_prompt_str = f"{system_prompt}\n\n{user_prompt}"
         usage_data["prompt_tokens_est"] = float(len(total_prompt_str.split()) * 1.3)
         usage_data["prompt_fields_count"] = float(len(prompt_fields))
+        if compat_score is not None:
+            usage_data["compatibility_score"] = float(compat_score)
+        if is_supported is not None:
+            usage_data["is_supported"] = 1.0 if is_supported else 0.0
 
         return GenerationResult(
             prompt_version=self.prompt_version,
@@ -1864,6 +1963,9 @@ class AlphaGenerator:
             candidates=candidates,
             rejected_expressions=rejected,
             usage=usage_data,
+            selected_prompt_fields=list(prompt_fields),
+            compatibility_score=compat_score,
+            is_supported=is_supported,
         )
 
 

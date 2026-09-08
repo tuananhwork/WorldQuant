@@ -100,6 +100,9 @@ class GraphState(TypedDict, total=False):
     excluded_expressions: list[str]
     dedup_consecutive_failures: int
     dynamic_temperature: float
+    reflection_directives: list[str]
+    diagnostic_culprits: list[str]
+    selected_prompt_fields: list[str]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -184,6 +187,18 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
         bounded["findings"] = bound_list(bounded["findings"], MAX_STATE_FINDINGS)
     if "errors" in bounded and isinstance(bounded["errors"], list):
         bounded["errors"] = bound_errors(bounded["errors"], MAX_STATE_ERRORS)
+    if "reflection_directives" in bounded and isinstance(
+        bounded["reflection_directives"], list
+    ):
+        bounded["reflection_directives"] = bound_list(
+            _dedupe_list(bounded["reflection_directives"]), MAX_PAYLOAD_LIST_ITEMS
+        )
+    if "diagnostic_culprits" in bounded and isinstance(
+        bounded["diagnostic_culprits"], list
+    ):
+        bounded["diagnostic_culprits"] = bound_list(
+            _dedupe_list(bounded["diagnostic_culprits"]), MAX_PAYLOAD_LIST_ITEMS
+        )
     return bounded
 
 
@@ -261,6 +276,9 @@ class GraphStateModel(StrictModel):
     excluded_expressions: list[str] = Field(default_factory=list)
     dedup_consecutive_failures: int = Field(default=0, ge=0)
     dynamic_temperature: float = Field(default=0.6, ge=0.0, le=1.5)
+    reflection_directives: list[str] = Field(default_factory=list)
+    diagnostic_culprits: list[str] = Field(default_factory=list)
+    selected_prompt_fields: list[str] = Field(default_factory=list)
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

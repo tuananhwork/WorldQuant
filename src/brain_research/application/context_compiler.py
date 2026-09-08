@@ -224,6 +224,248 @@ def _metric_stem(name: str) -> str:
     return stem or name.lower()
 
 
+def summarize_catalog_capabilities(catalog: BrainCatalog | Any) -> dict[str, Any]:
+    """Summarize available categories and field counts from catalog capabilities.
+
+    Returns a dynamic dictionary containing:
+        - "categories": dict[str, int] mapping category names to field counts.
+        - "top_categories": list[str] sorted by field count descending.
+        - "total_fields": int total count of recognized fields.
+    """
+    category_counts: dict[str, int] = {}
+    total_fields = 0
+
+    raw_fields = getattr(catalog, "fields", None)
+    if raw_fields is None and isinstance(catalog, dict):
+        raw_fields = catalog.get("fields")
+
+    fields_list = raw_fields() if callable(raw_fields) else raw_fields
+    if isinstance(fields_list, (list, tuple, set, frozenset)):
+        for item in fields_list:
+            total_fields += 1
+            cat = ""
+            if isinstance(item, dict):
+                cat = str(item.get("category") or "").strip()
+            else:
+                cat = str(getattr(item, "category", "") or "").strip()
+            if not cat:
+                cat = "UNKNOWN"
+            category_counts[cat] = category_counts.get(cat, 0) + 1
+    elif hasattr(catalog, "field_names") or (isinstance(catalog, dict) and "field_names" in catalog):
+        raw_names = getattr(catalog, "field_names", ())
+        if callable(raw_names):
+            raw_names = raw_names()
+        elif isinstance(catalog, dict):
+            raw_names = catalog.get("field_names", ())
+        if isinstance(raw_names, (list, tuple, set, frozenset)):
+            total_fields = len(raw_names)
+            if total_fields > 0:
+                category_counts["UNKNOWN"] = total_fields
+
+    top_categories = sorted(category_counts.keys(), key=lambda c: (-category_counts[c], c))
+
+    return {
+        "categories": category_counts,
+        "top_categories": top_categories,
+        "total_fields": total_fields,
+    }
+
+
+def compute_semantic_compatibility(
+    target_keywords: list[str],
+    target_categories: list[str],
+    selected_field_names: list[str],
+    catalog: BrainCatalog | Any,
+) -> dict[str, Any]:
+    """Evaluate whether selected fields match target keywords and categories.
+
+    Computes token overlap and coverage score between target concepts and
+    selected field metadata (name, description, category).
+
+    Returns:
+        {
+            "compatibility_score": float,
+            "is_supported": bool,
+            "matched_proxies": list[str],
+            "unmatched_proxies": list[str],
+        }
+    """
+    if not selected_field_names:
+        return {
+            "compatibility_score": 0.0,
+            "is_supported": False,
+            "matched_proxies": [],
+            "unmatched_proxies": list(target_keywords),
+        }
+
+    metadata: dict[str, Any] = {}
+    raw_fields = getattr(catalog, "fields", None)
+    if raw_fields is None and isinstance(catalog, dict):
+        raw_fields = catalog.get("fields")
+    fields_list = raw_fields() if callable(raw_fields) else raw_fields
+    if isinstance(fields_list, (list, tuple, set, frozenset)):
+        for item in fields_list:
+            if isinstance(item, dict):
+                f_name = str(item.get("name") or item.get("field_name") or "")
+            else:
+                f_name = str(getattr(item, "name", getattr(item, "field_name", "")))
+            if f_name:
+                metadata[f_name] = item
+
+    def _tokenize(text: str) -> set[str]:
+        return {
+            tok.lower()
+            for tok in re.findall(r"[a-z0-9]+", text.replace("_", " ").lower())
+            if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
+        }
+
+    def _match_keyword_against_field(
+        kw: str, f_name: str, f_desc: str, f_cat: str
+    ) -> tuple[bool, float]:
+        kw_clean = kw.lower().strip()
+        kw_tokens = _tokenize(kw_clean)
+        if not kw_tokens:
+            kw_tokens = {kw_clean} if kw_clean else set()
+        if not kw_tokens:
+            return False, 0.0
+
+        f_tokens = _tokenize(f_name) | _tokenize(f_desc) | _tokenize(f_cat)
+        clean_kw = re.sub(r"[^a-z0-9]", "", kw_clean)
+        clean_name = re.sub(r"[^a-z0-9]", "", f_name.lower())
+        clean_desc = f_desc.lower()
+        clean_cat = re.sub(r"[^a-z0-9]", "", f_cat.lower())
+
+        # Exact or contiguous substring match
+        if clean_kw and (clean_kw in clean_name or clean_kw in clean_desc or clean_kw in clean_cat):
+            return True, 1.0
+
+        # Full token coverage
+        if kw_tokens.issubset(f_tokens):
+            return True, 1.0
+
+        # Partial token coverage
+        overlap = kw_tokens & f_tokens
+        if overlap:
+            frac = len(overlap) / len(kw_tokens)
+            if len(kw_tokens) >= 3 and frac >= 0.75:
+                return True, frac
+            if len(kw_tokens) == 1:
+                tok = next(iter(kw_tokens))
+                if tok in clean_name or tok in clean_desc:
+                    return True, 1.0
+            # For 2-token keywords (e.g. short_interest), single token overlap (e.g. interest)
+            # is a weak false proxy and does not qualify as a matched proxy.
+            return False, 0.1 * frac
+
+        return False, 0.0
+
+    def _match_category(tc: str, fc: str) -> tuple[bool, float]:
+        tc_clean = re.sub(r"[^a-z0-9]+", "_", tc.lower()).strip("_")
+        fc_clean = re.sub(r"[^a-z0-9]+", "_", fc.lower()).strip("_")
+        if not tc_clean or not fc_clean:
+            return False, 0.0
+        if tc_clean == fc_clean:
+            return True, 1.0
+        if tc_clean in fc_clean or fc_clean in tc_clean:
+            return True, 0.85
+        tc_toks = _tokenize(tc_clean)
+        fc_toks = _tokenize(fc_clean)
+        if tc_toks and fc_toks:
+            overlap = tc_toks & fc_toks
+            if overlap:
+                frac = len(overlap) / max(len(tc_toks), len(fc_toks))
+                return frac >= 0.5, frac
+        return False, 0.0
+
+    field_info: list[tuple[str, str, str]] = []
+    for f_name in selected_field_names:
+        meta = metadata.get(f_name)
+        if isinstance(meta, dict):
+            f_desc = str(meta.get("description", "") or "")
+            f_cat = str(meta.get("category", "") or "")
+        elif meta is not None:
+            f_desc = str(getattr(meta, "description", "") or "")
+            f_cat = str(getattr(meta, "category", "") or "")
+        else:
+            f_desc = ""
+            f_cat = ""
+        field_info.append((f_name, f_desc, f_cat))
+
+    matched_proxies: list[str] = []
+    unmatched_proxies: list[str] = []
+    kw_match_scores: list[float] = []
+
+    for kw in target_keywords:
+        is_matched = False
+        best_score = 0.0
+        for f_name, f_desc, f_cat in field_info:
+            matched, score = _match_keyword_against_field(kw, f_name, f_desc, f_cat)
+            if score > best_score:
+                best_score = score
+            if matched:
+                is_matched = True
+        if is_matched:
+            matched_proxies.append(kw)
+        else:
+            unmatched_proxies.append(kw)
+        kw_match_scores.append(best_score)
+
+    kw_coverage = (sum(kw_match_scores) / len(kw_match_scores)) if kw_match_scores else 1.0
+
+    cat_match_scores: list[float] = []
+    for tc in target_categories:
+        best_cat_score = 0.0
+        for _, _, f_cat in field_info:
+            _, score = _match_category(tc, f_cat)
+            if score > best_cat_score:
+                best_cat_score = score
+        cat_match_scores.append(best_cat_score)
+
+    cat_coverage = (sum(cat_match_scores) / len(cat_match_scores)) if cat_match_scores else 1.0
+
+    relevant_fields = 0
+    for f_name, f_desc, f_cat in field_info:
+        matches_any_kw = any(
+            _match_keyword_against_field(kw, f_name, f_desc, f_cat)[0]
+            for kw in target_keywords
+        )
+        matches_any_cat = any(
+            _match_category(tc, f_cat)[0]
+            for tc in target_categories
+        )
+        if matches_any_kw or matches_any_cat:
+            relevant_fields += 1
+    field_relevance = (relevant_fields / len(field_info)) if field_info else 0.0
+
+    if target_keywords and target_categories:
+        raw_score = 0.50 * kw_coverage + 0.35 * cat_coverage + 0.15 * field_relevance
+    elif target_keywords:
+        raw_score = 0.75 * kw_coverage + 0.25 * field_relevance
+    elif target_categories:
+        raw_score = 0.75 * cat_coverage + 0.25 * field_relevance
+    else:
+        raw_score = 1.0
+
+    compatibility_score = round(max(0.0, min(1.0, raw_score)), 4)
+
+    # When explicit target keywords are provided, having zero matched proxies means
+    # the core economic mechanism lacks backing fields, even if a generic category
+    # (e.g. PRICE_VOLUME) partially matched. Enforce is_supported = False in this case.
+    if target_keywords and len(matched_proxies) == 0:
+        is_supported = False
+    elif compatibility_score < 0.20:
+        is_supported = False
+    else:
+        is_supported = True
+
+    return {
+        "compatibility_score": compatibility_score,
+        "is_supported": is_supported,
+        "matched_proxies": matched_proxies,
+        "unmatched_proxies": unmatched_proxies,
+    }
+
+
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,

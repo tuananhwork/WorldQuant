@@ -62,7 +62,7 @@ class MockLLMClient:
         self.last_user = ""
         self.call_count = 0
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.5):
+    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.5, **kwargs: object):
         self.call_count += 1
         self.last_system = system
         self.last_user = user

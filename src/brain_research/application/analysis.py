@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from brain_research.domain.evaluation import (
     ComponentAttribution,
@@ -676,8 +676,29 @@ class SynthesisReflection(StrictModel):
     conclusion: str = Field(min_length=1, max_length=8_192)
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
-    tags: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list, max_length=8)
     next_actions: list[str] = Field(default_factory=list)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def _sanitize_tags(cls, v: Any) -> list[str]:
+        if not v:
+            return []
+        if isinstance(v, str):
+            raw_items = [item.strip() for item in v.split(",")] if "," in v else [v]
+        elif isinstance(v, (list, tuple, set)):
+            raw_items = list(v)
+        else:
+            raw_items = [str(v)]
+
+        cleaned_tags: list[str] = []
+        for item in raw_items:
+            tag_str = str(item).strip().lower()
+            cleaned = re.sub(r"[^a-z0-9_]+", "_", tag_str)
+            cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+            if cleaned and cleaned not in cleaned_tags:
+                cleaned_tags.append(cleaned)
+        return cleaned_tags[:6]
 
     @model_validator(mode="before")
     @classmethod
@@ -708,7 +729,7 @@ def _build_reflection_prompt(
         '  "conclusion": "Concise summary validating or rejecting hypothesis with economic rationale",\n'
         '  "confidence": 0.85,\n'
         '  "evidence_summary": "Detailed breakdown of supporting and contradicting evidence",\n'
-        '  "tags": ["tag1", "tag2"],\n'
+        '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
         '  "next_actions": ["concrete step 1", "concrete step 2"]\n'
         "}"
     )
@@ -830,6 +851,8 @@ class FindingSynthesizer:
         self.generator = generator
         self._catalog_operators = list(catalog_operators) if catalog_operators else None
         self.policy = policy
+        self.last_reflection: SynthesisReflection | None = None
+        self.last_diagnostic_report: DiagnosticReport | None = None
 
     def _get_catalog_operators(self) -> list[str]:
         if self._catalog_operators is not None:
@@ -909,6 +932,7 @@ class FindingSynthesizer:
         target_exp = best_exp or hyp_exps[-1]
         diag_engine = AlphaDiagnosticEngine(catalog_operators=self._get_catalog_operators())
         diag_report = diag_engine.diagnose(target_exp)
+        self.last_diagnostic_report = diag_report
 
         best_metrics = (best_exp.metrics or {}) if best_exp else {}
         peak_metrics: dict[str, Any] = {
@@ -940,6 +964,7 @@ class FindingSynthesizer:
                 )
                 reflection = None
 
+        self.last_reflection = reflection
         if reflection is not None:
             conclusion = reflection.conclusion
             confidence = reflection.confidence

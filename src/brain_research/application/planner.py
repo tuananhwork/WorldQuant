@@ -493,6 +493,8 @@ class ExperimentPlanner:
         target_region: str | None = None,
         target_universe: str | None = None,
         remediation_candidates: list[str] | None = None,
+        reflection_directives: list[str] | None = None,
+        diagnostic_culprits: list[str] | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
         cfg = planner_config or self.config
@@ -687,6 +689,17 @@ class ExperimentPlanner:
         # 2. Planning based on research decision and prior failures
         failures = latest_exp.rejection_reasons if latest_exp else []
         failure_str = " ".join(failures).upper()
+        all_culprits = list(diagnostic_culprits or [])
+        all_directives = list(reflection_directives or [])
+        if findings:
+            for f in findings:
+                if f.failure_patterns:
+                    all_culprits.extend(f.failure_patterns)
+                if f.recommended_next_actions:
+                    all_directives.extend(f.recommended_next_actions)
+        culprit_str = " ".join(str(c) for c in all_culprits).upper()
+        directive_str = " ".join(str(d) for d in all_directives).upper()
+        combined_failure_str = f"{failure_str} {culprit_str} {directive_str}".strip()
 
         if decision in {
             ExperimentDecision.ROBUSTNESS_TEST,
@@ -788,7 +801,7 @@ class ExperimentPlanner:
             )
 
         # 3. Targeted adjustments for specific failure modes
-        if "HIGH_TURNOVER" in failure_str or ("TURNOVER" in failure_str and "LOW_TURNOVER" not in failure_str):
+        if "HIGH_TURNOVER" in combined_failure_str or ("TURNOVER" in combined_failure_str and "LOW_TURNOVER" not in combined_failure_str):
             decay_window = _select_decay_window(
                 hypothesis=hypothesis,
                 target_expr=target_expr,
@@ -848,7 +861,12 @@ class ExperimentPlanner:
                 )
             )
 
-        if "CONCENTRATED_WEIGHT" in failure_str or "SUB_UNIVERSE" in failure_str:
+        if (
+            "CONCENTRATED_WEIGHT" in combined_failure_str
+            or "SUB_UNIVERSE" in combined_failure_str
+            or "WEIGHT CONCENTRATION" in combined_failure_str
+            or "WEIGHT_CONCENTRATION" in combined_failure_str
+        ):
             clean_target = (target_expr or "close").strip()
             supported_weights = self._get_catalog_weight_candidates(clean_target)
             fresh_weights = [

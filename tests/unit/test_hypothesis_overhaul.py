@@ -50,6 +50,7 @@ class MockLLMClient:
         user: str,
         response_model: Any,
         temperature: float = 0.5,
+        **kwargs: object,
     ) -> HypothesisFormulation:
         self.call_count += 1
         self.last_system = system

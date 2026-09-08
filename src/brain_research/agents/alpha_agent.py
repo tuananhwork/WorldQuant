@@ -424,6 +424,8 @@ class AlphaGenerationPort(Protocol):
         policy: Any | None = None,
         excluded_expressions: list[str] | None = None,
         temperature: float | None = None,
+        reflection_directives: list[str] | None = None,
+        diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
@@ -464,6 +466,8 @@ class AlphaAgent:
         excluded_expressions: list[str] | None = None,
         temperature: float | None = None,
         force_subspace: bool = False,
+        reflection_directives: list[str] | None = None,
+        diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         if temperature is not None and hasattr(self.generator, "temperature"):
@@ -512,6 +516,8 @@ class AlphaAgent:
                 memory=memory,
                 excluded_expressions=excluded_expressions,
                 temperature=temperature,
+                reflection_directives=reflection_directives,
+                diagnostic_culprits=diagnostic_culprits,
                 **kwargs,
             )
         except TypeError:

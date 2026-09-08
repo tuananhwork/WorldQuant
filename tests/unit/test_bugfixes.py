@@ -41,7 +41,7 @@ class DummyLLMClient:
         return dict(self._last_usage)
 
     def complete_json(
-        self, system: str, user: str, response_model: type, temperature: float = 0.2
+        self, system: str, user: str, response_model: type, temperature: float = 0.2, **kwargs: object
     ) -> type:
         return response_model(
             hypothesis="Mock hypothesis for fallback test",
