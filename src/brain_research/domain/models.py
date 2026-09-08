@@ -113,6 +113,7 @@ class CandidateStatus(StrEnum):
     NEEDS_STABILIZATION = "NEEDS_STABILIZATION"
     REJECTED_EARLY = "REJECTED_EARLY"
     BLOCKED = "BLOCKED"
+    ORPHANED = "ORPHANED"
 
 
 class SubmissionStatus(StrEnum):
