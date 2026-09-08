@@ -185,6 +185,9 @@ def fetch_arxiv_papers(
 ) -> list[dict[str, Any]]:
     """Fetch and parse arXiv papers with dynamic pagination and deduplication against seen titles/IDs."""
     if xml_text is not None:
+        if not xml_text or "Rate exceeded" in xml_text or "<feed" not in xml_text:
+            logger.warning("arXiv response indicates rate limit or invalid Atom feed: %s", (xml_text or "")[:200])
+            return []
         raw_papers = parse_arxiv_atom(xml_text)
     else:
         sources = build_thematic_sources(
@@ -209,7 +212,11 @@ def fetch_arxiv_papers(
             ) as client:
                 resp = client.get(url)
                 resp.raise_for_status()
-                raw_papers = parse_arxiv_atom(resp.text)
+                text = resp.text
+                if "Rate exceeded" in text or "<feed" not in text:
+                    logger.warning("arXiv rate limit or invalid Atom response from %s: %s", url, text[:200])
+                    return []
+                raw_papers = parse_arxiv_atom(text)
         except Exception as exc:
             logger.warning("Failed to fetch arXiv papers from %s: %s", url, exc)
             return []

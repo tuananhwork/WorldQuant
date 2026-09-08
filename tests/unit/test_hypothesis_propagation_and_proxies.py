@@ -52,6 +52,13 @@ class DummyLLMClient:
         return self._formulation
 
 
+class FailingLLMClient:
+    """Mock LLM client that fails to test graceful fallback."""
+
+    def complete_json(self, *args, **kwargs):
+        raise RuntimeError("LLM failure")
+
+
 def _make_packet(
     hypothesis: str = "Operating cash flow accrual anomaly",
     mechanism: str = "Accrual mispricing causes return predictability",
@@ -121,10 +128,6 @@ def test_hypothesis_agent_outputs_research_packet_in_state_dict_update():
 
 def test_hypothesis_agent_fallback_outputs_research_packet():
     """Requirement 1a fallback: When LLM fails, research_packet is still in output matching fallback hypothesis."""
-    class FailingLLMClient:
-        def complete_json(self, *args, **kwargs):
-            raise RuntimeError("LLM failure")
-
     packet = _make_packet(hypothesis="Initial fallback hypothesis")
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
@@ -159,7 +162,7 @@ def test_pivot_branch_synchronizes_and_outputs_research_packet():
     state["current_hypothesis"] = current_hyp.model_dump(mode="json")
     state["research_decision"] = ResearchDecision.PIVOT
 
-    output = _hypothesis_agent(state)
+    output = _hypothesis_agent(state, llm_client=FailingLLMClient())
 
     assert "research_packet" in output, "Pivot branch must return 'research_packet'"
     out_packet = output["research_packet"]
@@ -192,7 +195,7 @@ def test_pivot_branch_with_string_pivot_decision():
     ).model_dump(mode="json")
     state["research_decision"] = "PIVOT"
 
-    output = _hypothesis_agent(state)
+    output = _hypothesis_agent(state, llm_client=FailingLLMClient())
 
     assert "research_packet" in output
     assert output["research_packet"]["hypothesis"] == pivoted_claim

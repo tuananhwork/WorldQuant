@@ -160,6 +160,52 @@ class ThemeBanditEngine:
         self.successes: dict[InvestmentThemeEnum, int] = {t: 0 for t in self.themes}
         self.total_reward: dict[InvestmentThemeEnum, float] = {t: 0.0 for t in self.themes}
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize bandit state with string theme keys."""
+        return {
+            "exploration_constant": self.c,
+            "trials": {t.value: count for t, count in self.trials.items()},
+            "successes": {t.value: count for t, count in self.successes.items()},
+            "total_reward": {t.value: reward for t, reward in self.total_reward.items()},
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ThemeBanditEngine:
+        """Deserialize bandit state from dictionary representation."""
+        if not data or not isinstance(data, dict):
+            return cls()
+        c = float(data.get("exploration_constant", 1.414))
+        engine = cls(exploration_constant=c)
+        raw_trials = data.get("trials", {})
+        raw_successes = data.get("successes", {})
+        raw_rewards = data.get("total_reward", {})
+
+        if isinstance(raw_trials, dict):
+            for t_key, count in raw_trials.items():
+                try:
+                    theme = cls.normalize_theme(t_key)
+                    engine.trials[theme] = int(count)
+                except (ValueError, TypeError):
+                    continue
+
+        if isinstance(raw_successes, dict):
+            for t_key, count in raw_successes.items():
+                try:
+                    theme = cls.normalize_theme(t_key)
+                    engine.successes[theme] = int(count)
+                except (ValueError, TypeError):
+                    continue
+
+        if isinstance(raw_rewards, dict):
+            for t_key, reward in raw_rewards.items():
+                try:
+                    theme = cls.normalize_theme(t_key)
+                    engine.total_reward[theme] = float(reward)
+                except (ValueError, TypeError):
+                    continue
+
+        return engine
+
     @staticmethod
     def normalize_theme(theme: InvestmentThemeEnum | str) -> InvestmentThemeEnum:
         """Normalize string name, enum value, or enum instance to InvestmentThemeEnum."""

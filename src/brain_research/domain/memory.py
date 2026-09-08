@@ -1020,6 +1020,8 @@ class ResearchMemory(StrictModel):
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
     catalog_operators: list[str] = Field(default_factory=list)
+    theme_bandit_state: dict[str, Any] = Field(default_factory=dict)
+    hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
     _semantic_retriever: MemoryRetriever | None = PrivateAttr(default=None)
 

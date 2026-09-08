@@ -319,6 +319,105 @@ def _research_manager(
     return node
 
 
+def _build_hypothesis_from_formulation(
+    formulation: HypothesisFormulation,
+    *,
+    goal_id: str,
+    packet: ResearchPacket,
+    tags: list[str],
+) -> tuple[ResearchHypothesis, ResearchPacket]:
+    parsed_criteria: list[FalsificationCriterion] = []
+    for t in formulation.falsification_thresholds:
+        parsed_criteria.append(
+            FalsificationCriterion(
+                metric=t.metric,
+                operator=t.operator,
+                threshold=float(t.threshold),
+                window="in-sample",
+            )
+        )
+    if not parsed_criteria and formulation.falsification_criteria:
+        for s in formulation.falsification_criteria:
+            m = re.match(r"(\w+)\s*([<>]=?|==)\s*([0-9.]+)", s)
+            if m:
+                parsed_criteria.append(
+                    FalsificationCriterion(
+                        metric=m.group(1),
+                        operator=m.group(2),
+                        threshold=float(m.group(3)),
+                        window="in-sample",
+                    )
+                )
+    if len(parsed_criteria) < 2:
+        parsed_criteria = [
+            FalsificationCriterion(
+                metric="sharpe",
+                operator="<",
+                threshold=1.25,
+                window="in-sample",
+            ),
+            FalsificationCriterion(
+                metric="turnover",
+                operator=">",
+                threshold=0.70,
+                window="in-sample",
+            ),
+        ]
+
+    statement = formulation.statement.strip()
+    hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+    title = (formulation.title or statement)[:60]
+    rationale = formulation.rationale
+    exp_dir = (
+        ExpectedDirection.NEGATIVE
+        if str(formulation.expected_direction).lower() == "negative"
+        else ExpectedDirection.POSITIVE
+    )
+    horiz = Horizon(
+        value=max(1, formulation.holding_horizon_days),
+        unit=HorizonUnit.DAYS,
+    )
+    cond = formulation.target_proxies or list(packet.conditioning)
+    target_cats = list(getattr(formulation, "target_categories", []) or [])
+    target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
+
+    updated_packet = packet.model_copy(
+        update={
+            "hypothesis": statement[:8192],
+            "mechanism": rationale[:8192] or packet.mechanism,
+            "expected_direction": exp_dir,
+            "horizon": horiz,
+            "falsification_criteria": parsed_criteria,
+            "conditioning": cond[:64],
+            "target_categories": target_cats[:16],
+            "target_field_keywords": target_kws[:32],
+        }
+    )
+
+    hyp = ResearchHypothesis(
+        hypothesis_id=hyp_id,
+        goal_id=goal_id,
+        title=title,
+        statement=statement,
+        status=(
+            HypothesisStatus.ACTIVE
+            if updated_packet.has_falsifiable_contract
+            else HypothesisStatus.EXPLORATION_ONLY
+        ),
+        rationale=rationale,
+        mechanism=rationale[:8192] or packet.mechanism,
+        expected_direction=exp_dir,
+        horizon=horiz,
+        conditioning=cond[:64],
+        falsification_criteria=parsed_criteria,
+        provenance_refs=list(packet.provenance_refs),
+        target_categories=target_cats,
+        target_field_keywords=target_kws,
+        tags=tags,
+    )
+    return hyp, updated_packet
+
+
 def _hypothesis_agent(
     state: GraphState,
     *,
@@ -337,6 +436,49 @@ def _hypothesis_agent(
         goal_id=f"goal-{current.run_id}",
         description=f"Autonomous research for '{current.research_topic}'",
     )
+
+    client = llm_client
+    if client is None:
+        try:
+            settings = Settings()
+            if settings.llm_base_url or settings.llm_api_key:
+                client = OpenAICompatibleClient(settings)
+        except Exception as exc:
+            logger.debug("Could not initialize default LLM client for hypothesis formulation: %s", exc)
+            client = None
+
+    # Prepare bandit from research memory if available
+    bandit_state: dict[str, Any] = {}
+    if current.research_memory:
+        if isinstance(current.research_memory, dict):
+            bandit_state = current.research_memory.get("theme_bandit_state", {}) or {}
+        elif hasattr(current.research_memory, "theme_bandit_state"):
+            bandit_state = getattr(current.research_memory, "theme_bandit_state", {}) or {}
+
+    if bandit_state:
+        bandit = ThemeBanditEngine.from_dict(bandit_state)
+    else:
+        bandit = ThemeBanditEngine()
+
+    recent_theme_tags: list[str] = []
+    for h in current.hypotheses:
+        for tag in (getattr(h, "tags", []) or []):
+            try:
+                norm = bandit.normalize_theme(tag)
+                recent_theme_tags.append(norm.value)
+                break
+            except ValueError:
+                continue
+
+    # If current_hypothesis is present and not already in hypotheses, also scan its tags
+    if current.current_hypothesis and all(h.hypothesis_id != current.current_hypothesis.hypothesis_id for h in current.hypotheses):
+        for tag in (getattr(current.current_hypothesis, "tags", []) or []):
+            try:
+                norm = bandit.normalize_theme(tag)
+                recent_theme_tags.append(norm.value)
+                break
+            except ValueError:
+                continue
 
     # If previous hypothesis was abandoned/rejected or new hypothesis requested
     is_pivot = (
@@ -358,112 +500,190 @@ def _hypothesis_agent(
         )
     )
     if is_pivot:
-        # Look for proposed/active hypothesis in current.hypotheses
-        next_hyp = next(
-            (h for h in current.hypotheses if h.status == HypothesisStatus.PROPOSED),
-            None,
-        )
-        alloc = current.research_allocation
-        if alloc and (
-            alloc.metadata.get("opportunity_id")
-            or alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-        ):
-            memory = (
-                ResearchMemory.model_validate(current.research_memory)
-                if current.research_memory
-                else ResearchMemory()
-            )
-            cartography = memory.cartography
-            opp_engine = ResearchOpportunityEngine()
-            opps = opp_engine.discover_and_rank(
-                cartography=cartography,
-                memory=memory,
-                portfolio=current.portfolio_assessment,
-            )
-            opp_id = alloc.metadata.get("opportunity_id")
-            matched_opp = next(
-                (o for o in opps if o.opportunity_id == opp_id),
-                None,
-            )
-            if not matched_opp and alloc.metadata:
-                try:
-                    matched_opp = ResearchOpportunity.model_validate(alloc.metadata)
-                except Exception:
-                    matched_opp = None
-            if not matched_opp and opps:
-                matched_opp = opps[0]
-            if matched_opp:
-                r_planner = ResearchPlanner(memory=memory)
-                next_hyp = r_planner.formulate_hypothesis_from_opportunity(
-                    goal=goal,
-                    opportunity=matched_opp,
-                )
-            else:
-                next_hyp = None
-        else:
-            next_hyp = None
+        next_hyp = None
+        if client is not None and hasattr(client, "complete_json"):
+            active_theme = bandit.select_next_theme(recent_theme_tags)
+            theme_guidance = bandit.get_theme_guidance(active_theme)
 
-        target_cats_source = list(getattr(current.research_packet, "target_categories", []) or [])
-        target_kws_source = list(getattr(current.research_packet, "target_field_keywords", []) or [])
+            # Prior falsified hypothesis details
+            prev_hyp = current.current_hypothesis
+            if prev_hyp is None and current.hypotheses:
+                prev_hyp = current.hypotheses[-1]
+
+            prev_statement = prev_hyp.statement if prev_hyp else (current_packet.hypothesis or "N/A")
+            prev_mechanism = (
+                (prev_hyp.mechanism or getattr(prev_hyp, "rationale", "") or "")
+                if prev_hyp
+                else (current_packet.mechanism or "N/A")
+            ) or "N/A"
+            prev_criteria_list: list[str] = []
+            if prev_hyp and prev_hyp.falsification_criteria:
+                for c in prev_hyp.falsification_criteria:
+                    prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
+            elif current_packet.falsification_criteria:
+                for c in current_packet.falsification_criteria:
+                    prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
+            prev_criteria_str = ", ".join(prev_criteria_list) if prev_criteria_list else "sharpe < 1.25, turnover > 0.70"
+
+            system_prompt = (
+                "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
+                "economically grounded, falsifiable market hypotheses.\n"
+                "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
+                "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
+                "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
+                "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
+                "top 2-3 relevant dataset categories (e.g. ['ANALYST_ESTIMATES', 'FUNDAMENTAL', 'OPTIONS', 'PRICE_VOLUME', 'NEWS_SENTIMENT']), "
+                "and 5-8 concrete financial data field keywords/proxies likely to appear in catalog descriptions (e.g. ['eps_forecast', 'analyst_dispersion', 'target_price']).\n"
+                "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
+                "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics."
+            )
+            user_prompt = (
+                f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
+                f"- Statement: {prev_statement}\n"
+                f"- Mechanism: {prev_mechanism}\n"
+                f"- Falsification Criteria: {prev_criteria_str}\n\n"
+                f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
+                f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
+                f"under the investment theme '{active_theme.value.upper()}' that resolves prior failure modes "
+                f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets).\n\n"
+                f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
+                f"Theme Guidance: {theme_guidance['economic_rationale']}\n"
+                f"Suggested Target Categories: {', '.join(theme_guidance['target_categories'])}\n"
+                f"Suggested Target Keywords: {', '.join(theme_guidance['target_keywords'])}\n"
+            )
+
+            pivot_formulation: HypothesisFormulation | None = None
+            try:
+                pivot_formulation = client.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=HypothesisFormulation,
+                    temperature=0.5,
+                )
+            except Exception as exc:
+                logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
+                pivot_formulation = None
+
+            if pivot_formulation is not None:
+                next_hyp, updated_packet = _build_hypothesis_from_formulation(
+                    pivot_formulation,
+                    goal_id=goal.goal_id,
+                    packet=current_packet,
+                    tags=[active_theme.value, "llm_pivoted_hypothesis"],
+                )
+                bandit.record_result(active_theme, success=True, reward=0.5)
+                current_packet = updated_packet
+                current = current.model_copy(update={"research_packet": updated_packet})
 
         if next_hyp is None:
-            claim_text = (
-                current.research_packet.claims[1].text
-                if len(current.research_packet.claims) > 1
-                else f"Orthogonal {current.research_topic} pivot"
+            # Look for proposed/active hypothesis in current.hypotheses
+            next_hyp = next(
+                (h for h in current.hypotheses if h.status == HypothesisStatus.PROPOSED),
+                None,
             )
-            hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
-            next_hyp = ResearchHypothesis(
-                hypothesis_id=hyp_id,
-                goal_id=goal.goal_id,
-                title=claim_text[:60],
-                statement=claim_text,
-                status=(
-                    HypothesisStatus.ACTIVE
-                    if current.research_packet.has_falsifiable_contract
-                    else HypothesisStatus.EXPLORATION_ONLY
-                ),
-                mechanism=current.research_packet.mechanism,
-                expected_direction=current.research_packet.expected_direction,
-                horizon=current.research_packet.horizon,
-                conditioning=list(current.research_packet.conditioning),
-                falsification_criteria=list(current.research_packet.falsification_criteria),
-                provenance_refs=list(current.research_packet.provenance_refs),
-                target_categories=target_cats_source,
-                target_field_keywords=target_kws_source,
-                tags=["pivoted_hypothesis"],
-            )
-        else:
-            hyp_cats = list(getattr(next_hyp, "target_categories", []) or target_cats_source)
-            hyp_kws = list(getattr(next_hyp, "target_field_keywords", []) or target_kws_source)
-            next_hyp = next_hyp.model_copy(
-                update={
-                    "status": (
+            alloc = current.research_allocation
+            if alloc and (
+                alloc.metadata.get("opportunity_id")
+                or alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+            ):
+                memory = (
+                    ResearchMemory.model_validate(current.research_memory)
+                    if current.research_memory
+                    else ResearchMemory()
+                )
+                cartography = memory.cartography
+                opp_engine = ResearchOpportunityEngine()
+                opps = opp_engine.discover_and_rank(
+                    cartography=cartography,
+                    memory=memory,
+                    portfolio=current.portfolio_assessment,
+                )
+                opp_id = alloc.metadata.get("opportunity_id")
+                matched_opp = next(
+                    (o for o in opps if o.opportunity_id == opp_id),
+                    None,
+                )
+                if not matched_opp and alloc.metadata:
+                    try:
+                        matched_opp = ResearchOpportunity.model_validate(alloc.metadata)
+                    except Exception:
+                        matched_opp = None
+                if not matched_opp and opps:
+                    matched_opp = opps[0]
+                if matched_opp:
+                    r_planner = ResearchPlanner(memory=memory)
+                    next_hyp = r_planner.formulate_hypothesis_from_opportunity(
+                        goal=goal,
+                        opportunity=matched_opp,
+                    )
+                else:
+                    next_hyp = None
+            else:
+                next_hyp = None
+
+            target_cats_source = list(getattr(current_packet, "target_categories", []) or [])
+            target_kws_source = list(getattr(current_packet, "target_field_keywords", []) or [])
+
+            if next_hyp is None:
+                claim_text = (
+                    current_packet.claims[1].text
+                    if len(current_packet.claims) > 1
+                    else f"Orthogonal {current.research_topic} pivot"
+                )
+                hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
+                next_hyp = ResearchHypothesis(
+                    hypothesis_id=hyp_id,
+                    goal_id=goal.goal_id,
+                    title=claim_text[:60],
+                    statement=claim_text,
+                    status=(
                         HypothesisStatus.ACTIVE
-                        if current.research_packet.has_falsifiable_contract
+                        if current_packet.has_falsifiable_contract
                         else HypothesisStatus.EXPLORATION_ONLY
                     ),
-                    "target_categories": hyp_cats,
-                    "target_field_keywords": hyp_kws,
+                    mechanism=current_packet.mechanism,
+                    expected_direction=current_packet.expected_direction,
+                    horizon=current_packet.horizon,
+                    conditioning=list(current_packet.conditioning),
+                    falsification_criteria=list(current_packet.falsification_criteria),
+                    provenance_refs=list(current_packet.provenance_refs),
+                    target_categories=target_cats_source,
+                    target_field_keywords=target_kws_source,
+                    tags=["pivoted_hypothesis"],
+                )
+            else:
+                hyp_cats = list(getattr(next_hyp, "target_categories", []) or target_cats_source)
+                hyp_kws = list(getattr(next_hyp, "target_field_keywords", []) or target_kws_source)
+                next_hyp = next_hyp.model_copy(
+                    update={
+                        "status": (
+                            HypothesisStatus.ACTIVE
+                            if current_packet.has_falsifiable_contract
+                            else HypothesisStatus.EXPLORATION_ONLY
+                        ),
+                        "target_categories": hyp_cats,
+                        "target_field_keywords": hyp_kws,
+                    }
+                )
+            hyp = next_hyp
+            active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
+            active_target_kws = list(getattr(hyp, "target_field_keywords", []) or target_kws_source)
+            updated_packet = current_packet.model_copy(
+                update={
+                    "hypothesis": next_hyp.statement[:8192],
+                    "mechanism": next_hyp.mechanism,
+                    "expected_direction": next_hyp.expected_direction,
+                    "horizon": next_hyp.horizon,
+                    "conditioning": list(next_hyp.conditioning)[:64],
+                    "falsification_criteria": list(next_hyp.falsification_criteria),
+                    "target_categories": active_target_cats[:16],
+                    "target_field_keywords": active_target_kws[:32],
                 }
             )
-        hyp = next_hyp
-        active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
-        active_target_kws = list(getattr(hyp, "target_field_keywords", []) or target_kws_source)
-        updated_packet = current.research_packet.model_copy(
-            update={
-                "hypothesis": next_hyp.statement[:8192],
-                "mechanism": next_hyp.mechanism,
-                "expected_direction": next_hyp.expected_direction,
-                "horizon": next_hyp.horizon,
-                "conditioning": list(next_hyp.conditioning)[:64],
-                "falsification_criteria": list(next_hyp.falsification_criteria),
-                "target_categories": active_target_cats[:16],
-                "target_field_keywords": active_target_kws[:32],
-            }
-        )
-        current_packet = updated_packet
-        current = current.model_copy(update={"research_packet": updated_packet})
+            current_packet = updated_packet
+            current = current.model_copy(update={"research_packet": updated_packet})
+        else:
+            hyp = next_hyp
     else:
         if current.current_hypothesis is not None:
             hyp = current.current_hypothesis
@@ -491,17 +711,10 @@ def _hypothesis_agent(
             current_packet = updated_packet
             current = current.model_copy(update={"research_packet": updated_packet})
         else:
-            client = llm_client
-            if client is None:
-                try:
-                    settings = Settings()
-                    if settings.llm_base_url or settings.llm_api_key:
-                        client = OpenAICompatibleClient(settings)
-                except Exception as exc:
-                    logger.debug("Could not initialize default LLM client for hypothesis formulation: %s", exc)
-                    client = None
-
             formulation: HypothesisFormulation | None = None
+            active_theme = bandit.select_next_theme(recent_theme_tags)
+            theme_guidance = bandit.get_theme_guidance(active_theme)
+
             if client is not None and hasattr(client, "complete_json") and current_packet.has_falsifiable_contract:
                 packet = current_packet
                 anomaly_name = (
@@ -556,11 +769,6 @@ def _hypothesis_agent(
                         f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{hyp_list_str}\n"
                     )
 
-                bandit = ThemeBanditEngine()
-                recent_theme_tags = [h.tags[0] for h in current.hypotheses if h.tags]
-                active_theme = bandit.select_next_theme(recent_theme_tags)
-                theme_guidance = bandit.get_theme_guidance(active_theme)
-
                 system_prompt = (
                     "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                     "economically grounded, falsifiable market hypotheses.\n"
@@ -604,105 +812,22 @@ def _hypothesis_agent(
                     formulation = None
 
             if formulation is not None:
-                parsed_criteria: list[FalsificationCriterion] = []
-                for t in formulation.falsification_thresholds:
-                    parsed_criteria.append(
-                        FalsificationCriterion(
-                            metric=t.metric,
-                            operator=t.operator,
-                            threshold=float(t.threshold),
-                            window="in-sample",
-                        )
-                    )
-                if not parsed_criteria and formulation.falsification_criteria:
-                    for s in formulation.falsification_criteria:
-                        m = re.match(r"(\w+)\s*([<>]=?|==)\s*([0-9.]+)", s)
-                        if m:
-                            parsed_criteria.append(
-                                FalsificationCriterion(
-                                    metric=m.group(1),
-                                    operator=m.group(2),
-                                    threshold=float(m.group(3)),
-                                    window="in-sample",
-                                )
-                            )
-                if len(parsed_criteria) < 2:
-                    parsed_criteria = [
-                        FalsificationCriterion(
-                            metric="sharpe",
-                            operator="<",
-                            threshold=1.25,
-                            window="in-sample",
-                        ),
-                        FalsificationCriterion(
-                            metric="turnover",
-                            operator=">",
-                            threshold=0.70,
-                            window="in-sample",
-                        ),
-                    ]
-
-                statement = formulation.statement.strip()
-                hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
-                title = (formulation.title or statement)[:60]
-                rationale = formulation.rationale
-                exp_dir = (
-                    ExpectedDirection.NEGATIVE
-                    if str(formulation.expected_direction).lower() == "negative"
-                    else ExpectedDirection.POSITIVE
+                hyp, updated_packet = _build_hypothesis_from_formulation(
+                    formulation,
+                    goal_id=goal.goal_id,
+                    packet=current_packet,
+                    tags=[active_theme.value, "llm_formulated_hypothesis", "initial_hypothesis"],
                 )
-                horiz = Horizon(
-                    value=max(1, formulation.holding_horizon_days),
-                    unit=HorizonUnit.DAYS,
-                )
-                cond = formulation.target_proxies or list(current_packet.conditioning)
-                target_cats = list(getattr(formulation, "target_categories", []) or [])
-                target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
-
-                updated_packet = current_packet.model_copy(
-                    update={
-                        "hypothesis": statement[:8192],
-                        "mechanism": rationale[:8192] or current_packet.mechanism,
-                        "expected_direction": exp_dir,
-                        "horizon": horiz,
-                        "falsification_criteria": parsed_criteria,
-                        "conditioning": cond[:64],
-                        "target_categories": target_cats[:16],
-                        "target_field_keywords": target_kws[:32],
-                    }
-                )
+                bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
-
-                hyp = ResearchHypothesis(
-                    hypothesis_id=hyp_id,
-                    goal_id=goal.goal_id,
-                    title=title,
-                    statement=statement,
-                    status=(
-                        HypothesisStatus.ACTIVE
-                        if updated_packet.has_falsifiable_contract
-                        else HypothesisStatus.EXPLORATION_ONLY
-                    ),
-                    rationale=rationale,
-                    mechanism=rationale[:8192] or current_packet.mechanism,
-                    expected_direction=exp_dir,
-                    horizon=horiz,
-                    conditioning=cond[:64],
-                    falsification_criteria=parsed_criteria,
-                    provenance_refs=list(current_packet.provenance_refs),
-                    target_categories=target_cats,
-                    target_field_keywords=target_kws,
-                    tags=["llm_formulated_hypothesis", "initial_hypothesis"],
-                )
             else:
                 statement = current_packet.hypothesis
                 hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
                 target_cats = list(getattr(current_packet, "target_categories", []) or [])
                 target_kws = list(getattr(current_packet, "target_field_keywords", []) or [])
                 if not target_cats or not target_kws:
-                    bandit = ThemeBanditEngine()
-                    guidance = bandit.get_theme_guidance(bandit.select_next_theme([]))
+                    guidance = bandit.get_theme_guidance(active_theme)
                     if not target_cats:
                         target_cats = list(guidance.get("target_categories", []) or [])
                     if not target_kws:
@@ -725,14 +850,17 @@ def _hypothesis_agent(
                     provenance_refs=list(current_packet.provenance_refs),
                     target_categories=target_cats,
                     target_field_keywords=target_kws,
-                    tags=["initial_hypothesis"],
+                    tags=[active_theme.value, "initial_hypothesis"],
                 )
+                bandit.record_result(active_theme, success=True, reward=0.5)
                 updated_packet = current_packet.model_copy(
                     update={
                         "target_categories": target_cats[:16],
                         "target_field_keywords": target_kws[:32],
                     }
                 )
+                current_packet = updated_packet
+                current = current.model_copy(update={"research_packet": updated_packet})
 
     if not current_packet.has_falsifiable_contract:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
@@ -741,6 +869,9 @@ def _hypothesis_agent(
         *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
         hyp,
     ]
+
+    res_mem = dict(current.research_memory or {})
+    res_mem["theme_bandit_state"] = bandit.to_dict()
 
     output = _with_event(
         current,
@@ -759,6 +890,7 @@ def _hypothesis_agent(
             "current_hypothesis": hyp.model_dump(mode="json"),
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
             "research_decision": cast(Any, None),
+            "research_memory": res_mem,
         }
     )
     return output
