@@ -69,6 +69,10 @@ def build_parser() -> argparse.ArgumentParser:
     approve_sub.add_argument("alpha_id_pos", nargs="?", default=None, help="Alpha ID to submit")
     approve_sub.add_argument("--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to submit")
     approve_sub.set_defaults(handler=_approve_submit)
+    check_sub = subparsers.add_parser("check-submit", help="Check submission criteria via /check without submitting")
+    check_sub.add_argument("alpha_id_pos", nargs="?", default=None, help="Alpha ID to check")
+    check_sub.add_argument("--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to check")
+    check_sub.set_defaults(handler=_check_submit)
     probe = subparsers.add_parser("probe")
     probe.add_argument(
         "--live",
@@ -487,6 +491,29 @@ def _approve_submit(args: argparse.Namespace) -> int:
                 sort_keys=True,
             )
         )
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "alpha_id": alpha_id, "status": "FAILED"}))
+        return 1
+    finally:
+        service.close()
+
+
+def _check_submit(args: argparse.Namespace) -> int:
+    alpha_id = args.alpha_id_opt or args.alpha_id_pos
+    if not alpha_id:
+        print(json.dumps({"error": "alpha_id is required", "status": "FAILED"}))
+        return 1
+
+    settings = load_settings()
+    service = AutonomousRunService(settings)
+    try:
+        from brain_research.persistence.runtime import QuotaGuard
+
+        quota = QuotaGuard(service.engine)
+        browser = service._create_browser_adapter(quota)
+        data = browser.check_submission(alpha_id, poll_pending=True)
+        print(json.dumps(data, indent=2))
         return 0
     except Exception as exc:
         print(json.dumps({"error": str(exc), "alpha_id": alpha_id, "status": "FAILED"}))

@@ -109,10 +109,13 @@ uv run python main.py report --run-id <run-id>
 uv run python main.py export-report --run-id <run-id> --output report.json
 ```
 
-### 4. Quản lý Cổng phê duyệt (Safety Approvals)
+### 4. Quản lý Cổng phê duyệt & Tiền kiểm tra (Safety Approvals & Pre-Check)
 ```bash
 # Phê duyệt chính sách cục bộ cho submit tự hành
 uv run python main.py approve-policy --confirm
+
+# Tiền kiểm tra điều kiện nộp bài (IS checks & Self-Correlation) trước khi submit
+uv run python main.py check-submit <alpha-id>
 
 # Phê duyệt thủ công một alpha cụ thể để submit
 uv run python main.py approve-submit <alpha-id>
@@ -125,15 +128,23 @@ uv run python main.py catalog check --check-operators
 
 # Đồng bộ snapshot metadata giàu thông tin cho trường dữ liệu và toán tử
 uv run python main.py catalog sync --delay 0.6
+# Chỉ đồng bộ 66 toán tử không cần quét data fields
+uv run python main.py catalog sync --operators-only
+# Ép buộc làm mới danh mục toán tử từ API /operators
+uv run python main.py catalog sync --force-operators
 
 # Kiểm tra live contract probe với endpoint bên ngoài
 uv run python main.py probe --live
 ```
 
-### 6. Bảo trì Checkpoints
+### 6. Bảo trì Cơ sở Dữ liệu & Checkpoints
 ```bash
 # Dọn dẹp checkpoint SQLite cũ và tối ưu dung lượng đĩa (vacuum)
 uv run python main.py prune-checkpoints --older-than-days 7
+
+# Dọn dẹp bản ghi thực nghiệm mồ côi (orphaned experiments) khỏi cơ sở dữ liệu
+uv run python main.py prune-orphaned-experiments --dry-run
+uv run python main.py prune-orphaned-experiments --confirm
 ```
 
 ---

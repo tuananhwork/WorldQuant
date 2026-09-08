@@ -76,6 +76,22 @@ uv run python main.py emergency-stop
 uv run python main.py clear-emergency-stop
 uv run python main.py pause
 uv run python main.py resume
+
+# Quản lý phê duyệt & tiền kiểm tra nộp bài
+uv run python main.py approve-policy --confirm
+uv run python main.py check-submit <alpha-id>
+uv run python main.py approve-submit <alpha-id>
+
+# Báo cáo, trạng thái & hàng đợi
+uv run python main.py status
+uv run python main.py queue --run-id <run-id>
+uv run python main.py report --run-id <run-id>
+uv run python main.py export-report --run-id <run-id> --output <path>
+
+# Bảo trì cơ sở dữ liệu & dọn dẹp
+uv run python main.py prune-checkpoints --older-than-days 7
+uv run python main.py prune-orphaned-experiments --dry-run
+uv run python main.py prune-orphaned-experiments --confirm
 ```
 
 `run` luôn bounded bởi `RESEARCH_MAX_ITERATIONS`, quota simulation/submission,

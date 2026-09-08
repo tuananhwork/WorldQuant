@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Python & Packaging**: Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
 - **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph, FastAPI control plane, and dual SQLite/PostgreSQL persistence.
 - **Frontend Dashboard**: Web UI built with Vite, React, TypeScript, and Tailwind CSS under `ui/`, served production-ready from `src/brain_research/ui_dist/`.
-- **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `probe`, `catalog`, `prune-checkpoints`).
+- **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `check-submit`, `probe`, `catalog`, `prune-checkpoints`, `prune-orphaned-experiments`).
 - **Safety Gates**: Real WorldQuant Submit is strictly policy-gated (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false` by default, requiring explicit verification and quota).
 - **ECC Tooling**: `.claude/` contains the vendored Everything Claude Code (ECC) agent/skill/plugin surface (`v2.2.0`). It is excluded from linting in `pyproject.toml` (`extend-exclude = [".claude"]`). Do not modify vendored ECC files.
 
@@ -67,14 +67,21 @@ uv run python main.py export-report --run-id <run-id> --output <path>
 # Policy and submission approvals (safety gates)
 uv run python main.py approve-policy --confirm
 uv run python main.py approve-submit <alpha-id>
+uv run python main.py check-submit <alpha-id>
 
 # Contract probes & catalog synchronization
 uv run python main.py probe --live
 uv run python main.py catalog check --check-operators
 uv run python main.py catalog sync --delay 0.6
+uv run python main.py catalog sync --operators-only
+uv run python main.py catalog sync --force-operators
 
 # Maintenance: prune old SQLite checkpoints and vacuum
 uv run python main.py prune-checkpoints --older-than-days 7
+
+# Maintenance: purge orphaned experiment records from DB
+uv run python main.py prune-orphaned-experiments --dry-run
+uv run python main.py prune-orphaned-experiments --confirm
 ```
 
 ### Web Dashboard & API
