@@ -148,6 +148,13 @@ docker compose -f docker-compose.langfuse.yml up -d
   - Never weaken, disable, or mock away failing assertions to force tests to pass; fix the underlying implementation unless the specification/contract has explicitly changed.
   - Explicitly verify external interaction boundaries: distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`.
 
+### Definition of Successful Submitted Alpha (Live WQ Brain Standard)
+
+When the user requests to successfully create/submit an alpha ("tạo thành công submitted alpha", "nộp alpha thành công"):
+- **Real Platform Submission & API Confirmation Required**: A local mock, unit test simulation, or fixture test pass is NEVER considered a completed submission. The alpha MUST be submitted successfully through the WorldQuant Brain Direct API / platform.
+- **Authoritative Status on WQ Brain**: Success is ONLY established after confirming that the alpha has been received by WorldQuant Brain and is officially listed in the Out-of-Sample (OS) tracking state on `https://platform.worldquantbrain.com/alphas/submitted` (or verified via live API probe with a valid external WorldQuant alpha ID).
+- **Strict Distinction between Simulation vs Real Submission**: Explicitly distinguish between local unit/integration simulation (`SIMULATED`) and live production submission (`REAL`). Never state or imply that an alpha has been submitted to WorldQuant unless real platform API evidence exists.
+
 ## Architecture & Codebase Map
 
 The system is organized into modular vertical components under `src/brain_research/`:
