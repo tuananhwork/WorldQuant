@@ -95,6 +95,8 @@ class ResearchOpportunity(StrictModel):
     title: str
     economic_rationale: str
     candidate_fields: list[str] = Field(default_factory=list)
+    target_categories: list[str] = Field(default_factory=list)
+    target_keywords: list[str] = Field(default_factory=list)
     suggested_operators: list[str] = Field(default_factory=list)
     target_horizon_days: int = 1
     expected_value: float = Field(default=0.5, ge=0.0, le=1.0)

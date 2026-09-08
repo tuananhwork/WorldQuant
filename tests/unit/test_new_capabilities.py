@@ -38,6 +38,14 @@ def test_research_memory_self_correlation_tracking():
     is_corr_unknown, _, _ = memory.is_known_correlated("rank(close)", threshold=0.70)
     assert is_corr_unknown is False
 
+    # Test non-exact structurally similar expression (AST similarity >= 0.70)
+    # Different constant (e.g. 10 instead of 6) abstracts to CONST, having high AST similarity
+    similar_expr = "group_neutralize(ts_decay_linear(multiply(rank(open), rank(volume)), 10), subindustry)"
+    is_corr_sim, sim_corr_val, sim_corr_id = memory.is_known_correlated(similar_expr, threshold=0.70)
+    assert is_corr_sim is True
+    assert sim_corr_val == 0.9855
+    assert sim_corr_id == "d5j3GP7E"
+
 
 def test_submit_preflight_self_correlation_gate():
     compiler = ExpressionCompiler(default_catalog())

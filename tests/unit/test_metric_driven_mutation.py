@@ -180,6 +180,6 @@ def test_feedback_loop_prompt_generation() -> None:
     )
 
     feedback = _build_prior_feedback([exp])
-    assert "subtract(close, open)" in feedback
+    assert "Prior signal" in feedback
     assert "Turnover" in feedback
     assert "0.82" in feedback

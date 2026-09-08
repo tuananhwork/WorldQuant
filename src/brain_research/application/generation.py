@@ -1123,8 +1123,12 @@ def _format_compact_experiment_feedback(
     min_sharpe: float,
     min_fitness: float,
     is_positive: bool = False,
+    theme: str | None = None,
 ) -> str:
-    """Format a single experiment into a single-line directive."""
+    """Format a single experiment into a single-line directive with masked formula syntax."""
+    theme_desc = f"in theme {theme}" if theme else "in this theme"
+    masked_target = f"(Prior signal {theme_desc})"
+
     if is_positive:
         return (
             f"- [PASSED (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '[Masked Formula]' -> "
@@ -1137,7 +1141,7 @@ def _format_compact_experiment_feedback(
     if sim_status == "FAILED" or error_code:
         reason = error_code or (reasons[0] if reasons else "Simulation error on backend")
         return (
-            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
             "Fix: Avoid invalid operator usage or event-type arguments."
         )
 
@@ -1147,7 +1151,7 @@ def _format_compact_experiment_feedback(
         or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
     ):
         return (
-            f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
             f"Fix: Remediation Directive: Turnover exceeded the policy limit ({max_turnover:.2f}). Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
@@ -1157,7 +1161,7 @@ def _format_compact_experiment_feedback(
         or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
     ):
         return (
-            f"- [FAILED - Low Turnover ({turnover:.2f})]: '{expr}' -> "
+            f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
             "Fix: Remediation Directive: Shorten lookback window or reduce excessive smoothing."
         )
 
@@ -1167,31 +1171,31 @@ def _format_compact_experiment_feedback(
         or "VARIANCE" in reasons_combined
     ):
         return (
-            f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
-            f"Fix: Remediation Directive: Expression '{expr}' failed CONCENTRATED_WEIGHT limits. Consider cross-sectional normalization or group neutralization to balance portfolio exposure."
+            f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            "Fix: Remediation Directive: Signal failed CONCENTRATED_WEIGHT limits. Consider cross-sectional normalization or group neutralization to balance portfolio exposure."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         return (
-            f"- [FAILED - Low Sharpe ({sharpe:.2f})]: '{expr}' -> "
+            f"- [FAILED - Low Sharpe ({sharpe:.2f})]: {masked_target} -> "
             "Fix: Remediation Directive: sub-threshold Sharpe. Explore distinct hypotheses and diverse operator families."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
-            f"- [FAILED - Low Fitness ({fitness:.2f})]: '{expr}' -> "
+            f"- [FAILED - Low Fitness ({fitness:.2f})]: {masked_target} -> "
             "Fix: Remediation Directive: Fitness below policy threshold. Explore alternative catalog field domains to avoid signal crowding."
         )
 
     if reasons:
         reason = reasons[0]
         return (
-            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
             "Fix: Check syntax and valid field/operator usage."
         )
 
     return (
-        f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expr}' -> "
+        f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
         "Fix: Check syntax and valid field/operator usage."
     )
 

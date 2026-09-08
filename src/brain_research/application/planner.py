@@ -213,6 +213,57 @@ class PlannerConfig(StrictModel):
         return self.default_region, self.default_universe
 
 
+def select_optimal_universe(
+    matrix_profiles: list[dict[str, Any]],
+    submitted_records: list[Any] | None = None,
+    mode: str = "least_crowded",
+    step_index: int | None = None,
+) -> dict[str, Any]:
+    """Select target simulation profile dynamically based on saturation or round-robin."""
+    if not matrix_profiles:
+        return dict(DEFAULT_SIMULATION_SETTINGS)
+
+    if mode == "fixed":
+        return dict(matrix_profiles[0])
+
+    if mode == "round_robin":
+        idx = (step_index or 0) % len(matrix_profiles)
+        return dict(matrix_profiles[idx])
+
+    if mode == "least_crowded":
+        universe_counts: dict[str, int] = {}
+        for rec in submitted_records or []:
+            univ: str | None = None
+            if isinstance(rec, dict):
+                settings = rec.get("settings")
+                if isinstance(settings, dict):
+                    univ = settings.get("universe")
+                if not univ:
+                    univ = rec.get("universe")
+            else:
+                settings = getattr(rec, "settings", None)
+                if isinstance(settings, dict):
+                    univ = settings.get("universe")
+                if not univ:
+                    univ = getattr(rec, "universe", None)
+            if univ:
+                key = str(univ).strip().upper()
+                universe_counts[key] = universe_counts.get(key, 0) + 1
+
+        profile_counts = [
+            universe_counts.get(str(p.get("universe") or "").strip().upper(), 0)
+            for p in matrix_profiles
+        ]
+        min_count = min(profile_counts)
+        candidate_indices = [
+            i for i, cnt in enumerate(profile_counts) if cnt == min_count
+        ]
+        chosen_idx = candidate_indices[(step_index or 0) % len(candidate_indices)]
+        return dict(matrix_profiles[chosen_idx])
+
+    return dict(matrix_profiles[0])
+
+
 class ResearchPlanner:
     """Manages high-level research direction and hypothesis formation."""
 
@@ -299,14 +350,7 @@ class ResearchPlanner:
         opportunity: ResearchOpportunity,
     ) -> ResearchHypothesis:
         """Formulate a structured ResearchHypothesis directly from an Opportunity."""
-        if opportunity.candidate_fields:
-            fields_str = ", ".join(opportunity.candidate_fields[:4])
-            statement = (
-                f"{opportunity.title}: {opportunity.economic_rationale} "
-                f"(Utilizing key factors: {fields_str})"
-            )
-        else:
-            statement = f"{opportunity.title}: {opportunity.economic_rationale}"
+        statement = f"{opportunity.title}: {opportunity.economic_rationale}"
         hyp_id = f"hyp-{opportunity.theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
         falsif = [
             FalsificationCriterion(
@@ -332,8 +376,8 @@ class ResearchPlanner:
             "VOLATILITY_RISK": ["OPTIONS", "PRICE_VOLUME"],
             "MACRO_CROSS_ASSET": ["MACRO_MARKET", "PRICE_VOLUME"],
         }
-        opp_cats = target_cats_map.get(theme_val, ["PRICE_VOLUME"])
-        opp_kws = list(opportunity.candidate_fields[:10])
+        opp_cats = getattr(opportunity, "target_categories", None) or target_cats_map.get(theme_val, ["PRICE_VOLUME"])
+        opp_kws = getattr(opportunity, "target_keywords", None) or list(opportunity.candidate_fields[:10])
 
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,

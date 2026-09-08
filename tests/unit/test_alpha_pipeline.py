@@ -518,7 +518,7 @@ def test_alpha_generator_summarizes_failed_prior_experiments_concisely() -> None
 
     feedback_text = _build_prior_feedback(prior_experiments=[failed_exp])
     assert "- [FAILED - INVALID_OPERATOR_ARGUMENT" in feedback_text
-    assert "rank(unknown_field)" in feedback_text
+    assert "Prior signal" in feedback_text
 
 
 def test_alpha_agent_dynamic_mutations_for_high_turnover_and_concentrated_weight():

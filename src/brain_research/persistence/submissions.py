@@ -91,7 +91,9 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
             expr = rec.expression or ""
             rets: list[float] = []
-            if hasattr(rec, "returns_series") and rec.returns_series:
+            if hasattr(rec, "pnl_series") and rec.pnl_series:
+                rets = list(rec.pnl_series)
+            elif hasattr(rec, "returns_series") and rec.returns_series:
                 rets = list(rec.returns_series)
             elif hasattr(rec, "returns") and isinstance(rec.returns, list):
                 rets = list(rec.returns)
@@ -245,6 +247,7 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                     self_correlation=record.self_correlation,
                     settings_json=record.settings,
                     raw_payload=record.raw_payload,
+                    pnl_series=record.pnl_series,
                     created_at=record.created_at,
                     updated_at=record.updated_at,
                 )
@@ -276,6 +279,8 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                     row.settings_json = record.settings
                 if record.raw_payload:
                     row.raw_payload = record.raw_payload
+                if record.pnl_series:
+                    row.pnl_series = record.pnl_series
                 row.updated_at = utc_now()
             session.flush()
             return self._to_domain(row)

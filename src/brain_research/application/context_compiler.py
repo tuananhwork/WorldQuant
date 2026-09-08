@@ -558,7 +558,8 @@ def retrieve_semantic_fields(
             break
         try_add(p)
 
-    # 3. Stratified Quotas when target_categories is specified:
+    # 3. Stratified Quotas:
+    # When target_categories is specified:
     # Quota allocation: >=40% Target Category, >=25% Fundamental Control, >=20% Price/Volume, >=15% Group
     if effective_categories:
         q_target = max(1, round(0.40 * target_count))
@@ -587,6 +588,55 @@ def retrieve_semantic_fields(
         # 3d. Group Quota (>=15%, capped at 2 to avoid classification crowding)
         for f in all_group_fields:
             if sum(1 for s in selected if is_group(s)) >= q_group or len(selected) >= target_count:
+                break
+            try_add(f)
+    else:
+        # Dynamic Multi-Category Quotas when target_categories is not specified:
+        # Allocate quota across available catalog categories (Analyst, News, Options, Model, etc.)
+        # so that non-price/non-basic fields get ample representation (at least 50% alternative fields).
+        min_alt_target = max(1, round(0.50 * target_count))
+        max_pv_target = max(1, round(0.20 * target_count))
+        max_fund_target = max(1, round(0.25 * target_count))
+
+        # 3a. Alternative Field Quota (>=50%): Analyst, News, Option, ESG, Microstructure, Model, Social Media, Macro
+        alt_fields_by_cat: dict[str, list[str]] = {}
+        for f in valid_candidates:
+            if not is_price_volume(f) and not is_group(f):
+                meta = metadata.get(f)
+                cat_name = str(getattr(meta, "category", "") or "").upper()
+                c_key = re.sub(r"[^A-Z0-9]+", "_", cat_name).strip("_")
+                is_basic_fund = f.lower() in {
+                    "sales", "equity", "assets", "liabilities", "capex", "inventory",
+                    "cashflow_op", "net_income", "ebitda", "pe", "pb", "ps", "roe", "roa",
+                } or c_key in {"FUNDAMENTAL_BASIC"}
+                if not is_basic_fund:
+                    alt_fields_by_cat.setdefault(c_key or "ALTERNATIVE", []).append(f)
+
+        # Round-robin add alternative candidates across distinct alternative categories
+        if alt_fields_by_cat:
+            cat_keys = sorted(alt_fields_by_cat.keys())
+            max_rounds = max(len(flist) for flist in alt_fields_by_cat.values())
+            alt_added = 0
+            for round_idx in range(max_rounds):
+                for ck in cat_keys:
+                    flist = alt_fields_by_cat[ck]
+                    if round_idx < len(flist):
+                        if try_add(flist[round_idx]):
+                            alt_added += 1
+                        if alt_added >= min_alt_target or len(selected) >= target_count:
+                            break
+                if alt_added >= min_alt_target or len(selected) >= target_count:
+                    break
+
+        # 3b. Fundamental Control Quota (up to ~25%)
+        for f in all_fund_fields:
+            if sum(1 for s in selected if is_fundamental(s)) >= max_fund_target or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3c. Price/Volume Quota (up to ~20%)
+        for f in all_pv_fields:
+            if sum(1 for s in selected if is_price_volume(s)) >= max_pv_target or len(selected) >= target_count:
                 break
             try_add(f)
 

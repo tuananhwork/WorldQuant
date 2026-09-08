@@ -26,7 +26,11 @@ from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.manager import ThemeSelector
 from brain_research.application.notifications import LocalNotificationSink
-from brain_research.application.planner import ExperimentPlanner, ResearchPlanner
+from brain_research.application.planner import (
+    ExperimentPlanner,
+    ResearchPlanner,
+    select_optimal_universe,
+)
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.thematic_research import build_thematic_sources
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
@@ -74,6 +78,7 @@ class AutonomousRunService:
         self.engine = create_runtime_engine(settings)
         initialize_database(self.engine)
         self.repository = DomainStateRepository(self.engine)
+        self.submission_store = SqlAlchemySubmissionStore(self.engine)
         self.reconcile_stale_simulations()
         self.stop = EmergencyStop(settings.emergency_stop_path)
         self.policy_approval = PolicyApproval(settings.policy_approval_path)
@@ -347,7 +352,12 @@ class AutonomousRunService:
                         if simulation_settings is not None
                         else {
                             **DEFAULT_SIMULATION_SETTINGS,
-                            **self.settings.wqb_simulation_matrix[0],
+                            **select_optimal_universe(
+                                matrix_profiles=self.settings.wqb_simulation_matrix,
+                                submitted_records=self.submission_store.list_submitted() if hasattr(self, "submission_store") and self.submission_store else [],
+                                mode=self.settings.wqb_universe_routing_mode,
+                                step_index=iter_num,
+                            ),
                         }
                     ),
                 )
@@ -430,13 +440,23 @@ class AutonomousRunService:
             settings=self.settings,
         ) as run_obs:
             for index in range(1, iteration_limit + 1):
+                submitted_recs: list[Any] = []
+                try:
+                    if hasattr(self, "submission_store") and self.submission_store:
+                        submitted_recs = self.submission_store.list_submitted()
+                except Exception as exc:
+                    logger.debug("Failed to query submitted alphas for loop routing: %s", exc)
+                chosen_sim_settings = select_optimal_universe(
+                    matrix_profiles=self.settings.wqb_simulation_matrix,
+                    submitted_records=submitted_recs,
+                    mode=self.settings.wqb_universe_routing_mode,
+                    step_index=index - 1,
+                )
                 result = self.run_once(
                     source_uris=source_uris,
                     run_id=run_identifier,
                     iteration_id=f"iteration-{index}",
-                    simulation_settings=self.settings.wqb_simulation_matrix[
-                        (index - 1) % len(self.settings.wqb_simulation_matrix)
-                    ],
+                    simulation_settings=chosen_sim_settings,
                     started_at=run_started_at,
                 )
                 results.append(result)

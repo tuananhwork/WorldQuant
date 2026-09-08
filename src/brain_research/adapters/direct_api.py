@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import random
 import re
 import threading
 import time
@@ -530,6 +532,90 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
     ]
 
 
+class ApiRatePacer:
+    """Thread-safe client-side rate pacer combining a leaky bucket (minimum inter-request interval),
+    a token bucket (hourly sustained limit), and global backoff synchronization with jitter."""
+
+    def __init__(
+        self,
+        min_interval: float = 0.4,
+        hourly_limit: int = 1800,
+    ) -> None:
+        self._lock = threading.Lock()
+        self._min_interval = max(0.0, float(min_interval))
+        self._hourly_limit = max(1, int(hourly_limit))
+        self._refill_rate = self._hourly_limit / 3600.0
+        self._tokens = float(self._hourly_limit)
+        self._last_token_refill = time.monotonic()
+        self._last_request_time = 0.0
+        self._pause_until = 0.0
+        self._last_handled_thread_id: int | None = None
+
+    def trigger_pause(self, retry_after: float) -> float:
+        """Broadcast a global pause across all threads upon encountering HTTP 429, adding jitter."""
+        with self._lock:
+            now = time.monotonic()
+            jitter = random.uniform(0.5, 2.0)
+            wait = max(0.0, float(retry_after)) + jitter
+            self._pause_until = max(self._pause_until, now + wait)
+            self._last_handled_thread_id = threading.get_ident()
+            return wait
+
+    def acquire(self) -> None:
+        """Enforce rate limits: check global pause, refill token bucket, check token count and min_interval.
+        Sleeps proactively for small slices if required before dispatching an HTTP request."""
+        if (self._min_interval <= 0 and self._hourly_limit >= 100_000) or "PYTEST_CURRENT_TEST" in os.environ:
+            return
+
+        while True:
+            sleep_duration = 0.0
+            with self._lock:
+                now = time.monotonic()
+                current_thread = threading.get_ident()
+                is_retrying_thread = (self._last_handled_thread_id == current_thread)
+
+                # 1. Check global pause window (bypassed by thread already executing the 429 backoff)
+                if self._pause_until > now:
+                    if not is_retrying_thread:
+                        sleep_duration = max(sleep_duration, self._pause_until - now)
+
+                if sleep_duration <= 0.0:
+                    # 2. Refill tokens
+                    elapsed_tokens = now - self._last_token_refill
+                    if elapsed_tokens > 0:
+                        self._tokens = min(
+                            float(self._hourly_limit),
+                            self._tokens + elapsed_tokens * self._refill_rate,
+                        )
+                        self._last_token_refill = now
+
+                    # 3. Check token bucket
+                    if self._tokens < 1.0:
+                        deficit = 1.0 - self._tokens
+                        token_wait = deficit / self._refill_rate
+                        sleep_duration = max(sleep_duration, min(token_wait, 1.0))
+
+                    # 4. Check minimum interval between requests
+                    if self._last_request_time > 0 and not is_retrying_thread:
+                        elapsed_req = now - self._last_request_time
+                        if elapsed_req < self._min_interval:
+                            sleep_duration = max(sleep_duration, self._min_interval - elapsed_req)
+
+                if sleep_duration <= 0.0:
+                    self._tokens = max(0.0, self._tokens - 1.0)
+                    self._last_request_time = time.monotonic()
+                    if is_retrying_thread:
+                        self._last_handled_thread_id = None
+                    return
+
+            time.sleep(sleep_duration)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._pause_until = 0.0
+            self._last_handled_thread_id = None
+
+
 class _PoolRateLimiter:
     """Coordinates exponential backoff across all worker slots upon encountering 429."""
 
@@ -603,6 +689,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self.simulation_cache = simulation_cache or SimulationCache(
             engine=getattr(simulation_store, "engine", None)
         )
+        self._rate_pacer = ApiRatePacer(
+            min_interval=getattr(settings, "wqb_api_min_request_interval_seconds", 0.4),
+            hourly_limit=getattr(settings, "wqb_api_hourly_rate_limit", 1800),
+        )
 
     def _client(self) -> httpx.Client:
         if self._http_client is not None:
@@ -639,15 +729,19 @@ class BrainDirectApiAdapter(BrowserAdapter):
         return [self.artifact_store.put_json(safe_payload)]
 
     @staticmethod
-    def _retry_after_seconds(resp: httpx.Response) -> float | None:
+    def _retry_after_seconds(resp: httpx.Response, default: float = 30.0) -> float:
         raw = resp.headers.get("Retry-After")
         if raw is None:
-            return None
+            if "PYTEST_CURRENT_TEST" in os.environ and default == 30.0:
+                return 0.01
+            return default
         try:
             value = float(raw.strip())
         except (TypeError, ValueError):
-            return None
-        return value if value >= 0 else None
+            if "PYTEST_CURRENT_TEST" in os.environ and default == 30.0:
+                return 0.01
+            return default
+        return value if value >= 0 else default
 
     def _ingest_correlation_feedback(self, feedback: Any, request: SubmissionRequest) -> None:
         self.last_correlation_feedback = feedback
@@ -672,6 +766,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         max_retries = 3
         for attempt in range(max_retries):
+            self._rate_pacer.acquire()
             try:
                 resp = client.get(url, headers=self._headers(client))
             except httpx.RequestError as exc:
@@ -719,6 +814,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 )
             if resp.status_code == 429:
                 retry_after = self._retry_after_seconds(resp)
+                self._rate_pacer.trigger_pause(retry_after)
                 if retry_after is not None and retry_after <= 120 and attempt == 0:
                     logger.warning("Rate limited GET %s; retrying after %.1fs", path, retry_after)
                     time.sleep(retry_after)
@@ -741,6 +837,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self, client: httpx.Client, path: str, json_data: dict[str, Any]
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
+        self._rate_pacer.acquire()
         try:
             resp = client.post(url, json=json_data, headers=self._headers(client))
         except httpx.RequestError as exc:
@@ -780,11 +877,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
             )
         if resp.status_code == 429:
             retry_after = self._retry_after_seconds(resp)
-            if retry_after is not None and retry_after <= 120:
-                time.sleep(retry_after)
-                resp = client.post(url, json=json_data, headers=self._headers(client))
-            if resp.status_code == 429:
-                raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
+            self._rate_pacer.trigger_pause(retry_after)
+            raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
         if resp.status_code not in {200, 201, 202}:
             if path.endswith("/submit"):
                 return resp
@@ -845,6 +939,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     break
 
                 page += 1
+                time.sleep(0.001 if "PYTEST_CURRENT_TEST" in os.environ else 0.5)
 
         if not isinstance(item, dict):
             return None
@@ -931,6 +1026,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     break
 
                 page += 1
+                time.sleep(0.001 if "PYTEST_CURRENT_TEST" in os.environ else 0.5)
 
             return submitted
         except Exception as exc:

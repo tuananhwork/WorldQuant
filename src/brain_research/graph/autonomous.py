@@ -198,11 +198,23 @@ def _research_agent(
             output["status"] = RunStatus.BLOCKED.value
             return output
 
+        target_univ = (
+            current.simulation_settings.get("universe")
+            if current.simulation_settings
+            else "TOP3000"
+        ) or "TOP3000"
+        target_reg = (
+            current.simulation_settings.get("region")
+            if current.simulation_settings
+            else "USA"
+        ) or "USA"
         goal = current.research_goal or ResearchGoal(
             goal_id=f"goal-{current.run_id}",
             description=(
                 f"Autonomous quantitative research for '{current.research_topic}'"
             ),
+            target_universe=target_univ,
+            target_region=target_reg,
         )
 
         output = _with_event(
@@ -965,9 +977,20 @@ def _expression_agent(
                         "target_field_keywords": hyp_kws,
                     }
                 )
-            target_reg = current.research_goal.target_region if current.research_goal else "USA"
-            target_univ = current.research_goal.target_universe if current.research_goal else "TOP3000"
-            raw_del = current.research_goal.target_delay if current.research_goal else "1"
+            target_reg = (
+                (current.experiment_plan.target_region if current.experiment_plan else None)
+                or (current.simulation_settings.get("region") if current.simulation_settings else None)
+                or (current.research_goal.target_region if current.research_goal else "USA")
+            )
+            target_univ = (
+                (current.experiment_plan.target_universe if current.experiment_plan else None)
+                or (current.simulation_settings.get("universe") if current.simulation_settings else None)
+                or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+            )
+            raw_del = (
+                (current.simulation_settings.get("delay") if current.simulation_settings else None)
+                or (current.research_goal.target_delay if current.research_goal else "1")
+            )
             target_del = int(raw_del) if str(raw_del).isdigit() else 1
             target_kws = list(packet_to_use.target_field_keywords)
             target_cats = list(packet_to_use.target_categories)
@@ -3143,9 +3166,11 @@ def _robustness_agent(
 def _promotion_agent(
     portfolio_intelligence: PortfolioIntelligence | None = None,
     promotion_service: PromotionService | None = None,
+    submission_store: SubmissionStore | None = None,
 ) -> Callable[[GraphState], GraphState]:
     port_intel = portfolio_intelligence or PortfolioIntelligence()
     promo_svc = promotion_service or PromotionService()
+    sub_store = submission_store
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
@@ -3157,6 +3182,25 @@ def _promotion_agent(
                 for e in mem.experiments
                 if e.metrics.get("sharpe", 0) >= 1.25
             ]
+
+        if sub_store is not None:
+            try:
+                sub_records = (
+                    sub_store.list_submitted()
+                    if hasattr(sub_store, "list_submitted")
+                    else (
+                        sub_store.get_submitted_alphas()
+                        if hasattr(sub_store, "get_submitted_alphas")
+                        else []
+                    )
+                )
+                for rec in sub_records:
+                    rec_expr = getattr(rec, "expression", None)
+                    if rec_expr and rec_expr not in existing_portfolio:
+                        existing_portfolio.append(rec_expr)
+                port_intel.hydrate_from_submission_store(sub_store)
+            except Exception as store_exc:
+                logger.debug("Failed populating submitted alphas into portfolio assessment: %s", store_exc)
 
         candidate_sharpe = (
             current.evaluation.scorecard.get("sharpe", 0.0)
@@ -3344,7 +3388,18 @@ def _browser_submit(
                 known_alphas = browser.get_known_submitted_alphas() if hasattr(browser, "get_known_submitted_alphas") else []
                 decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=0.75)
                 if not decorr.passed:
-                    logger.warning("In-memory decorrelation pre-check warning: %s", decorr.message)
+                    logger.warning("In-memory decorrelation pre-check rejected: %s", decorr.message)
+                    output = _with_event(
+                        current,
+                        "browser_submit",
+                        "SUBMISSION_PREFLIGHT_REJECTED",
+                        reason="CORRELATED_SUBMITTED_PORTFOLIO",
+                        detail=decorr.message,
+                        max_jaccard_similarity=decorr.max_jaccard_similarity,
+                        correlated_alpha_id=decorr.correlated_alpha_id,
+                    )
+                    output["status"] = RunStatus.FAILED.value
+                    return output
             except Exception as decorr_exc:
                 logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
 
@@ -4124,7 +4179,7 @@ def build_autonomous_workflow(
         cast(
             Any,
             traced_graph_node("promotion_agent", "agent")(
-                _promotion_agent(portfolio_intelligence, promotion_service)
+                _promotion_agent(portfolio_intelligence, promotion_service, store)
             ),
         ),
     )

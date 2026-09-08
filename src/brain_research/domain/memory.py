@@ -1147,14 +1147,12 @@ class ResearchMemory(StrictModel):
             expression=target_norm, catalog_version=compiler.catalog.catalog_version
         )
 
+        # Pass 1: Exact expression / fingerprint match is an identity match (corr = 1.0).
+        # Must immediately return True with correlation 1.0 regardless of threshold or stored max_corr.
         for record in self.known_correlations:
             rec_fp = record.get("fingerprint")
             rec_expr = record.get("expression")
-            max_corr = float(record.get("max_correlation") or 0.0)
-            corr_id = record.get("correlated_alpha_id")
-
-            # Exact expression / fingerprint match is an identity match (corr = 1.0).
-            # Must immediately return True with correlation 1.0 regardless of threshold or stored max_corr.
+            corr_id = record.get("correlated_alpha_id") or record.get("alpha_id")
             if rec_fp and rec_fp == target_fp:
                 return True, 1.0, corr_id or "exact_match"
             if rec_expr:
@@ -1167,9 +1165,21 @@ class ResearchMemory(StrictModel):
                 if rec_norm == target_norm:
                     return True, 1.0, corr_id or "exact_match"
 
-            # Non-exact structural similarity checks compare max_corr >= threshold
-            if max_corr >= threshold:
-                pass
+        # Pass 2: Non-exact structural similarity checks compare max_corr >= threshold
+        for record in self.known_correlations:
+            rec_expr = record.get("expression")
+            max_corr = float(
+                record.get("max_correlation")
+                or record.get("correlation")
+                or 1.0
+            )
+            corr_id = record.get("correlated_alpha_id") or record.get("alpha_id")
+            if rec_expr and max_corr >= threshold:
+                from brain_research.domain.portfolio import compute_ast_similarity
+
+                sim = compute_ast_similarity(expression, str(rec_expr))
+                if sim >= threshold:
+                    return True, max_corr, corr_id or "correlated_match"
         return False, None, None
 
     def hydrate_from_submitted_alphas(self, alphas: list[Any]) -> int:

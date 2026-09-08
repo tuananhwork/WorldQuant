@@ -223,7 +223,9 @@ class InMemorySubmissionStore(SubmissionStore):
             aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
             expr = rec.expression or ""
             rets: list[float] = []
-            if hasattr(rec, "returns_series") and rec.returns_series:
+            if hasattr(rec, "pnl_series") and rec.pnl_series:
+                rets = list(rec.pnl_series)
+            elif hasattr(rec, "returns_series") and rec.returns_series:
                 rets = list(rec.returns_series)
             elif hasattr(rec, "returns") and isinstance(rec.returns, list):
                 rets = list(rec.returns)

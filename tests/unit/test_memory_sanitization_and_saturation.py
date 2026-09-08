@@ -151,10 +151,10 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
     lines = [line.strip() for line in feedback.splitlines() if line.strip().startswith("- [FAILED")]
     assert len(lines) == 2
 
-    # Verify duplicate expr2 was skipped, only expr1 and expr3 are present
-    assert expr1 in feedback
-    assert expr3 in feedback
-    assert expr4 not in feedback  # Capped at max 2
+    # Verify duplicate expr2 was skipped, exactly 2 distinct experiments formatted
+    assert len(lines) == 2
+    assert "High Turnover" in feedback
+    assert "Low Sharpe" in feedback
 
     # Single-line format check (no redundant duplicate "- Alpha: ..." lines)
     assert "- Alpha:" not in feedback
@@ -166,7 +166,7 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
 
 def test_prior_feedback_single_line_format_structure() -> None:
     """Each failed experiment item must follow single-line format:
-    - [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '{expression}' -> Fix: {remediation}
+    - [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: (Prior signal...) -> Fix: {remediation}
     """
     items = [
         RelevantMemoryItem(
@@ -183,7 +183,7 @@ def test_prior_feedback_single_line_format_structure() -> None:
     assert "- [FAILED -" in feedback
     assert "Sharpe: 0.90" in feedback
     assert "Fitness: 0.65" in feedback
-    assert "'rank(returns / ts_mean(volume, 5))'" in feedback
+    assert "Prior signal" in feedback
     assert "-> Fix:" in feedback
 
 

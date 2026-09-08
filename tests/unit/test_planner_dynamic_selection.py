@@ -8,6 +8,7 @@ from brain_research.application.planner import (
     PlannerConfig,
     create_candidate_generation_request,
     create_research_plan,
+    select_optimal_universe,
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
@@ -180,3 +181,70 @@ class TestPlannerDynamicRegionUniverseSelection:
         assert plan.target_universe == "TOP1200"
         assert plan.settings["region"] == "EUR"
         assert plan.settings["universe"] == "TOP1200"
+
+    def test_select_optimal_universe_least_crowded_prioritizes_fewer_submissions(self) -> None:
+        """10. select_optimal_universe picks universe with fewer submitted alphas."""
+        matrix_profiles = [
+            {"region": "USA", "universe": "TOP3000"},
+            {"region": "USA", "universe": "TOP500"},
+            {"region": "USA", "universe": "TOP1000"},
+        ]
+        submitted_records = [
+            {"settings": {"universe": "TOP3000"}},
+            {"settings": {"universe": "TOP3000"}},
+            {"settings": {"universe": "TOP3000"}},
+            {"settings": {"universe": "TOP1000"}},
+        ]
+        # TOP3000 has 3, TOP1000 has 1, TOP500 has 0
+        chosen = select_optimal_universe(
+            matrix_profiles=matrix_profiles,
+            submitted_records=submitted_records,
+            mode="least_crowded",
+            step_index=0,
+        )
+        assert chosen["universe"] == "TOP500"
+
+    def test_select_optimal_universe_least_crowded_tie_break(self) -> None:
+        """11. select_optimal_universe tie-breaks with step_index across equal-count universes."""
+        matrix_profiles = [
+            {"region": "USA", "universe": "TOP3000"},
+            {"region": "USA", "universe": "TOP500"},
+            {"region": "USA", "universe": "TOP1000"},
+        ]
+        submitted_records = [
+            {"settings": {"universe": "TOP3000"}},
+        ]
+        # TOP500 and TOP1000 both have 0 count
+        pick0 = select_optimal_universe(
+            matrix_profiles=matrix_profiles,
+            submitted_records=submitted_records,
+            mode="least_crowded",
+            step_index=0,
+        )
+        assert pick0["universe"] == "TOP500"
+
+        pick1 = select_optimal_universe(
+            matrix_profiles=matrix_profiles,
+            submitted_records=submitted_records,
+            mode="least_crowded",
+            step_index=1,
+        )
+        assert pick1["universe"] == "TOP1000"
+
+    def test_select_optimal_universe_round_robin_and_fixed(self) -> None:
+        """12. select_optimal_universe handles round_robin and fixed modes."""
+        matrix_profiles = [
+            {"region": "USA", "universe": "TOP3000"},
+            {"region": "USA", "universe": "TOP500"},
+        ]
+        # Fixed
+        fixed = select_optimal_universe(matrix_profiles, mode="fixed")
+        assert fixed["universe"] == "TOP3000"
+
+        # Round Robin
+        rr0 = select_optimal_universe(matrix_profiles, mode="round_robin", step_index=0)
+        assert rr0["universe"] == "TOP3000"
+        rr1 = select_optimal_universe(matrix_profiles, mode="round_robin", step_index=1)
+        assert rr1["universe"] == "TOP500"
+        rr2 = select_optimal_universe(matrix_profiles, mode="round_robin", step_index=2)
+        assert rr2["universe"] == "TOP3000"

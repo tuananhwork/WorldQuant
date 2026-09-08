@@ -44,7 +44,8 @@ class ResearchOpportunityEngine:
                     "Exploiting investor overreaction and momentum cascades across "
                     "multi-day price intervals with decay smoothing."
                 ),
-                "candidate_fields": ["close", "open", "high", "low", "returns", "vwap"],
+                "target_categories": ["Price Volume", "Technical"],
+                "target_keywords": ["momentum", "reversal", "drift", "trend", "cascade", "exhaustion"],
                 "suggested_operators": ["ts_decay_linear", "ts_mean", "rank", "ts_delta"],
             },
             {
@@ -53,7 +54,8 @@ class ResearchOpportunityEngine:
                     "Capturing intermediate price continuation while hedging systematic "
                     "factor beta through decay-weighted velocity."
                 ),
-                "candidate_fields": ["returns", "close", "vwap", "open", "high"],
+                "target_categories": ["Price Volume", "Technical"],
+                "target_keywords": ["velocity", "acceleration", "drift", "residual", "continuation"],
                 "suggested_operators": ["ts_delta", "rank", "ts_decay_linear", "group_neutralize"],
             },
             {
@@ -62,7 +64,8 @@ class ResearchOpportunityEngine:
                     "Identifying statistically stretched price trends prone to sharp "
                     "mean reversion at localized support and resistance bounds."
                 ),
-                "candidate_fields": ["close", "high", "low", "returns", "vwap"],
+                "target_categories": ["Price Volume", "Technical"],
+                "target_keywords": ["reversal", "exhaustion", "support", "resistance", "contrarian", "spread"],
                 "suggested_operators": ["ts_rank", "ts_decay_linear", "rank", "ts_zscore"],
             },
         ],
@@ -73,7 +76,8 @@ class ResearchOpportunityEngine:
                     "Capturing informed institutional flow and abnormal turnover "
                     "divergences normalized by volume and market activity."
                 ),
-                "candidate_fields": ["volume", "adv20", "turnover", "vwap", "close"],
+                "target_categories": ["Price Volume", "Microstructure", "Liquidity"],
+                "target_keywords": ["liquidity", "imbalance", "turnover", "order_flow", "depth", "spread"],
                 "suggested_operators": ["multiply", "divide", "ts_decay_linear", "rank", "group_rank"],
             },
             {
@@ -82,7 +86,8 @@ class ResearchOpportunityEngine:
                     "Detecting anomalous volume surges relative to trailing baselines "
                     "indicating unannounced institutional position building."
                 ),
-                "candidate_fields": ["turnover", "adv20", "volume", "adv60", "vwap"],
+                "target_categories": ["Price Volume", "Microstructure", "Liquidity"],
+                "target_keywords": ["turnover", "shock", "accumulation", "volume", "abnormal", "surge"],
                 "suggested_operators": ["divide", "ts_mean", "rank", "group_rank"],
             },
             {
@@ -91,7 +96,8 @@ class ResearchOpportunityEngine:
                     "Exploiting cross-sectional returns dispersion driven by inventory "
                     "imbalances and temporary liquidity scarcity."
                 ),
-                "candidate_fields": ["illiquidity", "turnover", "volume", "adv20", "close"],
+                "target_categories": ["Microstructure", "Price Volume", "Liquidity"],
+                "target_keywords": ["illiquidity", "friction", "spread", "inventory", "short_interest", "borrow_fee"],
                 "suggested_operators": ["rank", "ts_decay_linear", "divide", "group_neutralize"],
             },
         ],
@@ -102,7 +108,8 @@ class ResearchOpportunityEngine:
                     "Exploiting cash-flow, book value, and earnings mispricings "
                     "relative to industry peers with low portfolio turnover."
                 ),
-                "candidate_fields": ["pe", "pb", "ev_ebitda", "book_value", "roe", "fcf"],
+                "target_categories": ["Fundamental", "Balance Sheet", "Cash Flow"],
+                "target_keywords": ["valuation", "yield", "multiple", "cash_flow", "enterprise_value", "book_value"],
                 "suggested_operators": ["group_rank", "group_neutralize", "rank", "divide"],
             },
             {
@@ -111,7 +118,8 @@ class ResearchOpportunityEngine:
                     "Isolating enterprise value discounts relative to operational "
                     "cash generation within standardized industry cohorts."
                 ),
-                "candidate_fields": ["ev_ebitda", "fcf", "pe", "book_value", "sales"],
+                "target_categories": ["Fundamental", "Cash Flow", "Financial Ratios"],
+                "target_keywords": ["enterprise_value", "cash_flow", "fcf", "operating_cash", "ebitda", "multiple"],
                 "suggested_operators": ["divide", "group_rank", "group_neutralize", "rank"],
             },
             {
@@ -120,7 +128,8 @@ class ResearchOpportunityEngine:
                     "Capitalizing on balance sheet conservatism where tangible book "
                     "values significantly deviate from equity valuation."
                 ),
-                "candidate_fields": ["pb", "book_value", "assets", "liabilities", "fcf"],
+                "target_categories": ["Fundamental", "Balance Sheet", "Valuation"],
+                "target_keywords": ["tangibility", "book_value", "balance_sheet", "liabilities", "assets", "arbitrage"],
                 "suggested_operators": ["group_neutralize", "group_zscore", "rank", "divide"],
             },
         ],
@@ -131,7 +140,8 @@ class ResearchOpportunityEngine:
                     "High ROIC, margin expansion, and asset turnover compounding "
                     "over distressed and low-quality sector peers."
                 ),
-                "candidate_fields": ["gross_margin", "net_income_growth", "roic", "asset_turnover", "roe"],
+                "target_categories": ["Fundamental", "Financial Ratios", "Profitability"],
+                "target_keywords": ["capital_efficiency", "profitability", "roic", "margin_expansion", "asset_turnover"],
                 "suggested_operators": ["group_rank", "group_zscore", "rank", "ts_decay_linear"],
             },
             {
@@ -140,7 +150,8 @@ class ResearchOpportunityEngine:
                     "Deconstructing return on equity into asset efficiency and operational "
                     "margin trajectories to surface quality leaders."
                 ),
-                "candidate_fields": ["roe", "asset_turnover", "operating_margin", "gross_margin", "net_income"],
+                "target_categories": ["Fundamental", "Financial Ratios", "Profitability"],
+                "target_keywords": ["margin", "operating_efficiency", "dupont", "turnover", "profit_margin"],
                 "suggested_operators": ["multiply", "group_rank", "rank", "ts_decay_linear"],
             },
             {
@@ -149,7 +160,8 @@ class ResearchOpportunityEngine:
                     "Differentiating genuine economic earnings from working capital "
                     "accrual distortions across reporting entities."
                 ),
-                "candidate_fields": ["cashflow_op", "net_income", "assets", "working_capital", "roic"],
+                "target_categories": ["Fundamental", "Cash Flow", "Balance Sheet"],
+                "target_keywords": ["earnings_quality", "accrual", "operating_cash", "working_capital", "persistence"],
                 "suggested_operators": ["subtract", "divide", "group_rank", "rank"],
             },
         ],
@@ -160,7 +172,8 @@ class ResearchOpportunityEngine:
                     "Post-earnings announcement drift and revision momentum from "
                     "institutional analyst consensus updates."
                 ),
-                "candidate_fields": ["target_price", "eps_est_revisions", "recommendation", "earnings"],
+                "target_categories": ["Analyst", "Sentiment", "News"],
+                "target_keywords": ["revision", "estimate", "consensus", "target_price", "earnings_drift", "recommendation"],
                 "suggested_operators": ["ts_delta", "divide", "rank", "group_neutralize"],
             },
             {
@@ -169,7 +182,8 @@ class ResearchOpportunityEngine:
                     "Exploiting rate-of-change in broker target prices and estimate "
                     "dispersion ahead of scheduled quarterly updates."
                 ),
-                "candidate_fields": ["target_price", "recommendation_mean", "eps_est_revision", "est_eps"],
+                "target_categories": ["Analyst", "Sentiment"],
+                "target_keywords": ["target_price", "revision_velocity", "disagreement", "broker", "dispersion"],
                 "suggested_operators": ["ts_delta", "group_rank", "rank", "divide"],
             },
             {
@@ -178,7 +192,8 @@ class ResearchOpportunityEngine:
                     "Capturing persistent equity price continuation following clustered "
                     "positive multi-analyst estimate upgrades."
                 ),
-                "candidate_fields": ["eps_est_revision", "target_price_mean", "recommendation", "est_sales"],
+                "target_categories": ["Analyst", "Sentiment", "News"],
+                "target_keywords": ["surprise", "consensus_migration", "upgrade", "earnings", "analyst_drift"],
                 "suggested_operators": ["rank", "ts_decay_linear", "group_neutralize", "ts_delta"],
             },
         ],
@@ -189,7 +204,8 @@ class ResearchOpportunityEngine:
                     "Risk-premium capture from market demand for lottery-like high "
                     "volatility stocks versus stable quality equities."
                 ),
-                "candidate_fields": ["historical_volatility", "iv_skew", "atr", "beta", "volume"],
+                "target_categories": ["Option", "Volatility", "Price Volume"],
+                "target_keywords": ["idiosyncratic_volatility", "tail_risk", "volatility", "skew", "hedging"],
                 "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
             },
             {
@@ -198,7 +214,8 @@ class ResearchOpportunityEngine:
                     "Penalizing downside return dispersion while harvesting the premium "
                     "generated by high lottery-demand equity assets."
                 ),
-                "candidate_fields": ["beta", "historical_volatility", "returns", "iv_skew", "volume"],
+                "target_categories": ["Option", "Volatility", "Price Volume"],
+                "target_keywords": ["downside_volatility", "semivariance", "asymmetry", "lottery_demand", "tail"],
                 "suggested_operators": ["ts_std_dev", "rank", "group_neutralize", "multiply"],
             },
             {
@@ -207,7 +224,8 @@ class ResearchOpportunityEngine:
                     "Exploiting pricing divergences between option-implied tail protection "
                     "demand and realized cross-sectional volatility."
                 ),
-                "candidate_fields": ["iv_skew", "implied_volatility_call_30", "beta", "historical_volatility"],
+                "target_categories": ["Option", "Volatility", "Derivatives"],
+                "target_keywords": ["implied_volatility", "iv_skew", "tail_risk", "surface_skew", "put_call"],
                 "suggested_operators": ["subtract", "rank", "ts_decay_linear", "group_rank"],
             },
         ],
@@ -218,7 +236,8 @@ class ResearchOpportunityEngine:
                     "Cross-asset spillover and economic regime shifts driving industry "
                     "leadership and sector return differentials."
                 ),
-                "candidate_fields": ["yield_spread", "crude_oil", "sector_etf_flows", "returns"],
+                "target_categories": ["Macro Market", "Cross Asset", "Model"],
+                "target_keywords": ["macro_shift", "sector_rotation", "cross_asset", "intermarket", "regime"],
                 "suggested_operators": ["ts_delta", "rank", "group_neutralize", "ts_decay_linear"],
             },
             {
@@ -227,7 +246,8 @@ class ResearchOpportunityEngine:
                     "Term structure steepening and energy shocks dictating "
                     "cross-sectional factor spreads and cyclical rotation."
                 ),
-                "candidate_fields": ["yield_spread", "sector_etf_flows", "returns", "close"],
+                "target_categories": ["Macro Market", "Cross Asset"],
+                "target_keywords": ["yield_curve", "interest_rate", "commodity", "energy_shock", "transmission"],
                 "suggested_operators": ["ts_delta", "multiply", "rank", "group_neutralize"],
             },
             {
@@ -236,7 +256,8 @@ class ResearchOpportunityEngine:
                     "Foreign exchange volatility and sovereign yield differentials "
                     "inducing persistent capital reallocations across industries."
                 ),
-                "candidate_fields": ["yield_spread", "crude_oil", "returns", "volume"],
+                "target_categories": ["Macro Market", "Cross Asset", "Model"],
+                "target_keywords": ["sovereign_spread", "currency_regime", "spillover", "exchange_rate", "reallocation"],
                 "suggested_operators": ["ts_decay_linear", "rank", "divide", "group_rank"],
             },
         ],
@@ -505,7 +526,12 @@ class ResearchOpportunityEngine:
             if catalog is not None:
                 cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, descriptors)
             else:
-                cand_fields = list(meta["candidate_fields"])
+                from brain_research.domain.alpha import default_catalog
+
+                default_descriptors = default_catalog().fields
+                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, default_descriptors)
+                if not cand_fields:
+                    cand_fields = list(meta.get("target_keywords", []))
 
             if not cand_fields:
                 continue
@@ -582,6 +608,8 @@ class ResearchOpportunityEngine:
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             # Ensure candidate fields enforce non-price quota where possible
             balanced_fields = enforce_non_price_field_quota(cand_fields, min_ratio=0.50) if cand_fields else cand_fields
+            target_cats = list(meta.get("target_categories", []))
+            target_kws = list(meta.get("target_keywords", []))
             opportunities.append(
                 ResearchOpportunity(
                     opportunity_id=opp_id,
@@ -589,6 +617,8 @@ class ResearchOpportunityEngine:
                     title=meta["title"],
                     economic_rationale=meta["rationale"],
                     candidate_fields=balanced_fields,
+                    target_categories=target_cats,
+                    target_keywords=target_kws,
                     suggested_operators=sugg_ops,
                     expected_value=round(expected_value, 2),
                     expected_information_gain=round(expected_info_gain, 2),

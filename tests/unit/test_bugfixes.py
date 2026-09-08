@@ -341,8 +341,8 @@ def test_pattern2_diverse_multi_factor_hypothesis_and_fallbacks():
         "Missing fundamental ratio candidates"
     )
 
-    # Category 2: Analyst Estimates & Earnings Momentum (roe, ebitda)
-    assert any(k in joined_exprs for k in ["roe", "ebitda"]), (
+    # Category 2: Analyst Estimates & Earnings Momentum (eps, roe, ebitda)
+    assert any(k in joined_exprs for k in ["eps", "roe", "ebitda"]), (
         "Missing earnings/analyst momentum candidates"
     )
 

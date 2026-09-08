@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 for _ca_path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
     if Path(_ca_path).exists():
@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     wqb_autonomous_submit_enabled: bool = False
     wqb_submit_contract_verified: bool = False
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    wqb_api_min_request_interval_seconds: float = Field(default=0.4, ge=0.1, le=5.0)
+    wqb_api_hourly_rate_limit: int = Field(default=1800, ge=100, le=2000)
     wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
     wqb_max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
@@ -104,6 +106,10 @@ class Settings(BaseSettings):
                 "instrumentType": "EQUITY",
             },
         ]
+    )
+    wqb_universe_routing_mode: Literal["least_crowded", "round_robin", "fixed"] = Field(
+        default="least_crowded",
+        description="Routing strategy across wqb_simulation_matrix profiles",
     )
     research_loop_enabled: bool = False
     research_max_iterations: int = Field(default=1, ge=1, le=10_000)
