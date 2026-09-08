@@ -335,3 +335,46 @@ def test_compile_alpha_generation_context_limits_metric_stem_family_duplicates()
     assert len(accrued_variants) <= 2, f"Expected at most 2 stem variants, got {accrued_variants}"
     # Ensure other diverse metrics were selected into the shortlist
     assert any(f in selected for f in ("operating_profitability", "cashflow_op", "sales", "net_income", "assets"))
+
+
+def test_hypothesis_agent_syncs_target_categories_and_keywords_to_packet_and_state() -> None:
+    """Requirement 3: Verify _hypothesis_agent syncs target_categories and target_field_keywords into updated_packet and state."""
+    from brain_research.graph.autonomous import _hypothesis_agent
+    from brain_research.graph.state import GraphStateModel
+
+    formulation = HypothesisFormulation(
+        title="Analyst Options Interaction",
+        statement="Analyst target price revisions confirmed by implied volatility skew generate alpha.",
+        rationale="Institutional flow drives asymmetric options demand ahead of revisions.",
+        target_proxies=["target_price", "iv_skew"],
+        expected_direction="positive",
+        holding_horizon_days=20,
+        target_categories=["ANALYST_ESTIMATES", "OPTIONS"],
+        target_field_keywords=["target_price", "iv_skew", "recommendation"],
+    )
+    mock_client = DummyLLMClient(formulation)
+
+    packet = _make_packet(
+        hypothesis="Analyst forecast revisions and option implied volatility",
+        mechanism="Analyst revisions interact with options skew",
+        conditioning=["target_price", "iv_skew"],
+    )
+    packet = packet.model_copy(
+        update={
+            "target_categories": ["ANALYST_ESTIMATES", "OPTIONS"],
+            "target_field_keywords": ["target_price", "iv_skew", "recommendation"],
+        }
+    )
+
+    state = GraphStateModel(run_id="run-sync-test", research_packet=packet).to_state()
+    out = _hypothesis_agent(state, llm_client=mock_client)
+
+    assert "research_packet" in out
+    assert "current_hypothesis" in out
+    out_packet = out["research_packet"]
+    out_hyp = out["current_hypothesis"]
+
+    assert out_packet.get("target_categories") == ["ANALYST_ESTIMATES", "OPTIONS"]
+    assert out_packet.get("target_field_keywords") == ["target_price", "iv_skew", "recommendation"]
+    assert out_hyp.get("target_categories") == ["ANALYST_ESTIMATES", "OPTIONS"]
+    assert out_hyp.get("target_field_keywords") == ["target_price", "iv_skew", "recommendation"]

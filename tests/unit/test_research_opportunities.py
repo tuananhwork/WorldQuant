@@ -158,3 +158,25 @@ def test_planner_formulate_from_opportunity() -> None:
     assert "roic" in hyp.statement.lower()
     assert FactorTheme.QUALITY_PROFITABILITY.value in hyp.tags
     assert "autonomous_opportunity" in hyp.tags
+
+
+def test_dynamic_theme_templates_diversity() -> None:
+    """Requirement 2: THEME_TEMPLATES must be dynamic and not repeat static strings across rounds."""
+    engine = ResearchOpportunityEngine()
+    observed_titles: set[str] = set()
+    observed_rationales: set[str] = set()
+
+    for exp_step in range(12):
+        cart = FactorCartography()
+        for _ in range(exp_step):
+            cart.record_experiment(FactorTheme.MACRO_CROSS_ASSET, passed=False)
+        tmpl = engine.get_dynamic_theme_template(
+            FactorTheme.MACRO_CROSS_ASSET,
+            cartography=cart,
+            offset_seed=exp_step,
+        )
+        observed_titles.add(tmpl["title"])
+        observed_rationales.add(tmpl["rationale"])
+
+    assert len(observed_titles) >= 2, f"Expected varied titles, got {observed_titles}"
+    assert len(observed_rationales) >= 2, f"Expected varied rationales, got {observed_rationales}"

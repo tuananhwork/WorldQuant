@@ -201,7 +201,7 @@ def test_band2_mutation_directives_neutralized() -> None:
     generator.generate(packet=_make_packet(), mode="exploitation", parent_candidate=parent_exp)
 
     user_prompt = captured_prompts.get("user", "")
-    assert "- Directed Mutation Directives: Perform focused structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism." in user_prompt
+    assert "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax." in user_prompt
     assert "optimize ts_decay_linear lookback" not in user_prompt
 
 

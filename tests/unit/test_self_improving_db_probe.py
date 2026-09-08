@@ -353,7 +353,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     # 3a. Correlation Feedback Warning Directives
     corr_feedback = _build_correlation_feedback(memory.known_correlations)
     assert "Known High Self-Correlation Directives" in corr_feedback
-    assert "divide(operating_income, cap)" in corr_feedback
+    assert "divide(...)" in corr_feedback
     assert "P07K2WdL" in corr_feedback
     assert "Saturated denominator tokens to avoid: cap" in corr_feedback
     assert "choose any other catalog-valid scaling approach independently" in corr_feedback

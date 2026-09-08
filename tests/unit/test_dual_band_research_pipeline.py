@@ -200,8 +200,9 @@ def test_band2_exploitation_mode_injects_parent_lineage_telemetry() -> None:
     user_prompt = captured_prompts.get("user", "")
     temp = captured_prompts.get("temperature")
 
-    # 1. Verify parent lineage telemetry is injected
-    assert "ts_decay_linear(rank(volume / adv20), 5)" in user_prompt
+    # 1. Verify parent lineage telemetry is injected (without raw expression to prevent Pink Elephant bias)
+    assert "BAND 2 EXPLOITATION TELEMETRY" in user_prompt
+    assert "Parent Lineage Target: Structural Topology" in user_prompt
     assert "1.42" in user_prompt  # Sharpe
     assert "0.78" in user_prompt  # Turnover
     assert "1.15" in user_prompt  # Fitness

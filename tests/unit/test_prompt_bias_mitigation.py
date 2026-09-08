@@ -162,4 +162,4 @@ def test_compress_correlation_feedback_does_not_ban_primitive_operators() -> Non
     feedback = compress_correlation_feedback(records)
     # Must NOT blanket ban ts_decay_linear(...) or *(*(...))
     assert "DO NOT generate expressions matching the saturated structural patterns: ts_decay_linear" not in feedback
-    assert "DECORRELATION DIRECTIVE:" in feedback or "AVOID expressions structurally similar to" in feedback
+    assert "DECORRELATION DIRECTIVES:" in feedback or "DECORRELATION DIRECTIVE:" in feedback or "AVOID expressions structurally similar to" in feedback

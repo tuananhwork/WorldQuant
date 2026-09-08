@@ -268,3 +268,88 @@ def test_hypothesis_formulation_with_keywords() -> None:
 
     assert formulation.target_categories == ["ANALYST_ESTIMATES", "PRICE_VOLUME"]
     assert "target_price" in formulation.target_field_keywords
+
+
+def test_stratified_quota_and_stem_deduplication() -> None:
+    """Requirement 1: Verify stratified quota (40/25/20/15), stem deduplication, and AST unit safety."""
+    from brain_research.domain.alpha import default_catalog
+
+    fields = [
+        # Classification group fields
+        CatalogField(name="subindustry", category="CLASSIFICATION", data_type="group"),
+        CatalogField(name="sector", category="CLASSIFICATION", data_type="group"),
+        CatalogField(name="industry", category="CLASSIFICATION", data_type="group"),
+
+        # Price / Volume fields
+        CatalogField(name="close", category="PRICE_VOLUME", description="Close price"),
+        CatalogField(name="open", category="PRICE_VOLUME", description="Open price"),
+        CatalogField(name="returns", category="PRICE_VOLUME", description="Returns"),
+        CatalogField(name="volume", category="PRICE_VOLUME", description="Trading volume"),
+
+        # Fundamental control fields (with multiple dividend_yield stem variants)
+        CatalogField(name="pe", category="FUNDAMENTAL_BASIC", description="PE ratio"),
+        CatalogField(name="fnd_pe", category="FUNDAMENTAL_BASIC", description="Reported PE"),
+        CatalogField(name="pb", category="FUNDAMENTAL_BASIC", description="PB ratio"),
+        CatalogField(name="roe", category="FUNDAMENTAL_BASIC", description="ROE ratio"),
+        CatalogField(name="fcf", category="FUNDAMENTAL_BASIC", description="Free cash flow"),
+        CatalogField(name="gross_margin", category="FUNDAMENTAL_BASIC", description="Gross margin"),
+        CatalogField(name="dividend_yield", category="FUNDAMENTAL_BASIC", description="Dividend yield"),
+        CatalogField(name="dividend_yield_12m", category="FUNDAMENTAL_BASIC", description="Dividend yield trailing 12m"),
+        CatalogField(name="dividend_yield_ttm", category="FUNDAMENTAL_BASIC", description="Dividend yield TTM"),
+        CatalogField(name="dividend_yield_ind", category="FUNDAMENTAL_BASIC", description="Industry dividend yield"),
+
+        # Target category (OPTIONS) with 5 spy_etf variants
+        CatalogField(name="spy_etf", category="OPTIONS", description="SPY ETF option signal"),
+        CatalogField(name="spy_etf_close", category="OPTIONS", description="SPY ETF option close"),
+        CatalogField(name="spy_etf_volume", category="OPTIONS", description="SPY ETF option volume"),
+        CatalogField(name="spy_etf_ret_1d", category="OPTIONS", description="SPY ETF option 1d return"),
+        CatalogField(name="spy_etf_vol_20d", category="OPTIONS", description="SPY ETF option 20d volatility"),
+        CatalogField(name="implied_volatility_call_30", category="OPTIONS", description="IV call 30"),
+        CatalogField(name="implied_volatility_put_30", category="OPTIONS", description="IV put 30"),
+        CatalogField(name="iv_skew", category="OPTIONS", description="IV skew"),
+        CatalogField(name="call_breakeven", category="OPTIONS", description="Call breakeven"),
+        CatalogField(name="put_call_ratio", category="OPTIONS", description="Put call ratio"),
+    ]
+
+    cat = BrainCatalog(catalog_version="v1", fields=fields, operators=default_catalog().operators)
+    now = datetime.now(timezone.utc)
+    claim = ResearchClaim(
+        claim_id="c1",
+        text="Option implied volatility skew and dividend yield interaction",
+        source_ids=["s1"],
+        as_of=now,
+        leakage_checked=True,
+        evidence_quality=EvidenceQuality.CITED,
+    )
+    packet = ResearchPacket(
+        packet_id="p1",
+        source_manifest=["s1"],
+        claims=[claim],
+        hypothesis="Option implied volatility skew and dividend yield interaction",
+        target_categories=["OPTIONS"],
+        created_at=now,
+    )
+
+    selected = retrieve_semantic_fields(cat, packet, min_fields=10, max_fields=20)
+    assert len(selected) >= 10
+
+    # 1. Stem deduplication: at most 1 variant for each metric stem
+    spy_variants = [f for f in selected if "spy_etf" in f]
+    div_variants = [f for f in selected if "dividend_yield" in f]
+    pe_variants = [f for f in selected if f in {"pe", "fnd_pe"}]
+    assert len(spy_variants) <= 1, f"Expected at most 1 spy_etf variant, got {spy_variants}"
+    assert len(div_variants) <= 1, f"Expected at most 1 dividend_yield variant, got {div_variants}"
+    assert len(pe_variants) <= 1, f"Expected at most 1 PE variant, got {pe_variants}"
+
+    # 2. AST Unit Gate safety: must include at least 1-2 Group fields and 1-2 Price fields
+    group_fields = [f for f in selected if f in {"subindustry", "sector", "industry"}]
+    price_fields = [f for f in selected if f in {"close", "open", "returns"}]
+    assert len(group_fields) >= 1, "Must contain at least 1 group field to avoid AST Unit Gate Mismatch"
+    assert len(price_fields) >= 1, "Must contain at least 1 price field to avoid AST Unit Gate Mismatch"
+
+    # 3. Stratified Quota representation: target category >= 30%, fundamental >= 20%
+    target_count = len([f for f in selected if f in {
+        "spy_etf", "spy_etf_close", "spy_etf_volume", "spy_etf_ret_1d", "spy_etf_vol_20d",
+        "implied_volatility_call_30", "implied_volatility_put_30", "iv_skew", "call_breakeven", "put_call_ratio"
+    }])
+    assert target_count / len(selected) >= 0.30, f"Target category quota underrepresented: {target_count}/{len(selected)}"

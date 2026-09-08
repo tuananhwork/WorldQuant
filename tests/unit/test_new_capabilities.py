@@ -217,10 +217,10 @@ def test_known_correlation_prompt_feedback():
 
     feedback = _build_correlation_feedback(memory)
     assert "Known High Self-Correlation Directives" in feedback
-    assert expr in feedback
+    assert "group_neutralize(ts_decay_linear(rank(...)))" in feedback
     assert "alpha-123" in feedback
 
     cart_feedback = _build_cartography_feedback(
         None, known_correlations=memory.known_correlations
     )
-    assert expr in cart_feedback
+    assert "group_neutralize(ts_decay_linear(rank(...)))" in cart_feedback

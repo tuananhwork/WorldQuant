@@ -186,18 +186,18 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
     fb_prim = compress_correlation_feedback(primitive_records)
     assert "Known High Self-Correlation Directives" in fb_prim
     assert "group_neutralize(ts_decay_linear(...))" in fb_prim
-    assert "Avoid duplicating the exact factor interactions" in fb_prim
+    assert "Decorrelate factor interactions" in fb_prim
 
-    # Depth >= 3 compound pattern is included in negative bans
+    # Depth >= 3 compound pattern is included in decorrelation directives
     compound_records = [
         {"expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)", "correlated_alpha_id": "alpha_1", "max_correlation": 0.90},
     ]
     fb = compress_correlation_feedback(compound_records)
     assert "Known High Self-Correlation Directives" in fb
-    assert "negative structural pattern" in fb
+    assert "Saturated Pattern:" in fb
     assert "group_neutralize(rank(ts_decay_linear(...)))" in fb
-    assert "NEGATIVE CONSTRAINTS & DECORRELATION RULES:" in fb
-    assert "DO NOT generate expressions matching the saturated structural patterns:" in fb
+    assert "DECORRELATION DIRECTIVES:" in fb
+    assert "Decorrelate factor interactions and explore orthogonal structural topologies" in fb
 
     # 2. When empty, guarantee NO dangling header
     assert compress_correlation_feedback(None) == ""
@@ -298,11 +298,11 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
     # 3. Correlation deduplication: NOT in system prompt, present once in user prompt
     assert "Known High Self-Correlation Directives" not in system_prompt
     assert "Known High Self-Correlation Directives" in user_prompt
-    assert "negative structural pattern" in user_prompt
+    assert "Saturated Pattern:" in user_prompt
 
     # 4. No empty or dangling sections
-    assert "NEGATIVE CONSTRAINTS & DECORRELATION RULES:\n\n" not in user_prompt
-    assert not user_prompt.endswith("NEGATIVE CONSTRAINTS & DECORRELATION RULES:")
+    assert "DECORRELATION DIRECTIVE:\n\n" not in user_prompt
+    assert not user_prompt.endswith("DECORRELATION DIRECTIVE:")
 
     # 5. Output validity
     assert len(res.candidates) >= 1
@@ -426,7 +426,6 @@ def test_trade_when_correlation_fingerprint_payload_discrimination() -> None:
         {"expression": e1, "correlated_alpha_id": "alpha_target", "max_correlation": 0.89}
     ]
     fb = compress_correlation_feedback(corr_record)
-    assert "- AVOID expressions structurally similar to:" in fb
-    assert "- Negative Structural Pattern: - AVOID" not in fb
+    assert "- Saturated Pattern:" in fb
     assert "trade_when(signal: group_rank(divide(...)))" in fb
-    assert "DO NOT generate expressions matching the saturated structural patterns: trade_when(signal: group_rank(divide(...)))." in fb
+    assert "Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: trade_when(signal: group_rank(divide(...)))." in fb
