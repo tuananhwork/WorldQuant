@@ -268,6 +268,10 @@ class AlphaOptimizerEngine:
                     quality_grade=sim_res.quality_grade,
                     checks=sim_res.checks,
                     candidate_id=var_cand_id,
+                    provenance=sim_res.provenance,
+                    fitness_mode=sim_res.fitness_mode,
+                    train_dataset_id=sim_res.train_dataset_id,
+                    test_dataset_id=sim_res.test_dataset_id,
                 )
 
                 var_metrics = sim_res.metrics.copy()

@@ -2155,6 +2155,10 @@ def _evaluate(
             metrics_source=current.simulation.metrics_source,
             quality_grade=current.simulation.quality_grade,
             checks=current.simulation.checks,
+            provenance=current.simulation.provenance,
+            fitness_mode=current.simulation.fitness_mode,
+            train_dataset_id=current.simulation.train_dataset_id,
+            test_dataset_id=current.simulation.test_dataset_id,
         )
     )
     has_to_single = any("TURNOVER" in r.upper() for r in decision.rejection_reasons)
@@ -3082,6 +3086,10 @@ def _robustness_agent(
                     quality_grade=sim_res.quality_grade,
                     checks=sim_res.checks,
                     candidate_id=variant.candidate_id,
+                    provenance=sim_res.provenance,
+                    fitness_mode=sim_res.fitness_mode,
+                    train_dataset_id=sim_res.train_dataset_id,
+                    test_dataset_id=sim_res.test_dataset_id,
                 )
                 exp = CandidateExperiment(
                     candidate=variant,
