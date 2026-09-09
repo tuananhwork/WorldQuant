@@ -12,14 +12,11 @@ from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
 
-def test_ts_regression_lag_zero_fails_lookback_check() -> None:
+def test_ts_regression_lag_zero_passes() -> None:
     compiler = ExpressionCompiler(default_catalog())
     validation = compiler.validate("ts_regression(returns, adv20, 15, 0)")
-    assert not validation.valid
-    assert any(e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED" for e in validation.error_details)
-    err = next(e for e in validation.error_details if e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED")
-    assert "Operator 'ts_regression' requires a positive integer (> 0) for lookback/window/lag parameter, but got 0." in err.message
-    assert err.remediation == "Ensure all rolling window, lookback, and lag parameters are strictly positive integers (>= 1)."
+    assert validation.valid
+    assert not any(e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED" for e in validation.error_details)
 
 
 def test_ts_regression_lag_positive_passes() -> None:
@@ -57,11 +54,11 @@ def test_ts_corr_lookback_zero_fails() -> None:
     assert any(e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED" for e in validation.error_details)
 
 
-def test_trade_when_exit_lookback_zero_fails() -> None:
+def test_trade_when_positive_numeric_exit_fails() -> None:
     compiler = ExpressionCompiler(default_catalog())
-    validation = compiler.validate("trade_when(greater(close, open), returns, 0)")
+    validation = compiler.validate("trade_when(greater(close, open), returns, 20)")
     assert not validation.valid
-    assert any(e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED" for e in validation.error_details)
+    assert any(e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT" for e in validation.error_details)
 
 
 def test_trade_when_exit_negative_one_allowed() -> None:

@@ -310,11 +310,11 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
     is_default_arity = (op.min_args == 0 and op.max_args == 16)
     min_args = known["min_args"] if is_default_arity and "min_args" in known else op.min_args
     max_args = known.get("max_args", min_args) if is_default_arity and "max_args" in known else op.max_args
-    category = op.category or known.get("category")
-    description = op.description or known.get("description")
-    signature = op.signature or known.get("signature")
-    definition = op.definition or known.get("signature") or known.get("definition")
-    example = op.example or known.get("example")
+    category = op.category if (op.category and op.category.strip() and op.category != "unknown") else known.get("category", op.category)
+    description = op.description if (op.description and op.description.strip()) else known.get("description", op.description)
+    signature = op.signature if (op.signature and op.signature.strip()) else known.get("signature", op.signature)
+    definition = op.definition if (op.definition and op.definition.strip()) else (known.get("definition") or known.get("signature") or op.definition)
+    example = op.example if (op.example and op.example.strip()) else known.get("example", op.example)
     return op.model_copy(update={
         "min_args": min_args,
         "max_args": max_args,
@@ -349,68 +349,136 @@ def _is_rich_catalog(catalog: BrainCatalog) -> bool:
 def _parse_signature_arity(op_name: str, definition: str | None) -> tuple[int, int] | None:
     """Conservatively parse positional argument bounds from a function signature in definition.
 
+    Handles infix comparison operators, trailing text/expressions (e.g. ', x + y'),
+    multi-line definitions, 'or' separated alternatives, and balanced parentheses.
+
     Returns (min_args, max_args) if definition cleanly matches op_name(args...),
     otherwise returns None (signaling unknown arity).
     """
     if not definition or not isinstance(definition, str):
         return None
     raw = definition.strip()
-    match = re.match(r"^([A-Za-z0-9_]+)\s*\((.*)\)$", raw, re.DOTALL)
-    if not match:
+
+    # Handle logical comparison operators defined as infix expressions (e.g. 'input1 == input2')
+    if op_name.lower() in {"equal", "not_equal", "greater", "greater_equal", "less", "less_equal"}:
+        return (2, 2)
+    if re.search(r"\binput1\s*(==|!=|<=|>=|<|>)\s*input2\b", raw):
+        return (2, 2)
+
+    # Find all occurrences of op_name(...) with balanced parentheses
+    pattern = re.compile(rf"\b{re.escape(op_name)}\s*\(", re.IGNORECASE)
+    matches = list(pattern.finditer(raw))
+    if not matches:
         return None
-    sig_name, args_str = match.group(1), match.group(2).strip()
-    if sig_name.lower() != op_name.lower():
-        return None
-    if not args_str:
-        return (0, 0)
 
-    # Split commas while respecting quotes and nested brackets
-    parts: list[str] = []
-    cur: list[str] = []
-    depth = 0
-    in_quote = False
-    for char in args_str:
-        if char in ('"', "'", "“", "”") and not depth:
-            in_quote = not in_quote
-            cur.append(char)
-        elif char in ("(", "[") and not in_quote:
-            depth += 1
-            cur.append(char)
-        elif char in (")", "]") and not in_quote:
-            depth -= 1
-            cur.append(char)
-        elif char == "," and not depth and not in_quote:
-            parts.append("".join(cur).strip())
-            cur = []
-        else:
-            cur.append(char)
-    if cur:
-        parts.append("".join(cur).strip())
-    parts = [p for p in parts if p]
-    if not parts:
-        return (0, 0)
+    results: list[tuple[int, int]] = []
+    for match in matches:
+        start_idx = match.end()  # right after '('
+        depth = 1
+        in_quote = False
+        quote_char: str | None = None
+        end_idx: int | None = None
+        i = start_idx
+        while i < len(raw):
+            c = raw[i]
+            if in_quote:
+                if c == quote_char or (quote_char == "“" and c == "”") or (quote_char == "‘" and c == "’"):
+                    in_quote = False
+                    quote_char = None
+            else:
+                if c in ('"', "'", "“", "‘"):
+                    in_quote = True
+                    quote_char = c
+                elif c in ("(", "[", "{"):
+                    depth += 1
+                elif c in (")", "]", "}"):
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = i
+                        break
+            i += 1
 
-    min_args = 0
-    max_args = 0
-    varargs = False
-
-    for part in parts:
-        if "..." in part or part.startswith("*"):
-            varargs = True
+        if end_idx is None:
             continue
-        is_optional = ("=" in part) or (part.startswith("[") and part.endswith("]"))
-        if is_optional:
-            max_args += 1
-        else:
-            min_args += 1
-            max_args += 1
 
-    if varargs:
-        max_args = 16
+        args_str = raw[start_idx:end_idx].strip()
+        if not args_str:
+            results.append((0, 0))
+            continue
 
-    min_args = max(0, min(min_args, 16))
-    max_args = max(min_args, min(max_args, 16))
-    return (min_args, max_args)
+        # Split commas while respecting quotes and nested brackets/parens
+        parts: list[str] = []
+        cur: list[str] = []
+        depth = 0
+        in_quote = False
+        quote_char = None
+        for char in args_str:
+            if in_quote:
+                cur.append(char)
+                if char == quote_char or (quote_char == "“" and char == "”") or (quote_char == "‘" and char == "’"):
+                    in_quote = False
+                    quote_char = None
+            else:
+                if char in ('"', "'", "“", "‘"):
+                    in_quote = True
+                    quote_char = char
+                    cur.append(char)
+                elif char in ("(", "[", "{"):
+                    depth += 1
+                    cur.append(char)
+                elif char in (")", "]", "}"):
+                    depth -= 1
+                    cur.append(char)
+                elif char == "," and depth == 0:
+                    parts.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(char)
+        if cur:
+            parts.append("".join(cur).strip())
+        parts = [p for p in parts if p]
+        if not parts:
+            results.append((0, 0))
+            continue
+
+        min_args = 0
+        max_args = 0
+        varargs = False
+
+        for part in parts:
+            clean_part = part.strip()
+            if "..." in clean_part or clean_part.startswith("*") or clean_part.endswith("..") or clean_part == "..":
+                varargs = True
+                # If part also contains a parameter before '..', e.g. 'y ..'
+                sub = clean_part.rstrip(".").strip()
+                if sub and sub not in {"*", "..."}:
+                    if "=" in sub or (sub.startswith("[") and sub.endswith("]")):
+                        max_args += 1
+                    else:
+                        min_args += 1
+                        max_args += 1
+                continue
+
+            is_optional = ("=" in clean_part) or (clean_part.startswith("[") and clean_part.endswith("]"))
+            if is_optional:
+                max_args += 1
+            else:
+                min_args += 1
+                max_args += 1
+
+        if varargs:
+            max_args = 16
+
+        min_args = max(0, min(min_args, 16))
+        max_args = max(min_args, min(max_args, 16))
+        results.append((min_args, max_args))
+
+    if not results:
+        return None
+
+    final_min = min(r[0] for r in results)
+    final_max = max(r[1] for r in results)
+    return (final_min, final_max)
 
 
 def _operator_specs(value: object) -> list[CatalogOperator]:
@@ -433,7 +501,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
 
     # Rich metadata extraction
     cat_val = value.get("category")
-    category = str(cat_val).strip() if cat_val is not None else None
+    category = str(cat_val).strip() if cat_val is not None and str(cat_val).strip() else None
 
     scope_val = value.get("scope")
     if isinstance(scope_val, list):
@@ -444,22 +512,22 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
         scope = []
 
     def_val = value.get("definition")
-    definition = str(def_val).strip() if def_val is not None else None
+    definition = str(def_val).strip() if def_val is not None and str(def_val).strip() else None
 
     desc_val = value.get("description")
-    description = str(desc_val).strip() if desc_val is not None else None
+    description = str(desc_val).strip() if desc_val is not None and str(desc_val).strip() else None
 
     doc_val = value.get("documentation")
-    documentation = str(doc_val).strip() if doc_val is not None else None
+    documentation = str(doc_val).strip() if doc_val is not None and str(doc_val).strip() else None
 
     level_val = value.get("level")
-    level = str(level_val).strip() if level_val is not None else None
+    level = str(level_val).strip() if level_val is not None and str(level_val).strip() else None
 
     sig_val = value.get("signature")
-    signature = str(sig_val).strip() if sig_val is not None else None
+    signature = str(sig_val).strip() if sig_val is not None and str(sig_val).strip() else None
 
     ex_val = value.get("example")
-    example = str(ex_val).strip() if ex_val is not None else None
+    example = str(ex_val).strip() if ex_val is not None and str(ex_val).strip() else None
 
     # Determine positional arity bounds
     min_args: int | None = None
@@ -498,7 +566,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
     if max_args is None:
         max_args = max(min_args, 16)
 
-    # Enrich from BRAIN_OPERATORS_CATALOG if definition/signature missing or arity is default 0..16
+    # Enrich from BRAIN_OPERATORS_CATALOG only if missing/default
     known = _KNOWN_OPERATORS_MAP.get(op_name.lower())
     if known:
         if (min_args == 0 and max_args == 16) and "min_args" in known:
@@ -511,7 +579,7 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
         if not signature and known.get("signature"):
             signature = known["signature"]
         if not definition:
-            definition = known.get("signature") or known.get("definition")
+            definition = known.get("definition") or known.get("signature")
         if not example and known.get("example"):
             example = known["example"]
 

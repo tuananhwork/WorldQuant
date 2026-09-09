@@ -473,13 +473,9 @@ def _validate_cached(
                 )
 
                 # Lookback / window / lag parameter validation:
-                # Rolling windows, horizons, and lag parameters must be strictly positive integers (> 0).
+                # Rolling windows and horizons must be strictly positive integers (> 0).
                 lookback_arg_indices: list[int] = []
-                if token.value == "ts_regression":
-                    lookback_arg_indices = [2, 3]
-                elif token.value in {"ts_corr", "ts_covariance"}:
-                    lookback_arg_indices = [2]
-                elif token.value == "trade_when":
+                if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:
                     lookback_arg_indices = [2]
                 elif token.value in {"ts_backfill", "delay", "delta", "decay_linear", "jump_decay"}:
                     lookback_arg_indices = [1]
@@ -491,24 +487,37 @@ def _validate_cached(
                 for lb_idx in lookback_arg_indices:
                     if lb_idx < len(arguments):
                         num_val = _numeric_literal(arguments[lb_idx].text)
-                        if num_val is not None:
-                            # For trade_when, -1 is the valid sentinel for 'no exit condition' (indefinite hold)
-                            if token.value == "trade_when" and lb_idx == 2 and num_val == -1:
-                                continue
-                            if num_val <= 0:
-                                val_display = int(num_val) if num_val.is_integer() else num_val
-                                raise _semantic_failure(
-                                    operator=token.value,
-                                    rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
-                                    message=(
-                                        f"Operator '{token.value}' requires a positive integer (> 0) "
-                                        f"for lookback/window/lag parameter, but got {val_display}."
-                                    ),
-                                    remediation=(
-                                        "Ensure all rolling window, lookback, and lag parameters "
-                                        "are strictly positive integers (>= 1)."
-                                    ),
-                                )
+                        if num_val is not None and num_val <= 0:
+                            val_display = int(num_val) if num_val.is_integer() else num_val
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
+                                message=(
+                                    f"Operator '{token.value}' requires a positive integer (> 0) "
+                                    f"for lookback/window/lag parameter, but got {val_display}."
+                                ),
+                                remediation=(
+                                    "Ensure all rolling window, lookback, and lag parameters "
+                                    "are strictly positive integers (>= 1)."
+                                ),
+                            )
+
+                # trade_when validation: argument 3 is an exit condition, NOT lookback.
+                # In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation).
+                if token.value == "trade_when" and len(arguments) >= 3:
+                    exit_num = _numeric_literal(arguments[2].text)
+                    if exit_num is not None and exit_num > 0:
+                        val_display = int(exit_num) if exit_num.is_integer() else exit_num
+                        raise _semantic_failure(
+                            operator="trade_when",
+                            rule_code="SEMANTIC_TRADE_WHEN_INVALID_EXIT",
+                            message=(
+                                f"trade_when exit condition received positive numeric constant {val_display}. "
+                                "In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation); "
+                                "use -1 for indefinite hold or provide a boolean exit condition."
+                            ),
+                            remediation="Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open)).",
+                        )
 
                 # Rich catalogs may describe horizon/delay and denominator contracts.
                 # Missing metadata remains permissive for backward-compatible custom catalogs.

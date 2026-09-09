@@ -18,14 +18,14 @@ def _reset_compiler_cache() -> None:
 
 
 def test_trade_when_with_two_arguments_fails_with_arity_mismatch() -> None:
-    """trade_when requires at least 3 arguments (condition, alpha, exit_lookback).
+    """trade_when requires exactly 3 arguments (trigger, alpha, exit).
 
     Passing 2 arguments must fail validation with rule_code='ARITY_MISMATCH'.
     """
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    # 2 arguments: condition and alpha, missing exit condition / lookback
+    # 2 arguments: trigger and alpha, missing exit condition
     validation = compiler.validate("trade_when(greater(returns, 0), close)")
     assert validation.valid is False
     assert len(validation.error_details) > 0
@@ -33,14 +33,14 @@ def test_trade_when_with_two_arguments_fails_with_arity_mismatch() -> None:
     err = validation.error_details[0]
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
-    assert err.message == "Operator 'trade_when' expects 3..4 arguments, but received 2."
+    assert err.message == "Operator 'trade_when' expects 3..3 arguments, but received 2."
     assert err.remediation == (
-        "Check operator signature for 'trade_when' and provide between 3 and 4 arguments."
+        "Check operator signature for 'trade_when' and provide between 3 and 3 arguments."
     )
 
 
 def test_trade_when_with_three_arguments_passes() -> None:
-    """trade_when with 3 arguments (condition, alpha, exit_condition_or_lookback) is valid."""
+    """trade_when with 3 arguments (trigger, alpha, exit) is valid."""
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
@@ -49,29 +49,33 @@ def test_trade_when_with_three_arguments_passes() -> None:
     assert len(validation.error_details) == 0
 
 
-def test_trade_when_with_four_arguments_passes() -> None:
-    """trade_when with 4 arguments is within bounds (min=3, max=4)."""
+def test_trade_when_with_positive_numeric_exit_fails_semantic_validation() -> None:
+    """trade_when with positive numeric constant exit condition fails semantic validation."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+
+    validation = compiler.validate("trade_when(greater(returns, 0), close, 20)")
+    assert validation.valid is False
+    assert any(e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT" for e in validation.error_details)
+    err = next(e for e in validation.error_details if e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT")
+    assert "trade_when exit condition received positive numeric constant 20" in err.message
+    assert err.remediation == "Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open))."
+
+
+def test_trade_when_with_four_arguments_fails_with_arity_mismatch() -> None:
+    """trade_when with 4 arguments exceeds max_args=3."""
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
     validation = compiler.validate("trade_when(greater(returns, 0), close, -1, 5)")
-    assert validation.valid is True
-
-
-def test_trade_when_with_five_arguments_fails_with_arity_mismatch() -> None:
-    """trade_when with 5 arguments exceeds max_args=4."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-
-    validation = compiler.validate("trade_when(greater(returns, 0), close, -1, 5, 10)")
     assert validation.valid is False
     assert len(validation.error_details) > 0
     err = validation.error_details[0]
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
-    assert err.message == "Operator 'trade_when' expects 3..4 arguments, but received 5."
+    assert err.message == "Operator 'trade_when' expects 3..3 arguments, but received 4."
     assert err.remediation == (
-        "Check operator signature for 'trade_when' and provide between 3 and 4 arguments."
+        "Check operator signature for 'trade_when' and provide between 3 and 3 arguments."
     )
 
 
@@ -114,10 +118,10 @@ def test_format_prompt_operators_includes_enriched_signatures() -> None:
         ["trade_when", "hump", "bucket", "ts_regression", "if_else"],
     )
 
-    assert "trade_when(condition, alpha, exit_condition_or_lookback)" in formatted
+    assert "trade_when(trigger, alpha, exit)" in formatted
     assert "hump(x, threshold=0.01)" in formatted
     assert "bucket(x, buckets=5)" in formatted
-    assert "ts_regression(y, x, d, lag=1)" in formatted
+    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in formatted
     assert "if_else(condition, true_expr, false_expr)" in formatted
 
 

@@ -920,11 +920,11 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     )
     assert "Allowed operators by Category:" in formatted
     assert "- Time Series:" in formatted
-    assert "ts_regression(y, x, d, lag=1)" in formatted
+    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in formatted
     assert "ts_rank(x, d)" in formatted
     assert "- Cross Sectional:" in formatted
     assert "rank(x)" in formatted
-    assert "trade_when(condition, alpha, exit_condition_or_lookback)" in formatted
+    assert "trade_when(trigger, alpha, exit)" in formatted
     assert "signed_power(x, y)" in formatted
 
     # Test custom definitions and fallback behavior when definition is missing
@@ -1005,4 +1005,4 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     ) in user_prompt
     assert "Allowed fields by Category:" in user_prompt
     assert "Allowed operators by Category:" in user_prompt
-    assert "ts_regression(y, x, d, lag=1)" in user_prompt
+    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in user_prompt
