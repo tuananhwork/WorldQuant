@@ -910,9 +910,9 @@ def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[s
             raw_cat = op.get("category")
         category = str(raw_cat).strip() if raw_cat else "Other"
 
-        definition = getattr(op, "definition", None) if op is not None else None
+        definition = getattr(op, "signature", None) or getattr(op, "definition", None) if op is not None else None
         if isinstance(op, dict):
-            definition = op.get("definition") or op.get("signature")
+            definition = op.get("signature") or op.get("definition")
 
         if definition and str(definition).strip():
             rendered = str(definition).strip()
@@ -923,8 +923,17 @@ def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[s
                 rendered = f"{name}(x)"
             elif min_args == 2 and max_args == 2:
                 rendered = f"{name}(x, y)"
+            elif min_args == 0 and (max_args == 0 or max_args is None):
+                rendered = f"{name}()"
+            elif max_args is not None and max_args > 0:
+                arg_count = max_args if max_args <= 8 else (min_args or 1)
+                arg_tokens = [f"arg{i}" for i in range(1, arg_count + 1)]
+                rendered = f"{name}({', '.join(arg_tokens)})"
+            elif min_args is not None and min_args > 0:
+                arg_tokens = [f"arg{i}" for i in range(1, min_args + 1)]
+                rendered = f"{name}({', '.join(arg_tokens)})"
             else:
-                rendered = name
+                rendered = f"{name}(x)"
 
         category_groups.setdefault(category, []).append(rendered)
 
@@ -1135,14 +1144,77 @@ def _build_cartography_feedback(
     return "\n".join(lines)
 
 
+LOOKBACK_POSITIVE_DIRECTIVE = (
+    "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') "
+    "must be positive integers (>= 1). Never pass 0 as lookback or lag."
+)
+
+EVENT_TYPE_BACKFILL_DIRECTIVE = (
+    "Event-type fields cannot be passed directly to time-series or cross-sectional operators. "
+    "Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing."
+)
+
+
+def synthesize_remediation_directives(
+    errors_or_directives: list[str] | None = None,
+) -> list[str]:
+    """Synthesize objective English remediation directives from simulation error reasons or reflection directives."""
+    if not errors_or_directives:
+        return []
+
+    directives: list[str] = []
+    seen: set[str] = set()
+
+    def _add(d: str) -> None:
+        clean = d.strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            directives.append(clean)
+
+    for item in errors_or_directives:
+        text = str(item).strip()
+        if not text:
+            continue
+        text_lower = text.lower()
+        matched = False
+
+        # Lookback constraint violation
+        if (
+            'attribute "lookback"' in text
+            or "attribute 'lookback'" in text
+            or ("lookback" in text_lower and ("positive integer" in text_lower or "invalid value" in text_lower))
+            or "semantic_lookback_positive_required" in text_lower
+        ):
+            _add(LOOKBACK_POSITIVE_DIRECTIVE)
+            matched = True
+
+        # Event type input error
+        if (
+            "does not support event inputs" in text_lower
+            or "not support event inputs" in text_lower
+            or ("event" in text_lower and "support event" in text_lower)
+            or "semantic_event_type_incompatible" in text_lower
+        ):
+            _add(EVENT_TYPE_BACKFILL_DIRECTIVE)
+            matched = True
+
+        if not matched:
+            _add(text)
+
+    return directives
+
+
 def build_remediation_feedback(
     reflection_directives: list[str] | None = None,
     diagnostic_culprits: list[str] | None = None,
+    simulation_errors: list[str] | None = None,
 ) -> str:
     """Format structural remediation directives and diagnostic culprits into prompt guidance."""
-    clean_directives = [
-        str(d).strip() for d in (reflection_directives or []) if str(d).strip()
-    ]
+    raw_directives = list(reflection_directives or [])
+    if simulation_errors:
+        raw_directives.extend(simulation_errors)
+
+    clean_directives = synthesize_remediation_directives(raw_directives)
     clean_culprits = [
         str(c).strip() for c in (diagnostic_culprits or []) if str(c).strip()
     ]
@@ -1194,6 +1266,22 @@ def _format_compact_experiment_feedback(
 
     if sim_status == "FAILED" or error_code:
         reason = error_code or (reasons[0] if reasons else "Simulation error on backend")
+        reason_str = str(reason)
+        reason_lower = reason_str.lower()
+        if (
+            'attribute "lookback"' in reason_str
+            or "attribute 'lookback'" in reason_str
+            or ("lookback" in reason_lower and "positive integer" in reason_lower)
+        ):
+            return (
+                f"- [FAILED - Lookback Constraint (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+                f"Fix: {LOOKBACK_POSITIVE_DIRECTIVE}"
+            )
+        if "does not support event inputs" in reason_lower or "event inputs" in reason_lower:
+            return (
+                f"- [FAILED - Event Type Mismatch (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+                f"Fix: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
+            )
         return (
             f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
             "Fix: Avoid invalid operator usage or event-type arguments."
@@ -1511,6 +1599,8 @@ class AlphaGenerator:
         temperature: float | None = None,
         reflection_directives: list[str] | None = None,
         diagnostic_culprits: list[str] | None = None,
+        negative_constraints: str | list[str] | None = None,
+        excluded_field_names: list[str] | set[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         is_exploitation = mode == "exploitation"
@@ -1526,7 +1616,9 @@ class AlphaGenerator:
         sim_keywords = kwargs.get("target_keywords") or getattr(packet, "target_field_keywords", None)
         sim_categories = kwargs.get("target_categories") or getattr(packet, "target_categories", None)
         sim_min_cov = kwargs.get("min_coverage", 0.30)
-        sim_excluded_fields = kwargs.get("excluded_field_names")
+        sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
+        if negative_constraints is None:
+            negative_constraints = kwargs.get("negative_constraints")
 
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog,
@@ -1728,12 +1820,22 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
             user_prompt_parts.append(correlation_section)
-        if excluded_expressions:
+        # Incorporate negative constraints and subspace forcing directives
+        neg_directives: list[str] = []
+        if negative_constraints:
+            if isinstance(negative_constraints, list):
+                neg_directives.extend(str(c).strip() for c in negative_constraints if str(c).strip())
+            else:
+                neg_directives.append(str(negative_constraints).strip())
+        elif excluded_expressions:
             clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
             if clean_excluded:
-                user_prompt_parts.append(
+                neg_directives.append(
                     f"STRICT NEGATIVE CONSTRAINTS: DO NOT generate or reuse any of the following expressions: [{', '.join(repr(e) for e in clean_excluded)}]"
                 )
+
+        if neg_directives:
+            user_prompt_parts.append("\n\n".join(neg_directives))
 
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "

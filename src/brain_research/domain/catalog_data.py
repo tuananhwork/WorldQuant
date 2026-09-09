@@ -216,7 +216,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "category": "Time Series",
         "min_args": 3,
         "max_args": 4,
-        "signature": "ts_regression(y, x, d, lag)",
+        "signature": "ts_regression(y, x, d, lag=1)",
         "description": "Rolling OLS linear regression slope/residual of y on x.",
         "example": "ts_regression(returns, adv20, 20, 0)",
     },
@@ -553,7 +553,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "category": "Logical",
         "min_args": 3,
         "max_args": 3,
-        "signature": "if_else(cond, x, y)",
+        "signature": "if_else(condition, true_expr, false_expr)",
         "description": "Returns x where cond is true, otherwise y.",
         "example": "if_else(returns > 0, 1, -1)",
     },
@@ -637,7 +637,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "category": "Transformational",
         "min_args": 3,
         "max_args": 4,
-        "signature": "trade_when(x, y, z)",
+        "signature": "trade_when(condition, alpha, exit_condition_or_lookback)",
         "description": "Opens position y when condition x is true, closes position with exit condition z.",
         "example": "trade_when(greater(close, open), subtract(close, open), -1)",
     },
@@ -646,7 +646,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "category": "Transformational",
         "min_args": 1,
         "max_args": 4,
-        "signature": "bucket(x, buckets)",
+        "signature": "bucket(x, buckets=5)",
         "description": "Converts a continuous variable x into discrete buckets.",
         "example": "bucket(rank(close), 10)",
     },
@@ -745,7 +745,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "category": "Time Series",
         "min_args": 1,
         "max_args": 2,
-        "signature": "hump(x, d=0.01)",
+        "signature": "hump(x, threshold=0.01)",
         "description": "Hump function smoothing.",
         "example": "hump(returns, 0.01)",
     },
@@ -1965,3 +1965,47 @@ def infer_field_metadata(name: str) -> tuple[str, str, str]:
     # Fallback to FUNDAMENTAL_BASIC for financial fields, or OTHER
     readable = " ".join(words).capitalize()
     return "FUNDAMENTAL_BASIC", "matrix", f"{readable} financial indicator"
+
+
+THEME_CATEGORY_MAPPING: dict[str, dict[str, list[str]]] = {
+    "SHORT_INTEREST": {
+        "categories": ["NEWS", "PRICE_VOLUME"],
+        "keywords": ["short_interest", "shares_sold_short", "borrow_fee", "short_position", "utilization"],
+    },
+    "SENTIMENT": {
+        "categories": ["NEWS", "SOCIAL_MEDIA"],
+        "keywords": [],
+    },
+    "ESG_SUSTAINABILITY": {
+        "categories": ["NEWS", "FUNDAMENTAL"],
+        "keywords": [],
+    },
+    "MARKET_MICROSTRUCTURE": {
+        "categories": ["PRICE_VOLUME", "OPTION"],
+        "keywords": [],
+    },
+    "ANALYST_CONSENSUS": {
+        "categories": ["ANALYST"],
+        "keywords": [],
+    },
+    "ANALYST_ESTIMATES": {
+        "categories": ["ANALYST"],
+        "keywords": [],
+    },
+    "PRICE_VOLUME": {
+        "categories": ["PRICE_VOLUME"],
+        "keywords": [],
+    },
+    "PRICE_MOMENTUM_REVERSAL": {
+        "categories": ["PRICE_VOLUME"],
+        "keywords": [],
+    },
+    "FUNDAMENTAL_VALUATION": {
+        "categories": ["FUNDAMENTAL"],
+        "keywords": [],
+    },
+    "FUNDAMENTAL_BASIC": {
+        "categories": ["FUNDAMENTAL"],
+        "keywords": [],
+    },
+}

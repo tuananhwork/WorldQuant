@@ -130,6 +130,12 @@ def test_alpha_agent_injects_negative_constraints_and_temperature() -> None:
     assert mock_generator.temperature == 0.85
     call_args, call_kwargs = mock_generator.generate.call_args
     called_packet = call_args[0]
-    assert "STRICT NEGATIVE CONSTRAINTS" in called_packet.hypothesis
-    assert "ts_decay_linear(anl4_capex_std, 5)" in called_packet.hypothesis
-    assert "SUBSPACE FORCING MANDATE" in called_packet.hypothesis
+    # Decision 49: packet hypothesis remains clean from negative constraints
+    assert called_packet.hypothesis == "Test hypothesis on earnings quality"
+    assert "STRICT NEGATIVE CONSTRAINTS" not in called_packet.hypothesis
+    # Negative constraints are passed via kwargs
+    assert "negative_constraints" in call_kwargs
+    neg_constraints = call_kwargs["negative_constraints"]
+    assert "STRICT NEGATIVE CONSTRAINTS" in str(neg_constraints)
+    assert "ts_decay_linear(anl4_capex_std, 5)" in str(neg_constraints)
+    assert "SUBSPACE FORCING MANDATE" in str(neg_constraints)

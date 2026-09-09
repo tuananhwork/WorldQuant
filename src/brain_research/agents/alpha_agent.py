@@ -10,6 +10,7 @@ from brain_research.application.generation import (
     GenerationResult,
     MCTSMutationEngine,
     run_multi_generation_evolution_cycle,
+    synthesize_remediation_directives,
 )
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -426,6 +427,8 @@ class AlphaGenerationPort(Protocol):
         temperature: float | None = None,
         reflection_directives: list[str] | None = None,
         diagnostic_culprits: list[str] | None = None,
+        negative_constraints: str | list[str] | None = None,
+        excluded_field_names: list[str] | set[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
@@ -476,38 +479,71 @@ class AlphaAgent:
             except Exception:
                 pass
 
-        effective_packet = packet
-        if excluded_expressions or force_subspace:
-            constraints: list[str] = []
-            if excluded_expressions:
-                recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
-                if recent:
-                    excluded_lines = "\n".join(f"- {expr}" for expr in recent)
-                    constraints.append(
-                        "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):\n"
-                        "The following expressions were ALREADY DISCOVERED in previous iterations. "
-                        "You MUST NOT generate these exact formulas or trivial variants of them:\n"
-                        f"{excluded_lines}\n"
-                        "Explore completely different fields and mathematical structures."
-                    )
-            if force_subspace:
-                constraints.append(
-                    "SUBSPACE FORCING MANDATE:\n"
-                    "Prior attempts with standard price/decay formulas produced duplicates. "
-                    "You MUST explore non-price alternative datasets (e.g. Fundamental, Analyst, News, Options) "
-                    "and employ distinct operator archetypes (e.g. regime switching 'trade_when', ranking, z-score)."
+        negative_constraints: list[str] = []
+        if excluded_expressions:
+            recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
+            if recent:
+                excluded_lines = "\n".join(f"- {expr}" for expr in recent)
+                negative_constraints.append(
+                    "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):\n"
+                    "The following expressions were ALREADY DISCOVERED in previous iterations. "
+                    "You MUST NOT generate these exact formulas or trivial variants of them:\n"
+                    f"{excluded_lines}\n"
+                    "Explore completely different fields and mathematical structures."
                 )
-            if constraints:
-                injection = "\n\n" + "\n\n".join(constraints)
-                current_hyp = packet.hypothesis or ""
-                new_hyp = current_hyp + injection
-                if len(new_hyp) > 8000:
-                    new_hyp = new_hyp[:8000]
-                effective_packet = packet.model_copy(update={"hypothesis": new_hyp})
+        if force_subspace:
+            negative_constraints.append(
+                "SUBSPACE FORCING MANDATE:\n"
+                "Prior attempts with standard price/decay formulas produced duplicates. "
+                "You MUST explore non-price alternative datasets (e.g. Fundamental, Analyst, News, Options) "
+                "and employ distinct operator archetypes (e.g. regime switching 'trade_when', ranking, z-score)."
+            )
+
+        # Extract field names from excluded expressions
+        excluded_field_names: set[str] = set()
+        catalog = self.compiler.catalog if self.compiler is not None else None
+        known_field_names = {f.name.lower() for f in catalog.fields} if catalog is not None else set()
+        known_op_names = {op.lower() for op in (catalog.operator_map.keys() if catalog is not None else ())}
+
+        if excluded_expressions:
+            for expr in excluded_expressions:
+                tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr)
+                for t in tokens:
+                    t_lower = t.lower()
+                    if known_field_names and t_lower in known_field_names:
+                        excluded_field_names.add(t)
+                    elif known_op_names and (t_lower in known_op_names or t in known_op_names):
+                        continue
+                    elif t_lower.startswith(("ts_", "group_", "rank", "add", "sub", "mul", "div", "if_", "trade_")):
+                        continue
+                    else:
+                        excluded_field_names.add(t)
+
+        existing_excluded_fields = kwargs.get("excluded_field_names")
+        if existing_excluded_fields:
+            if isinstance(existing_excluded_fields, (list, tuple, set, frozenset)):
+                excluded_field_names.update(existing_excluded_fields)
+            elif isinstance(existing_excluded_fields, str):
+                excluded_field_names.add(existing_excluded_fields)
+
+        gen_kwargs = dict(kwargs)
+        if negative_constraints:
+            existing_neg = gen_kwargs.get("negative_constraints")
+            if existing_neg:
+                combined_neg = list(existing_neg) if isinstance(existing_neg, list) else [str(existing_neg)]
+                combined_neg.extend(negative_constraints)
+                gen_kwargs["negative_constraints"] = combined_neg
+            else:
+                gen_kwargs["negative_constraints"] = "\n\n".join(negative_constraints)
+        if excluded_field_names:
+            gen_kwargs["excluded_field_names"] = sorted(excluded_field_names)
+
+        if reflection_directives:
+            reflection_directives = synthesize_remediation_directives(reflection_directives)
 
         try:
             return self.generator.generate(
-                effective_packet,
+                packet,
                 mode=mode,
                 parent_candidate=parent_candidate,
                 prior_experiments=prior_experiments,
@@ -518,27 +554,39 @@ class AlphaAgent:
                 temperature=temperature,
                 reflection_directives=reflection_directives,
                 diagnostic_culprits=diagnostic_culprits,
-                **kwargs,
+                **gen_kwargs,
             )
         except TypeError:
             try:
                 return self.generator.generate(
-                    effective_packet,
+                    packet,
                     prior_experiments=prior_experiments,
                     cartography=cartography,
                     known_correlations=known_correlations,
                     memory=memory,
                     excluded_expressions=excluded_expressions,
                     temperature=temperature,
+                    **gen_kwargs,
                 )
             except TypeError:
-                return self.generator.generate(
-                    effective_packet,
-                    prior_experiments=prior_experiments,
-                    cartography=cartography,
-                    known_correlations=known_correlations,
-                    memory=memory,
-                )
+                try:
+                    return self.generator.generate(
+                        packet,
+                        prior_experiments=prior_experiments,
+                        cartography=cartography,
+                        known_correlations=known_correlations,
+                        memory=memory,
+                        excluded_expressions=excluded_expressions,
+                        temperature=temperature,
+                    )
+                except TypeError:
+                    return self.generator.generate(
+                        packet,
+                        prior_experiments=prior_experiments,
+                        cartography=cartography,
+                        known_correlations=known_correlations,
+                        memory=memory,
+                    )
 
     def compile_plan(
         self,

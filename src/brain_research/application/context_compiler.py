@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, CatalogOperator
+from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING, TOPIC_CLUSTERS
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 from brain_research.domain.transformations import (
     extract_expression_skeleton,
@@ -178,21 +179,90 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
 
 COMMON_STOPWORDS: set[str] = {
     "a",
+    "about",
+    "above",
+    "across",
+    "after",
+    "all",
+    "amount",
     "an",
     "and",
+    "are",
     "as",
     "at",
+    "be",
+    "been",
+    "before",
+    "being",
+    "between",
+    "both",
+    "but",
     "by",
+    "can",
+    "change",
+    "could",
+    "daily",
+    "date",
+    "during",
+    "each",
+    "either",
     "for",
     "from",
+    "had",
+    "has",
+    "have",
+    "how",
     "in",
+    "into",
     "is",
+    "must",
+    "neither",
+    "non",
+    "not",
+    "number",
     "of",
     "on",
+    "only",
+    "or",
+    "other",
+    "pct",
+    "prior",
+    "ratio",
+    "same",
+    "should",
+    "some",
+    "such",
+    "symbol",
+    "term",
+    "than",
     "that",
     "the",
+    "then",
+    "these",
+    "this",
+    "those",
+    "through",
     "to",
+    "total",
+    "under",
+    "until",
+    "value",
+    "was",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "whom",
+    "whose",
+    "why",
+    "will",
     "with",
+    "would",
+    "you",
+    "your",
 }
 
 
@@ -368,6 +438,14 @@ def compute_semantic_compatibility(
             return True, 1.0
         if tc_clean in fc_clean or fc_clean in tc_clean:
             return True, 0.85
+        tc_upper = re.sub(r"[^a-zA-Z0-9]+", "_", tc).strip("_").upper()
+        if tc_upper in THEME_CATEGORY_MAPPING:
+            mapped_cats = [
+                re.sub(r"[^a-z0-9]+", "_", c.lower()).strip("_")
+                for c in THEME_CATEGORY_MAPPING[tc_upper].get("categories", [])
+            ]
+            if fc_clean in mapped_cats or any(mc in fc_clean or fc_clean in mc for mc in mapped_cats):
+                return True, 1.0
         tc_toks = _tokenize(tc_clean)
         fc_toks = _tokenize(fc_clean)
         if tc_toks and fc_toks:
@@ -558,21 +636,38 @@ def retrieve_semantic_fields(
             if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
         }
 
-    # Extract target keywords and categories
+    # Extract target keywords and categories with THEME_CATEGORY_MAPPING
     effective_keywords: list[str] = list(target_keywords or [])
     if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
         effective_keywords.extend(packet.target_field_keywords)
-    effective_categories: set[str] = {
-        re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
-        for c in (target_categories or [])
-        if c
-    }
+
+    raw_requested_categories: list[str] = []
+    if target_categories:
+        raw_requested_categories.extend([str(c) for c in target_categories if c])
     if hasattr(packet, "target_categories") and packet.target_categories:
-        effective_categories.update(
-            re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
-            for c in packet.target_categories
-            if c
-        )
+        raw_requested_categories.extend([str(c) for c in packet.target_categories if c])
+
+    effective_categories: set[str] = set()
+    mapped_target_categories: set[str] = set()
+
+    for raw_cat in raw_requested_categories:
+        clean_key = re.sub(r"[^a-zA-Z0-9]+", "_", raw_cat).strip("_").upper()
+        norm_cat = re.sub(r"[^a-z0-9]+", "_", raw_cat.lower()).strip("_")
+        if norm_cat:
+            effective_categories.add(norm_cat)
+
+        if clean_key in THEME_CATEGORY_MAPPING:
+            theme_info = THEME_CATEGORY_MAPPING[clean_key]
+            for mapped_cat in theme_info.get("categories", []):
+                m_norm = re.sub(r"[^a-z0-9]+", "_", mapped_cat.lower()).strip("_")
+                if m_norm:
+                    effective_categories.add(m_norm)
+                    mapped_target_categories.add(m_norm)
+            for kw in theme_info.get("keywords", []):
+                if kw and kw not in effective_keywords:
+                    effective_keywords.append(kw)
+        elif norm_cat:
+            mapped_target_categories.add(norm_cat)
 
     # Query tokens from hypothesis, mechanism, topic, formula patterns, conditioning, and keywords
     conditioning_list = list(getattr(packet, "conditioning", ()) or [])
@@ -602,7 +697,6 @@ def retrieve_semantic_fields(
         for t in doc_tokens:
             df[t] = df.get(t, 0) + 1
 
-    from brain_research.domain.catalog_data import TOPIC_CLUSTERS
     topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
 
     def score_field(name: str) -> float:
@@ -711,6 +805,7 @@ def retrieve_semantic_fields(
         return (
             any(k in cat for k in ["FUNDAMENTAL", "RATIO", "FINANCIAL", "BALANCE", "INCOME", "CASHFLOW"])
             or name_low in fund_keywords
+            or name_low.startswith(("fnd_", "fn_", "fund_"))
             or any(k in name_low for k in ["earnings", "margin", "profit", "cashflow", "debt_to_equity"])
         )
 
@@ -721,6 +816,29 @@ def retrieve_semantic_fields(
         cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
         cat_key = re.sub(r"[^a-z0-9]+", "_", cat.lower()).strip("_")
         return cat_key in effective_categories or any(ec in cat_key or cat_key in ec for ec in effective_categories)
+
+    def is_target_alt(name: str) -> bool:
+        if is_group(name) or is_price_volume(name) or is_fundamental(name):
+            return False
+        meta = metadata.get(name)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        cat_key = re.sub(r"[^a-z0-9]+", "_", cat.lower()).strip("_")
+        alt_cats = {
+            c for c in effective_categories
+            if not any(k in c for k in ["price", "volume", "pv", "fundamental", "ratio", "valuation", "group", "classification"])
+        }
+        if cat_key in alt_cats or any(ac in cat_key or cat_key in ac for ac in alt_cats):
+            return True
+        if effective_keywords:
+            kw_tokens = {k.lower() for k in effective_keywords if k}
+            if kw_tokens & tokens(name):
+                return True
+            desc = str(getattr(meta, "description", "") or "").lower() if meta else ""
+            if any(k.lower() in desc for k in effective_keywords if k):
+                return True
+        if any(k in cat for k in ["NEWS", "SOCIAL", "ANALYST", "OPTION", "ESG", "MICROSTRUCTURE", "SENTIMENT"]):
+            return True
+        return False
 
     _group_tier = {
         "subindustry": 1,
@@ -760,6 +878,11 @@ def retrieve_semantic_fields(
         key=lambda n: (-score_field(n), n),
     )
 
+    all_target_alt_fields = sorted(
+        [name for name in available if is_target_alt(name)],
+        key=lambda n: (-score_field(n), n),
+    )
+
     # Rank non-group fields by semantic score
     candidate_fields = [n for n in available if not is_group(n)]
     ranked_candidates = sorted(
@@ -775,6 +898,8 @@ def retrieve_semantic_fields(
 
     def try_add(f: str) -> bool:
         if f in selected:
+            return False
+        if f.lower() in excluded_set:
             return False
         stem = _metric_stem(f)
         if stem in seen_stems:
@@ -800,38 +925,113 @@ def retrieve_semantic_fields(
             break
         try_add(p)
 
-    # 3. Stratified Quotas:
-    # When target_categories is specified:
-    # Quota allocation: >=40% Target Category, >=25% Fundamental Control, >=20% Price/Volume, >=15% Group
-    if effective_categories:
-        q_target = max(1, round(0.40 * target_count))
-        q_fund = max(1, round(0.25 * target_count))
-        q_pv = max(1, round(0.20 * target_count))
-        q_group = min(2, max(1, target_count - q_target - q_fund - q_pv))
+    # Determine theme characteristics for Thematic-Adaptive Quotas (Decision 49)
+    has_explicit_fundamental = any(
+        any(k in c.upper() for k in ["FUNDAMENTAL", "VALUATION", "RATIO", "QUALITY", "FINANCIAL"])
+        for c in raw_requested_categories
+    )
 
-        # 3a. Target Category Quota (>=40%)
-        for f in all_target_fields:
-            if sum(1 for s in selected if is_target_category(s)) >= q_target or len(selected) >= target_count:
+    alt_keywords = ["NEWS", "SENTIMENT", "SOCIAL_MEDIA", "SHORT_INTEREST", "MICROSTRUCTURE", "ANALYST", "OPTION", "ESG", "MODEL"]
+    has_alternative = any(
+        any(k in c.upper() for k in alt_keywords)
+        for c in raw_requested_categories
+    ) or any(
+        any(k in c.upper() for k in alt_keywords)
+        for c in mapped_target_categories
+    )
+
+    pv_keywords = ["PRICE", "VOLUME", "PV", "MOMENTUM", "REVERSAL", "LIQUIDITY", "VOLATILITY"]
+    is_pure_pv = bool(raw_requested_categories) and not has_explicit_fundamental and not has_alternative and all(
+        any(k in c.upper() for k in pv_keywords)
+        for c in raw_requested_categories
+    )
+
+    is_alt_theme = (has_alternative or (bool(raw_requested_categories) and not is_pure_pv)) and not has_explicit_fundamental
+
+    # 3. Stratified Quotas (Thematic-Adaptive Quotas, Decision 49)
+    if is_alt_theme:
+        # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
+        # Target Alternative >= 55%, Price/Volume >= 25%, Group >= 15% (capped at 2), Fundamental = 0%
+        q_target_alt = max(1, round(0.55 * target_count))
+        q_pv = max(1, round(0.25 * target_count))
+        q_group = min(2, max(1, round(0.15 * target_count)))
+
+        # 3a. Target Alternative Quota (>=55%)
+        for f in all_target_alt_fields:
+            if sum(1 for s in selected if is_target_alt(s)) >= q_target_alt or len(selected) >= target_count:
                 break
             try_add(f)
 
-        # 3b. Fundamental Control Quota (>=25%)
-        for f in all_fund_fields:
-            if sum(1 for s in selected if is_fundamental(s)) >= q_fund or len(selected) >= target_count:
-                break
-            try_add(f)
-
-        # 3c. Price/Volume Quota (>=20%)
+        # 3b. Price/Volume Quota (>=25%)
         for f in all_pv_fields:
             if sum(1 for s in selected if is_price_volume(s)) >= q_pv or len(selected) >= target_count:
                 break
             try_add(f)
 
-        # 3d. Group Quota (>=15%, capped at 2 to avoid classification crowding)
+        # 3c. Group Quota (>=15%, capped at 2)
         for f in all_group_fields:
             if sum(1 for s in selected if is_group(s)) >= q_group or len(selected) >= target_count:
                 break
             try_add(f)
+
+    elif is_pure_pv:
+        # Purely Price/Volume:
+        # Price/Volume >= 60%, Group >= 20% (capped at 2), Alternative/Other <= 20%
+        q_pv = max(1, round(0.60 * target_count))
+        q_group = min(2, max(1, round(0.20 * target_count)))
+        q_alt = max(0, round(0.20 * target_count))
+
+        # 3a. Price/Volume Quota (>=60%)
+        for f in all_pv_fields:
+            if sum(1 for s in selected if is_price_volume(s)) >= q_pv or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3b. Group Quota (>=20%, capped at 2)
+        for f in all_group_fields:
+            if sum(1 for s in selected if is_group(s)) >= q_group or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3c. Alternative / Other Quota (<=20%)
+        for f in valid_candidates:
+            if not is_price_volume(f) and not is_group(f) and not is_fundamental(f):
+                if sum(1 for s in selected if not is_price_volume(s) and not is_group(s)) >= q_alt or len(selected) >= target_count:
+                    break
+                try_add(f)
+
+    elif has_explicit_fundamental:
+        # Fundamental dominated or explicitly Fundamental:
+        # Fundamental ~40%, Target ~25%, Price/Volume ~20%, Group ~15% (capped at 2)
+        q_fund = max(1, round(0.40 * target_count))
+        q_target = max(1, round(0.25 * target_count))
+        q_pv = max(1, round(0.20 * target_count))
+        q_group = min(2, max(1, round(0.15 * target_count)))
+
+        # 3a. Target Category Quota (~25%)
+        for f in all_target_fields:
+            if sum(1 for s in selected if is_target_category(s)) >= q_target or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3b. Fundamental Control Quota (~40%)
+        for f in all_fund_fields:
+            if sum(1 for s in selected if is_fundamental(s)) >= q_fund or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3c. Price/Volume Quota (~20%)
+        for f in all_pv_fields:
+            if sum(1 for s in selected if is_price_volume(s)) >= q_pv or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3d. Group Quota (~15%, capped at 2)
+        for f in all_group_fields:
+            if sum(1 for s in selected if is_group(s)) >= q_group or len(selected) >= target_count:
+                break
+            try_add(f)
+
     else:
         # Dynamic Multi-Category Quotas when target_categories is not specified:
         # Allocate quota across available catalog categories (Analyst, News, Options, Model, etc.)
@@ -884,7 +1084,21 @@ def retrieve_semantic_fields(
 
     # 4. Fill remaining slots up to target_count with highest-scoring valid candidates
     # under strict Metric Stem Deduplication (max 1 variant per stem family)
-    for f in valid_candidates:
+    if is_pure_pv:
+        ordered_candidates = (
+            [f for f in valid_candidates if is_price_volume(f) and f not in selected]
+            + [f for f in valid_candidates if not is_price_volume(f) and not is_fundamental(f) and f not in selected]
+            + [f for f in valid_candidates if is_fundamental(f) and f not in selected]
+        )
+    elif is_alt_theme:
+        ordered_candidates = (
+            [f for f in valid_candidates if not is_fundamental(f) and f not in selected]
+            + [f for f in valid_candidates if is_fundamental(f) and f not in selected]
+        )
+    else:
+        ordered_candidates = [f for f in valid_candidates if f not in selected]
+
+    for f in ordered_candidates:
         if len(selected) >= target_count:
             break
         try_add(f)
@@ -896,10 +1110,10 @@ def retrieve_semantic_fields(
         for s in selected:
             stem = _metric_stem(s)
             stem_counts[stem] = stem_counts.get(stem, 0) + 1
-        for f in valid_candidates:
+        for f in ordered_candidates:
             if len(selected) >= min_fields:
                 break
-            if f in selected:
+            if f in selected or f.lower() in excluded_set:
                 continue
             stem = _metric_stem(f)
             if stem_counts.get(stem, 0) < 2:
@@ -909,12 +1123,12 @@ def retrieve_semantic_fields(
     # 6. Absolute safety fallback to reach min_fields if candidate pool allows
     if len(selected) < min_fields and available:
         for f in ranked_candidates:
-            if f not in selected:
+            if f not in selected and f.lower() not in excluded_set:
                 selected.append(f)
             if len(selected) >= min_fields:
                 break
 
-    return sorted(selected)
+    return sorted([f for f in selected if f.lower() not in excluded_set])
 
 
 compile_alpha_generation_context = retrieve_semantic_fields
