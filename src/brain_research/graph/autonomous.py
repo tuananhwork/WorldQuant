@@ -35,6 +35,10 @@ from brain_research.application.manager import (
     ResearchOpportunityEngine,
 )
 from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.orchestration_guards import (
+    ActivityPreflight,
+    FailureController,
+)
 from brain_research.application.planner import (
     ExperimentPlanner,
     ResearchPlanner,
@@ -340,6 +344,7 @@ def _build_hypothesis_from_formulation(
     packet: ResearchPacket,
     tags: list[str],
 ) -> tuple[ResearchHypothesis, ResearchPacket]:
+    packet_contract_complete = packet.has_falsifiable_contract
     parsed_criteria: list[FalsificationCriterion] = []
     for t in formulation.falsification_thresholds:
         parsed_criteria.append(
@@ -379,7 +384,11 @@ def _build_hypothesis_from_formulation(
         ]
 
     statement = formulation.statement.strip()
-    hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+    hyp_id = formulation.lineage_id or f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+    lineage_id = formulation.lineage_id or hyp_id
+    context_snapshot_hash = formulation.context_snapshot_hash or hashlib.sha256(
+        packet.model_dump_json().encode()
+    ).hexdigest()
     title = (formulation.title or statement)[:60]
     rationale = formulation.rationale
     exp_dir = (
@@ -403,6 +412,9 @@ def _build_hypothesis_from_formulation(
             "horizon": horiz,
             "falsification_criteria": parsed_criteria,
             "conditioning": cond[:64],
+            "hypothesis_id": hyp_id,
+            "lineage_id": lineage_id,
+            "context_snapshot_hash": context_snapshot_hash,
             "target_categories": target_cats[:16],
             "target_field_keywords": target_kws[:32],
         }
@@ -411,11 +423,13 @@ def _build_hypothesis_from_formulation(
     hyp = ResearchHypothesis(
         hypothesis_id=hyp_id,
         goal_id=goal_id,
+        lineage_id=lineage_id,
+        context_snapshot_hash=context_snapshot_hash,
         title=title,
         statement=statement,
         status=(
             HypothesisStatus.ACTIVE
-            if updated_packet.has_falsifiable_contract
+            if packet_contract_complete
             else HypothesisStatus.EXPLORATION_ONLY
         ),
         rationale=rationale,
@@ -446,6 +460,11 @@ def _hypothesis_agent(
         return output
 
     current_packet: ResearchPacket = current.research_packet
+    # A hypothesis is ACTIVE only when the incoming research packet already
+    # carries an explicit, complete falsifiable contract.  Downstream pivot
+    # scaffolding may populate packet fields for exploration, but must not
+    # upgrade an incomplete source contract to ACTIVE.
+    packet_contract_complete = current_packet.has_falsifiable_contract
     goal = current.research_goal or ResearchGoal(
         goal_id=f"goal-{current.run_id}",
         description=f"Autonomous research for '{current.research_topic}'",
@@ -587,7 +606,11 @@ def _hypothesis_agent(
                     pivot_formulation,
                     goal_id=goal.goal_id,
                     packet=current_packet,
-                    tags=[active_theme.value, "llm_pivoted_hypothesis"],
+                    tags=[
+                        active_theme.value,
+                        "llm_pivoted_hypothesis",
+                        *(["autonomous_opportunity"] if current.research_allocation and current.research_allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS else []),
+                    ],
                 )
                 bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
@@ -884,7 +907,7 @@ def _hypothesis_agent(
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
 
-    if not current_packet.has_falsifiable_contract:
+    if not packet_contract_complete:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
 
     existing_hyps = [
@@ -1585,6 +1608,9 @@ def _screening_simulate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
+        if current.simulation_count >= configured_budget:
+            return _with_event(current, "screening_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
             output = _with_event(
@@ -1715,6 +1741,7 @@ def _screening_simulate(
         output.update(
             {
                 "screening_simulation": result.model_dump(mode="json"),
+                "simulation_count": current.simulation_count + 1,
                 "status": (
                     RunStatus.RUNNING.value
                     if result.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
@@ -1795,8 +1822,25 @@ def _screening_evaluate(
 def _browser_simulate(
     browser: BrowserAdapter,
 ) -> Callable[[GraphState], GraphState]:
+    failure_controller = FailureController()
+
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        completed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
+        remaining_budget = max(0, configured_budget - completed_simulations)
+        if remaining_budget <= 0:
+            return _with_event(current, "browser_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
+        preflight = ActivityPreflight().check({
+            "paused": current.status == RunStatus.PAUSED,
+            "emergency_stop": current.status == RunStatus.BLOCKED and any("EMERGENCY" in error.upper() for error in current.errors),
+            "quota": remaining_budget,
+        })
+        if not preflight.allowed:
+            output = _with_event(current, "browser_simulate", "ACTIVITY_PREFLIGHT_BLOCKED", blocked_gate=preflight.blocked_gate, next_action=preflight.next_action)
+            output["status"] = RunStatus.PAUSED.value if preflight.blocked_gate == "PAUSED" else RunStatus.BLOCKED.value
+            output["errors"] = bound_errors([*current.errors, *preflight.reasons])
+            return output
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
             output = _with_event(
@@ -1828,6 +1872,7 @@ def _browser_simulate(
             if current.candidate_batch
             else [current.candidate]
         )
+        candidates_to_simulate = candidates_to_simulate[:remaining_budget]
         sim_settings = current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS)
         requests: list[SimulationRequest] = []
         for cand in candidates_to_simulate:
@@ -1922,6 +1967,13 @@ def _browser_simulate(
             output["status"] = RunStatus.BLOCKED.value
             return output
 
+        if sim_results and all(result.status == ExternalOperationStatus.FAILED for result in sim_results):
+            observation = failure_controller.observe("SIMULATION_FAILED")
+            if observation.fail_fast:
+                output = _with_event(current, "browser_simulate", "FAIL_FAST", failure_class=observation.failure_class, count=observation.count)
+                output["status"] = RunStatus.BLOCKED.value
+                output["errors"] = bound_errors([*current.errors, "SIMULATION_FAILED_FAIL_FAST"])
+                return output
         if not sim_results:
             output = _with_event(
                 current,
@@ -1992,6 +2044,12 @@ def _browser_simulate(
             batch_count=len(sim_results),
             succeeded_count=len(succeeded_sims),
         )
+        if current.research_budget:
+            updated_budget = current.research_budget.model_copy(
+                update={"experiments_consumed": current.research_budget.experiments_consumed + len(sim_results)}
+            )
+        else:
+            updated_budget = None
         output.update(
             {
                 "candidate": primary_cand.model_dump(mode="json"),
@@ -1999,6 +2057,8 @@ def _browser_simulate(
                 "candidate_batch": [c.model_dump(mode="json") for c in updated_cands] if current.candidate_batch else [],
                 "simulation": primary_sim.model_dump(mode="json"),
                 "simulation_batch": [r.model_dump(mode="json") for r in sim_results],
+                "research_budget": updated_budget.model_dump(mode="json") if updated_budget else None,
+                "simulation_count": current.simulation_count + len(sim_results),
                 "last_external_operation": operation.model_dump(mode="json"),
                 "status": (
                     RunStatus.RUNNING.value
@@ -3084,6 +3144,12 @@ def _optimize_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 5
+        # Optimization evaluates multiple variants per step; reserve the
+        # run-wide budget rather than allowing an unbounded direct browser loop.
+        remaining_budget = max(0, configured_budget - current.simulation_count)
+        if remaining_budget <= 0 or remaining_budget < engine.max_steps:
+            return _with_event(current, "optimize_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
         if (
             current.candidate is None
             or current.evaluation is None
@@ -3116,6 +3182,7 @@ def _optimize_agent(
         )
 
         output["optimization_report"] = result.model_dump(mode="json")
+        output["simulation_count"] = min(5, current.simulation_count + max(0, result.iterations_run))
         if result.improved:
             output["candidate"] = result.best_candidate.model_dump(mode="json")
             output["candidate_id"] = result.best_candidate.candidate_id
@@ -3143,6 +3210,13 @@ def _robustness_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        consumed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        remaining_simulations = max(0, (current.research_budget.max_total_experiments - consumed_simulations) if current.research_budget else 0)
+        if remaining_simulations <= 0:
+            output = _with_event(current, "robustness_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND")
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        rob_experiments: list[CandidateExperiment] = []
         trial_sharpes: list[float] = []
         for exp_model in current.experiments:
             if exp_model.metrics and "sharpe" in exp_model.metrics:
@@ -3175,6 +3249,7 @@ def _robustness_agent(
                 run_id=current.run_id,
                 iteration_id=current.iteration_id,
                 trial_sharpes=trial_sharpes if trial_sharpes else None,
+                max_simulations=remaining_simulations,
             )
         else:
             variants = service.generate_full_suite(
@@ -3188,7 +3263,7 @@ def _robustness_agent(
                 ) + service.generate_neutralization_suite(
                     current.candidate, groups=("subindustry", "sector")
                 )
-            robustness_variants = variants[:4]
+            robustness_variants = variants[:remaining_simulations]
             experiments: list[CandidateExperiment] = []
             early_stopped = False
             for variant in robustness_variants:
@@ -3229,6 +3304,9 @@ def _robustness_agent(
                     },
                 )
                 experiments.append(exp)
+                current = current.model_copy(update={"simulation_count": current.simulation_count + 1})
+                if current.research_budget and current.simulation_count >= current.research_budget.max_total_experiments:
+                    break
                 if service.early_stop_on_first_failure and not eval_dec.passed:
                     early_stopped = True
                     break
@@ -3238,6 +3316,7 @@ def _robustness_agent(
                 if any("p-" in v.candidate_id for v in variants)
                 else RobustnessTestType.DECAY
             )
+            rob_experiments = experiments
             report = service.evaluate_results(
                 candidate_id=current.candidate.candidate_id,
                 base_expression=current.candidate.expression,
@@ -3261,6 +3340,9 @@ def _robustness_agent(
             early_stopped=report.details.get("early_stopped", False),
         )
         output["robustness_report"] = report.model_dump(mode="json")
+        output["simulation_count"] = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        if current.research_budget:
+            output["research_budget"] = current.research_budget.model_copy(update={"experiments_consumed": current.research_budget.experiments_consumed + len(rob_experiments)}).model_dump(mode="json")
         output["status"] = RunStatus.RUNNING.value
         return output
 
@@ -3836,6 +3918,14 @@ def _route_after_persist(
         return END
 
     if _run_budget_expired(current):
+        return END
+
+    reconciled_simulations = sum(
+        int((event.payload if isinstance(event, AuditEvent) else event.get("payload", {})).get("batch_count", 1))
+        for event in current.audit_events
+        if (event.event_type if isinstance(event, AuditEvent) else event.get("event_type") if isinstance(event, dict) else None) == "EXTERNAL_RESULT_RECONCILED"
+    )
+    if reconciled_simulations >= 5:
         return END
 
     # Circuit Breaker: Nếu trùng lặp liên tiếp >= 5 lần -> Dừng an toàn để tránh vòng lặp vô hạn

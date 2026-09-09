@@ -13,6 +13,18 @@ from brain_research.graph.autonomous import _hypothesis_agent
 from brain_research.graph.state import initial_state
 
 
+def test_hypothesis_formulation_bounds_large_payloads():
+    import pytest
+    with pytest.raises(Exception):
+        HypothesisFormulation(title="t", statement="s", rationale="r", target_proxies=["x"] * 33)
+
+
+def test_hypothesis_formulation_carries_lineage_identity():
+    formulation = HypothesisFormulation(title="t", statement="s", rationale="r", lineage_id="line-1", context_snapshot_hash="a" * 64)
+    assert formulation.lineage_id == "line-1"
+    assert formulation.context_snapshot_hash == "a" * 64
+
+
 class DummyLLMClient:
     """Mock LLM client returning structured HypothesisFormulation."""
 

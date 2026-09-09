@@ -248,3 +248,68 @@ def test_strict_submission_rejects_identical_train_test_even_with_distinct_ids()
         simulation=sim, evaluation=None, policy=EvaluationPolicy(version="strict"), strict_holdout=True
     )
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in reasons
+
+
+def test_no_activity_is_explicitly_rejected_without_zero_fallback():
+    sim = SimulationResult(
+        operation_key="test:op:no-activity", candidate_id="cand-no-activity",
+        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.0}, metric_sets={"train": {"sharpe": 0.0}},
+        activity_status="NO_ACTIVITY", activity_reason="trade_when never activated",
+    )
+    decision = evaluate_simulation(
+        candidate_id=sim.candidate_id, metrics=sim.metrics, metric_sets=sim.metric_sets,
+        policy=EvaluationPolicy(version="activity", require_metrics=["fitness"]), activity_status=sim.activity_status,
+    )
+    assert "NO_ACTIVITY" in decision.rejection_reasons
+    assert "MISSING_METRIC:fitness" in decision.rejection_reasons
+
+
+def test_missing_holdout_is_not_fabricated_and_requires_provenance():
+    sim = SimulationResult(
+        operation_key="test:op:split", candidate_id="cand-split",
+        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.SIMULATED,
+        metrics={"sharpe": 1.5, "fitness": 1.0},
+    )
+    assert sim.holdout_is_derived is True
+    assert sim.metric_sets["test"] == sim.metric_sets["train"]
+    assert sim.metric_sets.get("os") is None
+
+
+def test_diagnostics_preserve_concentration_and_turnover_evidence():
+    sim = SimulationResult(
+        operation_key="test:op:diag", candidate_id="cand-diag",
+        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.2, "fitness": 0.1, "turnover": 0.0},
+        concentration=0.42, concentration_denominator=100,
+        activity_status="ACTIVE",
+    )
+    assert sim.concentration == 0.42
+    assert sim.concentration_denominator == 100
+
+
+def test_concentration_and_turnover_failures_are_independent_diagnostics():
+    decision = evaluate_simulation(
+        candidate_id="cand-risk",
+        metrics={"sharpe": 1.5, "fitness": 1.0, "turnover": 0.0, "concentration": 0.25},
+        policy=EvaluationPolicy(version="risk", min_turnover=0.01, max_concentration=0.10),
+        activity_status="ACTIVE",
+        concentration=0.25,
+        concentration_denominator=40,
+    )
+    assert "THRESHOLD_FAILED:turnover" in decision.rejection_reasons
+    assert "THRESHOLD_FAILED:concentration" in decision.rejection_reasons
+
+
+def test_failed_motif_feedback_is_preserved_on_rejection():
+    decision = evaluate_simulation(
+        candidate_id="cand-motif",
+        metrics={"sharpe": 0.1},
+        policy=EvaluationPolicy(version="motif", min_sharpe=1.0),
+        motif_fingerprint="motif-abc",
+        motif_attempts=3,
+        motif_peak_metric=0.2,
+    )
+    assert decision.motif_fingerprint == "motif-abc"
+    assert decision.motif_attempts == 3
+    assert decision.motif_peak_metric == 0.2

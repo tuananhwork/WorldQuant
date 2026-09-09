@@ -1377,10 +1377,24 @@ def _build_prior_feedback(
     min_sharpe = 1.25
     min_fitness = 1.00
     if policy is not None:
-        max_turnover = float(getattr(policy, "max_turnover", max_turnover))
-        min_turnover = float(getattr(policy, "min_turnover", min_turnover))
-        min_sharpe = float(getattr(policy, "min_sharpe", min_sharpe))
-        min_fitness = float(getattr(policy, "min_fitness", min_fitness))
+        # Optional policy thresholds may be explicitly unset; retain safe defaults.
+        threshold_values = {
+            "max_turnover": max_turnover,
+            "min_turnover": min_turnover,
+            "min_sharpe": min_sharpe,
+            "min_fitness": min_fitness,
+        }
+        for attr, default in threshold_values.items():
+            value = getattr(policy, attr, None)
+            if value is not None:
+                try:
+                    threshold_values[attr] = float(value)
+                except (TypeError, ValueError):
+                    pass
+        max_turnover = threshold_values["max_turnover"]
+        min_turnover = threshold_values["min_turnover"]
+        min_sharpe = threshold_values["min_sharpe"]
+        min_fitness = threshold_values["min_fitness"]
     elif settings is not None and isinstance(settings, dict):
         if "evaluation_max_turnover" in settings:
             try:
@@ -1531,11 +1545,14 @@ def _build_prior_feedback(
 
 
 class GeneratedAlphaBatch(StrictModel):
-    """The only LLM shape accepted by the alpha generation node."""
+    """Bounded LLM batch whose identity must match the formulation context."""
 
     hypothesis: str = Field(min_length=1, max_length=8_192)
     expressions: list[str] = Field(min_length=1, max_length=32)
     rationale: list[str] = Field(default_factory=list, max_length=32)
+    hypothesis_id: str | None = Field(default=None, max_length=128)
+    lineage_id: str | None = Field(default=None, max_length=128)
+    context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 class GenerationResult(StrictModel):
@@ -1616,6 +1633,13 @@ class AlphaGenerator:
     ) -> GenerationResult:
         is_exploitation = mode == "exploitation"
         evidence_section = compress_research_evidence(packet)
+        hypothesis_id = getattr(packet, "hypothesis_id", None)
+        lineage_id = getattr(packet, "lineage_id", None) or packet.packet_id
+        context_snapshot_hash = getattr(packet, "context_snapshot_hash", None)
+        if context_snapshot_hash is None:
+            context_snapshot_hash = hashlib.sha256(
+                json.dumps(packet.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
         sim_region = kwargs.get("region") or (getattr(policy, "target_region", None) if policy else None) or "USA"
         sim_delay = kwargs.get("delay")
         if sim_delay is None and policy is not None:
@@ -1891,6 +1915,7 @@ class AlphaGenerator:
                 user=user_prompt,
                 response_model=GeneratedAlphaBatch,
                 temperature=effective_temperature,
+                max_tokens=2_048,
                 metadata={
                     "selected_prompt_fields": list(prompt_fields),
                     "prompt_fields_count": len(prompt_fields),
@@ -1909,6 +1934,14 @@ class AlphaGenerator:
                 temperature=effective_temperature,
             )
 
+        # Legacy/duck-typed clients often expose missing fields as MagicMock attributes.
+        # Enforce lineage only for explicit structured string identifiers.
+        response_lineage = getattr(response, "lineage_id", None)
+        if isinstance(response_lineage, str) and response_lineage and response_lineage != lineage_id:
+            raise ValueError("LINEAGE_MISMATCH: generated batch lineage does not match research context")
+        response_hypothesis_id = getattr(response, "hypothesis_id", None)
+        if isinstance(response_hypothesis_id, str) and response_hypothesis_id and response_hypothesis_id != hypothesis_id:
+            raise ValueError("LINEAGE_MISMATCH: generated batch hypothesis does not match research context")
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         seen: set[str] = set()
@@ -2032,7 +2065,8 @@ class AlphaGenerator:
             candidate = self.compiler.compile(
                 candidate_id=cand_id,
                 expression=expression,
-                lineage=[packet.packet_id, self.prompt_version],
+                lineage=[packet.packet_id, lineage_id, self.prompt_version],
+                hypothesis_id=hypothesis_id,
             )
             seen.add(candidate.fingerprint)
             candidates.append(candidate)

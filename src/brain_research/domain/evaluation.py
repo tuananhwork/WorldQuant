@@ -40,9 +40,11 @@ class EvaluationPolicy(StrictModel):
     min_test_fitness: float | None = None
     max_train_test_sharpe_gap: float | None = None
     max_turnover: float | None = None
+    min_turnover: float | None = None
     max_drawdown: float | None = None
     min_margin: float | None = None
     max_self_correlation: float | None = None
+    max_concentration: float | None = None
     require_metrics: list[str] = Field(default_factory=list)
     require_metric_sets: list[str] = Field(default_factory=list)
     require_authoritative_metrics: bool = False
@@ -175,6 +177,12 @@ def _evaluate_metrics_against_policy(
         "turnover", policy.max_turnover, lambda value, threshold: value <= threshold
     )
     check_threshold(
+        "turnover", policy.min_turnover, lambda value, threshold: value >= threshold
+    )
+    check_threshold(
+        "concentration", policy.max_concentration, lambda value, threshold: value <= threshold
+    )
+    check_threshold(
         "drawdown", policy.max_drawdown, lambda value, threshold: value <= threshold
     )
     check_threshold(
@@ -242,6 +250,13 @@ def evaluate_simulation(
     fitness_mode: FitnessMode | None = None,
     train_dataset_id: str | None = None,
     test_dataset_id: str | None = None,
+    activity_status: str | None = None,
+    activity_reason: str | None = None,
+    concentration: float | None = None,
+    concentration_denominator: int | None = None,
+    motif_fingerprint: str | None = None,
+    motif_attempts: int | None = None,
+    motif_peak_metric: float | None = None,
 ) -> EvaluationDecision:
     """Return a deterministic decision and never mutate policy to fit a result."""
 
@@ -265,6 +280,8 @@ def evaluate_simulation(
         quality_grade=quality_grade,
         external_checks=external_checks,
     )
+    if activity_status in {"NO_ACTIVITY", "FAILED", "UNKNOWN"}:
+        orig_reasons.append(activity_status)
 
     scorecard = dict(finite_metrics)
     scorecard.update(
@@ -294,6 +311,13 @@ def evaluate_simulation(
             rejection_reasons=[],
             can_invert=False,
             remediation_variants=remediation_variants,
+            activity_status=activity_status,
+            activity_reason=activity_reason,
+            concentration=concentration,
+            concentration_denominator=concentration_denominator,
+            motif_fingerprint=motif_fingerprint,
+            motif_attempts=motif_attempts,
+            motif_peak_metric=motif_peak_metric,
         )
 
     orig_sharpe = finite_metrics.get("sharpe")
@@ -384,6 +408,13 @@ def evaluate_simulation(
         rejection_reasons=sorted(set(orig_reasons)),
         can_invert=False,
         remediation_variants=remediation_variants,
+        activity_status=activity_status,
+        activity_reason=activity_reason,
+        concentration=concentration,
+        concentration_denominator=concentration_denominator,
+        motif_fingerprint=motif_fingerprint,
+        motif_attempts=motif_attempts,
+        motif_peak_metric=motif_peak_metric,
     )
 
 

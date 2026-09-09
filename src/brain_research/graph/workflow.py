@@ -161,7 +161,14 @@ def _with_event(
         }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         event["payload"]["event_hash"] = event_hash
     events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
-    return {"current_node": node, "audit_events": events}
+    # Every partial node update must carry forward the persisted run-wide counter.
+    # LangGraph merges partial states, but explicit preservation also protects
+    # boundaries that validate partial payloads through GraphStateModel defaults.
+    return {
+        "current_node": node,
+        "audit_events": events,
+        "simulation_count": state.simulation_count,
+    }
 
 
 def _load_policy(state: GraphState) -> GraphState:

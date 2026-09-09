@@ -129,6 +129,7 @@ class RobustnessService:
         trial_sharpes: list[float] | None = None,
         universe_target: str = "TOP1000",
         decay_windows: Sequence[int] | None = None,
+        max_simulations: int | None = None,
     ) -> tuple[RobustnessReport, list[CandidateExperiment]]:
         """Progressive robustness testing with early stopping.
 
@@ -174,6 +175,9 @@ class RobustnessService:
             )
 
         # Stage 1: Universe Sensitivity Test
+        if max_simulations is not None and max_simulations <= 0:
+            return self.evaluate_results(candidate_id=candidate.candidate_id, base_expression=candidate.expression, experiments=[], total_trials=0), []
+        remaining = max_simulations
         univ_settings = dict(settings)
         univ_settings["universe"] = universe_target
         univ_cand = candidate.model_copy(
@@ -189,6 +193,8 @@ class RobustnessService:
             settings=clean_univ_settings,
         )
         univ_sim = browser.simulate(univ_req)
+        if remaining is not None:
+            remaining -= 1
         univ_eval = evaluate_simulation(
             candidate_id=univ_cand.candidate_id,
             metrics=univ_sim.metrics,
@@ -274,6 +280,8 @@ class RobustnessService:
         ]
         for stage_variants in subsequent_stages:
             for var in stage_variants:
+                if remaining is not None and remaining <= 0:
+                    break
                 clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
                     var.expression, settings
                 )
@@ -319,6 +327,8 @@ class RobustnessService:
                     settings=clean_var_settings,
                 )
                 var_sim = browser.simulate(var_req)
+                if remaining is not None:
+                    remaining -= 1
                 var_eval = evaluate_simulation(
                     candidate_id=var.candidate_id,
                     metrics=var_sim.metrics,

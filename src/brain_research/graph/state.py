@@ -54,6 +54,7 @@ class GraphState(TypedDict, total=False):
     prompt_model_version: str
     prompt_hash: str
     budget_usage: dict[str, float]
+    simulation_count: int
     candidate: dict[str, Any]
     candidate_queue: list[dict[str, Any]]
     candidate_batch: list[dict[str, Any]]
@@ -220,6 +221,7 @@ class GraphStateModel(StrictModel):
     prompt_model_version: str = "unknown"
     prompt_hash: str = ""
     budget_usage: dict[str, float] = Field(default_factory=dict)
+    simulation_count: int = Field(default=0, ge=0)
     candidate: AlphaCandidate = Field(
         default_factory=lambda: AlphaCandidate(
             candidate_id="candidate-fixture",

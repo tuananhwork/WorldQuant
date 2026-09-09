@@ -725,3 +725,28 @@ def test_restart_graph_rebuild_persisted_audit_dedupe_without_closure(sqlite_sav
     assert cand_status in (CandidateStatus.DUPLICATE, CandidateStatus.DUPLICATE.value)
     # browser2 should NOT simulate rank(close) again
     assert "rank(close)" not in browser2.simulated_expressions
+
+
+def test_browser_simulate_activity_preflight_blocks_paused_run():
+    """External simulation is fail-closed when the run is paused."""
+    from brain_research.graph.autonomous import _browser_simulate
+    compiler = ExpressionCompiler(default_catalog())
+    state = initial_state(run_id="run-preflight", candidate=compiler.compile(candidate_id="c-pre", expression="rank(close)"))
+    state["status"] = RunStatus.PAUSED.value
+    browser = ScriptedControlFlowAdapter()
+    out = _browser_simulate(browser)(state)
+    assert browser.simulated_expressions == []
+    assert any("PAUSED" in str(error) for error in out.get("errors", []))
+    assert any((event.get("event_type") if isinstance(event, dict) else getattr(event, "event_type", None)) == "ACTIVITY_PREFLIGHT_BLOCKED" for event in out["audit_events"])
+
+
+def test_browser_simulate_respects_remaining_candidate_budget():
+    """Simulation boundary never submits more candidates than remaining budget."""
+    from brain_research.graph.autonomous import _browser_simulate
+    compiler = ExpressionCompiler(default_catalog())
+    candidates = [compiler.compile(candidate_id=f"c-budget-{i}", expression=expr) for i, expr in enumerate(("rank(close)", "rank(open)", "rank(volume)"))]
+    state = initial_state(run_id="run-budget-boundary", candidate=candidates[0], candidate_batch=candidates)
+    state["research_budget"] = {"max_total_experiments": 1, "experiments_consumed": 0, "max_hypotheses": 1, "per_hypothesis_budget": 1}
+    browser = ScriptedControlFlowAdapter()
+    _browser_simulate(browser)(state)
+    assert len(browser.simulated_expressions) <= 1
