@@ -19,6 +19,7 @@ from brain_research.application.thematic_research import (
     extract_economic_hypothesis,
     extract_thematic_evidence,
 )
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (
@@ -59,61 +60,77 @@ class SourceCollector:
         self.artifact_store = artifact_store
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
-        if not source.allowlisted:
-            raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
-        parsed = urlparse(source.uri)
-        if parsed.path.lower().endswith(".pdf"):
-            raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
-        host = (parsed.hostname or "").lower().rstrip(".")
-        if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
-            raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
-        if _host_resolves_private(host):
-            raise SourcePolicyError(f"source resolves to a private address: {host}")
-        try:
-            with httpx.Client(
-                timeout=float(self.settings.source_timeout_seconds),
-                follow_redirects=True,
-                headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
-            ) as client:
-                response = client.get(source.uri)
-                response.raise_for_status()
-                content_type_header = response.headers.get("content-type", "").lower()
-                if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
-                    raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
-                content = response.content
-        except SourcePolicyError:
-            raise
-        except Exception as exc:
-            raise SourcePolicyError(
-                f"failed to fetch source {source.uri}: {exc}"
-            ) from exc
-        if len(content) > self.settings.source_max_bytes:
-            raise SourcePolicyError("source exceeds configured maximum size")
-        snapshot_ref = (
-            self.artifact_store.put_bytes(
-                content,
-                media_type=response.headers.get(
+        with LangfuseTracer.trace_span(
+            "research:fetch_source",
+            input_data={"source_id": source.source_id, "uri": source.uri, "tier": source.tier},
+        ) as obs:
+            if not source.allowlisted:
+                raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
+            parsed = urlparse(source.uri)
+            if parsed.path.lower().endswith(".pdf"):
+                raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
+            host = (parsed.hostname or "").lower().rstrip(".")
+            if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
+                raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
+            if _host_resolves_private(host):
+                raise SourcePolicyError(f"source resolves to a private address: {host}")
+            try:
+                with httpx.Client(
+                    timeout=float(self.settings.source_timeout_seconds),
+                    follow_redirects=True,
+                    headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
+                ) as client:
+                    response = client.get(source.uri)
+                    response.raise_for_status()
+                    content_type_header = response.headers.get("content-type", "").lower()
+                    if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
+                        raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
+                    content = response.content
+            except SourcePolicyError:
+                raise
+            except Exception as exc:
+                raise SourcePolicyError(
+                    f"failed to fetch source {source.uri}: {exc}"
+                ) from exc
+            if len(content) > self.settings.source_max_bytes:
+                raise SourcePolicyError("source exceeds configured maximum size")
+            snapshot_ref = (
+                self.artifact_store.put_bytes(
+                    content,
+                    media_type=response.headers.get(
+                        "content-type", "application/octet-stream"
+                    ).split(";", 1)[0],
+                )
+                if self.artifact_store is not None
+                else None
+            )
+            artifact = SourceArtifact(
+                source_id=source.source_id,
+                uri=source.uri,
+                tier=source.tier,
+                retrieved_at=datetime.now(timezone.utc),
+                content_type=response.headers.get(
                     "content-type", "application/octet-stream"
                 ).split(";", 1)[0],
+                sha256=hashlib.sha256(content).hexdigest(),
+                byte_size=len(content),
+                publication_date=source.publication_date,
+                snapshot_ref=snapshot_ref,
+                text=content.decode("utf-8", errors="replace"),
+                evidence_quality=(EvidenceQuality.AUTHORITATIVE if source.tier.startswith(("worldquant-", "official-")) else EvidenceQuality.CITED),
             )
-            if self.artifact_store is not None
-            else None
-        )
-        return SourceArtifact(
-            source_id=source.source_id,
-            uri=source.uri,
-            tier=source.tier,
-            retrieved_at=datetime.now(timezone.utc),
-            content_type=response.headers.get(
-                "content-type", "application/octet-stream"
-            ).split(";", 1)[0],
-            sha256=hashlib.sha256(content).hexdigest(),
-            byte_size=len(content),
-            publication_date=source.publication_date,
-            snapshot_ref=snapshot_ref,
-            text=content.decode("utf-8", errors="replace"),
-            evidence_quality=(EvidenceQuality.AUTHORITATIVE if source.tier.startswith(("worldquant-", "official-")) else EvidenceQuality.CITED),
-        )
+            if obs is not None and hasattr(obs, "update"):
+                try:
+                    obs.update(output={
+                        "source_id": artifact.source_id,
+                        "content_type": artifact.content_type,
+                        "byte_size": artifact.byte_size,
+                        "sha256": artifact.sha256,
+                        "evidence_quality": getattr(artifact.evidence_quality, "value", str(artifact.evidence_quality)),
+                    })
+                except Exception:
+                    pass
+            return artifact
 
 
 class ResearchPacketBuilder:

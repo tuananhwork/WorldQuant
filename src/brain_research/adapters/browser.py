@@ -13,6 +13,7 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -51,27 +52,42 @@ class FixtureBrowserAdapter(BrowserAdapter):
         self._count_lock = RLock()
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
-        with self._count_lock:
-            self.simulation_calls += 1
-        if self.simulation_delay_seconds > 0:
-            time.sleep(self.simulation_delay_seconds)
-        if self.simulation_timeout:
-            raise BrowserOperationTimeoutError(request.operation_key)
-        if self.simulation_result is not None:
-            return self.simulation_result.model_copy(
-                update={
-                    "operation_key": request.operation_key,
-                    "candidate_id": request.candidate_id,
-                }
-            )
-        return SimulationResult(
-            operation_key=request.operation_key,
-            candidate_id=request.candidate_id,
-            status=ExternalOperationStatus.SUCCEEDED,
-            execution_mode=ExecutionMode.SIMULATED,
-            external_id=f"sim-{request.operation_key}",
-            metrics={"sharpe": 0.0},
-        )
+        with LangfuseTracer.trace_span(
+            "brain_api:submit_simulation",
+            input_data={"candidate_id": request.candidate_id, "expression": request.expression},
+        ) as obs:
+            with self._count_lock:
+                self.simulation_calls += 1
+            if self.simulation_delay_seconds > 0:
+                time.sleep(self.simulation_delay_seconds)
+            if self.simulation_timeout:
+                raise BrowserOperationTimeoutError(request.operation_key)
+            if self.simulation_result is not None:
+                sim_res = self.simulation_result.model_copy(
+                    update={
+                        "operation_key": request.operation_key,
+                        "candidate_id": request.candidate_id,
+                    }
+                )
+            else:
+                sim_res = SimulationResult(
+                    operation_key=request.operation_key,
+                    candidate_id=request.candidate_id,
+                    status=ExternalOperationStatus.SUCCEEDED,
+                    execution_mode=ExecutionMode.SIMULATED,
+                    external_id=f"sim-{request.operation_key}",
+                    metrics={"sharpe": 0.0},
+                )
+            if obs is not None and hasattr(obs, "update"):
+                try:
+                    obs.update(output={
+                        "status": sim_res.status.value if hasattr(sim_res.status, "value") else str(sim_res.status),
+                        "external_id": sim_res.external_id,
+                        "metrics": sim_res.metrics,
+                    })
+                except Exception:
+                    pass
+            return sim_res
 
     def simulate_batch(
         self,

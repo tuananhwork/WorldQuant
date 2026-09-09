@@ -109,6 +109,7 @@ class OpenAICompatibleClient:
         user: str,
         response_model: type[ModelT],
         temperature: float = 0.0,
+        metadata: dict[str, Any] | None = None,
     ) -> ModelT:
         schema = response_model.model_json_schema()
         body = {
@@ -134,6 +135,7 @@ class OpenAICompatibleClient:
             metadata={
                 "response_model": response_model.__name__,
                 "temperature": temperature,
+                **(metadata or {}),
             },
         ) as generation_obs:
             response = self._post_with_retries(body)

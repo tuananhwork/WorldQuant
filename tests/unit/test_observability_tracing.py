@@ -309,6 +309,12 @@ def test_telemetry_matrix_nodes() -> None:
         "topic": "momentum reversals",
         "source_count": 2,
         "has_falsifiable_contract": True,
+        "evidence_quality": None,
+        "fallback_reason": None,
+        "source_uris": ["src1", "src2"],
+        "target_categories": [],
+        "target_field_keywords": [],
+        "claims_count": 0,
     }
 
     # 3. hypothesis_agent
@@ -358,6 +364,8 @@ def test_telemetry_matrix_nodes() -> None:
         "hypothesis_statement": "Test hyp",
         "prior_experiments_count": 1,
         "research_decision": "CONTINUE_HYPOTHESIS",
+        "target_universe": None,
+        "target_region": None,
     }
     out = _extract_node_output_summary(
         "planner_agent",
@@ -375,6 +383,15 @@ def test_telemetry_matrix_nodes() -> None:
         "plan_id": "plan-1",
         "experiment_type": "INITIAL_ALPHA",
         "objective": "Test objective",
+        "simulation_settings": {
+            "universe": None,
+            "delay": None,
+            "neutralization": None,
+            "decay": None,
+            "truncation": None,
+        },
+        "target_universe": None,
+        "target_region": None,
     }
 
     # 5. expression_agent
@@ -408,6 +425,8 @@ def test_telemetry_matrix_nodes() -> None:
         "expression": "ts_rank(close, 5)",
         "fingerprint": "fp-123",
         "batch_count": 2,
+        "selected_prompt_fields": [],
+        "prompt_fields_count": 0,
     }
 
     # 6. static_validate
@@ -546,6 +565,10 @@ def test_telemetry_matrix_nodes() -> None:
     )
     assert out == {
         "status": "RUNNING",
+        "candidate_id": None,
+        "passed": None,
+        "rejection_reasons": None,
+        "scorecard": None,
         "remediation_variants": ["variant_1"],
         "findings_count": 1,
     }
@@ -560,7 +583,14 @@ def test_telemetry_matrix_nodes() -> None:
         "research_decision",
         {"status": "RUNNING", "research_decision": "CONTINUE_HYPOTHESIS"},  # type: ignore[arg-type]
     )
-    assert out == {"status": "RUNNING", "research_decision": "CONTINUE_HYPOTHESIS"}
+    assert out == {
+        "status": "RUNNING",
+        "research_decision": "CONTINUE_HYPOTHESIS",
+        "decision": "CONTINUE_HYPOTHESIS",
+        "reason": None,
+        "plan_id": None,
+        "candidate_queue_length": None,
+    }
 
     # 11. persist_memory
     inp = _extract_node_input_summary(
