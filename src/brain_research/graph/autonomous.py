@@ -543,6 +543,10 @@ def _hypothesis_agent(
                 "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                 "economically grounded, falsifiable market hypotheses.\n"
                 "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
+                "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+                "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+                "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
                 "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                 "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
                 "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
@@ -787,6 +791,10 @@ def _hypothesis_agent(
                     "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                     "economically grounded, falsifiable market hypotheses.\n"
                     "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
+                    "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                    "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+                    "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+                    "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
                     "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
                     "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
@@ -2521,6 +2529,40 @@ def _research_decision(
 
     # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> EXPLORATION_JUMP
     if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
+        latest_metrics = (
+            current.simulation.metrics
+            if current.simulation and current.simulation.metrics
+            else (
+                current.current_experiment.metrics
+                if current.current_experiment and current.current_experiment.metrics
+                else (current.experiments[-1].metrics if current.experiments else {})
+            )
+        )
+        latest_sharpe: float | None = None
+        if "sharpe" in latest_metrics and latest_metrics["sharpe"] is not None:
+            try:
+                latest_sharpe = float(latest_metrics["sharpe"])
+            except (ValueError, TypeError):
+                latest_sharpe = None
+
+        if latest_sharpe is not None and latest_sharpe <= -0.50:
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "consecutive_jump_failures": 0,
+                    "status": RunStatus.RUNNING.value,
+                    "next_candidate_queued": False,
+                }
+            )
+            return output
+
         if current.consecutive_jump_failures >= 3:
             output = _with_event(
                 current,

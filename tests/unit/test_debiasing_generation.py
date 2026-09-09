@@ -392,7 +392,7 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     # Test Concentrated Weight failure lesson
     cw_exp = _make_exp("cw-1", "ts_decay_linear(close, 10)", sharpe=1.4, turnover=0.4, fitness=1.0, passed=False, reasons=["CONCENTRATED_WEIGHT"])
     fb_cw = _build_prior_feedback([cw_exp])
-    assert "Remediation Directive" in fb_cw
+    assert "Diagnostic Analysis" in fb_cw
     assert "CONCENTRATED_WEIGHT limits" in fb_cw
     assert not vie_pattern.search(fb_cw), "fb_cw must not contain any Vietnamese characters"
 

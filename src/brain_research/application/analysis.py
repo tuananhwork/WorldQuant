@@ -1054,11 +1054,20 @@ class FindingSynthesizer:
                 except TypeError:
                     raw_response = gen.reflect()
         elif is_mock_obj and "complete_json" in mock_children:
-            raw_response = gen.complete_json(
-                system=system_prompt,
-                user=user_prompt,
-                response_model=SynthesisReflection,
-            )
+            try:
+                raw_response = gen.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                    temperature=1.0,
+                    max_tokens=2048,
+                )
+            except TypeError:
+                raw_response = gen.complete_json(
+                    system=system_prompt,
+                    user=user_prompt,
+                    response_model=SynthesisReflection,
+                )
         elif is_mock_obj and "client" in mock_children:
             client_child = mock_children["client"]
             client_mock_children = (
@@ -1070,11 +1079,20 @@ class FindingSynthesizer:
                 hasattr(gen.client, "complete_json")
                 and callable(getattr(gen.client, "complete_json", None))
             ):
-                raw_response = gen.client.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                )
+                try:
+                    raw_response = gen.client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                        temperature=1.0,
+                        max_tokens=2048,
+                    )
+                except TypeError:
+                    raw_response = gen.client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                    )
         elif is_mock_obj and "generate" in mock_children:
             try:
                 raw_response = gen.generate(
@@ -1122,17 +1140,35 @@ class FindingSynthesizer:
                     except TypeError:
                         raw_response = gen.reflect()
             elif hasattr(gen, "complete_json") and callable(getattr(gen, "complete_json")):
-                raw_response = gen.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                )
+                try:
+                    raw_response = gen.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                        temperature=1.0,
+                        max_tokens=2048,
+                    )
+                except TypeError:
+                    raw_response = gen.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                    )
             elif hasattr(gen, "client") and hasattr(gen.client, "complete_json") and callable(getattr(gen.client, "complete_json", None)):
-                raw_response = gen.client.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                )
+                try:
+                    raw_response = gen.client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                        temperature=1.0,
+                        max_tokens=2048,
+                    )
+                except TypeError:
+                    raw_response = gen.client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=SynthesisReflection,
+                    )
             elif hasattr(gen, "generate") and callable(getattr(gen, "generate")):
                 try:
                     raw_response = gen.generate(

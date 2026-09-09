@@ -152,7 +152,8 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert "Consider cross-sectional normalization or group neutralization to balance portfolio exposure." in cw_feedback
+    assert "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)." in cw_feedback
+    assert "The utilized dataset fields may have high sparsity across the target universe." in cw_feedback
     assert "Incorporate group neutralization to balance portfolio exposure" not in cw_feedback
 
 

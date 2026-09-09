@@ -1314,7 +1314,18 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Fix: Remediation Directive: Signal failed CONCENTRATED_WEIGHT limits. Consider cross-sectional normalization or group neutralization to balance portfolio exposure."
+            "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
+            "The utilized dataset fields may have high sparsity across the target universe. "
+            "Consider combining with broad-coverage fundamental or price-volume indicators."
+        )
+
+    if sharpe <= -0.50:
+        return (
+            f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
+            "Diagnostic Analysis: The signal generated persistent inverse cross-sectional returns with significant negative drift. "
+            "In quantitative factor testing, a large negative Sharpe typically indicates that the empirical anomaly operates contrarian to the modeled directional orientation "
+            "(e.g., informed short-side information dominance vs. squeeze expectations). "
+            "Consider re-evaluating whether the underlying economic mechanism should be framed as momentum or contrarian."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
@@ -1578,7 +1589,7 @@ class AlphaGenerator:
         self.compiler = ExpressionCompiler(catalog)
         self.prompt_version = prompt_version
         self.max_candidates = max(1, min(max_candidates, 32))
-        self.temperature = max(0.0, min(float(temperature), 1.5))
+        self.temperature = max(0.0, min(float(temperature), 2.0))
 
     def generate(
         self,
@@ -1856,7 +1867,7 @@ class AlphaGenerator:
         ).hexdigest()
 
         if temperature is not None:
-            effective_temperature = max(0.0, min(float(temperature), 1.5))
+            effective_temperature = max(0.0, min(float(temperature), 2.0))
         elif is_exploitation:
             effective_temperature = max(0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50))
         else:

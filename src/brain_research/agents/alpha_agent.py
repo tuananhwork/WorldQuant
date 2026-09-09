@@ -475,7 +475,7 @@ class AlphaAgent:
     ) -> GenerationResult:
         if temperature is not None and hasattr(self.generator, "temperature"):
             try:
-                self.generator.temperature = max(0.0, min(float(temperature), 1.5))
+                self.generator.temperature = max(0.0, min(float(temperature), 2.0))
             except Exception:
                 pass
 

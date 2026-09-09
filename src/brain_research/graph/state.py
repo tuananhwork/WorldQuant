@@ -275,7 +275,7 @@ class GraphStateModel(StrictModel):
     consecutive_jump_failures: int = Field(default=0, ge=0)
     excluded_expressions: list[str] = Field(default_factory=list)
     dedup_consecutive_failures: int = Field(default=0, ge=0)
-    dynamic_temperature: float = Field(default=0.6, ge=0.0, le=1.5)
+    dynamic_temperature: float = Field(default=0.6, ge=0.0, le=2.0)
     reflection_directives: list[str] = Field(default_factory=list)
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)

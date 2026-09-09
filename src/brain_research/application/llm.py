@@ -108,11 +108,12 @@ class OpenAICompatibleClient:
         system: str,
         user: str,
         response_model: type[ModelT],
-        temperature: float = 0.0,
+        temperature: float = 1.0,
+        max_tokens: int | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> ModelT:
         schema = response_model.model_json_schema()
-        body = {
+        body: dict[str, Any] = {
             "model": self.model_name,
             "temperature": temperature,
             "messages": [
@@ -128,15 +129,22 @@ class OpenAICompatibleClient:
                 },
             },
         }
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+
+        generation_metadata: dict[str, Any] = {
+            "response_model": response_model.__name__,
+            "temperature": temperature,
+            **(metadata or {}),
+        }
+        if max_tokens is not None:
+            generation_metadata["max_tokens"] = max_tokens
+
         with LangfuseTracer.trace_generation(
             name=f"llm:{response_model.__name__}",
             model=self.model_name,
             input_messages=body["messages"],
-            metadata={
-                "response_model": response_model.__name__,
-                "temperature": temperature,
-                **(metadata or {}),
-            },
+            metadata=generation_metadata,
         ) as generation_obs:
             response = self._post_with_retries(body)
             if response.status_code in {400, 422}:
