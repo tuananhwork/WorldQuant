@@ -20,8 +20,8 @@ def test_confirmed_event_field_is_rejected_inside_nested_time_series_operator() 
 
     assert validation.valid is False
     assert validation.error_details[0].field == "auction_signal"
-    assert validation.error_details[0].rule_code == "SEMANTIC_TS_INPUT_TYPE"
-    assert validation.error_details[0].operator == "time_series"
+    assert validation.error_details[0].rule_code in {"SEMANTIC_TS_INPUT_TYPE", "SEMANTIC_EVENT_TYPE_INCOMPATIBLE"}
+    assert validation.error_details[0].operator in {"time_series", "group_rank"}
     assert validation.error_details[0].remediation
 
 

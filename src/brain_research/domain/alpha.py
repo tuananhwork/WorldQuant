@@ -123,6 +123,10 @@ class BrainCatalog(StrictModel):
     def operator_map(self) -> dict[str, CatalogOperator]:
         return {operator.name: operator for operator in self.operators}
 
+    @property
+    def field_map(self) -> dict[str, CatalogField]:
+        return {field.name: field for field in self.fields}
+
     def get_subset(self, topic: str | None = None, limit: int = 50) -> list[str]:
         """Return subset of available field names matching topic cluster up to limit."""
         from brain_research.domain.catalog_data import get_catalog_subset
@@ -176,6 +180,15 @@ TS_OPERATORS: frozenset[str] = frozenset(
         "ts_percentile",
         "ts_quantile_indicator",
         "ts_steps",
+    }
+)
+
+# Operators that can convert event-type series into continuous matrix series
+EVENT_CONVERTER_OPERATORS: frozenset[str] = frozenset(
+    {
+        "ts_backfill",
+        "days_from_last_change",
+        "group_backfill",
     }
 )
 
@@ -268,6 +281,7 @@ class _Token:
 class _Parsed:
     text: str
     unit: str | None
+    is_event: bool = False
 
 
 UNIT_DIMENSIONLESS = "dimensionless"
@@ -308,12 +322,12 @@ def _validate_cached(
             position += 1
             if token.value in {"+", "-"}:
                 child = parse_primary(depth, inside_ts)
-                return _Parsed(token.value + child.text, child.unit)
+                return _Parsed(token.value + child.text, child.unit, is_event=child.is_event)
             if token.kind == "number":
                 value = float(token.value)
                 if not 0 <= value <= 100_000:
                     raise ValueError("numeric literal is outside the safe bound")
-                return _Parsed(format(value, ".15g"), UNIT_DIMENSIONLESS)
+                return _Parsed(format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False)
             if token.kind != "name":
                 raise ValueError(f"unexpected token {token.value!r}")
             if position < len(tokens) and tokens[position].value == "(":
@@ -364,11 +378,32 @@ def _validate_cached(
                             )
                         position += 1
                 if not min_args <= count <= max_args:
-                    raise ValueError(
-                        f"operator {token.value} expects "
-                        f"{min_args}..{max_args} args, "
-                        f"got {count}"
+                    raise _semantic_failure(
+                        operator=token.value,
+                        rule_code="ARITY_MISMATCH",
+                        message=f"Operator '{token.value}' expects {min_args}..{max_args} arguments, but received {count}.",
+                        remediation=f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments.",
                     )
+
+                is_event_converter = token.value in EVENT_CONVERTER_OPERATORS
+                if not is_event_converter:
+                    for arg in arguments:
+                        if arg.is_event:
+                            raise _semantic_failure(
+                                field=_single_field(arg.text),
+                                operator=token.value,
+                                rule_code="SEMANTIC_EVENT_TYPE_INCOMPATIBLE",
+                                message=(
+                                    f"Operator '{token.value}' does not support event inputs. "
+                                    f"Input '{arg.text}' resolves to EVENT data type."
+                                ),
+                                remediation=(
+                                    "Use 'ts_backfill(event_field, lookback)' or "
+                                    "'days_from_last_change(event_field)' to convert event data "
+                                    "to a regular matrix series before passing to this operator."
+                                ),
+                            )
+
                 if token.value in {"add", "subtract"} and len(arguments) == 2:
                     units = [argument.unit for argument in arguments]
                     if any(unit is None for unit in units) or units[0] != units[1]:
@@ -434,32 +469,66 @@ def _validate_cached(
                 parsed_result = _Parsed(
                     f"{token.value}({','.join(argument.text for argument in arguments)})",
                     result_unit,
+                    is_event=False,
                 )
+
+                # Lookback / window / lag parameter validation:
+                # Rolling windows, horizons, and lag parameters must be strictly positive integers (> 0).
+                lookback_arg_indices: list[int] = []
+                if token.value == "ts_regression":
+                    lookback_arg_indices = [2, 3]
+                elif token.value in {"ts_corr", "ts_covariance"}:
+                    lookback_arg_indices = [2]
+                elif token.value == "trade_when":
+                    lookback_arg_indices = [2]
+                elif token.value in {"ts_backfill", "delay", "delta", "decay_linear", "jump_decay"}:
+                    lookback_arg_indices = [1]
+                elif token.value == "group_backfill":
+                    lookback_arg_indices = [2]
+                elif token.value in TS_OPERATORS:
+                    lookback_arg_indices = [1]
+
+                for lb_idx in lookback_arg_indices:
+                    if lb_idx < len(arguments):
+                        num_val = _numeric_literal(arguments[lb_idx].text)
+                        if num_val is not None:
+                            # For trade_when, -1 is the valid sentinel for 'no exit condition' (indefinite hold)
+                            if token.value == "trade_when" and lb_idx == 2 and num_val == -1:
+                                continue
+                            if num_val <= 0:
+                                val_display = int(num_val) if num_val.is_integer() else num_val
+                                raise _semantic_failure(
+                                    operator=token.value,
+                                    rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
+                                    message=(
+                                        f"Operator '{token.value}' requires a positive integer (> 0) "
+                                        f"for lookback/window/lag parameter, but got {val_display}."
+                                    ),
+                                    remediation=(
+                                        "Ensure all rolling window, lookback, and lag parameters "
+                                        "are strictly positive integers (>= 1)."
+                                    ),
+                                )
 
                 # Rich catalogs may describe horizon/delay and denominator contracts.
                 # Missing metadata remains permissive for backward-compatible custom catalogs.
                 if token.value in TS_OPERATORS and len(arguments) >= 2:
-                    window = _numeric_literal(arguments[1].text)
-                    if window is not None:
-                        if window <= 0:
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="SEMANTIC_HORIZON_POSITIVE",
-                                message=f"operator '{token.value}' requires a positive horizon",
-                                remediation="Use a positive integer lookback horizon supported by the catalog.",
-                            )
-                        source_field = _single_field(arguments[0].text)
-                        if source_field is not None:
-                            source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
-                            horizons = source_meta[1]
-                            if horizons and int(window) not in set(horizons):
-                                raise _semantic_failure(
-                                    field=source_field,
-                                    operator=token.value,
-                                    rule_code="SEMANTIC_HORIZON_UNSUPPORTED",
-                                    message=f"field '{source_field}' does not support horizon {int(window)}",
-                                    remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in horizons)}.",
-                                )
+                    h_idx = 2 if token.value in {"ts_corr", "ts_covariance", "ts_regression"} else 1
+                    if h_idx < len(arguments):
+                        window = _numeric_literal(arguments[h_idx].text)
+                        if window is not None and window > 0:
+                            source_field = _single_field(arguments[0].text)
+                            if source_field is not None:
+                                source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
+                                horizons = source_meta[1]
+                                if horizons and int(window) not in set(horizons):
+                                    raise _semantic_failure(
+                                        field=source_field,
+                                        operator=token.value,
+                                        rule_code="SEMANTIC_HORIZON_UNSUPPORTED",
+                                        message=f"field '{source_field}' does not support horizon {int(window)}",
+                                        remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in horizons)}.",
+                                    )
                 if token.value == "ts_delay" and len(arguments) >= 2:
                     delay = _numeric_literal(arguments[1].text)
                     source_field = _single_field(arguments[0].text)
@@ -491,10 +560,12 @@ def _validate_cached(
                 raise ValueError(f"field is not in catalog: {token.value}")
             field_meta = metadata.get(token.value, ("unknown", (), None, None, None, None, None))
             field_type = str(field_meta[0] or "unknown").strip().lower()
-            is_event = field_type in {"event", "event_type", "event-type"} or token.value in EVENT_TYPE_FIELDS
-            if field_meta[4] is True:
-                is_event = True
-            if inside_ts and (is_event or field_type == "scalar"):
+            is_event = (
+                field_meta[4] is True
+                or field_type in {"event", "event_type", "event-type"}
+                or token.value in EVENT_TYPE_FIELDS
+            )
+            if inside_ts and field_type == "scalar":
                 raise _semantic_failure(
                     field=token.value,
                     operator="time_series",
@@ -506,13 +577,14 @@ def _validate_cached(
                     remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
                 )
             fields.append(token.value)
-            return _Parsed(token.value, field_meta[6] or None)
+            return _Parsed(token.value, field_meta[6] or None, is_event=is_event)
 
         def parse_value(depth: int = 0, inside_ts: bool = False) -> _Parsed:
             nonlocal position
             first = parse_primary(depth, inside_ts)
             parts = [first.text]
             unit = first.unit
+            has_event = first.is_event
             while position < len(tokens) and tokens[position].value in {
                 "+",
                 "-",
@@ -523,8 +595,9 @@ def _validate_cached(
                 position += 1
                 parts.append(operator)
                 rhs = parse_primary(depth, inside_ts)
+                has_event = has_event or rhs.is_event
                 if operator in {"+", "-"}:
-                    if unit is None or rhs.unit is None or unit != rhs.unit:
+                    if not has_event and (unit is None or rhs.unit is None or unit != rhs.unit):
                         raise _semantic_failure(
                             rule_code="UNIT_UNKNOWN",
                             operator=operator,
@@ -545,7 +618,7 @@ def _validate_cached(
                         if str(exc) == "static division by zero detected":
                             raise
                 parts.append(rhs.text)
-            return _Parsed("".join(parts), unit)
+            return _Parsed("".join(parts), unit, is_event=has_event)
 
         canonical = parse_value()
         if position != len(tokens):

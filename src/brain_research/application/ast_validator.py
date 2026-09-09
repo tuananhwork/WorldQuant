@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from brain_research.domain.alpha import (
     BrainCatalog,
+    CatalogField,
     ExpressionCompiler,
     ExpressionValidation,
     ExpressionValidationError,
@@ -17,6 +18,8 @@ from brain_research.domain.unit_validation import (
 __all__ = [
     "validate_ast_expression",
     "validate_densify_units",
+    "validate_event_compatibility",
+    "is_event_field",
     "candidate_validation_errors",
     "expression_validation_errors",
     "ExpressionCompiler",
@@ -93,3 +96,29 @@ def validate_densify_units(
         f"SEMANTIC_DENSIFY_UNIT_MISMATCH: densify operator expects a Group unit "
         f"(e.g. subindustry, sector, exchange), but found continuous/matrix input '{clean_arg}'.",
     )
+
+
+def is_event_field(field: CatalogField) -> bool:
+    """Determine whether a catalog field represents an event data type."""
+    if field.is_event is True:
+        return True
+    data_type = str(field.data_type or "").strip().lower()
+    return data_type in {"event", "event_type", "event-type"}
+
+
+def validate_event_compatibility(
+    expression: str,
+    catalog: BrainCatalog | None = None,
+) -> tuple[bool, str | None]:
+    """Verify that an expression does not use raw event fields in operators that do not support events.
+
+    Returns:
+        (True, None) if expression is event-compatible.
+        (False, error_message) if expression has incompatible event usage.
+    """
+    active_catalog = catalog if catalog is not None else default_catalog()
+    validation = ExpressionCompiler(active_catalog).validate(expression)
+    for err in validation.error_details:
+        if err.rule_code == "SEMANTIC_EVENT_TYPE_INCOMPATIBLE":
+            return False, err.message
+    return True, None

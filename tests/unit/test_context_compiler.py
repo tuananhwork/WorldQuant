@@ -160,7 +160,7 @@ def test_operator_contract_context_includes_signatures_and_arities() -> None:
     assert "- Cross Sectional:" in rendered or "- Group:" in rendered
     assert "group_rank(x, group)" in rendered
     assert "- Logical:" in rendered
-    assert "if_else(cond, x, y)" in rendered
+    assert "if_else(condition, true_expr, false_expr)" in rendered
     assert "- Math:" in rendered
     assert "add(x, y)" in rendered
 

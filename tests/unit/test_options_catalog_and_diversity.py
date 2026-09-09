@@ -51,7 +51,7 @@ def test_options_expression_compilation() -> None:
         "group_rank(iv_skew, subindustry)",
         "rank(iv_skew)",
         "signed_power(ts_zscore(put_call_ratio, 20), 0.5)",
-        "ts_regression(returns, group_mean(returns, market), 60, 0)",
+        "ts_regression(returns, group_mean(returns, market), 60, 1)",
         "trade_when(greater(option_volume, adv20), rank(returns), -1)",
         "ts_skewness(implied_volatility_call_30, 30)",
         "ts_kurtosis(iv_skew, 60)",
