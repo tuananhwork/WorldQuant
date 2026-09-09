@@ -16,6 +16,7 @@ Thư mục `scripts/` chứa các CLI scripts / tiện ích tự động hóa d�
 | [`validate_expression.py`](./validate_expression.py) | `uv run python scripts/validate_expression.py "<expression>" [--no-db-check] [--json]` | Kiểm tra cú pháp biểu thức FASTEXPR, đối chiếu catalog toán tử/trường dữ liệu, độ sâu cây AST, giới hạn lồng rank, băm fingerprint và kiểm tra trùng lặp candidate/simulation/submission trong DB. |
 | [`sim_quick.py`](./sim_quick.py) | `uv run python scripts/sim_quick.py "<expression>" [--region <R>] [--universe <U>] [--delay <D>] [--submit-check] [--json]` | Thực thi mô phỏng trực tiếp công thức Alpha qua WorldQuant BRAIN Direct API, hiển thị Sharpe, Fitness, Turnover, Return, Drawdown, PnL length, Checks và hỗ trợ kiểm tra tiền điều kiện nộp bài (`--submit-check`). |
 | [`alpha_correlation.py`](./alpha_correlation.py) | `uv run python scripts/alpha_correlation.py "<expr1>" ["<expr2>"] [--candidate-id <ID>] [--target-alpha-id <ID>] [--local-only] [--threshold <N>] [--json]` | Kiểm tra tương quan tự thân (self-correlation) và tương quan chéo (cross-correlation) của biểu thức/PnL với danh sách Alpha đã nộp (OS/IS) hoặc candidates trong local DB. |
+| [`purge_test_data.py`](./purge_test_data.py) | `uv run python scripts/purge_test_data.py [--db-path <path>] [--checkpoint-path <path>] [--confirm]` | Dọn dẹp sạch sẽ toàn bộ các bản ghi và thử nghiệm test rác (`run_id LIKE 'test%'`) khỏi SQLite chính và checkpoints, thực hiện `VACUUM` để giải phóng dung lượng ổ đĩa. |
 
 ---
 

@@ -69,14 +69,14 @@ services:
       LANGFUSE_INIT_ORG_NAME: WorldQuant Org
       LANGFUSE_INIT_PROJECT_ID: worldquant-project
       LANGFUSE_INIT_PROJECT_NAME: WorldQuant Brain Alpha
-      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-worldquant-public-key-2026
-      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-worldquant-secret-key-2026
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-pk-lf-smoke}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-sk-lf-smoke}
       LANGFUSE_INIT_USER_EMAIL: admin@worldquant.local
       LANGFUSE_INIT_USER_NAME: WorldQuant Admin
       LANGFUSE_INIT_USER_PASSWORD: worldquant-admin-password-2026
 
   langfuse-clickhouse:
-    image: docker.io/clickhouse/clickhouse-server
+    image: clickhouse/clickhouse-server:25.12
     restart: always
     user: "101:101"
     environment:

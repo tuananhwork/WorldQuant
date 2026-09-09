@@ -100,6 +100,12 @@ class LangfuseTracer:
             host = getattr(cfg, "langfuse_host", None) or os.getenv(
                 "LANGFUSE_HOST", "http://127.0.0.1:3000"
             )
+            environment = (
+                getattr(cfg, "environment", None)
+                or os.getenv("LANGFUSE_ENVIRONMENT")
+                or os.getenv("ENVIRONMENT")
+                or "local"
+            )
 
             if enabled and pub_key and sec_key:
                 from langfuse import Langfuse
@@ -122,6 +128,7 @@ class LangfuseTracer:
                     secret_key=sec_key,
                     host=host,
                     release=release,
+                    environment=environment,
                 )
             else:
                 cls._client = None
@@ -168,11 +175,18 @@ class LangfuseTracer:
             or os.getenv("POLICY_VERSION")
             or "runtime-2026-09-07"
         )
+        environment = (
+            getattr(settings, "environment", None)
+            or os.getenv("LANGFUSE_ENVIRONMENT")
+            or os.getenv("ENVIRONMENT")
+            or "local"
+        )
 
         full_meta = {
             "run_id": run_id,
             "version": version,
             "release": release,
+            "environment": environment,
             **(metadata or {}),
         }
         prop_cm = None
@@ -186,6 +200,7 @@ class LangfuseTracer:
                 session_id=run_id,
                 user_id=user_id,
                 version=version,
+                environment=environment,
                 metadata=full_meta,
                 tags=tags or ["worldquant", "langgraph", "alpha-research"],
             )

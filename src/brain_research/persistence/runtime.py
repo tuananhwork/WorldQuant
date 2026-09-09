@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
@@ -89,6 +90,15 @@ def create_runtime_engine(
 ) -> Engine:
     """Create an engine and local parent directory without logging the URL."""
 
+    if (
+        "PYTEST_CURRENT_TEST" in os.environ
+        and ("brain-research.db" in settings.database_url)
+        and os.environ.get("ALLOW_PROD_DB_IN_TEST", "").lower() not in ("true", "1")
+    ):
+        raise RuntimeError(
+            "Safety Guard: Pytest is attempting to connect to production/local database (.local/brain-research.db)! Use an in-memory or temporary database fixture instead."
+        )
+
     if settings.database_url.startswith("sqlite:///"):
         database_path = settings.database_url.removeprefix("sqlite:///")
         if database_path != ":memory:":
@@ -101,6 +111,8 @@ def create_runtime_engine(
     )
     if should_enable and engine.url.get_backend_name() == "sqlite":
         enable_sqlite_foreign_keys(engine)
+    if settings.database_url == "sqlite:///:memory:":
+        Base.metadata.create_all(engine)
     return engine
 
 

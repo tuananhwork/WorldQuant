@@ -4,14 +4,55 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.models import SimulationResult, SubmissionRecord
 from brain_research.persistence.checkpoint import sqlite_checkpointer
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_test_telemetry() -> Generator[None, None, None]:
+    """Isolate Langfuse telemetry so test runs never send network requests."""
+    old_enabled = os.environ.get("LANGFUSE_ENABLED")
+    old_pub = os.environ.get("LANGFUSE_PUBLIC_KEY")
+    old_sec = os.environ.get("LANGFUSE_SECRET_KEY")
+
+    os.environ["LANGFUSE_ENABLED"] = "false"
+    os.environ.pop("LANGFUSE_PUBLIC_KEY", None)
+    os.environ.pop("LANGFUSE_SECRET_KEY", None)
+    LangfuseTracer.reset()
+    try:
+        yield
+    finally:
+        LangfuseTracer.reset()
+        if old_enabled is not None:
+            os.environ["LANGFUSE_ENABLED"] = old_enabled
+        else:
+            os.environ.pop("LANGFUSE_ENABLED", None)
+        if old_pub is not None:
+            os.environ["LANGFUSE_PUBLIC_KEY"] = old_pub
+        if old_sec is not None:
+            os.environ["LANGFUSE_SECRET_KEY"] = old_sec
+
+
+@pytest.fixture(scope="session", autouse=True)
+def isolate_test_database() -> Generator[None, None, None]:
+    """Isolate DATABASE_URL so any Settings() instantiated in tests defaults to in-memory SQLite."""
+    old_db_url = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+    try:
+        yield
+    finally:
+        if old_db_url is not None:
+            os.environ["DATABASE_URL"] = old_db_url
+        else:
+            os.environ.pop("DATABASE_URL", None)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
