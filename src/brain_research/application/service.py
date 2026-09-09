@@ -160,20 +160,64 @@ class AutonomousRunService:
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
     ) -> GraphStateModel:
+        memory_data = self.repository.load_research_memory()
+        cartography_data = memory_data.get("cartography")
+        cartography = (
+            FactorCartography.model_validate(cartography_data)
+            if cartography_data
+            else FactorCartography()
+        )
+
+        seen_titles: set[str] = set()
+        seen_ids: set[str] = set()
+        for h in memory_data.get("hypotheses", []):
+            if isinstance(h, dict):
+                t = h.get("title")
+                if t and isinstance(t, str) and t.strip():
+                    seen_titles.add(t.strip())
+                hid = h.get("hypothesis_id")
+                if hid and isinstance(hid, str) and hid.strip():
+                    seen_ids.add(hid.strip())
+            elif hasattr(h, "title"):
+                t = getattr(h, "title", None)
+                if t and isinstance(t, str) and t.strip():
+                    seen_titles.add(t.strip())
+                hid = getattr(h, "hypothesis_id", None)
+                if hid and isinstance(hid, str) and hid.strip():
+                    seen_ids.add(hid.strip())
+
+        for f in memory_data.get("findings", []):
+            if isinstance(f, dict):
+                stmt = f.get("hypothesis_statement")
+                if stmt and isinstance(stmt, str) and stmt.strip():
+                    seen_titles.add(stmt.strip())
+                ev = f.get("evidence_summary")
+                if ev and isinstance(ev, str) and ev.strip():
+                    seen_titles.add(ev.strip())
+            elif hasattr(f, "hypothesis_statement"):
+                stmt = getattr(f, "hypothesis_statement", None)
+                if stmt and isinstance(stmt, str) and stmt.strip():
+                    seen_titles.add(stmt.strip())
+
         selected_theme: FactorTheme | str | None = theme
         iter_num = 0
         if iteration_id:
             if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
-                iter_num = int(iteration_id.split("-")[-1])
+                raw_idx = int(iteration_id.split("-")[-1])
+                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
             elif iteration_id.isdigit():
-                iter_num = int(iteration_id)
+                raw_idx = int(iteration_id)
+                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
             else:
                 import hashlib
                 iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
 
         if selected_theme is None:
             theme_selector = ThemeSelector(strategy="round_robin")
-            selected_theme = theme_selector.select_next_theme(iteration_index=iter_num)
+            selected_theme = theme_selector.select_next_theme(
+                cartography=cartography,
+                iteration_index=iter_num,
+            )
 
         resolved_sources = source_uris or self._resolve_sources(
             selected_theme,
@@ -183,6 +227,8 @@ class AutonomousRunService:
             packet = self._build_research_packet(
                 resolved_sources,
                 theme=selected_theme,
+                seen_titles=seen_titles,
+                seen_ids=seen_ids,
             )
         except TypeError:
             packet = self._build_research_packet(resolved_sources)
@@ -254,13 +300,6 @@ class AutonomousRunService:
             )
             alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
             evaluation_agent = EvaluationAgent(evaluation_policy)
-            memory_data = self.repository.load_research_memory()
-            cartography_data = memory_data.get("cartography")
-            cartography = (
-                FactorCartography.model_validate(cartography_data)
-                if cartography_data
-                else FactorCartography()
-            )
             contextual_patterns: list[ContextualPattern] = []
             for p in memory_data.get("contextual_patterns", []):
                 try:
@@ -418,6 +457,7 @@ class AutonomousRunService:
         source_uris: list[str] | None = None,
         run_id: str | None = None,
         max_iterations: int | None = None,
+        theme: FactorTheme | str | None = None,
     ) -> list[GraphStateModel]:
         """Run bounded iterations until policy, quota, or an external gate stops it."""
 
@@ -458,6 +498,7 @@ class AutonomousRunService:
                     iteration_id=f"iteration-{index}",
                     simulation_settings=chosen_sim_settings,
                     started_at=run_started_at,
+                    theme=theme,
                 )
                 results.append(result)
                 if result.status in {
