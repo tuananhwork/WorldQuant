@@ -238,6 +238,15 @@ turnover `0.2590..0.5141`; tất cả fail `LOW_SHARPE`, `LOW_FITNESS` và
 claim ID ngoài dossier nhưng fallback evidence-bound tiếp tục hoạt động; vòng
 kế tiếp cần thử signal families mới qua cùng contract.
 
+2026-09-11 — vòng `loop-20260911-31` kết thúc `BLOCKED` sau 16/16
+simulations WQ thật `SUCCEEDED`, không có semantic/unit/transport error. Best
+candidate `cand-jump-9d31c67e-mut-1-2` đạt Sharpe `1.37`, fitness `1.61`,
+turnover `0.1847`, nhưng WQ authoritative fail `CONCENTRATED_WEIGHT` và
+`LOW_SUB_UNIVERSE_SHARPE`; toàn run có 0 submission attempt. Cookie session có
+một lần hết hạn HTTP 401 nhưng adapter renewal thành công và không tạo duplicate
+job. Vòng kế tiếp cần ưu tiên group/liquidity normalization để xử lý hai checks
+này, không hạ policy threshold.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
