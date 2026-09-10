@@ -27,6 +27,13 @@ metadata `unknown`; đối chiếu read-only với `/data-fields` cho thấy
 sẽ buộc cache yếu phải refresh bằng rich `/data-fields`, đồng thời giữ cờ event
 từ metadata authoritative.
 
+2026-09-11 — vòng `loop-20260911-02` chưa tạo run record vì WQ trả HTTP 429
+ngay tại page đầu của rich catalog sau ba lần retry. Probe read-only xác nhận
+headers của WQ là `1 request/second`, `30 requests/minute` và có
+`Retry-After`/`ratelimit-reset` động. Retry cố định 5/10/15 giây không tôn
+trọng tín hiệu này; thay đổi tiếp theo chỉ tập trung vào pacing/backoff của
+catalog sync và phải giữ fail-closed khi không có rich cache.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
@@ -51,8 +58,9 @@ Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 
 1. Tạo test tái hiện route wrapper không làm mất type-hint runtime; test phải fail trước fix.
 2. Sửa wiring tracing tối thiểu; test mới và test tracing hiện có phải pass.
 3. Chạy lại CLI end-to-end, chờ process kết thúc, lưu run id/status/error và kiểm tra trace/log.
-4. Khi catalog đã an toàn, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
-5. Nghiệm thu chỉ khi đồng thời có:
+4. Xử lý rate-limit theo header server và pacing tối thiểu giữa các request; không dùng summary làm fallback cho real execution.
+5. Khi catalog đã an toàn, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
+6. Nghiệm thu chỉ khi đồng thời có:
    - `uv run python main.py run ...` exit code 0;
    - runtime có candidate hợp lệ và simulation/evaluation đạt policy;
    - WQ API trả kết quả submit thật (`REAL`), không phải fixture/mock;

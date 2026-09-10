@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -31,6 +32,22 @@ logger = logging.getLogger(__name__)
 
 OPERATORS_SNAPSHOT_FILENAME = "operators_snapshot.json"
 DEFAULT_OPERATORS_TTL_SECONDS = 7 * 86400  # 7 days
+DEFAULT_RICH_CATALOG_PAGE_DELAY_SECONDS = 2.1
+
+
+def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
+    """Return a bounded retry delay from numeric rate-limit headers."""
+    for header in ("Retry-After", "ratelimit-reset"):
+        raw_value = response.headers.get(header)
+        if raw_value is None:
+            continue
+        try:
+            delay = float(raw_value.strip())
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(delay) and delay >= 0:
+            return delay
+    return fallback
 
 
 @dataclass(frozen=True)
@@ -206,7 +223,7 @@ def sync_operators(
                     )
                     continue
             if resp.status_code == 429 and attempt < 2:
-                time.sleep(3.0 * (attempt + 1))
+                time.sleep(_rate_limit_delay(resp, 3.0 * (attempt + 1)))
                 continue
             break
 
@@ -298,7 +315,7 @@ def check_catalog_delta(
                     headers["Cookie"] = auth.get_cookie_header(force_refresh=True, client=client)
                     continue
             if resp.status_code == 429 and attempt < 2:
-                time.sleep(3.0 * (attempt + 1))
+                time.sleep(_rate_limit_delay(resp, 3.0 * (attempt + 1)))
                 continue
             break
 
@@ -385,7 +402,7 @@ def sync_rich_catalog(
     *,
     http_client: httpx.Client | None = None,
     auth_session: BrainAuthSession | None = None,
-    delay_seconds: float = 0.6,
+    delay_seconds: float = DEFAULT_RICH_CATALOG_PAGE_DELAY_SECONDS,
     max_retries: int = 3,
     force_refresh_operators: bool = False,
     progress_callback: Callable[[int, int, int], None] | None = None,
@@ -441,7 +458,7 @@ def sync_rich_catalog(
                     continue
 
                 if resp.status_code == 429:
-                    backoff = 5.0 * (attempt + 1)
+                    backoff = _rate_limit_delay(resp, 5.0 * (attempt + 1))
                     logger.warning(
                         "Rate limit (429) hit on page %d (offset %d). Sleeping %.1fs...",
                         page_num,

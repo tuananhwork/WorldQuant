@@ -183,6 +183,43 @@ def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path):
     assert len(saved.fields) == 3
 
 
+def test_sync_rich_catalog_honors_retry_after_header(tmp_path: Path, monkeypatch):
+    settings = _mock_settings(tmp_path)
+    sleeps: list[float] = []
+    monkeypatch.setattr("brain_research.adapters.catalog_sync.time.sleep", sleeps.append)
+    field_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal field_calls
+        if request.url.path.endswith("/operators"):
+            return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
+        if request.url.path.endswith("/data-fields"):
+            field_calls += 1
+            if field_calls == 1:
+                return httpx.Response(429, headers={"Retry-After": "7"}, json={"message": "rate limit"})
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "results": [
+                        {
+                            "id": "close",
+                            "description": "Adjusted closing price",
+                            "category": {"name": "Price Volume"},
+                            "dataset": {"id": "price-volume", "name": "Price Volume"},
+                            "type": "MATRIX",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    sync_rich_catalog(settings, http_client=client, delay_seconds=0.0)
+
+    assert sleeps == [7.0]
+
+
 def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
     settings = _mock_settings(tmp_path)
 
