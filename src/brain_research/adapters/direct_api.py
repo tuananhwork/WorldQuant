@@ -207,6 +207,38 @@ def _names(value: object) -> list[str]:
     return sorted(set(names))
 
 
+def _metadata_text(value: object) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("name", "id"):
+            nested = value.get(key)
+            if isinstance(nested, str) and nested.strip():
+                return nested.strip()
+    return ""
+
+
+def _is_event_like_metadata(
+    data_type: str,
+    *,
+    category: str = "",
+    dataset: str = "",
+) -> bool:
+    """Classify event-like fields from authoritative BRAIN metadata."""
+    normalized_type = data_type.strip().lower().replace(" ", "_")
+    if normalized_type in {"event", "event_type", "event-type"}:
+        return True
+
+    category_text = category.strip().lower()
+    dataset_text = dataset.strip().lower()
+    is_news_metadata = (
+        "news" in category_text
+        or "news" in dataset_text
+        or "ravenpack" in dataset_text
+    )
+    return is_news_metadata and normalized_type in {"vector", "matrix"}
+
+
 def _field_specs(value: object) -> list[CatalogField]:
     """Extract only safe scalar/list field metadata; discard nested payloads."""
     records: list[dict[str, Any]] = []
@@ -227,7 +259,10 @@ def _field_specs(value: object) -> list[CatalogField]:
     for item in records:
         name = next(item[k].strip() for k in ("name", "field_name", "field", "id") if isinstance(item.get(k), str) and item[k].strip())
         def text(*keys: str) -> str:
-            return next((item[k].strip()[:256] for k in keys if isinstance(item.get(k), str) and item[k].strip()), "")
+            return next(
+                (value[:256] for key in keys if (value := _metadata_text(item.get(key)))),
+                "",
+            )
         raw_ops = item.get("recommended_operators", item.get("recommendedOperators", item.get("operators", [])))
         ops = sorted({op.strip()[:64] for op in raw_ops if isinstance(op, str) and op.strip()}) if isinstance(raw_ops, list) else []
         cat = text("category") or "unknown"
@@ -254,6 +289,7 @@ def _field_specs(value: object) -> list[CatalogField]:
 
         # Extract hierarchical scope (Decision 36)
         raw_ds = item.get("dataset")
+        dataset_name = _metadata_text(raw_ds) or _metadata_text(item.get("dataset_name"))
         ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
         raw_sub = item.get("subcategory")
         sub_id = (raw_sub.get("name") or raw_sub.get("id")) if isinstance(raw_sub, dict) else item.get("subcategory")
@@ -293,6 +329,12 @@ def _field_specs(value: object) -> list[CatalogField]:
             delay=delay_val,
             coverage=cov_val,
             date_coverage=dcov_val,
+            is_event=(
+                _is_event_like_metadata(dtype, category=cat, dataset=dataset_name)
+                if not is_bare_name
+                else None
+            ),
+            metadata_status="authoritative" if not is_bare_name else "unknown",
         )
     return [fields[name] for name in sorted(fields)]
 
@@ -353,8 +395,11 @@ def _is_rich_catalog(catalog: BrainCatalog) -> bool:
     """Check if catalog snapshot contains rich semantic metadata for both fields and operators."""
     if not catalog.fields or not catalog.operators:
         return False
-    has_rich_fields = any(
-        f.category not in {"unknown", "account", ""} and bool(f.description.strip())
+    has_rich_fields = all(
+        f.metadata_status.strip().lower() == "authoritative"
+        and f.category not in {"unknown", "account", ""}
+        and bool(f.description.strip())
+        and f.data_type.strip().lower() not in {"", "unknown"}
         for f in catalog.fields
     )
     if not has_rich_fields:
@@ -1915,59 +1960,28 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 logger.warning("Local rich catalog invalid, falling back to API: %s", exc)
 
         try:
+            from brain_research.adapters.catalog_sync import sync_rich_catalog
+
             client_ctx = self._client()
-            operators: list[CatalogOperator] = []
             try:
-                from brain_research.adapters.catalog_sync import (
-                    load_operators_snapshot,
-                    save_operators_snapshot,
+                return sync_rich_catalog(
+                    self.settings,
+                    http_client=client_ctx,
+                    auth_session=self.auth_session,
                 )
-
-                cached_ops = load_operators_snapshot(self.settings)
-                if cached_ops is not None:
-                    raw_ops, _ = cached_ops
-                    operators = [enrich_catalog_operator(op) for op in raw_ops]
-                else:
-                    operators_data = self._api_get(client_ctx, "/operators")
-                    operators = _operator_specs(operators_data)
-                    if not operators:
-                        operators = [
-                            enrich_catalog_operator(CatalogOperator(name=name, min_args=0, max_args=16))
-                            for name in _names(operators_data)
-                        ]
-                    else:
-                        operators = [enrich_catalog_operator(op) for op in operators]
-                    if operators:
-                        save_operators_snapshot(self.settings, operators)
-
-                fields_data = self._api_get(client_ctx, "/data-fields/summary")
             finally:
                 if self._http_client is None:
                     client_ctx.close()
-
-            fields = _field_specs(fields_data)
-            if not fields or not operators:
-                raise BrowserContractError(
-                    "live catalog response did not contain fields/operators"
-                )
-
-            catalog = BrainCatalog(
-                catalog_version=f"live-api-{datetime.now(timezone.utc).date().isoformat()}",
-                fields=fields,
-                operators=operators,
-                settings={"language": "FASTEXPR"},
-            )
-            self.catalog_cache_path.parent.mkdir(parents=True, exist_ok=True)
-            self.catalog_cache_path.write_text(
-                catalog.model_dump_json(), encoding="utf-8"
-            )
-            return catalog
         except (
             BrowserContractError,
             BrowserAuthenticationRequiredError,
             QuotaExceededError,
         ):
-            return self._read_catalog_cache()
+            if self.catalog_cache_path.is_file():
+                cached = self._read_catalog_cache()
+                if _is_rich_catalog(cached):
+                    return cached
+            raise
 
     def _read_catalog_cache(self) -> BrainCatalog:
         if not self.catalog_cache_path.is_file():

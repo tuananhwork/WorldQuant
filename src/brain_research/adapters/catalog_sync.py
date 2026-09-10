@@ -14,7 +14,7 @@ from typing import Any, Callable, Literal
 import httpx
 
 from brain_research.adapters.auth import BrainAuthSession
-from brain_research.adapters.direct_api import _operator_specs
+from brain_research.adapters.direct_api import _is_event_like_metadata, _operator_specs
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
@@ -490,6 +490,11 @@ def sync_rich_catalog(
                 ops = _map_recommended_operators(data_type, cat_name)
 
                 raw_ds = item.get("dataset")
+                dataset_name = (
+                    str(raw_ds.get("name", "")).strip()
+                    if isinstance(raw_ds, dict)
+                    else str(item.get("dataset_name", "")).strip()
+                )
                 ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
                 raw_sub = item.get("subcategory")
                 sub_id = (raw_sub.get("name") or raw_sub.get("id")) if isinstance(raw_sub, dict) else item.get("subcategory")
@@ -535,6 +540,12 @@ def sync_rich_catalog(
                     delay=delay_val,
                     coverage=cov_val,
                     date_coverage=dcov_val,
+                    is_event=_is_event_like_metadata(
+                        data_type,
+                        category=cat_name,
+                        dataset=dataset_name,
+                    ),
+                    metadata_status="authoritative",
                     is_licensed=licensed,
                 )
 

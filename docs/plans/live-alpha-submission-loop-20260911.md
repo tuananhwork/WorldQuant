@@ -16,6 +16,17 @@
 
 **Change log:** 2026-09-11 — tạo kế hoạch từ lỗi build graph đầu tiên của vòng chạy.
 
+2026-09-11 — vòng chạy `loop-20260911-01` đã build và gọi LLM/WQ nhưng kết thúc
+`BLOCKED`; Langfuse ghi nhận một trace đầy đủ với 40 audit events, còn WQ trả
+hai lỗi `Operator group_rank/ rank does not support event inputs`. Catalog cache
+thực tế có 4.545 fields nhưng các field được dùng trong candidate đều có
+metadata `unknown`; đối chiếu read-only với `/data-fields` cho thấy
+`event_sentiment_score` là `VECTOR` thuộc News/Ravenpack News Data và
+`mean_composite_sentiment_score` là `MATRIX` thuộc cùng dataset. Vì vậy
+`/data-fields/summary` không đủ dữ liệu để làm catalog an toàn. Vòng tiếp theo
+sẽ buộc cache yếu phải refresh bằng rich `/data-fields`, đồng thời giữ cờ event
+từ metadata authoritative.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
@@ -40,7 +51,7 @@ Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 
 1. Tạo test tái hiện route wrapper không làm mất type-hint runtime; test phải fail trước fix.
 2. Sửa wiring tracing tối thiểu; test mới và test tracing hiện có phải pass.
 3. Chạy lại CLI end-to-end, chờ process kết thúc, lưu run id/status/error và kiểm tra trace/log.
-4. Nếu pipeline qua simulation, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
+4. Khi catalog đã an toàn, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
 5. Nghiệm thu chỉ khi đồng thời có:
    - `uv run python main.py run ...` exit code 0;
    - runtime có candidate hợp lệ và simulation/evaluation đạt policy;

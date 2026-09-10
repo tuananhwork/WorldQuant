@@ -183,6 +183,59 @@ def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path):
     assert len(saved.fields) == 3
 
 
+def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
+    settings = _mock_settings(tmp_path)
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/operators"):
+            return httpx.Response(
+                200,
+                json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}],
+            )
+        if request.url.path.endswith("/data-fields"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 3,
+                    "results": [
+                        {
+                            "id": "event_sentiment_score",
+                            "description": "Sentiment score for a news event",
+                            "category": {"name": "News"},
+                            "dataset": {"id": "ravenpack", "name": "Ravenpack News Data"},
+                            "type": "VECTOR",
+                        },
+                        {
+                            "id": "mean_composite_sentiment_score",
+                            "description": "Average composite sentiment for news stories",
+                            "category": {"name": "News"},
+                            "dataset": {"id": "ravenpack", "name": "Ravenpack News Data"},
+                            "type": "MATRIX",
+                        },
+                        {
+                            "id": "systematic_risk_last_360_days",
+                            "description": "Systematic risk estimate",
+                            "category": {"name": "Model"},
+                            "dataset": {"id": "systematic-risk", "name": "Systematic Risk Metrics"},
+                            "type": "MATRIX",
+                        },
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    catalog = sync_rich_catalog(settings, http_client=client, delay_seconds=0.0)
+
+    event_field = next(f for f in catalog.fields if f.name == "event_sentiment_score")
+    news_matrix = next(f for f in catalog.fields if f.name == "mean_composite_sentiment_score")
+    risk_field = next(f for f in catalog.fields if f.name == "systematic_risk_last_360_days")
+    assert event_field.is_event is True
+    assert news_matrix.is_event is True
+    assert risk_field.is_event is False
+    assert event_field.metadata_status == "authoritative"
+
+
 def test_direct_api_prefers_local_rich_catalog(tmp_path: Path):
     settings = _mock_settings(tmp_path)
     snapshot = BrainCatalog(
@@ -194,6 +247,7 @@ def test_direct_api_prefers_local_rich_catalog(tmp_path: Path):
                 description="Total company sales revenue",
                 data_type="matrix",
                 recommended_operators=["group_rank"],
+                metadata_status="authoritative",
             ),
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
@@ -221,14 +275,84 @@ def test_direct_api_prefers_local_rich_catalog(tmp_path: Path):
     assert cat.fields[0].description == "Total company sales revenue"
 
 
+def test_direct_api_refreshes_weak_cache_from_rich_catalog(tmp_path: Path):
+    settings = _mock_settings(tmp_path)
+    weak_snapshot = BrainCatalog(
+        catalog_version="live-api-summary",
+        fields=[
+            CatalogField(
+                name="close",
+                category="Price Volume",
+                description="Adjusted closing price",
+                data_type="matrix",
+            ),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional")],
+    )
+    cache_path = settings.artifact_root / "catalog_snapshot.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(weak_snapshot.model_dump_json(), encoding="utf-8")
+    requested_paths: list[str] = []
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        if request.url.path.endswith("/operators"):
+            return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
+        if request.url.path.endswith("/data-fields"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "results": [
+                        {
+                            "id": "close",
+                            "description": "Adjusted closing price",
+                            "category": {"name": "Price Volume"},
+                            "dataset": {"id": "price-volume", "name": "Price Volume"},
+                            "type": "MATRIX",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    catalog = BrainDirectApiAdapter(settings, http_client=client).read_catalog()
+
+    assert "/data-fields" in requested_paths
+    assert catalog.catalog_version.startswith("live-rich-")
+    assert catalog.fields[0].metadata_status == "authoritative"
+
+
 def test_direct_api_enriches_bare_fields_when_no_rich_cache(tmp_path: Path):
     settings = _mock_settings(tmp_path)
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/operators"):
             return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
-        if request.url.path.endswith("/data-fields/summary"):
-            return httpx.Response(200, json=["close", "unknown_future_field"])
+        if request.url.path.endswith("/data-fields"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 2,
+                    "results": [
+                        {
+                            "id": "close",
+                            "description": "Adjusted closing price",
+                            "category": {"name": "Price Volume"},
+                            "dataset": {"id": "price-volume", "name": "Price Volume"},
+                            "type": "MATRIX",
+                        },
+                        {
+                            "id": "unknown_future_field",
+                            "description": "Future field",
+                            "category": {"name": "Fundamental"},
+                            "dataset": {"id": "future", "name": "Future Dataset"},
+                            "type": "MATRIX",
+                        },
+                    ],
+                },
+            )
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))

@@ -531,8 +531,23 @@ def test_direct_api_read_catalog(tmp_path: Path):
                     {"name": "ts_delta", "minArgs": 2, "maxArgs": 2},
                 ],
             )
-        if request.url.path.endswith("/data-fields/summary"):
-            return httpx.Response(200, json=["close", "volume", "returns"])
+        if request.url.path.endswith("/data-fields"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 3,
+                    "results": [
+                        {
+                            "id": name,
+                            "description": f"{name} description",
+                            "category": {"name": "Price Volume"},
+                            "dataset": {"id": "price-volume", "name": "Price Volume"},
+                            "type": "MATRIX",
+                        }
+                        for name in ("close", "volume", "returns")
+                    ],
+                },
+            )
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))
@@ -1038,4 +1053,3 @@ def test_adapter_uses_custom_settings_defaults(tmp_path):
     )
     adapter = BrainDirectApiAdapter(settings)
     assert adapter.submit_delay_seconds == 15.0
-
