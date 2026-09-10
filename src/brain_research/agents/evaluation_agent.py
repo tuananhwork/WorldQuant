@@ -127,7 +127,7 @@ class EvaluationAgent:
             if "LOW_SUB_UNIVERSE_SHARPE" not in extracted:
                 extracted.append("LOW_SUB_UNIVERSE_SHARPE")
 
-        return extracted
+        return list(dict.fromkeys(extracted))
 
     def remediate_stabilization_candidate(
         self,

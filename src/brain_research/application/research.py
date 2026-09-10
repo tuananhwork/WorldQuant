@@ -5,10 +5,14 @@ from __future__ import annotations
 import hashlib
 import html
 import ipaddress
+import logging
 import re
 import socket
+import sqlite3
+import time
 from collections.abc import Iterable
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -36,6 +40,8 @@ from brain_research.domain.research import (
     SourceSpec,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class SourcePolicyError(Exception):
     """Raised when a source violates the allowlist or network policy."""
@@ -45,8 +51,20 @@ class LeakagePolicyError(Exception):
     """Raised when source provenance cannot pass the look-ahead policy."""
 
 
+def _get_ttl_seconds(uri: str) -> int:
+    """Return default TTL for source URIs."""
+    lower = uri.lower()
+    if "arxiv.org" in lower:
+        return 86400  # 24 hours
+    if "fred.stlouisfed.org" in lower:
+        return 43200  # 12 hours
+    if "sec.gov" in lower:
+        return 604800  # 7 days
+    return 86400
+
+
 class SourceCollector:
-    """Fetch bounded public sources while preventing private-network access."""
+    """Fetch bounded public sources while preventing private-network access with resilient caching & backoff."""
 
     def __init__(
         self,
@@ -54,10 +72,88 @@ class SourceCollector:
         allowed_hosts: set[str],
         *,
         artifact_store: FileArtifactStore | None = None,
+        cache_db_path: str | Path | None = None,
+        enable_cache: bool | None = None,
+        max_retries: int = 3,
+        backoff_factor: float = 0.05,
     ) -> None:
         self.settings = settings
         self.allowed_hosts = {host.lower().rstrip(".") for host in allowed_hosts}
         self.artifact_store = artifact_store
+        self.enable_cache = (
+            enable_cache
+            if enable_cache is not None
+            else getattr(settings, "research_cache_enabled", False)
+        )
+        self.max_retries = max_retries
+        self.backoff_factor = backoff_factor
+        self.cache_db_path = Path(cache_db_path) if cache_db_path else (
+            Path(getattr(settings, "artifact_root", ".local/artifacts")) / "research_cache.sqlite"
+        )
+        if self.enable_cache:
+            self._init_cache_db()
+
+    def _init_cache_db(self) -> None:
+        try:
+            self.cache_db_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(str(self.cache_db_path), timeout=5.0) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS source_cache (
+                        uri_hash TEXT PRIMARY KEY,
+                        uri TEXT NOT NULL,
+                        content_type TEXT NOT NULL,
+                        byte_size INTEGER NOT NULL,
+                        content_bytes BLOB NOT NULL,
+                        fetched_at_iso TEXT NOT NULL,
+                        ttl_seconds INTEGER NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
+        except Exception as exc:
+            logger.warning("Failed to initialize SQLite source cache at %s: %s", self.cache_db_path, exc)
+
+    def _get_from_cache(self, uri: str) -> tuple[bytes, str] | None:
+        if not self.enable_cache:
+            return None
+        try:
+            uri_hash = hashlib.sha256(uri.encode("utf-8")).hexdigest()
+            with sqlite3.connect(str(self.cache_db_path), timeout=5.0) as conn:
+                cursor = conn.execute(
+                    "SELECT content_bytes, content_type, fetched_at_iso, ttl_seconds FROM source_cache WHERE uri_hash = ?",
+                    (uri_hash,),
+                )
+                row = cursor.fetchone()
+                if row:
+                    content_bytes, content_type, fetched_at_iso, ttl_seconds = row
+                    fetched_at = datetime.fromisoformat(fetched_at_iso)
+                    now = datetime.now(timezone.utc)
+                    if (now - fetched_at).total_seconds() < ttl_seconds:
+                        return content_bytes, content_type
+        except Exception as exc:
+            logger.warning("Failed reading from source cache: %s", exc)
+        return None
+
+    def _save_to_cache(self, uri: str, content_type: str, content: bytes) -> None:
+        if not self.enable_cache:
+            return
+        try:
+            uri_hash = hashlib.sha256(uri.encode("utf-8")).hexdigest()
+            ttl = _get_ttl_seconds(uri)
+            now_iso = datetime.now(timezone.utc).isoformat()
+            with sqlite3.connect(str(self.cache_db_path), timeout=5.0) as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO source_cache
+                    (uri_hash, uri, content_type, byte_size, content_bytes, fetched_at_iso, ttl_seconds)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (uri_hash, uri, content_type, len(content), content, now_iso, ttl),
+                )
+                conn.commit()
+        except Exception as exc:
+            logger.warning("Failed saving to source cache: %s", exc)
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
         with LangfuseTracer.trace_span(
@@ -74,32 +170,50 @@ class SourceCollector:
                 raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
             if _host_resolves_private(host):
                 raise SourcePolicyError(f"source resolves to a private address: {host}")
-            try:
-                with httpx.Client(
-                    timeout=float(self.settings.source_timeout_seconds),
-                    follow_redirects=True,
-                    headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
-                ) as client:
-                    response = client.get(source.uri)
-                    response.raise_for_status()
-                    content_type_header = response.headers.get("content-type", "").lower()
-                    if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
-                        raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
-                    content = response.content
-            except SourcePolicyError:
-                raise
-            except Exception as exc:
-                raise SourcePolicyError(
-                    f"failed to fetch source {source.uri}: {exc}"
-                ) from exc
+
+            cached = self._get_from_cache(source.uri)
+            if cached is not None:
+                content, content_type_str = cached
+            else:
+                last_exc: Exception | None = None
+                content = None
+                content_type_str = "application/octet-stream"
+                for attempt in range(max(1, self.max_retries)):
+                    try:
+                        with httpx.Client(
+                            timeout=float(self.settings.source_timeout_seconds),
+                            follow_redirects=True,
+                            headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
+                        ) as client:
+                            response = client.get(source.uri)
+                            response.raise_for_status()
+                            content_type_header = response.headers.get("content-type", "").lower()
+                            if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
+                                raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
+                            content = response.content
+                            content_type_str = response.headers.get(
+                                "content-type", "application/octet-stream"
+                            ).split(";", 1)[0]
+                            self._save_to_cache(source.uri, content_type_str, content)
+                            break
+                    except SourcePolicyError:
+                        raise
+                    except Exception as exc:
+                        last_exc = exc
+                        if attempt < self.max_retries - 1:
+                            time.sleep(self.backoff_factor * (2 ** attempt))
+                if content is None:
+                    raise SourcePolicyError(
+                        f"failed to fetch source {source.uri} after {self.max_retries} attempts: {last_exc}"
+                    ) from last_exc
+
+            assert content is not None
             if len(content) > self.settings.source_max_bytes:
                 raise SourcePolicyError("source exceeds configured maximum size")
             snapshot_ref = (
                 self.artifact_store.put_bytes(
                     content,
-                    media_type=response.headers.get(
-                        "content-type", "application/octet-stream"
-                    ).split(";", 1)[0],
+                    media_type=content_type_str,
                 )
                 if self.artifact_store is not None
                 else None
@@ -109,9 +223,7 @@ class SourceCollector:
                 uri=source.uri,
                 tier=source.tier,
                 retrieved_at=datetime.now(timezone.utc),
-                content_type=response.headers.get(
-                    "content-type", "application/octet-stream"
-                ).split(";", 1)[0],
+                content_type=content_type_str,
                 sha256=hashlib.sha256(content).hexdigest(),
                 byte_size=len(content),
                 publication_date=source.publication_date,
@@ -146,6 +258,9 @@ class ResearchPacketBuilder:
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
         selected_index: int | None = None,
+        requested_sources_count: int | None = None,
+        has_academic_source: bool = False,
+        academic_success: bool = True,
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
@@ -251,6 +366,22 @@ class ResearchPacketBuilder:
         falsif = list(contract.falsification_criteria) if contract else []
         prov = list(contract.provenance_refs) if contract else []
 
+        if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts):
+            eq = EvidenceQuality.SYNTHETIC_FALLBACK
+            fb_reason = "no authoritative source artifact was fetched; synthetic fallback used"
+        elif has_academic_source and not academic_success:
+            eq = EvidenceQuality.DEGRADED
+            fb_reason = "primary academic research source failed to fetch; research packet is degraded"
+        elif requested_sources_count is not None and len(artifacts) < requested_sources_count:
+            eq = EvidenceQuality.PARTIAL_CITED
+            fb_reason = f"partial retrieval ({len(artifacts)}/{requested_sources_count} sources succeeded)"
+        elif all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts):
+            eq = EvidenceQuality.AUTHORITATIVE
+            fb_reason = None
+        else:
+            eq = EvidenceQuality.CITED
+            fb_reason = None
+
         return ResearchPacket(
             packet_id=str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
@@ -263,12 +394,8 @@ class ResearchPacketBuilder:
             hypothesis=hypothesis,
             formula_patterns=sorted(formula_patterns),
             created_at=datetime.now(timezone.utc),
-            evidence_quality=(
-                EvidenceQuality.SYNTHETIC_FALLBACK
-                if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
-                else (EvidenceQuality.AUTHORITATIVE if all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts) else EvidenceQuality.CITED)
-            ),
-            fallback_reason=("no authoritative source artifact was fetched; synthetic fallback used" if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts) else None),
+            evidence_quality=eq,
+            fallback_reason=fb_reason,
             mechanism=mech,
             expected_direction=exp_dir,
             horizon=horiz,
@@ -276,6 +403,8 @@ class ResearchPacketBuilder:
             falsification_criteria=falsif,
             provenance_refs=prov,
             hypothesis_payload=hypothesis_payload,
+            requested_sources_count=requested_sources_count or len(artifacts),
+            successful_sources_count=len(artifacts),
         )
 
 

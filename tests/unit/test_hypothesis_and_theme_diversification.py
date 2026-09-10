@@ -114,14 +114,29 @@ def test_theme_bandit_guidance() -> None:
         assert len(guidance["target_keywords"]) > 0
 
     analyst_guide = engine.get_theme_guidance(InvestmentThemeEnum.ANALYST_CONSENSUS)
-    assert "analyst" in analyst_guide["target_categories"]
+    assert any(cat.lower() == "analyst" for cat in analyst_guide["target_categories"])
     assert any("eps" in kw or "target_price" in kw for kw in analyst_guide["target_keywords"])
     assert "Exploit information asymmetry" in analyst_guide["description"]
 
     short_guide = engine.get_theme_guidance(InvestmentThemeEnum.SHORT_INTEREST)
-    assert any(cat in ["model", "sentiment", "short_interest"] for cat in short_guide["target_categories"])
+    assert any(cat.lower() in ["model", "option", "price volume"] for cat in short_guide["target_categories"])
     assert any("short_interest" in kw or "borrow_fee" in kw for kw in short_guide["target_keywords"])
     assert "short selling pressure" in short_guide["description"]
+
+    # Verify all categories strictly belong to the 7 official WorldQuant Brain categories
+    valid_brain_categories = {
+        "analyst",
+        "fundamental",
+        "model",
+        "news",
+        "option",
+        "price volume",
+        "social media",
+    }
+    for theme in InvestmentThemeEnum:
+        guide = engine.get_theme_guidance(theme)
+        for cat in guide["target_categories"]:
+            assert cat.lower() in valid_brain_categories, f"Invalid category '{cat}' found in theme {theme}"
 
     # Verify 100% pure English standardization (zero non-ASCII / Vietnamese characters)
     for theme in InvestmentThemeEnum:

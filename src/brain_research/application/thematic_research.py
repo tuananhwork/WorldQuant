@@ -28,8 +28,8 @@ logger = logging.getLogger(__name__)
 THEME_ARXIV_QUERIES: dict[FactorTheme, str] = {
     FactorTheme.PRICE_MOMENTUM_REVERSAL: 'cat:q-fin.PM AND (momentum OR reversal OR "trend following")',
     FactorTheme.VOLUME_LIQUIDITY: 'cat:q-fin.TR AND (liquidity OR "order flow" OR microstructure)',
-    FactorTheme.FUNDAMENTAL_VALUATION: 'cat:q-fin.PM AND (valuation OR "earnings quality" OR "book to market")',
-    FactorTheme.QUALITY_PROFITABILITY: 'cat:q-fin.PM AND (profitability OR "capital expenditure" OR roic)',
+    FactorTheme.FUNDAMENTAL_VALUATION: 'cat:q-fin.PM AND (valuation OR "earnings quality" OR "book to market" OR "free cash flow" OR "enterprise value")',
+    FactorTheme.QUALITY_PROFITABILITY: 'cat:q-fin.PM AND (profitability OR "capital expenditure" OR roic OR "accruals anomaly" OR "operating leverage")',
     FactorTheme.ANALYST_SENTIMENT: 'cat:q-fin.PM AND (sentiment OR "analyst recommendation" OR "target price" OR "earnings surprise")',
     FactorTheme.VOLATILITY_RISK: 'cat:q-fin.RM AND (volatility OR skewness OR "tail risk")',
     FactorTheme.MACRO_CROSS_ASSET: 'cat:q-fin.PM AND (macro OR "yield curve" OR inflation)',
@@ -44,12 +44,6 @@ THEME_FRED_SERIES: dict[FactorTheme, list[str]] = {
     FactorTheme.FUNDAMENTAL_VALUATION: ["T10Y2Y"],
     FactorTheme.QUALITY_PROFITABILITY: ["T10Y2Y"],
     FactorTheme.ANALYST_SENTIMENT: ["T10Y2Y"],
-}
-
-# Mapping from FactorTheme to SEC company CIKs and US-GAAP concepts
-THEME_SEC_CONCEPTS: dict[FactorTheme, list[tuple[str, str]]] = {
-    FactorTheme.FUNDAMENTAL_VALUATION: [("0000320193", "Revenues")],  # Apple Inc. Revenues
-    FactorTheme.QUALITY_PROFITABILITY: [("0000789019", "Revenues")],  # Microsoft Corp. Revenues
 }
 
 
@@ -120,14 +114,6 @@ def build_thematic_sources(
     if not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed:
         for sid in fred_series[:1]:
             sources.append(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}")
-
-    # 3. Optional SEC EDGAR concept series (compact <=50KB per concept)
-    if th_enum and th_enum in THEME_SEC_CONCEPTS:
-        if not normalized_allowed or "data.sec.gov" in normalized_allowed:
-            for cik, concept in THEME_SEC_CONCEPTS[th_enum]:
-                sources.append(
-                    f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/us-gaap/{concept}.json"
-                )
 
     return sources
 
@@ -315,7 +301,7 @@ def parse_fred_csv(csv_text: str, series_id: str = "") -> dict[str, Any]:
 
 
 def parse_sec_facts(json_text: str) -> dict[str, Any]:
-    """Parse SEC EDGAR company facts or concept JSON into fundamental accounting metrics."""
+    """Parse SEC EDGAR company facts or concept JSON into fundamental accounting metrics with Point-in-Time filing dates."""
     try:
         data = json.loads(json_text)
         entity_name = data.get("entityName", "Unknown Entity")
@@ -327,16 +313,19 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
             usd_list = units_dict.get("USD", [])
             recent_val = None
             recent_fy = None
+            recent_filed = None
             for u in reversed(usd_list):
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     recent_val = u["val"]
                     recent_fy = u.get("fy")
+                    recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
                     break
             return {
                 "entity_name": entity_name,
                 "tag": tag,
                 "val": recent_val,
                 "fy": recent_fy,
+                "filed": recent_filed,
                 "revenues": recent_val,
                 "net_income": None,
             }
@@ -344,12 +333,14 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
         # Case 2: Full Company Facts shape
         us_gaap = data.get("facts", {}).get("us-gaap", {})
         rev_val = None
+        recent_filed = None
         rev_key = "Revenues" if "Revenues" in us_gaap else "RevenueFromContractWithCustomerExcludingAssessedTax"
         if rev_key in us_gaap:
             units = us_gaap[rev_key].get("units", {}).get("USD", [])
             for u in reversed(units):
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     rev_val = u["val"]
+                    recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
                     break
 
         net_val = None
@@ -358,6 +349,8 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
             for u in reversed(units):
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     net_val = u["val"]
+                    if not recent_filed:
+                        recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
                     break
 
         return {
@@ -366,10 +359,11 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
             "val": rev_val or net_val,
             "revenues": rev_val,
             "net_income": net_val,
+            "filed": recent_filed,
         }
     except Exception as exc:
         logger.warning("Failed to parse SEC facts JSON: %s", exc)
-        return {"entity_name": "Unknown", "tag": "Unknown", "val": None, "revenues": None, "net_income": None}
+        return {"entity_name": "Unknown", "tag": "Unknown", "val": None, "revenues": None, "net_income": None, "filed": None}
 
 
 def extract_thematic_evidence(
@@ -424,10 +418,16 @@ def extract_thematic_evidence(
     if ('"tag"' in text and '"units"' in text) or ('"facts"' in text and '"us-gaap"' in text):
         facts = parse_sec_facts(text)
         if facts.get("entity_name") and facts.get("val") is not None:
+            if facts.get("filed"):
+                try:
+                    pub_date = datetime.fromisoformat(facts["filed"]).replace(tzinfo=timezone.utc)
+                except Exception:
+                    pass
+            filed_info = f" | Filed: {facts['filed']}" if facts.get("filed") else ""
             sec_text = (
                 f"[SEC EDGAR Fundamental Filings] Entity: {facts['entity_name']} | "
                 f"Metric: {facts.get('tag')} | "
-                f"Recent Value: {facts.get('val'):,} USD"
+                f"Recent Value: {facts.get('val'):,} USD{filed_info}"
             )
             return sec_text, patterns, pub_date
 

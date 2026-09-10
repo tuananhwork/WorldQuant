@@ -120,6 +120,7 @@ class Settings(BaseSettings):
     research_worker_interval_seconds: int = Field(default=300, ge=5, le=86_400)
     research_worker_max_failures: int = Field(default=3, ge=1, le=10)
     research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)
+    research_cache_enabled: bool = False
     research_allowed_hosts: list[str] = Field(
         default_factory=lambda: [
             "platform.worldquantbrain.com",

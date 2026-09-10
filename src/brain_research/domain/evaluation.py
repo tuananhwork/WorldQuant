@@ -132,6 +132,7 @@ def _evaluate_metrics_against_policy(
     metrics_source: str | None,
     quality_grade: str | None,
     external_checks: list[dict[str, Any]],
+    explicit_holdout: bool = True,
 ) -> list[str]:
     reasons: list[str] = []
     if policy.require_authoritative_metrics and metrics_source != "worldquant_api":
@@ -206,19 +207,19 @@ def _evaluate_metrics_against_policy(
     # Never treat train/top-level metrics as empirical holdout evidence.
     # Compatibility normalization may expose a derived test view, but policy
     # thresholds must still observe only an explicit test/os partition.
-    if policy.min_test_sharpe is not None:
+    if policy.min_test_sharpe is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
         value = test_metrics.get("sharpe")
         if value is None:
             reasons.append("MISSING_METRIC:test.sharpe")
         elif value < policy.min_test_sharpe:
             reasons.append("THRESHOLD_FAILED:test.sharpe")
-    if policy.min_test_fitness is not None:
+    if policy.min_test_fitness is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
         value = test_metrics.get("fitness")
         if value is None:
             reasons.append("MISSING_METRIC:test.fitness")
         elif value < policy.min_test_fitness:
             reasons.append("THRESHOLD_FAILED:test.fitness")
-    if policy.max_train_test_sharpe_gap is not None:
+    if policy.max_train_test_sharpe_gap is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
         train_sharpe = train_metrics.get("sharpe") or finite_metrics.get("sharpe")
         test_sharpe = test_metrics.get("sharpe") or finite_metrics.get("sharpe")
         if train_sharpe is None or test_sharpe is None:
@@ -279,6 +280,7 @@ def evaluate_simulation(
         metrics_source=metrics_source,
         quality_grade=quality_grade,
         external_checks=external_checks,
+        explicit_holdout=explicit_holdout,
     )
     if activity_status in {"NO_ACTIVITY", "FAILED", "UNKNOWN"}:
         orig_reasons.append(activity_status)

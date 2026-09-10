@@ -158,6 +158,8 @@ class EvidenceQuality(StrEnum):
 
     AUTHORITATIVE = "authoritative"
     CITED = "cited"
+    PARTIAL_CITED = "partial_cited"
+    DEGRADED = "degraded"
     SYNTHETIC_FALLBACK = "synthetic_fallback"
     UNKNOWN = "unknown"
 
@@ -281,6 +283,8 @@ class ResearchPacket(StrictModel):
     context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    requested_sources_count: int | None = Field(default=None, ge=0)
+    successful_sources_count: int | None = Field(default=None, ge=0)
 
     @property
     def has_falsifiable_contract(self) -> bool:

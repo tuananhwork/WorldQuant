@@ -423,6 +423,7 @@ def _build_hypothesis_from_formulation(
     goal_id: str,
     packet: ResearchPacket,
     tags: list[str],
+    policy: Any | None = None,
     valid_categories: list[str] | None = None,
 ) -> tuple[ResearchHypothesis, ResearchPacket]:
     packet_contract_complete = packet.has_falsifiable_contract
@@ -449,17 +450,27 @@ def _build_hypothesis_from_formulation(
                     )
                 )
     if len(parsed_criteria) < 2:
+        min_s = (
+            getattr(policy, "min_sharpe", 1.25)
+            if policy
+            else (policy.get("min_sharpe", 1.25) if isinstance(policy, dict) else 1.25)
+        )
+        max_to = (
+            getattr(policy, "max_turnover", 0.70)
+            if policy
+            else (policy.get("max_turnover", 0.70) if isinstance(policy, dict) else 0.70)
+        )
         parsed_criteria = [
             FalsificationCriterion(
                 metric="sharpe",
                 operator="<",
-                threshold=1.25,
+                threshold=float(min_s),
                 window="in-sample",
             ),
             FalsificationCriterion(
                 metric="turnover",
                 operator=">",
-                threshold=0.70,
+                threshold=float(max_to),
                 window="in-sample",
             ),
         ]
@@ -659,7 +670,13 @@ def _hypothesis_agent(
             elif current_packet.falsification_criteria:
                 for c in current_packet.falsification_criteria:
                     prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
-            prev_criteria_str = ", ".join(prev_criteria_list) if prev_criteria_list else "sharpe < 1.25, turnover > 0.70"
+            min_s_default = getattr(current.policy, "min_sharpe", 1.25) if current.policy else 1.25
+            max_to_default = getattr(current.policy, "max_turnover", 0.70) if current.policy else 0.70
+            prev_criteria_str = (
+                ", ".join(prev_criteria_list)
+                if prev_criteria_list
+                else f"sharpe < {min_s_default}, turnover > {max_to_default}"
+            )
 
             system_prompt = (
                 "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
@@ -674,7 +691,7 @@ def _hypothesis_agent(
                 "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
                 "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                 "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories list above, "
-                "and 5-8 concrete financial data field keywords/proxies likely to appear in catalog descriptions (e.g. ['eps_forecast', 'analyst_dispersion', 'target_price']).\n"
+                "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "
@@ -720,6 +737,7 @@ def _hypothesis_agent(
                         "llm_pivoted_hypothesis",
                         *(["autonomous_opportunity"] if current.research_allocation and current.research_allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS else []),
                     ],
+                    policy=current.policy,
                     valid_categories=valid_catalog_categories,
                 )
                 bandit.record_result(active_theme, success=True, reward=0.5)
@@ -933,7 +951,7 @@ def _hypothesis_agent(
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
                     "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                     "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories above, "
-                    "and 5-8 concrete financial data field keywords/proxies likely to appear in catalog descriptions (e.g. ['eps_forecast', 'analyst_dispersion', 'target_price']).\n"
+                    "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
                     "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                     "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                     "You MUST select target_categories ONLY from the available platform dataset categories list above. "
@@ -978,6 +996,7 @@ def _hypothesis_agent(
                     goal_id=goal.goal_id,
                     packet=current_packet,
                     tags=[active_theme.value, "llm_formulated_hypothesis", "initial_hypothesis"],
+                    policy=current.policy,
                     valid_categories=valid_catalog_categories,
                 )
                 bandit.record_result(active_theme, success=True, reward=0.5)
@@ -1187,6 +1206,50 @@ def _expression_agent(
                             if f.failure_patterns:
                                 diag_culprits = list(f.failure_patterns)
                                 break
+
+                # Queue-First Consumption: consume remaining valid candidates from batch before calling LLM
+                if (
+                    mode == "exploration"
+                    and current.candidate_queue
+                    and not force_subspace
+                    and (current.experiment_plan is None or current.experiment_plan.experiment_type == ExperimentType.INITIAL_ALPHA)
+                ):
+                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    valid_cand_idx = None
+                    for idx, qc in enumerate(current.candidate_queue):
+                        cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
+                        if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
+                            continue
+                        v = compiler.validate(cand_obj.expression)
+                        if v.valid:
+                            valid_cand_idx = idx
+                            break
+                    if valid_cand_idx is not None:
+                        cand_to_use = current.candidate_queue[valid_cand_idx]
+                        cand_obj = AlphaCandidate.model_validate(cand_to_use) if isinstance(cand_to_use, dict) else cand_to_use
+                        remaining_queue = [
+                            c for i, c in enumerate(current.candidate_queue) if i != valid_cand_idx
+                        ]
+                        output = _with_event(
+                            current,
+                            "expression_agent",
+                            "QUEUE_CANDIDATE_CONSUMED",
+                            candidate_id=cand_obj.candidate_id,
+                            remaining_in_queue=len(remaining_queue),
+                        )
+                        output.update(
+                            {
+                                "candidate": cand_obj.model_dump(mode="json"),
+                                "candidate_id": cand_obj.candidate_id,
+                                "candidate_queue": [
+                                    c.model_dump(mode="json") if hasattr(c, "model_dump") else c
+                                    for c in remaining_queue
+                                ],
+                                "candidate_batch": [],
+                                "next_candidate_queued": False,
+                            }
+                        )
+                        return output
 
                 try:
                     if alpha_agent is not None:
@@ -1440,7 +1503,7 @@ def _expression_agent(
             if "generated" in locals() and hasattr(generated, "selected_prompt_fields"):
                 output["selected_prompt_fields"] = getattr(generated, "selected_prompt_fields", [])
             if "generated" in locals() and getattr(generated, "hypothesis", None):
-                gen_hyp = str(generated.hypothesis).strip()
+                gen_hyp = str(getattr(generated, "hypothesis", "")).strip()
                 if gen_hyp and current.current_hypothesis is not None:
                     updated_hyp = current.current_hypothesis.model_copy(
                         update={"statement": gen_hyp}

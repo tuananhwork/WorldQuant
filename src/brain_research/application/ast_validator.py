@@ -16,6 +16,7 @@ from brain_research.domain.unit_validation import (
 )
 
 __all__ = [
+    "StrictAstPreflightValidator",
     "validate_ast_expression",
     "validate_densify_units",
     "validate_event_compatibility",
@@ -122,3 +123,24 @@ def validate_event_compatibility(
         if err.rule_code == "SEMANTIC_EVENT_TYPE_INCOMPATIBLE":
             return False, err.message
     return True, None
+
+
+class StrictAstPreflightValidator:
+    """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        self.catalog = catalog if catalog is not None else default_catalog()
+
+    def validate_expression(self, expression: str) -> tuple[bool, list[str]]:
+        """Validate syntax, operator arity, parameter types, and grouping fields locally.
+
+        Returns:
+            (is_valid, list_of_error_messages)
+        """
+        validation = ExpressionCompiler(self.catalog).validate(expression)
+        if not validation.valid:
+            errors = [err.message for err in validation.error_details]
+            if not errors and validation.errors:
+                errors = list(validation.errors)
+            return False, errors
+        return True, []

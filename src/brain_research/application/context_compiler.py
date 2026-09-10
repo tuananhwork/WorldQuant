@@ -95,7 +95,11 @@ def truncate_at_sentence_boundary(
 
 
 def extract_signal_structural_fingerprint(expr: str) -> str:
-    """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers."""
+    """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers.
+
+    Maps arithmetic symbols (+, -, *, /) to function names (add, subtract, multiply, divide)
+    to prevent emitting confusing pseudo-regex strings (*(*(*(...)))).
+    """
     if not expr or not isinstance(expr, str):
         return ""
     try:
@@ -106,14 +110,33 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
             return f"{root}({child}(...))"
         return root or "custom-signal"
 
-    root_op = node.value.strip().lower() if node.value else ""
+    op_map = {
+        "*": "multiply",
+        "+": "add",
+        "-": "subtract",
+        "/": "divide",
+        ">": "greater",
+        "<": "less",
+        ">=": "greater_equal",
+        "<=": "less_equal",
+        "==": "equal",
+        "!=": "not_equal",
+        "&&": "and",
+        "||": "or",
+    }
+
+    def _normalize_op(v: str) -> str:
+        clean = v.strip().lower()
+        return op_map.get(clean, clean)
+
+    root_op = _normalize_op(node.value) if node.value else ""
     if root_op == "trade_when" and len(node.children) >= 2:
         signal_node = node.children[1]
-        sig_root = signal_node.value.strip().lower() if signal_node.value else ""
+        sig_root = _normalize_op(signal_node.value) if signal_node.value else ""
         sig_child = ""
         for sc in signal_node.children:
             if sc.kind in ("function", "operator", "binary_op") and sc.value:
-                sig_child = sc.value.strip().lower()
+                sig_child = _normalize_op(sc.value)
                 break
         if sig_root and sig_child:
             return f"trade_when(signal: {sig_root}({sig_child}(...)))"
@@ -126,10 +149,10 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
     grandchild_op = ""
     for child_node in node.children:
         if child_node.kind in ("function", "operator", "binary_op") and child_node.value:
-            child_op = child_node.value.strip().lower()
+            child_op = _normalize_op(child_node.value)
             for gc in child_node.children:
                 if gc.kind in ("function", "operator", "binary_op") and gc.value:
-                    grandchild_op = gc.value.strip().lower()
+                    grandchild_op = _normalize_op(gc.value)
                     break
             break
     if root_op and child_op and grandchild_op:
@@ -309,27 +332,39 @@ COMMON_STOPWORDS: set[str] = {
 
 
 def _metric_stem(name: str) -> str:
-    """Extract base metric stem family by stripping periodic, quarterly, annual, and numbered suffixes."""
+    """Extract base metric stem family by stripping periodic, quarterly, annual,
+    lookback window (_last_X_days, _Xd, _Xm), delay, version, and statistical suffixes.
+    """
     stem = name.lower().strip()
     stem = re.sub(r"[-.\s]+", "_", stem)
 
-    prefix_pattern = re.compile(r"^(?:fnd|est|sent|mkt)_")
+    prefix_pattern = re.compile(r"^(?:fnd|est|sent|mkt|anl[0-9]*|fn|nws[0-9]*)_")
     new_stem = prefix_pattern.sub("", stem)
     if new_stem and len(new_stem) > 1:
         stem = new_stem
 
-    num_suffix = re.compile(r"(?<=[a-zA-Z_])[0-9]+$")
-    suffix_pattern = re.compile(
+    # Pattern A: Lookback window suffixes (e.g. _last_30_days, _last_360d, _30d, _60_days, _1555, _10, _120)
+    window_pattern = re.compile(r"_(?:last_)?[0-9]+(?:_days|days|d|m|y|q|w)?$")
+
+    # Pattern B: Delay / version / format suffixes (e.g. _delay1, _delay_2, _v4, _nd, _ft, _qf, _af, _1qf)
+    format_pattern = re.compile(r"_(?:delay_?[0-9]+|v[0-9]+|nd|ft|qf|af|[0-9]qf|q[0-9]|fy[0-9]*)$")
+
+    # Pattern C: Standard financial and statistical suffixes
+    stat_suffix_pattern = re.compile(
         r"_(?:[0-9]+[a-z]?|[a-z]?[0-9]+|[a-z]|ttm|mrq|mry|ltm|ytd|fy|ann|annual|quarterly|monthly|daily|intraday|"
-        r"mean|avg|median|sum|std|sd|dev|var|skew|kurt|zscore|score|rank|pct|pct_rank|percentile|"
+        r"mean|avg|median|sum|std|stddev|sd|dev|var|skew|kurt|zscore|score|rank|pct|pct_rank|percentile|"
         r"ratio|rate|spread|diff|delta|chg|change|ind|sec|subind|peer|peers|mkt|market|"
         r"revision|revisions|estimate|estimates|actual|consensus|dispersion|"
-        r"close|open|high|low|volume|ret|return|returns|vol|corr|beta)$"
+        r"close|open|high|low|volume|ret|return|returns|vol|corr|beta|pre|post|excursion|excess)$"
     )
+
+    num_suffix = re.compile(r"(?<=[a-zA-Z_])[0-9]+$")
 
     while True:
         s_prev = stem
-        stem = suffix_pattern.sub("", stem)
+        stem = window_pattern.sub("", stem)
+        stem = format_pattern.sub("", stem)
+        stem = stat_suffix_pattern.sub("", stem)
         stem = num_suffix.sub("", stem).rstrip("_")
         if stem == s_prev or not stem:
             break

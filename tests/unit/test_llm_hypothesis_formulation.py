@@ -148,3 +148,73 @@ def test_hypothesis_agent_fallback_on_llm_failure():
     hyp = output["current_hypothesis"]
     assert hyp["status"] == "ACTIVE"
     assert hyp["hypothesis_id"].startswith("hyp-")
+
+def test_system_prompt_debiasing_no_field_examples():
+    """Verify AC-1: System prompt is generic and does not contain hardcoded field examples."""
+    formulation = HypothesisFormulation(
+        title="Generic Momentum",
+        statement="Equities with price displacement experience mean reversion.",
+        rationale="Microstructure liquidity shock.",
+        target_proxies=["returns"],
+        expected_direction="positive",
+        holding_horizon_days=5,
+        falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
+        falsification_thresholds=[
+            FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
+            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+        ],
+    )
+    client = DummyLLMClient(formulation)
+    packet = ResearchPacketBuilder().build([_make_artifact()], "Seed hypothesis")
+    state = initial_state()
+    state["research_packet"] = packet.model_dump(mode="json")
+
+    _hypothesis_agent(state, llm_client=client)
+
+    assert client.call_count == 1
+    # Check no hardcoded field examples in system prompt
+    assert "eps_forecast" not in client.last_system
+    assert "analyst_dispersion" not in client.last_system
+    assert "target_price" not in client.last_system
+    assert "5-8 concrete financial data field keywords describing relevant catalog features" in client.last_system
+
+
+def test_hypothesis_fallback_dynamic_policy_thresholds():
+    """Verify AC-4: Dynamic fallback criteria use current.policy min_sharpe and max_turnover."""
+    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+
+    custom_policy = EvaluationPolicy(
+        version="custom-test-policy",
+        min_sharpe=1.65,
+        max_turnover=0.35,
+    )
+    # Formulation with empty falsification criteria/thresholds
+    formulation = HypothesisFormulation(
+        title="Custom Policy Fallback Test",
+        statement="A test statement for dynamic policy threshold injection.",
+        rationale="Testing dynamic policy injection.",
+        target_proxies=["sales"],
+        expected_direction="positive",
+        holding_horizon_days=10,
+        falsification_criteria=[],
+        falsification_thresholds=[],
+    )
+    packet = ResearchPacketBuilder().build([_make_artifact()], "Fallback test hypothesis")
+
+    hyp, updated_packet = _build_hypothesis_from_formulation(
+        formulation,
+        goal_id="test-goal",
+        packet=packet,
+        tags=["test"],
+        policy=custom_policy,
+    )
+
+    criteria = hyp.falsification_criteria
+    assert len(criteria) == 2
+    sharpe_crit = next(c for c in criteria if c.metric == "sharpe")
+    turnover_crit = next(c for c in criteria if c.metric == "turnover")
+
+    assert sharpe_crit.threshold == 1.65
+    assert turnover_crit.threshold == 0.35
+

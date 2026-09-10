@@ -644,7 +644,7 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
             return {
                 "screening_status": screening_sim.get("status"),
             }
-        elif name == "browser_simulate":
+        elif name in {"browser_simulate", "simulation_node", "platform_simulate"}:
             cand = _safe_dict(state, "candidate")
             return {
                 "candidate_id": cand.get("candidate_id"),
@@ -842,19 +842,31 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
         elif name == "screening_evaluate":
             screening_eval = _safe_dict(result, "screening_evaluation")
             output["screening_passed"] = screening_eval.get("passed")
-        elif name == "browser_simulate":
+        elif name in {"browser_simulate", "simulation_node", "platform_simulate"}:
             sim = _safe_dict(result, "simulation")
             sim_metrics = _safe_dict(sim, "metrics")
-            output["simulation_status"] = sim.get("status")
-            output["external_id"] = sim.get("external_id")
-            output["metrics_summary"] = {
+            drawdown_val = (
+                sim_metrics.get("draw_down")
+                if sim_metrics.get("draw_down") is not None
+                else (
+                    sim_metrics.get("drawdown")
+                    if sim_metrics.get("drawdown") is not None
+                    else sim_metrics.get("drawDown")
+                )
+            )
+            metrics_summary: dict[str, Any] = {
                 "sharpe": sim_metrics.get("sharpe"),
                 "fitness": sim_metrics.get("fitness"),
                 "turnover": sim_metrics.get("turnover"),
                 "returns": sim_metrics.get("returns"),
                 "margin": sim_metrics.get("margin"),
-                "draw_down": sim_metrics.get("draw_down"),
+                "draw_down": drawdown_val,
             }
+            if sim_metrics.get("drawdown") is not None:
+                metrics_summary["drawdown"] = drawdown_val
+            output["simulation_status"] = sim.get("status")
+            output["external_id"] = sim.get("external_id")
+            output["metrics_summary"] = metrics_summary
         elif name == "evaluate":
             eval_res = _safe_dict(result, "evaluation")
             eval_raw = _safe_get(result, "evaluation")

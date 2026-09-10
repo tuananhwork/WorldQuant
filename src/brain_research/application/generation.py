@@ -41,7 +41,6 @@ from brain_research.domain.models import (
     StrictModel,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.predictive import score_candidate
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
     extract_expression_skeleton,
@@ -1204,6 +1203,29 @@ def synthesize_remediation_directives(
     return directives
 
 
+def abstract_diagnostic_culprit(culprit: str) -> str:
+    """Transform a raw failed FASTEXPR formula into an abstract qualitative structural directive."""
+    s = str(culprit).strip()
+    if not s:
+        return ""
+    if "(" not in s or ")" not in s:
+        return s
+
+    tokens = set(re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", s))
+    if "if_else" in tokens or "trade_when" in tokens:
+        return "Discontinue hard binary regime thresholding or step-wise switching; explore continuous non-linear scaling or percentile ranking."
+    if "group_neutralize" in tokens and "multiply" in tokens:
+        return "Avoid deep factor interactions inside group neutralization; neutralize individual component drivers prior to composite interaction."
+    if "divide" in tokens and any(t.startswith("ts_") for t in tokens):
+        return "Avoid volatile rolling denominator ratios; use robust rank differences or z-score normalization."
+    if "ts_decay_linear" in tokens and ("subtract" in tokens or "add" in tokens):
+        return "Avoid saturated linear decay cascades over price spreads; use regime conditioning or cross-sectional neutralization."
+    if "zscore" in tokens and "multiply" in tokens:
+        return "Avoid multiplying raw cross-sectional z-scores directly without outlier scaling or group ranking."
+
+    return "Refactor factor combination to reduce turnover and avoid collinear structural skeletons matching prior failed signal topologies."
+
+
 def build_remediation_feedback(
     reflection_directives: list[str] | None = None,
     diagnostic_culprits: list[str] | None = None,
@@ -1228,8 +1250,12 @@ def build_remediation_feedback(
             lines.append(f"  * {directive}")
     if clean_culprits:
         lines.append("- Diagnostic Culprits to Avoid or Constrain:")
+        abstracted_seen = set()
         for culprit in clean_culprits:
-            lines.append(f"  * {culprit}")
+            abstracted = abstract_diagnostic_culprit(culprit)
+            if abstracted and abstracted not in abstracted_seen:
+                abstracted_seen.add(abstracted)
+                lines.append(f"  * {abstracted}")
     lines.append(
         "Constraint: You MUST adapt your mathematical structure to address these remediation directives and avoid repeating diagnostic culprits."
     )
@@ -1904,6 +1930,14 @@ class AlphaGenerator:
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
+        horizon_guidance = (
+            "LOOKBACK HORIZON ALIGNMENT GUIDELINES:\n"
+            "- Holding Horizon = 1-2 days (Ultra-Short): Recommended time-series lookbacks: 3 to 10 days.\n"
+            "- Holding Horizon = 5-15 days (Short): Recommended time-series lookbacks: 10 to 30 days.\n"
+            "- Holding Horizon = 20-60 days (Medium): Recommended time-series lookbacks: 20 to 120 days.\n"
+            "Ensure time-series operators (ts_mean, ts_delta, ts_zscore) match the underlying economic reaction frequency."
+        )
+
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
             f"Research hypothesis: {packet.hypothesis}",
@@ -1914,6 +1948,7 @@ class AlphaGenerator:
                 sorted(self.compiler.catalog.operator_map),
             ),
             dynamic_exploration_section,
+            horizon_guidance,
         ]
         remediation_section = build_remediation_feedback(
             reflection_directives=reflection_directives,
@@ -2121,14 +2156,20 @@ class AlphaGenerator:
             seen_raw_fingerprints.add(fp)
             valid_unique_exprs.append(norm_expr)
 
-        sorted_valid_exprs = sorted(valid_unique_exprs, key=_expression_priority)
-        # Optional conservative historical tie-breaker; policy thresholds remain unchanged.
-        if memory is not None and hasattr(memory, "score_candidate"):
-            history = getattr(memory, "experiments", [])
-            scored = [(score_candidate(expr, history).score, expr) for expr in sorted_valid_exprs]
-            scored.sort(key=lambda pair: (-pair[0], pair[1]))
-            sorted_valid_exprs = [expr for _, expr in scored]
-        selected_exprs = _select_diverse_expressions(sorted_valid_exprs, self.max_candidates)
+        # Preserve LLM candidate ranking order for hygienic expressions
+        hygienic_valid_exprs: list[str] = []
+        for norm_expr in valid_unique_exprs:
+            low = norm_expr.lower()
+            rank_count = low.count("rank(")
+            if rank_count > 2:
+                rejected.append(norm_expr)
+                continue
+            if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
+                rejected.append(norm_expr)
+                continue
+            hygienic_valid_exprs.append(norm_expr)
+
+        selected_exprs = _select_diverse_expressions(hygienic_valid_exprs, self.max_candidates)
 
         for index, expression in enumerate(selected_exprs):
             entropy = uuid.uuid4().hex[:6]

@@ -38,7 +38,7 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
     settings_seen: list[dict[str, str]] = []
 
     def fake_run_once(
-        *, source_uris, run_id, iteration_id, simulation_settings, started_at
+        *, source_uris, run_id, iteration_id, simulation_settings, started_at, theme=None, **kwargs
     ):
         calls.append(iteration_id)
         settings_seen.append(simulation_settings)

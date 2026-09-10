@@ -21,7 +21,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Exploit information asymmetry, analyst herd behavior, and post-revision price drift "
             "following earnings and target price revisions."
         ),
-        "target_categories": ["analyst"],
+        "target_categories": ["Analyst"],
         "target_keywords": [
             "est_eps",
             "target_price",
@@ -36,7 +36,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Measure aggregate short selling pressure, borrow fee friction, utilization, "
             "and short squeeze asymmetry."
         ),
-        "target_categories": ["model", "sentiment", "short_interest"],
+        "target_categories": ["Model", "Option", "Price Volume"],
         "target_keywords": [
             "short_interest",
             "borrow_fee",
@@ -49,7 +49,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
         "description": (
             "Capture persistent institutional capital accumulation and insider executive conviction signals."
         ),
-        "target_categories": ["holding", "sentiment", "ownership"],
+        "target_categories": ["Model", "Fundamental"],
         "target_keywords": [
             "institution",
             "insider",
@@ -64,7 +64,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Detect latent accounting anomalies, accrual quality, revenue conservatism, "
             "and off-balance-sheet commitments."
         ),
-        "target_categories": ["fundamental"],
+        "target_categories": ["Fundamental"],
         "target_keywords": [
             "footnote",
             "lease",
@@ -80,7 +80,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Capture intraday order flow imbalance, liquidity friction, spread skew, "
             "and asymmetric volatility."
         ),
-        "target_categories": ["pv", "intraday", "microstructure"],
+        "target_categories": ["Price Volume"],
         "target_keywords": [
             "spread",
             "skew",
@@ -96,7 +96,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Measure environmental compliance drag, supply chain dependency bottlenecks, "
             "and intangible asset innovation."
         ),
-        "target_categories": ["esg", "alternative", "model"],
+        "target_categories": ["Model", "News", "Social Media"],
         "target_keywords": [
             "carbon",
             "esg",
@@ -112,7 +112,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Exploit earnings quality, operating efficiency, return on invested capital, "
             "and robust free cash flow generation."
         ),
-        "target_categories": ["fundamental"],
+        "target_categories": ["Fundamental"],
         "target_keywords": [
             "operating_income",
             "roe",
@@ -128,7 +128,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "Exploit short-term behavioral overreaction to liquidity shocks, overnight return gaps, "
             "and volume spikes."
         ),
-        "target_categories": ["pv"],
+        "target_categories": ["Price Volume"],
         "target_keywords": [
             "reversion",
             "overnight",

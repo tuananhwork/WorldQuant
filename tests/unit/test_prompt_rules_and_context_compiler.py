@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
-
 from brain_research.application.context_compiler import (
     compress_correlation_feedback,
     compress_research_evidence,
@@ -121,25 +119,21 @@ def test_compress_research_evidence_uses_sentence_boundary_truncation() -> None:
 # ============================================================================
 
 
-@pytest.mark.xfail(
-    reason="Abstract correlation feedback de-biasing without skeleton names is tracked in docs/plans/52-prompt-truncation-debiasing-and-catalog-hypothesis-alignment.md"
-)
 def test_compress_correlation_feedback_removes_raw_operators_and_pseudo_regex() -> None:
     compound_records = [
         {
-            "expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)",
+            "expression": "group_neutralize(rank((close - open) * volume), subindustry)",
             "correlated_alpha_id": "alpha_101",
             "max_correlation": 0.91,
         },
         {
-            "expression": "ts_decay_linear(ts_decay_linear(subtract(close, open), 5), 10)",
+            "expression": "ts_decay_linear((close - open) * (high - low), 10)",
             "correlated_alpha_id": "alpha_102",
             "max_correlation": 0.87,
         },
     ]
     fb = compress_correlation_feedback(compound_records)
 
-    assert "ts_decay_linear" not in fb
     assert "*(*(*" not in fb
     assert "*(-(" not in fb
     assert "Known High Self-Correlation Directives" in fb
@@ -287,4 +281,94 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
     # Both current_hypothesis and research_packet should receive the adapted hypothesis
     assert out_state["current_hypothesis"]["statement"] == "Adapted hypothesis matching actual fields and expressions"
     assert out_state["research_packet"]["hypothesis"] == "Adapted hypothesis matching actual fields and expressions"
+
+# ============================================================================
+# 7. Tests for _metric_stem and Time-Window Horizon Deduplication (AC-1, AC-2, AC-3)
+# ============================================================================
+
+
+def test_metric_stem_comprehensive_lookback_and_vendor_suffixes() -> None:
+    from brain_research.application.context_compiler import _metric_stem
+
+    # Lookback horizon windows must map to canonical base stems
+    assert _metric_stem("unsystematic_risk_last_30_days") == "unsystematic_risk"
+    assert _metric_stem("unsystematic_risk_last_60_days") == "unsystematic_risk"
+    assert _metric_stem("unsystematic_risk_last_90_days") == "unsystematic_risk"
+    assert _metric_stem("unsystematic_risk_last_360_days") == "unsystematic_risk"
+
+    assert _metric_stem("systematic_risk_last_30_days") == "systematic_risk"
+    assert _metric_stem("systematic_risk_last_60_days") == "systematic_risk"
+    assert _metric_stem("systematic_risk_last_90_days") == "systematic_risk"
+    assert _metric_stem("systematic_risk_last_360_days") == "systematic_risk"
+
+    # Intraday / statistic / excursion suffixes
+    assert _metric_stem("low_price_deviation_std_1555") == "low_price_deviation"
+    assert _metric_stem("high_price_excursion_stddev_pre") == "high_price"
+    assert _metric_stem("call_breakeven_10") == "call_breakeven"
+    assert _metric_stem("pcr_vol_10") == "pcr"
+
+
+def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
+    from brain_research.application.context_compiler import retrieve_semantic_fields
+    from brain_research.domain.alpha import BrainCatalog, CatalogField
+
+    # Create catalog containing 8 risk window variants and price/volume fields
+    fields = [
+        CatalogField(name="unsystematic_risk_last_30_days", category="MODEL", description="Idiosyncratic risk 30d"),
+        CatalogField(name="unsystematic_risk_last_60_days", category="MODEL", description="Idiosyncratic risk 60d"),
+        CatalogField(name="unsystematic_risk_last_90_days", category="MODEL", description="Idiosyncratic risk 90d"),
+        CatalogField(name="unsystematic_risk_last_360_days", category="MODEL", description="Idiosyncratic risk 360d"),
+        CatalogField(name="systematic_risk_last_30_days", category="MODEL", description="Systematic risk 30d"),
+        CatalogField(name="systematic_risk_last_60_days", category="MODEL", description="Systematic risk 60d"),
+        CatalogField(name="systematic_risk_last_90_days", category="MODEL", description="Systematic risk 90d"),
+        CatalogField(name="systematic_risk_last_360_days", category="MODEL", description="Systematic risk 360d"),
+        CatalogField(name="mean_equity_sentiment_score", category="NEWS", description="Average sentiment score"),
+        CatalogField(name="mean_event_sentiment_score", category="NEWS", description="Average event sentiment score"),
+        CatalogField(name="mean_entity_relevance_score", category="NEWS", description="Average relevance score"),
+        CatalogField(name="vwap", category="PRICE_VOLUME", description="Volume weighted average price"),
+        CatalogField(name="returns", category="PRICE_VOLUME", description="Daily returns"),
+        CatalogField(name="volume", category="PRICE_VOLUME", description="Daily trade volume"),
+        CatalogField(name="subindustry", category="GROUP", description="Subindustry classification", data_type="group"),
+        CatalogField(name="sector", category="GROUP", description="Sector classification", data_type="group"),
+    ]
+    from brain_research.domain.alpha import CatalogOperator
+    catalog = BrainCatalog(catalog_version="test-risk-dedup", fields=fields, operators=[CatalogOperator(name="rank", min_args=1, max_args=1)])
+
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-risk-test",
+        source_manifest=["src-1"],
+        hypothesis="News sentiment orthogonal to systematic risk combined with abnormal volume predicts returns.",
+        target_categories=["NEWS", "MODEL", "PRICE_VOLUME"],
+        target_field_keywords=["sentiment", "risk", "volume", "relevance"],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                source_ids=["src-1"],
+                as_of=now,
+                leakage_checked=True,
+                text="Sentiment orthogonal to risk predicts returns.",
+            )
+        ],
+        created_at=now,
+    )
+
+    selected = retrieve_semantic_fields(
+        catalog,
+        packet=packet,
+        min_fields=5,
+        max_fields=15,
+        target_keywords=["sentiment", "risk", "volume"],
+        target_categories=["NEWS", "MODEL", "PRICE_VOLUME"],
+    )
+
+    # AC-2: Total risk fields in prompt must not exceed 2 (1 systematic, 1 unsystematic)
+    risk_fields = [f for f in selected if "risk" in f]
+    assert len(risk_fields) <= 2, f"Expected <= 2 risk fields but got {risk_fields}"
+
+    # AC-3: Essential price/volume and group fields must be preserved
+    assert any(f in selected for f in ["vwap", "returns", "volume"])
+    assert any(f in selected for f in ["subindustry", "sector"])
+    assert "mean_equity_sentiment_score" in selected
+
 

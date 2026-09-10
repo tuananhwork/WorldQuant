@@ -72,6 +72,7 @@ class ResearchAgent:
             )
             for index, uri in enumerate(source_uris or [])
         ]
+        has_academic_source = any(spec.tier == "academic-paper" for spec in specs)
         artifacts: list[SourceArtifact] = []
         for spec in specs:
             try:
@@ -83,6 +84,7 @@ class ResearchAgent:
                 )
 
         if artifacts:
+            academic_success = any(a.tier == "academic-paper" for a in artifacts)
             try:
                 return self.packet_builder.build(
                     artifacts,
@@ -91,6 +93,9 @@ class ResearchAgent:
                     seen_titles=seen_titles,
                     seen_ids=seen_ids,
                     selected_index=selected_index,
+                    requested_sources_count=len(specs),
+                    has_academic_source=has_academic_source,
+                    academic_success=academic_success,
                 )
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)

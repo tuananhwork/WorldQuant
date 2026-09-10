@@ -115,6 +115,31 @@ class BrainCatalog(StrictModel):
     operators: list[CatalogOperator] = Field(min_length=1)
     settings: dict[str, str] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _enrich_snapshot_operators(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            raw_ops = data.get("operators")
+            if isinstance(raw_ops, list):
+                from brain_research.adapters.direct_api import enrich_catalog_operator
+                enriched: list[Any] = []
+                for op in raw_ops:
+                    if isinstance(op, dict):
+                        op_obj = CatalogOperator.model_validate(op)
+                        if op_obj.min_args == 0 and op_obj.max_args == 16:
+                            enriched.append(enrich_catalog_operator(op_obj))
+                        else:
+                            enriched.append(op_obj)
+                    elif isinstance(op, CatalogOperator):
+                        if op.min_args == 0 and op.max_args == 16:
+                            enriched.append(enrich_catalog_operator(op))
+                        else:
+                            enriched.append(op)
+                    else:
+                        enriched.append(op)
+                data["operators"] = enriched
+        return data
+
     @property
     def field_names(self) -> set[str]:
         return {field.name for field in self.fields}
@@ -192,6 +217,38 @@ EVENT_CONVERTER_OPERATORS: frozenset[str] = frozenset(
     }
 )
 
+# Allowlist of canonical group/classification fields in FASTEXPR
+GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "subindustry",
+        "industry",
+        "sector",
+        "exchange",
+        "market",
+        "country",
+    }
+)
+
+# Cross-sectional group operators requiring a valid group classification field
+GROUP_OPERATORS: frozenset[str] = frozenset(
+    {
+        "group_rank",
+        "group_zscore",
+        "group_neutralize",
+        "group_mean",
+        "group_sum",
+        "group_scale",
+        "group_std_dev",
+        "group_max",
+        "group_min",
+        "group_median",
+        "group_count",
+        "group_percentage",
+        "group_backfill",
+        "group_vector_neutralize",
+    }
+)
+
 
 class ExpressionValidationError(StrictModel):
     """Structured, actionable reason for rejecting an expression."""
@@ -265,6 +322,7 @@ class ExpressionValidation(StrictModel):
     normalized_expression: str
     errors: list[str] = Field(default_factory=list)
     error_details: list[ExpressionValidationError] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     referenced_fields: list[str] = Field(default_factory=list)
     referenced_operators: list[str] = Field(default_factory=list)
     operator_depth: int = 0
@@ -466,7 +524,16 @@ def _validate_cached(
                     result_unit = arguments[0].unit
 
                 # Multiplicative and ratio unit inference for dimensionless quantities
-                if token.value in {"multiply", "divide"} and len(arguments) == 2:
+                if token.value in {"rank", "group_rank", "zscore", "group_zscore", "ts_rank", "ts_zscore", "quantile", "bucket", "normalize", "winsorize"}:
+                    if arguments and arguments[0].unit == UNIT_DIMENSIONLESS:
+                        result_unit = UNIT_DIMENSIONLESS
+                elif token.value == "divide" and len(arguments) == 2:
+                    if (
+                        arguments[0].unit is not None
+                        and arguments[0].unit == arguments[1].unit
+                    ):
+                        result_unit = UNIT_DIMENSIONLESS
+                elif token.value == "multiply" and len(arguments) == 2:
                     if (
                         arguments[0].unit == UNIT_DIMENSIONLESS
                         and arguments[1].unit == UNIT_DIMENSIONLESS
@@ -480,6 +547,63 @@ def _validate_cached(
                     result_unit,
                     is_event=False,
                 )
+
+                # Strict bucket signature validation:
+                # bucket converts a continuous variable into discrete buckets: bucket(x, buckets=5) or bucket(x, range="...").
+                # Calling bucket with 3 arguments (like if_else) or passing expression as bucket count is invalid in FASTEXPR.
+                if token.value == "bucket":
+                    if len(arguments) > 2 or len(arguments) == 3:
+                        raise _semantic_failure(
+                            operator="bucket",
+                            rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
+                            message=(
+                                f"Operator 'bucket' converts a continuous variable into discrete buckets "
+                                f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
+                                f"received {len(arguments)} arguments. For conditional branching, use "
+                                f"if_else(condition, true_val, false_val)."
+                            ),
+                            remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
+                        )
+
+                # Strict grouping field validation:
+                # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
+                if token.value in GROUP_OPERATORS:
+                    grp_idx = 1
+                    if grp_idx < len(arguments):
+                        grp_arg = arguments[grp_idx]
+                        grp_field = _single_field(grp_arg.text)
+                        if grp_field is not None:
+                            field_meta = metadata.get(grp_field, ("unknown", (), None, None, None, None, None))
+                            field_type = str(field_meta[0] or "").strip().lower()
+                            field_unit = str(field_meta[6] or "").strip().lower()
+                            is_group = (
+                                field_type in {"group", "classification"}
+                                or "group" in field_unit
+                                or grp_field in GROUP_FIELDS_ALLOWLIST
+                            )
+                            if not is_group:
+                                raise _semantic_failure(
+                                    field=grp_field,
+                                    operator=token.value,
+                                    rule_code="SEMANTIC_INVALID_GROUPING_FIELD",
+                                    message=(
+                                        f"Operator '{token.value}' expects a valid group classification field "
+                                        f"(subindustry, industry, sector, market, exchange, country), "
+                                        f"but received continuous/matrix field '{grp_field}'."
+                                    ),
+                                    remediation=f"Change group parameter in {token.value}(x, group) to a valid classification field (e.g. subindustry, sector, industry).",
+                                )
+
+                # Strict ts_regression parameter validation:
+                if token.value == "ts_regression" and len(arguments) >= 5:
+                    num_rettype = _numeric_literal(arguments[4].text)
+                    if num_rettype is not None and int(num_rettype) not in {0, 1, 2}:
+                        raise _semantic_failure(
+                            operator="ts_regression",
+                            rule_code="SEMANTIC_TS_REGRESSION_INVALID_RETTYPE",
+                            message=f"ts_regression rettype parameter must be 0 (residual), 1 (beta), or 2 (alpha); got {arguments[4].text}.",
+                            remediation="Set rettype to 0 for residual, 1 for beta, or 2 for alpha.",
+                        )
 
                 # Lookback / window / lag parameter validation:
                 # Rolling windows and horizons must be strictly positive integers (> 0).

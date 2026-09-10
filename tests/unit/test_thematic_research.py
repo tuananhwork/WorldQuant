@@ -76,7 +76,7 @@ def test_build_thematic_sources_valuation():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
     sources = build_thematic_sources(FactorTheme.FUNDAMENTAL_VALUATION, allowed_hosts=hosts)
     assert any("export.arxiv.org" in s and "valuation" in s for s in sources)
-    assert any("data.sec.gov" in s for s in sources)
+    assert any("fred.stlouisfed.org" in s for s in sources)
 
 
 def test_parse_arxiv_atom():
