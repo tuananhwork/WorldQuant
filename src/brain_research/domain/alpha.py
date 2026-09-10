@@ -443,6 +443,58 @@ def _validate_cached(
                         remediation=f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments.",
                     )
 
+                # A scalar floor/ceiling applied to a normalized signal is
+                # syntactically valid but economically degenerate.  In live
+                # traces this pattern appeared as max(signal, 20), pinning
+                # z-scores to a constant and producing zero turnover,
+                # concentrated weights, and missing metrics.  Reject the
+                # topology before it consumes a remote simulation budget.
+                if token.value in {"max", "min"} and len(arguments) == 2:
+                    numeric_args = [
+                        (idx, _numeric_literal(arg.text))
+                        for idx, arg in enumerate(arguments)
+                    ]
+                    literal_args = [
+                        (idx, value)
+                        for idx, value in numeric_args
+                        if value is not None
+                    ]
+                    if len(literal_args) == 1:
+                        literal_idx, literal_value = literal_args[0]
+                        signal_text = arguments[1 - literal_idx].text
+                        signal_ops = set(
+                            re.findall(r"[A-Za-z_][A-Za-z0-9_]*", signal_text)
+                        )
+                        normalized_ops = {
+                            "rank",
+                            "group_rank",
+                            "zscore",
+                            "group_zscore",
+                            "ts_rank",
+                            "ts_zscore",
+                            "quantile",
+                            "ts_quantile",
+                            "normalize",
+                        }
+                        if (
+                            literal_value is not None
+                            and abs(literal_value) >= 3
+                            and signal_ops & normalized_ops
+                        ):
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="SEMANTIC_SCALAR_CLAMP_NORMALIZED_SIGNAL",
+                                message=(
+                                    f"Operator '{token.value}' applies scalar {literal_value:g} "
+                                    "to a normalized signal and can collapse cross-sectional variance."
+                                ),
+                                remediation=(
+                                    "Use a catalog-supported time-series operator such as ts_max, "
+                                    "ts_mean, or a decay operator with a positive lookback instead "
+                                    "of a scalar clamp."
+                                ),
+                            )
+
                 is_event_converter = token.value in EVENT_CONVERTER_OPERATORS
                 if not is_event_converter:
                     for arg in arguments:

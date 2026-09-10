@@ -696,6 +696,11 @@ class SynthesisReflection(StrictModel):
             tag_str = str(item).strip().lower()
             cleaned = re.sub(r"[^a-z0-9_]+", "_", tag_str)
             cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+            # A model can technically return one syntactically valid but
+            # unbounded concatenated tag. Keep the trace and prompt context
+            # bounded without changing ordinary short semantic tags.
+            if len(cleaned) > 64:
+                cleaned = cleaned[:64].rstrip("_")
             if cleaned and cleaned not in cleaned_tags:
                 cleaned_tags.append(cleaned)
         return cleaned_tags[:6]
@@ -727,10 +732,10 @@ def _build_reflection_prompt(
         "Respond with structured JSON adhering to the schema:\n"
         "{\n"
         '  "conclusion": "Concise summary validating or rejecting hypothesis with economic rationale",\n'
-        '  "confidence": 0.85,\n'
-        '  "evidence_summary": "Detailed breakdown of supporting and contradicting evidence",\n'
+            '  "confidence": 0.85,\n'
+            '  "evidence_summary": "Detailed breakdown of supporting and contradicting evidence",\n'
         '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
-        '  "next_actions": ["concrete step 1", "concrete step 2"]\n'
+        '  "next_actions": ["concrete step 1", "concrete step 2"]  // at least 1 actionable step\n'
         "}"
     )
 
@@ -854,6 +859,49 @@ class FindingSynthesizer:
         self.last_reflection: SynthesisReflection | None = None
         self.last_diagnostic_report: DiagnosticReport | None = None
 
+    @staticmethod
+    def _fallback_next_actions(
+        failure_reasons: list[str],
+        diag_report: DiagnosticReport | None,
+    ) -> list[str]:
+        """Create bounded planner directives when the model omits next_actions."""
+        reasons = " ".join(str(reason).upper() for reason in failure_reasons)
+        diagnostic_text = " ".join(
+            str(value or "")
+            for value in (
+                getattr(diag_report, "fault_culprit", None),
+                getattr(diag_report, "root_cause_attribution", None),
+            )
+        ).upper()
+        combined = f"{reasons} {diagnostic_text}"
+        actions: list[str] = []
+        if "SCALAR_CLAMP" in combined or "OPERATOR_MISUSE" in combined or "SIGNAL_CLAMP" in combined:
+            actions.append(
+                "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator."
+            )
+        if "METRICS_EXTRACTION_SUSPECT" in combined or "MISSING_METRIC" in combined:
+            actions.append(
+                "Do not select candidates with incomplete or suspect metrics for further mutation."
+            )
+        if "CONCENTRATED_WEIGHT" in combined:
+            actions.append(
+                "Change the signal family and verify cross-sectional dispersion before another simulation."
+            )
+        if "HIGH_TURNOVER" in combined:
+            actions.append(
+                "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family."
+            )
+        if "LOW_SHARPE" in combined or "LOW_FITNESS" in combined or "THRESHOLD_FAILED" in combined:
+            actions.append(
+                "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology."
+            )
+        if not actions:
+            actions = [
+                "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
+                "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
+            ]
+        return list(dict.fromkeys(actions))[:4]
+
     def _get_catalog_operators(self) -> list[str]:
         if self._catalog_operators is not None:
             return self._catalog_operators
@@ -966,6 +1014,15 @@ class FindingSynthesizer:
 
         self.last_reflection = reflection
         if reflection is not None:
+            if not reflection.next_actions:
+                reflection = reflection.model_copy(
+                    update={
+                        "next_actions": self._fallback_next_actions(
+                            all_failures, diag_report
+                        )
+                    }
+                )
+                self.last_reflection = reflection
             conclusion = reflection.conclusion
             confidence = reflection.confidence
             evidence_summary = reflection.evidence_summary
@@ -1035,6 +1092,12 @@ class FindingSynthesizer:
             raise ValueError("Generator is not provided")
         gen: Any = self.generator
         raw_response: Any = None
+        reflection_metadata = {
+            "hypothesis_id": hypothesis.hypothesis_id,
+            "lineage_id": getattr(hypothesis, "lineage_id", None) or hypothesis.hypothesis_id,
+            "context_snapshot_hash": getattr(hypothesis, "context_snapshot_hash", None),
+            "experiment_count": len(experiments),
+        }
 
         is_mock_obj = _is_mock(gen)
         mock_children = getattr(gen, "_mock_children", {}) if is_mock_obj else {}
@@ -1061,6 +1124,7 @@ class FindingSynthesizer:
                     response_model=SynthesisReflection,
                     temperature=1.0,
                     max_tokens=2048,
+                    metadata=reflection_metadata,
                 )
             except TypeError:
                 raw_response = gen.complete_json(
@@ -1086,6 +1150,7 @@ class FindingSynthesizer:
                         response_model=SynthesisReflection,
                         temperature=1.0,
                         max_tokens=2048,
+                        metadata=reflection_metadata,
                     )
                 except TypeError:
                     raw_response = gen.client.complete_json(
@@ -1147,6 +1212,7 @@ class FindingSynthesizer:
                         response_model=SynthesisReflection,
                         temperature=1.0,
                         max_tokens=2048,
+                        metadata=reflection_metadata,
                     )
                 except TypeError:
                     raw_response = gen.complete_json(
@@ -1162,6 +1228,7 @@ class FindingSynthesizer:
                         response_model=SynthesisReflection,
                         temperature=1.0,
                         max_tokens=2048,
+                        metadata=reflection_metadata,
                     )
                 except TypeError:
                     raw_response = gen.client.complete_json(

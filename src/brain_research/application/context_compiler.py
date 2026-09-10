@@ -443,6 +443,10 @@ class SemanticFieldSelection(list[str]):
 
 
 # Concept aliases make catalog descriptions useful even when vendors use different names.
+MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {
+    "SHORT_INTEREST": ("short_interest", "borrow_utilization", "days_to_cover", "short_volume_concentration"),
+}
+
 CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "target_price": ("target price", "price target", "targetprice"),
     "analyst_revision": ("analyst revision", "estimate revision", "revision momentum", "revision velocity"),
@@ -453,6 +457,15 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "option_gamma": ("option gamma", "gamma exposure", "dealer gamma"),
     "call_flow": ("call volume", "call option flow", "call put volume", "upside call"),
 }
+
+
+def _field_matches_concept(name: str, description: str, category: str, concept: str) -> bool:
+    """Return whether catalog metadata semantically supports a required concept."""
+    tokens = _expand_concept_tokens(f"{name} {description} {category}")
+    concept_tokens = _expand_concept_tokens(concept)
+    if not concept_tokens:
+        return False
+    return concept_tokens.issubset(tokens) or bool(concept_tokens & tokens and len(concept_tokens) == 1)
 
 
 def _expand_concept_tokens(value: object) -> set[str]:
@@ -689,6 +702,8 @@ def retrieve_semantic_fields(
     target_keywords: list[str] | None = None,
     target_categories: list[str] | None = None,
     excluded_field_names: list[str] | set[str] | None = None,
+    expected_lineage_id: str | None = None,
+    expected_context_snapshot_hash: str | None = None,
 ) -> list[str]:
     """Retrieve Top-K (10-25) relevant fields using hierarchical filtering and hybrid semantic scoring.
 
@@ -696,6 +711,12 @@ def retrieve_semantic_fields(
     Stage 2: Thematic / Category Routing (target_categories and target_keywords weighting).
     Stage 3: Hybrid BM25 & Semantic Scoring with Stem Deduplication and Group preservation.
     """
+    lineage_id = getattr(packet, "lineage_id", None)
+    snapshot_hash = getattr(packet, "context_snapshot_hash", None)
+    if expected_lineage_id is not None and lineage_id != expected_lineage_id:
+        raise ValueError("stale hypothesis lineage context")
+    if expected_context_snapshot_hash is not None and snapshot_hash != expected_context_snapshot_hash:
+        raise ValueError("stale hypothesis context snapshot")
     raw_names = getattr(catalog, "field_names", ())
     names_value = raw_names() if callable(raw_names) else raw_names
     if not isinstance(names_value, (set, list, tuple, frozenset)):
@@ -1284,6 +1305,43 @@ def retrieve_semantic_fields(
         category = str(getattr(meta, "category", "UNKNOWN") or "UNKNOWN")
         category_counts[category] = category_counts.get(category, 0) + 1
     telemetry["category_counts"] = category_counts
+
+    # Emit field-level semantic evidence and conditional mandatory-driver status.
+    selected_meta = {name: metadata.get(name) for name in result}
+    field_scores: dict[str, dict[str, Any]] = {}
+    for name in result:
+        meta = selected_meta[name]
+        desc = str(getattr(meta, "description", "") or "") if meta is not None else ""
+        cat = str(getattr(meta, "category", "") or "") if meta is not None else ""
+        matches = [kw for kw in effective_keywords if _field_matches_concept(name, desc, cat, kw)]
+        field_scores[name] = {
+            "score": round(score_field(name), 4),
+            "matched_proxy": matches[0] if matches else None,
+            "reason": "proxy_match" if matches else ("category_support" if is_target_category(name) else "ranked_catalog_candidate"),
+            "mandatory": bool(matches),
+        }
+    telemetry["field_scores"] = field_scores
+    telemetry["quota_counters"] = {
+        "selected": len(result),
+        "target": target_count,
+        "groups": sum(is_group(name) for name in result),
+        "price_volume": sum(is_price_volume(name) for name in result),
+        "target_category": sum(is_target_category(name) for name in result),
+    }
+    mandatory_status: dict[str, bool] = {}
+    rejected_alternatives: list[str] = []
+    for theme, concepts in MANDATORY_DRIVER_CONCEPTS.items():
+        if theme not in {re.sub(r"[^A-Z0-9]+", "_", c).strip("_").upper() for c in raw_requested_categories}:
+            continue
+        concept_hits = {concept: any(_field_matches_concept(name, str(getattr(metadata.get(name), "description", "") or ""), str(getattr(metadata.get(name), "category", "") or ""), concept) for name in result) for concept in concepts}
+        mandatory_status[theme] = all(concept_hits.values())
+        if not mandatory_status[theme]:
+            rejected_alternatives.extend([name for name in result if not any(_field_matches_concept(name, str(getattr(metadata.get(name), "description", "") or ""), str(getattr(metadata.get(name), "category", "") or ""), concept) for concept in concepts)])
+    telemetry["mandatory_status"] = mandatory_status
+    telemetry["rejected_alternatives"] = sorted(set(rejected_alternatives))
+    telemetry["catalog_supported"] = bool(telemetry.get("is_supported", False) and all(mandatory_status.values()))
+    if mandatory_status and not telemetry["catalog_supported"]:
+        telemetry["is_supported"] = False
     return SemanticFieldSelection(result, telemetry=telemetry)
 
 

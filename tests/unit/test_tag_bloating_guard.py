@@ -69,6 +69,16 @@ def test_synthesis_reflection_handles_empty_and_special_char_tags():
     assert reflection.tags == ["valid_tag", "another_tag"]
 
 
+def test_synthesis_reflection_bounds_concatenated_tag_length():
+    reflection = SynthesisReflection(
+        conclusion="Rejected.",
+        tags=["operator_misuse_" + "x" * 200],
+    )
+
+    assert len(reflection.tags) == 1
+    assert len(reflection.tags[0]) <= 64
+
+
 def test_build_reflection_prompt_includes_bounding_guidance():
     """Verify that _build_reflection_prompt includes explicit tag bounding guidance."""
     hypothesis = ResearchHypothesis(

@@ -19,12 +19,10 @@ from brain_research.application.context_compiler import (
     build_objective_hierarchy,
     compress_correlation_feedback,
     compress_research_evidence,
-    compute_semantic_compatibility,
     retrieve_semantic_fields,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import (
-    EVENT_TYPE_FIELDS,
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
@@ -41,10 +39,7 @@ from brain_research.domain.models import (
     StrictModel,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.transformations import (
-    ASTGeneticEngine,
-    extract_expression_skeleton,
-)
+from brain_research.domain.transformations import ASTGeneticEngine
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
     "smoothing_decay": {
@@ -837,6 +832,7 @@ class CompatibleFieldList(list[str]):
         self.is_supported: bool = bool(self.compatibility.get("is_supported", True))
         self.matched_proxies: list[str] = list(self.compatibility.get("matched_proxies", []))
         self.unmatched_proxies: list[str] = list(self.compatibility.get("unmatched_proxies", []))
+        self.telemetry: dict[str, Any] = dict(self.compatibility)
 
 
 def _select_prompt_fields(
@@ -853,6 +849,8 @@ def _select_prompt_fields(
     target_keywords: list[str] | None = None,
     target_categories: list[str] | None = None,
     excluded_field_names: list[str] | set[str] | None = None,
+    expected_lineage_id: str | None = None,
+    expected_context_snapshot_hash: str | None = None,
 ) -> list[str]:
     """Select relevant, diverse fields using hierarchical filtering, stratified quotas, and stem deduplication."""
     if max_fields <= 0:
@@ -874,14 +872,34 @@ def _select_prompt_fields(
         target_keywords=effective_kws,
         target_categories=effective_cats,
         excluded_field_names=excluded_field_names,
+        expected_lineage_id=expected_lineage_id,
+        expected_context_snapshot_hash=expected_context_snapshot_hash,
     )
-    compatibility = compute_semantic_compatibility(
-        target_keywords=list(effective_kws or []),
-        target_categories=list(effective_cats or []),
-        selected_field_names=fields,
-        catalog=catalog,
-    )
+    # retrieve_semantic_fields is the single source of truth for compatibility
+    # and telemetry; do not recompute it here (which can erase mandatory gates).
+    telemetry = dict(getattr(fields, "telemetry", {}) or {})
+    compatibility = telemetry or {
+        "compatibility_score": getattr(fields, "compatibility_score", 0.0),
+        "is_supported": getattr(fields, "is_supported", False),
+        "matched_proxies": getattr(fields, "matched_proxies", []),
+        "unmatched_proxies": getattr(fields, "unmatched_proxies", []),
+    }
     return CompatibleFieldList(fields, compatibility=compatibility)
+
+
+def _format_arity_signature(name: str, arity: int) -> str:
+    if arity == 0:
+        return name + "()"
+    placeholders = ["x"] if arity == 1 else ["arg1", "arg2", "arg3", "arg4"]
+    args = ", ".join(placeholders[i] if i < len(placeholders) else "arg" + str(i + 1) for i in range(arity))
+    return name + "(" + args + ")"
+
+
+def _format_arity_range(name: str, min_args: int | None, max_args: int | None) -> str:
+    if min_args is not None and max_args is not None and max_args <= 4:
+        placeholders = ["arg1", "arg2", "arg3", "arg4"]
+        return name + "(" + ", ".join(placeholders[:max_args]) + ")"
+    return f"{name}: arity {min_args or 0}-{max_args if max_args is not None else 'unbounded'}"
 
 
 def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[str]) -> str:
@@ -917,21 +935,12 @@ def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[s
         else:
             min_args = getattr(op, "min_args", None) if not isinstance(op, dict) else op.get("min_args")
             max_args = getattr(op, "max_args", None) if not isinstance(op, dict) else op.get("max_args")
-            if min_args == 1 and max_args == 1:
-                rendered = f"{name}(x)"
-            elif min_args == 2 and max_args == 2:
-                rendered = f"{name}(x, y)"
-            elif min_args == 0 and (max_args == 0 or max_args is None):
-                rendered = f"{name}()"
-            elif max_args is not None and max_args > 0:
-                arg_count = max_args if max_args <= 8 else (min_args or 1)
-                arg_tokens = [f"arg{i}" for i in range(1, arg_count + 1)]
-                rendered = f"{name}({', '.join(arg_tokens)})"
-            elif min_args is not None and min_args > 0:
-                arg_tokens = [f"arg{i}" for i in range(1, min_args + 1)]
-                rendered = f"{name}({', '.join(arg_tokens)})"
+            if min_args is not None and max_args is not None and min_args == max_args:
+                rendered = _format_arity_signature(name, min_args)
+            elif min_args is not None or max_args is not None:
+                rendered = _format_arity_range(name, min_args, max_args)
             else:
-                rendered = f"{name}(x)"
+                rendered = f"{name}: catalog-defined arity"
 
         category_groups.setdefault(category, []).append(rendered)
 
@@ -1143,14 +1152,36 @@ def _build_cartography_feedback(
 
 
 LOOKBACK_POSITIVE_DIRECTIVE = (
-    "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') "
-    "must be positive integers (>= 1). Never pass 0 as lookback or lag."
+    "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag."
 )
 
 EVENT_TYPE_BACKFILL_DIRECTIVE = (
-    "Event-type fields cannot be passed directly to time-series or cross-sectional operators. "
-    "Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing."
+    "Event-type fields cannot be passed directly to time-series or cross-sectional operators. Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing."
 )
+
+
+def lint_prompt_compliance(prompt: str) -> list[str]:
+    """Return policy violations found in an LLM prompt string."""
+    violations: list[str] = []
+    if any(0x00C0 <= ord(char) <= 0x024F or 0x1E00 <= ord(char) <= 0x1EFF for char in prompt):
+        violations.append("non-English diacritic")
+    forbidden_patterns = (
+        r"\bformula_patterns\b",
+        r"add\(abs\([^)]*\),\s*0\.001\)",
+        r"rank\(volume\)",
+        r"rank\(cap\)",
+        r"ts_decay_linear\([^)]*,\s*\d+\)",
+        r"(?:apply|use|incorporate)\s+(?:the\s+)?[a-z_]+(?:\s+or\s+[a-z_]+)?\s+to\s+",
+    )
+    for pattern in forbidden_patterns:
+        if re.search(pattern, prompt, flags=re.IGNORECASE):
+            violations.append(pattern)
+    if "CORE_PROMPT_FIELDS" in prompt:
+        violations.append("static prompt field list")
+    return violations
+
+
+lint_prompt_text = lint_prompt_compliance
 
 
 def synthesize_remediation_directives(
@@ -1210,19 +1241,7 @@ def abstract_diagnostic_culprit(culprit: str) -> str:
     if "(" not in s or ")" not in s:
         return s
 
-    tokens = set(re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", s))
-    if "if_else" in tokens or "trade_when" in tokens:
-        return "Discontinue hard binary regime thresholding or step-wise switching; explore continuous non-linear scaling or percentile ranking."
-    if "group_neutralize" in tokens and "multiply" in tokens:
-        return "Avoid deep factor interactions inside group neutralization; neutralize individual component drivers prior to composite interaction."
-    if "divide" in tokens and any(t.startswith("ts_") for t in tokens):
-        return "Avoid volatile rolling denominator ratios; use robust rank differences or z-score normalization."
-    if "ts_decay_linear" in tokens and ("subtract" in tokens or "add" in tokens):
-        return "Avoid saturated linear decay cascades over price spreads; use regime conditioning or cross-sectional neutralization."
-    if "zscore" in tokens and "multiply" in tokens:
-        return "Avoid multiplying raw cross-sectional z-scores directly without outlier scaling or group ranking."
-
-    return "Refactor factor combination to reduce turnover and avoid collinear structural skeletons matching prior failed signal topologies."
+    return "Review the failed structural topology against catalog contracts and observed portfolio trade-offs."
 
 
 def build_remediation_feedback(
@@ -1256,7 +1275,7 @@ def build_remediation_feedback(
                 abstracted_seen.add(abstracted)
                 lines.append(f"  * {abstracted}")
     lines.append(
-        "Constraint: You MUST adapt your mathematical structure to address these remediation directives and avoid repeating diagnostic culprits."
+        "Use these observations as diagnostic context; select any catalog-valid structure that preserves the research hypothesis."
     )
     return "\n".join(lines)
 
@@ -1300,16 +1319,16 @@ def _format_compact_experiment_feedback(
         ):
             return (
                 f"- [FAILED - Lookback Constraint (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-                f"Fix: {LOOKBACK_POSITIVE_DIRECTIVE}"
+                f"Diagnostic: {LOOKBACK_POSITIVE_DIRECTIVE}"
             )
         if "does not support event inputs" in reason_lower or "event inputs" in reason_lower:
             return (
                 f"- [FAILED - Event Type Mismatch (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-                f"Fix: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
+                f"Diagnostic: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
             )
         return (
             f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Fix: Avoid invalid operator usage or event-type arguments."
+            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
     if (
@@ -1319,7 +1338,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Fix: Remediation Directive: Turnover exceeded the policy limit ({max_turnover:.2f}). Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); evaluate the trade-off between temporal persistence and responsiveness. -> Fix: explore catalog-valid structures that reduce turnover while preserving the hypothesis."
         )
 
     if (
@@ -1329,7 +1348,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
-            "Fix: Remediation Directive: Shorten lookback window or reduce excessive smoothing."
+            "Diagnostic: Observed turnover is below the active lower bound; evaluate whether the signal responds adequately to the research horizon."
         )
 
     if (
@@ -1339,42 +1358,37 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
-            "The utilized dataset fields may have high sparsity across the target universe. "
-            "Consider combining with broad-coverage fundamental or price-volume indicators."
+            "Diagnostic: Observed portfolio concentration is inconsistent with the active policy; inspect field coverage, sparsity, and cross-sectional dispersion."
         )
 
     if sharpe <= -0.50:
         return (
             f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic Analysis: The signal generated persistent inverse cross-sectional returns with significant negative drift. "
-            "In quantitative factor testing, a large negative Sharpe typically indicates that the empirical anomaly operates contrarian to the modeled directional orientation "
-            "(e.g., informed short-side information dominance vs. squeeze expectations). "
-            "Consider re-evaluating whether the underlying economic mechanism should be framed as momentum or contrarian."
+            "Diagnostic: Observed Sharpe is materially negative, indicating directional performance inconsistent with the modeled hypothesis; reassess the empirical mechanism and orientation."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         return (
             f"- [FAILED - Low Sharpe ({sharpe:.2f})]: {masked_target} -> "
-            "Fix: Remediation Directive: sub-threshold Sharpe. Explore distinct hypotheses and diverse operator families."
+            "Diagnostic: Observed Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
             f"- [FAILED - Low Fitness ({fitness:.2f})]: {masked_target} -> "
-            "Fix: Remediation Directive: Fitness below policy threshold. Explore alternative catalog field domains to avoid signal crowding."
+            "Diagnostic: Observed fitness is below the active policy requirement; assess field coverage, signal redundancy, and structural trade-offs."
         )
 
     if reasons:
         reason = reasons[0]
         return (
             f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Fix: Check syntax and valid field/operator usage."
+            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
     return (
         f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-        "Fix: Check syntax and valid field/operator usage."
+        "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
     )
 
 
@@ -1397,10 +1411,10 @@ def _build_prior_feedback(
     and formats each item as a single concise line (<= 450 characters total budget).
     """
     # Dynamic policy threshold resolution
-    max_turnover = 0.70
-    min_turnover = 0.01
-    min_sharpe = 1.25
-    min_fitness = 1.00
+    max_turnover = float("inf")
+    min_turnover = float("-inf")
+    min_sharpe = float("-inf")
+    min_fitness = float("-inf")
     if policy is not None:
         # Optional policy thresholds may be explicitly unset; retain safe defaults.
         threshold_values = {
@@ -1644,10 +1658,6 @@ class AlphaGenerator:
                 if f.category and str(f.category).lower() not in ("unknown", "other", "")
             }
         )
-        dynamic_event_fields = sorted(
-            f.name for f in self.compiler.catalog.fields if getattr(f, "is_event", False)
-        ) or sorted(EVENT_TYPE_FIELDS & self.compiler.catalog.field_names) or sorted(EVENT_TYPE_FIELDS)
-
         catalog_meta_parts: list[str] = []
         if cat_op_categories:
             catalog_meta_parts.append(
@@ -1663,19 +1673,12 @@ class AlphaGenerator:
 
         objective_hierarchy_section = build_objective_hierarchy()
 
-        catalog_alt_categories = sorted(
-            {
-                f.category
-                for f in self.compiler.catalog.fields
-                if f.category and f.category not in {"UNKNOWN", "OTHER", "CLASSIFICATION", "PRICE_VOLUME", "FUNDAMENTAL_BASIC"}
-            }
+        cross_dataset_sys = (
+            "CROSS-DATASET EXPLORATION: Consider field combinations across available catalog categories "
+            "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
+            "DENSITY AND BACKFILL: Treat densification and backfill as catalog-governed data handling "
+            "choices; validate field compatibility and let observed diagnostics inform selection.\n"
         )
-        if any(f in self.compiler.catalog.field_names for f in ("implied_volatility_call_30", "iv_rank")):
-            cross_dataset_sys = "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
-        elif catalog_alt_categories:
-            cross_dataset_sys = f"- Cross-Dataset Exploration: Combine alternative data fields (e.g. {', '.join(catalog_alt_categories)}) with technical price/volume drivers.\n"
-        else:
-            cross_dataset_sys = ""
 
         return (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
@@ -1689,14 +1692,15 @@ class AlphaGenerator:
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
-            "- Operator Contract for 'densify': 'densify' accepts only Group units (e.g. subindustry, sector, exchange) to create dense integer IDs. NEVER use densify() on continuous financial matrix fields. For forward filling missing values of continuous financial matrix fields, MUST use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)'.\n"
+            "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
             "- Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
-            f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
+            "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
+            "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
@@ -1766,6 +1770,8 @@ class AlphaGenerator:
             target_keywords=sim_keywords,
             target_categories=sim_categories,
             excluded_field_names=sim_excluded_fields,
+            expected_lineage_id=getattr(packet, "lineage_id", None),
+            expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
         )
         theme_inferred = topic
         if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
@@ -1814,13 +1820,14 @@ class AlphaGenerator:
                     targets.append("REDUCE_TURNOVER")
                 targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
 
-            parent_skeleton, _ = (
-                extract_expression_skeleton(parent_expr) if parent_expr else ("unknown", "")
-            )
+            parent_fingerprint = hashlib.sha256(
+                re.sub(r"\s+", "", parent_expr.lower()).encode("utf-8")
+            ).hexdigest()[:16] if parent_expr else "unknown"
+            parent_token_count = len(re.findall(r"[a-z_][a-z0-9_]*", parent_expr.lower()))
             parent_telemetry_lines = [
                 "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
                 f"- Parent Alpha ID: {parent_id}",
-                f"- Parent Lineage Target: Structural Topology '{parent_skeleton}'",
+                f"- Parent Structural Fingerprint: {parent_fingerprint}; token_count={parent_token_count}",
                 f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
                 f"- Targeted Mutation Goals: {', '.join(targets)}",
                 "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
@@ -1857,10 +1864,6 @@ class AlphaGenerator:
                 if f.category and str(f.category).lower() not in ("unknown", "other", "")
             }
         )
-        dynamic_event_fields = sorted(
-            f.name for f in self.compiler.catalog.fields if getattr(f, "is_event", False)
-        ) or sorted(EVENT_TYPE_FIELDS & self.compiler.catalog.field_names) or sorted(EVENT_TYPE_FIELDS)
-
         catalog_meta_parts: list[str] = []
         if cat_op_categories:
             catalog_meta_parts.append(
@@ -1880,19 +1883,12 @@ class AlphaGenerator:
         )
 
         # Build dynamic cross-dataset guidance for system prompt based on active catalog
-        catalog_alt_categories = sorted(
-            {
-                f.category
-                for f in self.compiler.catalog.fields
-                if f.category and f.category not in {"UNKNOWN", "OTHER", "CLASSIFICATION", "PRICE_VOLUME", "FUNDAMENTAL_BASIC"}
-            }
+        cross_dataset_sys = (
+            "CROSS-DATASET EXPLORATION: Consider field combinations across available catalog categories "
+            "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
+            "DENSITY AND BACKFILL: Treat densification and backfill as catalog-governed data handling "
+            "choices; validate field compatibility and let observed diagnostics inform selection.\n"
         )
-        if any(f in self.compiler.catalog.field_names for f in ("implied_volatility_call_30", "iv_rank")):
-            cross_dataset_sys = "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
-        elif catalog_alt_categories:
-            cross_dataset_sys = f"- Cross-Dataset Exploration: Combine alternative data fields (e.g. {', '.join(catalog_alt_categories)}) with technical price/volume drivers.\n"
-        else:
-            cross_dataset_sys = ""
 
         system_prompt = (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
@@ -1906,35 +1902,27 @@ class AlphaGenerator:
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
-            "- Operator Contract for 'densify': 'densify' accepts only Group units (e.g. subindustry, sector, exchange) to create dense integer IDs. NEVER use densify() on continuous financial matrix fields. For forward filling missing values of continuous financial matrix fields, MUST use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)'.\n"
+            "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
-            "- Never use add(field, 0.001) or subtract(1, price-expression) as an unverified denominator guard; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
+            "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
-            f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
+            "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
+            "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
-            "- 5 Orthogonal Structural Archetypes: Diversify candidate expressions across orthogonal mathematical archetypes:\n"
-            "  1. Valuation Ratios: Fundamental accounting flows normalized by balance-sheet scale or baseline capital.\n"
-            "  2. Momentum Divergences: Multi-horizon trend differences, acceleration, or divergence between price action and volume/activity.\n"
-            "  3. Volatility Dispersions: Higher-order statistical moments, volatility spread, or risk-adjusted variability.\n"
-            "  4. Conditional Regime Triggers: State-dependent selection or regime filters that gate signal activation based on market context.\n"
-            "  5. Group Dispersions: Cross-sectional cohort relative ranking, group-relative z-scores, or peer neutralization.\n"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
         horizon_guidance = (
-            "LOOKBACK HORIZON ALIGNMENT GUIDELINES:\n"
-            "- Holding Horizon = 1-2 days (Ultra-Short): Recommended time-series lookbacks: 3 to 10 days.\n"
-            "- Holding Horizon = 5-15 days (Short): Recommended time-series lookbacks: 10 to 30 days.\n"
-            "- Holding Horizon = 20-60 days (Medium): Recommended time-series lookbacks: 20 to 120 days.\n"
-            "Ensure time-series operators (ts_mean, ts_delta, ts_zscore) match the underlying economic reaction frequency."
+            "HORIZON GUIDANCE: Choose temporal parameters from the research horizon and catalog contracts; "
+            "do not assume a fixed lookback recipe."
         )
 
         user_prompt_parts = [
@@ -1973,8 +1961,16 @@ class AlphaGenerator:
         elif excluded_expressions:
             clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
             if clean_excluded:
+                fingerprints = []
+                for expression in clean_excluded:
+                    normalized = re.sub(r"\s+", "", expression.lower())
+                    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+                    token_count = len(re.findall(r"[a-z_][a-z0-9_]*", normalized))
+                    fingerprints.append(f"{digest}:{token_count}")
                 neg_directives.append(
-                    f"STRICT NEGATIVE CONSTRAINTS: DO NOT generate or reuse any of the following expressions: [{', '.join(repr(e) for e in clean_excluded)}]"
+                    "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY): "
+                    "Avoid prior structural fingerprints without reproducing their formulas: "
+                    + ", ".join(fingerprints)
                 )
 
         if neg_directives:
@@ -2004,18 +2000,24 @@ class AlphaGenerator:
             effective_temperature = max(0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50))
         else:
             effective_temperature = max(0.70, min(self.temperature if self.temperature >= 0.70 else 0.75, 0.80))
+        # The selector/compiler is the sole compatibility authority. Never
+        # recompute from selected fields here: doing so can erase mandatory
+        # driver failures (for example an unsupported SHORT_INTEREST theme).
+        compat_dict = dict(getattr(prompt_fields, "compatibility", {}) or {})
         compat_score = getattr(prompt_fields, "compatibility_score", None)
         is_supported = getattr(prompt_fields, "is_supported", None)
-        compat_dict = getattr(prompt_fields, "compatibility", None)
-        if compat_dict is None or compat_score is None or is_supported is None:
-            compat_dict = compute_semantic_compatibility(
-                target_keywords=list(sim_keywords or []),
-                target_categories=list(sim_categories or []),
-                selected_field_names=list(prompt_fields),
-                catalog=self.compiler.catalog,
-            )
-            compat_score = compat_dict["compatibility_score"]
-            is_supported = compat_dict["is_supported"]
+        if compat_score is None:
+            compat_score = compat_dict.get("compatibility_score", 0.0)
+        if is_supported is None:
+            is_supported = compat_dict.get("is_supported", False)
+        # Plain lists are an explicitly tolerated legacy seam. They carry no
+        # semantic gate evidence, so fail closed rather than recomputing it.
+        compat_dict.setdefault("compatibility_score", compat_score)
+        compat_dict.setdefault("is_supported", bool(is_supported))
+        compat_dict.setdefault("catalog_supported", False)
+        compat_dict.setdefault("mandatory_status", {})
+        compat_dict.setdefault("matched_proxies", [])
+        compat_dict.setdefault("unmatched_proxies", [])
 
         try:
             response = self.client.complete_json(
@@ -2025,11 +2027,17 @@ class AlphaGenerator:
                 temperature=effective_temperature,
                 max_tokens=2_048,
                 metadata={
+                    "packet_id": packet.packet_id,
+                    "hypothesis_id": hypothesis_id,
+                    "lineage_id": lineage_id,
+                    "context_snapshot_hash": context_snapshot_hash,
                     "selected_prompt_fields": list(prompt_fields),
                     "prompt_fields_count": len(prompt_fields),
                     "mode": mode,
                     "compatibility_score": compat_score,
                     "is_supported": is_supported,
+                    "catalog_supported": compat_dict.get("catalog_supported", False),
+                    "mandatory_status": compat_dict.get("mandatory_status", {}),
                     "matched_proxies": compat_dict.get("matched_proxies", []),
                     "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
                 },
@@ -2141,10 +2149,38 @@ class AlphaGenerator:
 
         valid_unique_exprs: list[str] = []
         seen_raw_fingerprints: set[str] = set()
+        prompt_field_set = {str(field).lower() for field in prompt_fields}
+        formula_field_set: set[str] = set()
+        for formula in getattr(packet, "formula_patterns", []) or []:
+            formula_field_set.update(
+                token.lower()
+                for token in re.findall(r"\b[a-z_][a-z0-9_]*\b", str(formula).lower())
+                if token in self.compiler.catalog.field_names
+            )
+        catalog_group_fields = {
+            field.name.lower()
+            for field in self.compiler.catalog.fields
+            if str(getattr(field, "data_type", "")).lower()
+            in {"group", "classification"}
+        }
+        # The LLM is allowed to use only fields actually present in its
+        # context.  The compiler validates catalog membership, but that is
+        # insufficient: a catalog-valid field from another semantic family
+        # can silently replace the research hypothesis (as seen in traces
+        # where profitability/news hypotheses became price/options formulas).
+        allowed_context_fields = prompt_field_set | formula_field_set | catalog_group_fields
+        enforce_context_fields = bool(sim_keywords or sim_categories)
 
         for raw_expr in raw_expressions:
             validation = self.compiler.validate(raw_expr)
             if not validation.valid:
+                rejected.append(raw_expr)
+                continue
+            referenced_fields = {
+                str(field).lower() for field in validation.referenced_fields
+            }
+            out_of_context = sorted(referenced_fields - allowed_context_fields)
+            if out_of_context and enforce_context_fields:
                 rejected.append(raw_expr)
                 continue
             norm_expr = validation.normalized_expression

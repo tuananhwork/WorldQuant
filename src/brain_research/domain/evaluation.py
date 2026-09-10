@@ -11,6 +11,7 @@ from pydantic import Field
 from brain_research.domain.models import (
     EvaluationDecision,
     EvidenceProvenance,
+    FailureContext,
     FitnessMode,
     StrictModel,
     normalize_metric_sets,
@@ -139,6 +140,8 @@ def _evaluate_metrics_against_policy(
         reasons.append("NON_AUTHORITATIVE_METRICS")
     if quality_grade in policy.reject_grades:
         reasons.append(f"REJECTED_GRADE:{quality_grade}")
+    if quality_grade == "metrics_extraction_suspect":
+        reasons.append("METRICS_EXTRACTION_SUSPECT")
     if policy.enforce_wq_checks:
         for external_check in external_checks:
             if external_check.get("result") == "FAIL":
@@ -295,6 +298,29 @@ def evaluate_simulation(
     )
 
     remediation_variants: list[str] = []
+    failure_context = FailureContext(
+        candidate_id=candidate_id,
+        failure_code=orig_reasons[0] if orig_reasons else None,
+        observed_metrics=finite_metrics,
+        active_policy_thresholds={
+            name: threshold for name, threshold in {
+                "sharpe": policy.min_sharpe,
+                "fitness": policy.min_fitness,
+                "turnover": policy.max_turnover,
+                "concentration": policy.max_concentration,
+            }.items() if threshold is not None
+        },
+        signed_deltas={
+            name: finite_metrics[name] - threshold
+            for name, threshold in {
+                "sharpe": policy.min_sharpe,
+                "fitness": policy.min_fitness,
+                "turnover": policy.max_turnover,
+                "concentration": policy.max_concentration,
+            }.items() if threshold is not None and name in finite_metrics
+        },
+        quality_flags=("METRICS_EXTRACTION_SUSPECT",) if quality_grade == "metrics_extraction_suspect" else (),
+    )
     if expression:
         remediation_variants = []
 
@@ -400,6 +426,7 @@ def evaluate_simulation(
             inverted_expression=inv_expr,
             inverted_scorecard=inv_scorecard,
             remediation_variants=remediation_variants,
+            failure_context=failure_context,
         )
 
     return EvaluationDecision(
@@ -417,6 +444,7 @@ def evaluate_simulation(
         motif_fingerprint=motif_fingerprint,
         motif_attempts=motif_attempts,
         motif_peak_metric=motif_peak_metric,
+        failure_context=failure_context,
     )
 
 

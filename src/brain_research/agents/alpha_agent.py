@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Literal, Protocol
 
@@ -483,20 +484,27 @@ class AlphaAgent:
         if excluded_expressions:
             recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
             if recent:
-                excluded_lines = "\n".join(f"- {expr}" for expr in recent)
+                # Keep prior candidates out of the LLM context while preserving a
+                # deterministic structural signal for novelty checking.
+                fingerprints: list[str] = []
+                for expression in recent:
+                    normalized = re.sub(r"\s+", "", expression.lower())
+                    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+                    token_count = len(re.findall(r"[a-z_][a-z0-9_]*", normalized))
+                    fingerprints.append(f"- structural fingerprint {digest}; token_count={token_count}")
                 negative_constraints.append(
-                    "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):\n"
-                    "The following expressions were ALREADY DISCOVERED in previous iterations. "
-                    "You MUST NOT generate these exact formulas or trivial variants of them:\n"
-                    f"{excluded_lines}\n"
-                    "Explore completely different fields and mathematical structures."
+                    "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):\n"
+                    "Prior candidates are represented only by opaque structural fingerprints. "
+                    "Do not reproduce or make trivial variations of those prior structures.\n"
+                    + "\n".join(fingerprints)
+                    + "\nExplore any catalog-supported fields and mathematical structures that preserve the economic hypothesis."
                 )
         if force_subspace:
             negative_constraints.append(
-                "SUBSPACE FORCING MANDATE:\n"
-                "Prior attempts with standard price/decay formulas produced duplicates. "
-                "You MUST explore non-price alternative datasets (e.g. Fundamental, Analyst, News, Options) "
-                "and employ distinct operator archetypes (e.g. regime switching 'trade_when', ranking, z-score)."
+                "DIVERSITY EXPLORATION GUIDANCE:\n"
+                "Prior results indicate that additional structural diversity is warranted. "
+                "Explore the catalog freely and select structures based on the economic mechanism, "
+                "observed diagnostics, and valid field/operator contracts; do not assume a preferred domain or operator family."
             )
 
         # Extract field names from excluded expressions

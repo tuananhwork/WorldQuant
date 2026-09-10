@@ -485,7 +485,7 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
     assert len(captured_user_prompt) == 1
     prompt_text = captured_user_prompt[0]
     assert "BAND 2 EXPLOITATION TELEMETRY" in prompt_text
-    assert "Parent Lineage Target:" in prompt_text
+    assert "Parent Structural Fingerprint:" in prompt_text
     assert "subtract(close, open)" not in prompt_text
     assert "Turnover=1.26" in prompt_text
     assert "Sharpe=1.82" in prompt_text

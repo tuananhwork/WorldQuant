@@ -310,6 +310,36 @@ def test_excluded_field_names_strictly_respected_case_insensitively() -> None:
     for ex in excluded:
         assert ex.lower() not in selected_lower, f"Excluded field '{ex}' was unexpectedly selected: {selected}"
 
+def test_short_interest_fails_closed_without_mandatory_drivers() -> None:
+    fields = [
+        CatalogField(name="news_sentiment", category="NEWS", description="News sentiment"),
+        CatalogField(name="close", category="PRICE_VOLUME", description="Closing price"),
+        CatalogField(name="volume", category="PRICE_VOLUME", description="Trading volume"),
+    ]
+    catalog = BrainCatalog(catalog_version="mandatory-driver-test", fields=fields, operators=[CatalogOperator(name="ts_rank", min_args=2, max_args=2)])
+    packet = _make_packet(hypothesis="Short interest pressure", target_categories=["SHORT_INTEREST"])
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=1, max_fields=3)
+    assert selected.telemetry["catalog_supported"] is False
+    assert selected.telemetry["is_supported"] is False
+    assert selected.telemetry["mandatory_status"]["SHORT_INTEREST"] is False
+    assert selected.telemetry["rejected_alternatives"]
+
+
+def test_selection_emits_field_scores_and_quota_counters() -> None:
+    fields = [
+        CatalogField(name="short_interest", category="NEWS", description="Short interest ratio"),
+        CatalogField(name="days_to_cover", category="NEWS", description="Days to cover short interest"),
+        CatalogField(name="borrow_utilization", category="NEWS", description="Borrow utilization"),
+        CatalogField(name="short_volume", category="PRICE_VOLUME", description="Short sale volume concentration"),
+    ]
+    catalog = BrainCatalog(catalog_version="telemetry-test", fields=fields, operators=[CatalogOperator(name="ts_rank", min_args=2, max_args=2)])
+    packet = _make_packet(hypothesis="Short interest pressure", target_categories=["SHORT_INTEREST"])
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=1, max_fields=4)
+    assert set(selected.telemetry["field_scores"]) == set(selected)
+    assert all("matched_proxy" in item and "mandatory" in item for item in selected.telemetry["field_scores"].values())
+    assert "quota_counters" in selected.telemetry
+
+
 def test_compute_semantic_compatibility_with_theme_mapping() -> None:
     """Verify compute_semantic_compatibility properly recognizes mapped categories for abstract themes."""
     from brain_research.application.context_compiler import (

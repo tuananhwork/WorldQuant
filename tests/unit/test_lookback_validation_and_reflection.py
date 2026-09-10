@@ -19,6 +19,18 @@ def test_ts_regression_lag_zero_passes() -> None:
     assert not any(e.rule_code == "SEMANTIC_LOOKBACK_POSITIVE_REQUIRED" for e in validation.error_details)
 
 
+def test_scalar_clamp_on_normalized_signal_is_rejected() -> None:
+    compiler = ExpressionCompiler(default_catalog())
+
+    validation = compiler.validate("max(if_else(greater(returns, 0), ts_zscore(close, 20), group_zscore(volume, sector)), 20)")
+
+    assert not validation.valid
+    assert any(
+        detail.rule_code == "SEMANTIC_SCALAR_CLAMP_NORMALIZED_SIGNAL"
+        for detail in validation.error_details
+    )
+
+
 def test_ts_regression_lag_positive_passes() -> None:
     compiler = ExpressionCompiler(default_catalog())
     validation = compiler.validate("ts_regression(returns, adv20, 15, 1)")

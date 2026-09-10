@@ -59,9 +59,10 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     # 2. negative_constraints passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):" in str(neg_constraints)
-    assert "ts_decay_linear(anl4_capex_std, 5)" in str(neg_constraints)
-    assert "SUBSPACE FORCING MANDATE:" in str(neg_constraints)
+    assert "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):" in str(neg_constraints)
+    assert "ts_decay_linear(anl4_capex_std, 5)" not in str(neg_constraints)
+    assert "SUBSPACE FORCING MANDATE" not in str(neg_constraints)
+    assert "DIVERSITY EXPLORATION GUIDANCE:" in str(neg_constraints)
 
     # 3. excluded_field_names extracted and passed via kwargs
     assert "excluded_field_names" in call_kwargs
@@ -88,9 +89,9 @@ def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields()
     packet = _make_sample_packet(hypothesis="Explore short interest and volume indicators")
 
     negative_constraints = (
-        "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):\n"
-        "- ts_zscore(shares_sold_short, 10)\n"
-        "Explore completely different fields and mathematical structures."
+        "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):\n"
+        "- structural fingerprint opaque-123; token_count=4\n"
+        "Explore catalog-supported fields and mathematical structures."
     )
     excluded_fields = ["shares_sold_short", "short_interest"]
 
@@ -105,8 +106,9 @@ def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields()
 
     # Negative constraints should be present in the prompt (user prompt or system prompt)
     full_prompt = sys_prompt + "\n" + user_prompt
-    assert "STRICT NEGATIVE CONSTRAINTS (DUPLICATE REJECTION BLACKLIST):" in full_prompt
-    assert "shares_sold_short" in full_prompt
+    assert "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):" in full_prompt
+    assert "ts_zscore(shares_sold_short, 10)" not in full_prompt
+    assert "SUBSPACE FORCING MANDATE" not in full_prompt
 
     # Excluded fields must NOT be in the Allowed fields section of user_prompt
     assert "Allowed fields by Category:" in user_prompt
