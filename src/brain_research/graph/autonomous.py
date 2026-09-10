@@ -3493,32 +3493,56 @@ def _research_decision(
 
     # 2. Evaluation failed -> check existing candidate queue
     if current.candidate_queue:
-        next_candidate = current.candidate_queue[0]
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-            reason="NEXT_CANDIDATE_FROM_QUEUE",
-            candidate_id=next_candidate.candidate_id,
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                "candidate": next_candidate.model_dump(mode="json"),
-                "candidate_id": next_candidate.candidate_id,
-                "candidate_batch": [],
-                "candidate_queue": [
-                    c.model_dump(mode="json") for c in current.candidate_queue[1:]
-                ],
-                "simulation": cast(Any, None),
-                "evaluation": cast(Any, None),
-                "submission_request": cast(Any, None),
-                "next_candidate_queued": True,
-                "status": RunStatus.RUNNING.value,
-            }
-        )
-        return output
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        valid_queue: list[AlphaCandidate] = []
+        for queued in current.candidate_queue:
+            queued_candidate = (
+                AlphaCandidate.model_validate(queued)
+                if isinstance(queued, dict)
+                else queued
+            )
+            if (
+                current.current_hypothesis
+                and queued_candidate.hypothesis_id
+                and queued_candidate.hypothesis_id
+                != current.current_hypothesis.hypothesis_id
+            ):
+                continue
+            if not compiler.validate(queued_candidate.expression).valid:
+                continue
+            bound_candidate = _bind_candidate_to_current_contract(
+                current, queued_candidate
+            )
+            if bound_candidate is not None:
+                valid_queue.append(bound_candidate)
+        if valid_queue:
+            next_candidate = valid_queue[0]
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                reason="NEXT_CANDIDATE_FROM_QUEUE",
+                candidate_id=next_candidate.candidate_id,
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    "candidate": next_candidate.model_dump(mode="json"),
+                    "candidate_id": next_candidate.candidate_id,
+                    "candidate_batch": [],
+                    "candidate_queue": [
+                        c.model_dump(mode="json") for c in valid_queue[1:]
+                    ],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return output
+        current = current.model_copy(update={"candidate_queue": []})
 
     # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> EXPLORATION_JUMP
     if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
@@ -3844,29 +3868,10 @@ def _research_decision(
             diagnostic_culprits=current.diagnostic_culprits,
         )
         if plan.proposed_expression:
-            refined_hyp = ResearchHypothesis(
-                hypothesis_id=f"hyp-mod-{plan.plan_id[:8]}",
-                goal_id=current.current_hypothesis.goal_id,
-                parent_hypothesis_id=current.current_hypothesis.hypothesis_id,
-                title=f"Refined: {current.current_hypothesis.title[:45]}",
-                statement=(
-                    f"{current.current_hypothesis.statement} "
-                    f"[Refined: {plan.objective}]"
-                ),
-                status=(
-                    HypothesisStatus.ACTIVE
-                    if current.current_hypothesis.has_falsifiable_contract
-                    else HypothesisStatus.EXPLORATION_ONLY
-                ),
-                rationale=plan.rationale,
-                mechanism=current.current_hypothesis.mechanism,
-                expected_direction=current.current_hypothesis.expected_direction,
-                horizon=current.current_hypothesis.horizon,
-                conditioning=list(current.current_hypothesis.conditioning),
-                falsification_criteria=list(current.current_hypothesis.falsification_criteria),
-                provenance_refs=list(current.current_hypothesis.provenance_refs),
-                tags=[*current.current_hypothesis.tags, "modified_hypothesis"],
-            )
+            # A planner variant is an experiment under the immutable card.  A
+            # new hypothesis/card must be created by the hypothesis node, not
+            # by changing the structured hypothesis between simulation nodes.
+            refined_hyp = current.current_hypothesis
             updated_hyps = [
                 *[
                     h

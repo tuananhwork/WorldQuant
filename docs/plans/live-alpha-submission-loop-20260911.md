@@ -179,6 +179,17 @@ candidate cũ `ts_decay_linear(anl4_capex_std,5)` bị gate chặn. Fix tiếp t
 `liquidity`, chọn claim nguồn đã có khi provider không trả formulation, và
 không dùng `target_field_keywords` như danh sách field proxy được phép.
 
+2026-09-11 — vòng `loop-20260911-23` đã chạy 3 mô phỏng WQ thật và nhận
+authoritative alpha IDs `LL95o9A2`, `qMWE27gZ`, `Vk6dQej`; metrics lần lượt
+cho thấy Sharpe `-0.45`, `-0.80`, `0.20`, fitness `-0.09`, `-0.21`, `0.02`,
+và các check policy đều fail. Hai candidate từ generation queue vẫn có
+`card_hash=None` vì research-decision queue bypass semantic rebinding. Sau đó
+planner tạo `MODIFY_HYPOTHESIS` với hypothesis ID/statement mới nhưng giữ
+canonical card cũ, dẫn đến `CARD_PARITY` trước mô phỏng thứ tư; không có
+submission. Fix tiếp theo sẽ validate/bind queue ngay tại research-decision và
+giữ planner variant dưới hypothesis/card hiện hành cho đến khi hypothesis node
+tạo card mới.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
