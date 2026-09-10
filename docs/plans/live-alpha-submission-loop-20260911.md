@@ -1,0 +1,55 @@
+# Kế hoạch Khắc phục Vòng lặp Submit Alpha Thực tế
+
+**Trạng thái:** IN_PROGRESS
+
+**Ngày cập nhật:** 2026-09-11
+
+**Mục tiêu:** Khắc phục các lỗi được chứng minh qua runtime trong vòng lặp nghiên cứu, sau đó chạy lại đến khi có ít nhất một alpha được submit thật qua WQ API và xác nhận xuất hiện ở trạng thái Out-of-Sample trên WorldQuant BRAIN.
+
+**Nguồn tham chiếu:** `README.md`, `CLAUDE.md`, `docs/dev_rules/AI_DOCUMENT_RULES.md`, `docs/dev_rules/CLAUDE.md`, `docs/dev_rules/GIT.md`, `docs/dev_rules/LLM_PROMPT_RULES.md`, log runtime của `uv run python main.py run`.
+
+**Assumption:** Nhánh `dev` không tồn tại trong local hoặc remote; branch làm việc được tạo từ snapshot `main` hiện tại sau khi bảo toàn thay đổi chưa commit. Quyền xác thực WQ, quota và local services có thể sử dụng được mà không cần ghi credential vào repo.
+
+**Câu hỏi mở:** Nếu WQ yêu cầu CAPTCHA, MFA, consent hoặc thao tác trình duyệt thủ công, phải dừng tại human-review và yêu cầu người dùng thao tác.
+
+**Người/agent tạo:** Codex
+
+**Change log:** 2026-09-11 — tạo kế hoạch từ lỗi build graph đầu tiên của vòng chạy.
+
+## Phạm vi
+
+- Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
+- Giữ prompt tiếng Anh thuần, không thêm sample alpha, không bypass safety gate.
+- Kiểm tra runtime result, Langfuse trace/log và trạng thái WQ sau mỗi fix.
+- Chỉ commit các thay đổi cần thiết trên branch làm việc hiện tại.
+
+Ngoài phạm vi là refactor kiến trúc không liên quan, thay đổi PRD, chỉnh sửa credential, bypass anti-bot hoặc coi fixture/simulation là submission thật.
+
+## Bằng chứng ban đầu
+
+Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 1 trước khi gọi LLM/WQ. LangGraph fail tại `src/brain_research/graph/autonomous.py:5107` khi introspect conditional route; `get_type_hints()` báo `NameError: name 'GraphState' is not defined`.
+
+## Phụ thuộc
+
+- Python/uv environment và các local services theo `README.md`.
+- LangGraph runtime, Langfuse nếu đang bật, local CLI proxy và WQ authentication.
+- Branch `fix/live-alpha-submission-loop-20260911` là branch duy nhất cho lượt làm việc.
+
+## Kế hoạch và nghiệm thu
+
+1. Tạo test tái hiện route wrapper không làm mất type-hint runtime; test phải fail trước fix.
+2. Sửa wiring tracing tối thiểu; test mới và test tracing hiện có phải pass.
+3. Chạy lại CLI end-to-end, chờ process kết thúc, lưu run id/status/error và kiểm tra trace/log.
+4. Nếu pipeline qua simulation, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
+5. Nghiệm thu chỉ khi đồng thời có:
+   - `uv run python main.py run ...` exit code 0;
+   - runtime có candidate hợp lệ và simulation/evaluation đạt policy;
+   - WQ API trả kết quả submit thật (`REAL`), không phải fixture/mock;
+   - alpha id được xác nhận trên `https://platform.worldquantbrain.com/alphas/submitted` hoặc live API tương đương ở OS.
+
+## Rủi ro, rollback và stop condition
+
+- Nếu authentication, quota, consent, CAPTCHA hoặc MFA cần người dùng: dừng trước external write và báo rõ thao tác cần làm.
+- Nếu external response không xác định sau write: không retry mù; reconcile bằng alpha id/API trước.
+- Rollback code bằng revert commit của branch này; không reset hoặc sửa `dev`/`main`.
+- Không kết luận thành công từ unit test, fixture, local simulation hoặc log không có external alpha id.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import get_type_hints
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -138,6 +139,12 @@ def test_traced_graph_route_records_decision_under_explicit_context() -> None:
             "last_event_type": "evaluation_completed",
         }
     )
+
+
+def test_traced_graph_route_exposes_resolvable_runtime_state_annotation() -> None:
+    route = traced_graph_route("after_policy", lambda state: "load_catalog")
+
+    assert get_type_hints(route)["state"] is GraphState
 
 
 def test_traced_graph_node_summarizes_merged_delta_state() -> None:

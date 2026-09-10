@@ -671,6 +671,9 @@ def traced_graph_route(
 ) -> Callable[..., str]:
     """Trace a LangGraph conditional-edge decision with bounded lineage data."""
 
+    global GraphState
+    from brain_research.graph.state import GraphState
+
     def wrapped(state: GraphState, *args: Any, **kwargs: Any) -> str:
         events = _safe_get(state, "audit_events", []) or []
         last_event = events[-1] if isinstance(events, list) and events else None
