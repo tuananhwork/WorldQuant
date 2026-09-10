@@ -210,6 +210,15 @@ các intent `fnd_roe`/`fnd_roa` không có catalog mapping, làm graph dừng �
 claim từ evidence non-macro, đồng bộ identity packet-card, và không nhận
 opportunity hypothesis thiếu claim IDs.
 
+2026-09-11 — vòng `loop-20260911-28` dừng trước simulation với 0 WQ
+requests: local CLI proxy trả payload không khớp `HypothesisFormulation`, sau
+đó fallback đã tạo card nhưng vẫn giữ `bid_ask_spread` unsupported và candidate
+cũ `ts_decay_linear(anl4_capex_std,5)`. Đây là schema/provider failure cộng
+với lỗ hổng deterministic fallback ban đầu, không phải lỗi WQ transport. Fix
+tiếp theo sẽ dùng cùng resolver catalog-backed cho initial fallback như pivot
+fallback, bind claim non-macro và chỉ cho phép candidate phủ `sentiment_score`
+và proxy `liquidity`.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.

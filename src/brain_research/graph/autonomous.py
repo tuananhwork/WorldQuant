@@ -602,6 +602,60 @@ def _reconcile_formulation_intents(
     )
 
 
+def _fallback_intents_for_packet(
+    catalog: BrainCatalog | dict[str, Any] | None,
+    requested: list[str],
+) -> list[str]:
+    """Resolve packet intents for deterministic hypothesis fallback scaffolding."""
+
+    if isinstance(catalog, dict):
+        try:
+            active_catalog = BrainCatalog.model_validate(catalog)
+        except Exception:
+            active_catalog = default_catalog()
+    else:
+        active_catalog = catalog or default_catalog()
+    mapper = FieldIntentMapper(active_catalog, mode=PipelineV2Mode.ENFORCED.value)
+    if not mapper.has_authoritative_fields():
+        return list(dict.fromkeys(str(item).strip() for item in requested if str(item).strip()))[:8]
+    resolved = mapper.supported_intents(
+        requested,
+        require_authoritative=True,
+        regular_only=True,
+    )
+    for raw_intent in requested:
+        normalized = re.sub(r"[^a-z0-9]+", "_", str(raw_intent).lower()).strip("_")
+        replacement = _INTENT_GENERALIZATIONS.get(normalized)
+        if (
+            replacement
+            and replacement not in resolved
+            and mapper.supported_intents(
+                [replacement], require_authoritative=True, regular_only=True
+            )
+        ):
+            resolved.append(replacement)
+    return (resolved or _catalog_backed_intents(active_catalog, []))[:8]
+
+
+def _fallback_packet_claim(packet: ResearchPacket) -> Any:
+    """Choose a non-macro evidence claim for deterministic fallback hypotheses."""
+
+    ordered_claims = (
+        [*packet.claims[1:], packet.claims[0]]
+        if len(packet.claims) > 1
+        else list(packet.claims)
+    )
+    return next(
+        (
+            claim
+            for claim in ordered_claims
+            if str(claim.source_tier).lower() not in ResearchSourceGate._macro_tiers
+            and "fred" not in " ".join(claim.source_ids).lower()
+        ),
+        ordered_claims[0],
+    )
+
+
 def _build_hypothesis_from_formulation(
     formulation: HypothesisFormulation,
     *,
@@ -1106,65 +1160,23 @@ def _hypothesis_agent(
             target_kws_source = list(getattr(current_packet, "target_field_keywords", []) or [])
 
             if next_hyp is None:
-                ordered_claims = (
-                    [*current_packet.claims[1:], current_packet.claims[0]]
-                    if len(current_packet.claims) > 1
-                    else list(current_packet.claims)
-                )
-                fallback_claim = next(
-                    (
-                        claim
-                        for claim in ordered_claims
-                        if str(claim.source_tier).lower()
-                        not in ResearchSourceGate._macro_tiers
-                        and "fred" not in " ".join(claim.source_ids).lower()
-                    ),
-                    ordered_claims[0],
-                )
-                claim_text = (
-                    fallback_claim.text
-                    if ordered_claims
-                    else f"Orthogonal {current.research_topic} pivot"
-                )
+                fallback_claim = _fallback_packet_claim(current_packet)
+                claim_text = fallback_claim.text
                 hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
-                fallback_mapper = FieldIntentMapper(
-                    current.catalog or default_catalog(),
-                    mode=PipelineV2Mode.ENFORCED.value,
-                )
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
                 )
-                fallback_intents = fallback_mapper.supported_intents(
+                fallback_intents = _fallback_intents_for_packet(
+                    current.catalog,
                     raw_fallback_intents,
-                    require_authoritative=True,
-                    regular_only=True,
                 )
-                for raw_intent in raw_fallback_intents:
-                    normalized_intent = re.sub(
-                        r"[^a-z0-9]+", "_", str(raw_intent).lower()
-                    ).strip("_")
-                    replacement = _INTENT_GENERALIZATIONS.get(normalized_intent)
-                    if (
-                        replacement
-                        and replacement not in fallback_intents
-                        and fallback_mapper.supported_intents(
-                            [replacement],
-                            require_authoritative=True,
-                            regular_only=True,
-                        )
-                    ):
-                        fallback_intents.append(replacement)
-                if not fallback_intents:
-                    fallback_intents = _catalog_backed_intents(
-                        current.catalog, []
-                    )[:4]
                 packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
                 fallback_claim_ids = [
                     claim_id
                     for claim_id in current_packet.supporting_claim_ids
                     if claim_id in packet_claim_ids
                 ]
-                if not fallback_claim_ids and ordered_claims:
+                if not fallback_claim_ids:
                     fallback_claim_ids = [fallback_claim.claim_id]
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
@@ -1386,6 +1398,20 @@ def _hypothesis_agent(
             else:
                 statement = current_packet.hypothesis
                 hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+                raw_fallback_intents = list(
+                    current_packet.target_intents or current_packet.conditioning
+                )
+                fallback_intents = _fallback_intents_for_packet(
+                    current.catalog,
+                    raw_fallback_intents,
+                )
+                fallback_claim = _fallback_packet_claim(current_packet)
+                packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
+                fallback_claim_ids = [
+                    claim_id
+                    for claim_id in current_packet.supporting_claim_ids
+                    if claim_id in packet_claim_ids
+                ] or [fallback_claim.claim_id]
                 target_cats = list(getattr(current_packet, "target_categories", []) or [])
                 target_kws = list(getattr(current_packet, "target_field_keywords", []) or [])
                 if not target_cats or not target_kws:
@@ -1416,6 +1442,10 @@ def _hypothesis_agent(
                     provenance_refs=list(current_packet.provenance_refs),
                     target_categories=target_cats,
                     target_field_keywords=target_kws,
+                    supporting_claim_ids=fallback_claim_ids,
+                    target_intents=fallback_intents,
+                    lineage_id=hyp_id,
+                    context_snapshot_hash=hypothesis_context_hash,
                     tags=[active_theme.value, "initial_hypothesis"],
                 )
                 bandit.record_result(active_theme, success=True, reward=0.5)
@@ -1423,6 +1453,8 @@ def _hypothesis_agent(
                     update={
                         "target_categories": target_cats[:16],
                         "target_field_keywords": target_kws[:32],
+                        "supporting_claim_ids": fallback_claim_ids,
+                        "target_intents": fallback_intents,
                     }
                 )
             current_packet = updated_packet
@@ -1444,6 +1476,11 @@ def _hypothesis_agent(
                 list(hyp.supporting_claim_ids)
                 if hyp.supporting_claim_ids
                 else list(updated_packet.supporting_claim_ids)
+            ),
+            "target_intents": (
+                list(hyp.target_intents)
+                if hyp.target_intents
+                else list(updated_packet.target_intents)
             ),
         }
     )
