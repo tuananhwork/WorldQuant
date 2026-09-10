@@ -676,7 +676,7 @@ class SynthesisReflection(StrictModel):
     conclusion: str = Field(min_length=1, max_length=8_192)
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
-    tags: list[str] = Field(default_factory=list, max_length=8)
+    tags: list[str] = Field(default_factory=list, max_length=6)
     next_actions: list[str] = Field(default_factory=list)
 
     @field_validator("tags", mode="before")

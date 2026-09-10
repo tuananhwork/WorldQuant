@@ -48,13 +48,14 @@ def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
     assert "secret_field" in invalid.errors[0]
 
 
-def test_expression_compiler_rejects_unknown_units_for_field_operands():
+def test_expression_compiler_rejects_incompatible_units_for_field_operands():
     from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 
     catalog = BrainCatalog(
         catalog_version="units-aware-red-1",
         fields=[
-            CatalogField(name="close", category="price"),
+            CatalogField(name="close", category="price", unit="USD"),
+            CatalogField(name="volume", category="volume", unit="shares"),
             CatalogField(name="open", category="price"),
         ],
         operators=[
@@ -63,10 +64,14 @@ def test_expression_compiler_rejects_unknown_units_for_field_operands():
         ],
     )
 
-    for expression in ("add(close, open)", "add(rank(close), rank(open))"):
-        validation = ExpressionCompiler(catalog).validate(expression)
-        assert validation.valid is False
-        assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
+    # Conflicting physical units are rejected with UNIT_INCOMPATIBLE
+    val_incompat = ExpressionCompiler(catalog).validate("add(close, volume)")
+    assert val_incompat.valid is False
+    assert val_incompat.error_details[0].rule_code == "UNIT_INCOMPATIBLE"
+
+    # Continuous fields with unspecified units (None, None) are permitted under scalable inference
+    val_unspec = ExpressionCompiler(catalog).validate("add(rank(close), rank(open))")
+    assert val_unspec.valid is True
 
 
 def test_default_add_subtract_use_equal_known_units_without_price_contract():

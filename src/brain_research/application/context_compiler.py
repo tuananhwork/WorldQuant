@@ -332,42 +332,54 @@ COMMON_STOPWORDS: set[str] = {
 
 
 def _metric_stem(name: str) -> str:
-    """Extract base metric stem family by stripping periodic, quarterly, annual,
-    lookback window (_last_X_days, _Xd, _Xm), delay, version, and statistical suffixes.
+    """Extract canonical economic concept stem across all catalog vendor naming conventions.
+
+    Scalable multi-tier pipeline:
+    1. Multi-tier Vendor & Dataset prefix stripping (Analyst, Fundamental, News, Option, Price Volume, Model).
+    2. Structural tier stripping (detail level, frequency qualifiers, format flags).
+    3. Comprehensive suffix removal (lookback windows, delay, statistics, periods).
     """
     stem = name.lower().strip()
     stem = re.sub(r"[-.\s]+", "_", stem)
 
-    prefix_pattern = re.compile(r"^(?:fnd|est|sent|mkt|anl[0-9]*|fn|nws[0-9]*)_")
-    new_stem = prefix_pattern.sub("", stem)
-    if new_stem and len(new_stem) > 1:
-        stem = new_stem
+    # Stage 1: Scalable Vendor Prefix Stripping (anl*, fn*, nws*, pv*, opt*, fnd*, est*, sent*, mkt*, mdl*)
+    vendor_pattern = re.compile(
+        r"^(?:(?:anl|fn|nws|pv|opt|fnd|est|sent|mkt|mdl)[0-9]*_)+"
+        r"(?:(?:fs_detail_estimates|detail_estimates|estimates|fs_detail|detail|comp|entity|oth|basic|advanced|r[0-9]+|qep)_)*"
+        r"(?:(?:af|qf|[0-9]qf|afv[0-9]+|qfv[0-9]+|v[0-9]+|nd|ft|delay[0-9]*|delay_[0-9]+)_)*",
+        flags=re.IGNORECASE,
+    )
+    stem = vendor_pattern.sub("", stem)
 
-    # Pattern A: Lookback window suffixes (e.g. _last_30_days, _last_360d, _30d, _60_days, _1555, _10, _120)
-    window_pattern = re.compile(r"_(?:last_)?[0-9]+(?:_days|days|d|m|y|q|w)?$")
+    # Stage 2: Secondary structural prefixes
+    tier_pattern = re.compile(
+        r"^(?:fs_detail_estimates|estimates_basic|estimates_advanced|comp_|entity_|oth_|afv[0-9]+_|qfv[0-9]+_)",
+        flags=re.IGNORECASE,
+    )
+    stem = tier_pattern.sub("", stem)
 
-    # Pattern B: Delay / version / format suffixes (e.g. _delay1, _delay_2, _v4, _nd, _ft, _qf, _af, _1qf)
-    format_pattern = re.compile(r"_(?:delay_?[0-9]+|v[0-9]+|nd|ft|qf|af|[0-9]qf|q[0-9]|fy[0-9]*)$")
-
-    # Pattern C: Standard financial and statistical suffixes
+    # Stage 3: Comprehensive Suffix Stripping
+    window_pattern = re.compile(r"_(?:last_)?[0-9]+(?:_days|days|d|m|y|q|w)?$", flags=re.IGNORECASE)
+    delay_format_pattern = re.compile(r"_(?:delay_?[0-9]+|v[0-9]+|nd|ft|qf|af|[0-9]qf|q[0-9]|fy[0-9]*|[0-9]+q)$", flags=re.IGNORECASE)
     stat_suffix_pattern = re.compile(
         r"_(?:[0-9]+[a-z]?|[a-z]?[0-9]+|[a-z]|ttm|mrq|mry|ltm|ytd|fy|ann|annual|quarterly|monthly|daily|intraday|"
         r"mean|avg|median|sum|std|stddev|sd|dev|var|skew|kurt|zscore|score|rank|pct|pct_rank|percentile|"
         r"ratio|rate|spread|diff|delta|chg|change|ind|sec|subind|peer|peers|mkt|market|"
         r"revision|revisions|estimate|estimates|actual|consensus|dispersion|"
-        r"close|open|high|low|volume|ret|return|returns|vol|corr|beta|pre|post|excursion|excess)$"
+        r"close|open|high|low|volume|ret|return|returns|vol|corr|beta|pre|post|excursion|excess)$",
+        flags=re.IGNORECASE,
     )
-
     num_suffix = re.compile(r"(?<=[a-zA-Z_])[0-9]+$")
 
     while True:
         s_prev = stem
         stem = window_pattern.sub("", stem)
-        stem = format_pattern.sub("", stem)
+        stem = delay_format_pattern.sub("", stem)
         stem = stat_suffix_pattern.sub("", stem)
         stem = num_suffix.sub("", stem).rstrip("_")
         if stem == s_prev or not stem:
             break
+
     return stem or name.lower()
 
 
@@ -418,6 +430,44 @@ def summarize_catalog_capabilities(catalog: BrainCatalog | Any) -> dict[str, Any
     }
 
 
+class SemanticFieldSelection(list[str]):
+    """Backward-compatible field list carrying retrieval diagnostics."""
+
+    def __init__(self, values: Sequence[str] = (), *, telemetry: dict[str, Any] | None = None) -> None:
+        super().__init__(values)
+        self.telemetry: dict[str, Any] = telemetry or {}
+        self.compatibility_score: float = float(self.telemetry.get("coverage_score", 0.0))
+        self.is_supported: bool = bool(self.telemetry.get("is_supported", True))
+        self.matched_proxies: list[str] = list(self.telemetry.get("matched_proxies", []))
+        self.unmatched_proxies: list[str] = list(self.telemetry.get("unmatched_proxies", []))
+
+
+# Concept aliases make catalog descriptions useful even when vendors use different names.
+CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "target_price": ("target price", "price target", "targetprice"),
+    "analyst_revision": ("analyst revision", "estimate revision", "revision momentum", "revision velocity"),
+    "eps_surprise": ("earnings surprise", "eps surprise", "surprise eps", "actual estimate"),
+    "days_to_cover": ("days to cover", "short interest days", "short squeeze"),
+    "short_volume": ("short volume", "short sale volume", "short selling"),
+    "borrow_utilization": ("borrow utilization", "loan utilization", "utilization", "borrow fee", "borrow cost"),
+    "option_gamma": ("option gamma", "gamma exposure", "dealer gamma"),
+    "call_flow": ("call volume", "call option flow", "call put volume", "upside call"),
+}
+
+
+def _expand_concept_tokens(value: object) -> set[str]:
+    """Tokenize a concept and its controlled aliases without external embeddings."""
+    raw = str(value or "").lower().replace("_", " ")
+    tokens = {tok for tok in re.findall(r"[a-z0-9]+", raw) if len(tok) > 1 and tok not in COMMON_STOPWORDS}
+    compact = re.sub(r"[^a-z0-9]", "", raw)
+    for concept, aliases in CONCEPT_SYNONYMS.items():
+        concept_compact = concept.replace("_", "")
+        if concept_compact in compact or any(alias.replace(" ", "") in compact for alias in aliases):
+            for alias in (concept, *aliases):
+                tokens.update(re.findall(r"[a-z0-9]+", alias.lower().replace("_", " ")))
+    return {tok for tok in tokens if len(tok) > 1 and tok not in COMMON_STOPWORDS}
+
+
 def compute_semantic_compatibility(
     target_keywords: list[str],
     target_categories: list[str],
@@ -460,11 +510,8 @@ def compute_semantic_compatibility(
                 metadata[f_name] = item
 
     def _tokenize(text: str) -> set[str]:
-        return {
-            tok.lower()
-            for tok in re.findall(r"[a-z0-9]+", text.replace("_", " ").lower())
-            if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
-        }
+        return _expand_concept_tokens(text)
+
 
     def _match_keyword_against_field(
         kw: str, f_name: str, f_desc: str, f_cat: str
@@ -579,16 +626,18 @@ def compute_semantic_compatibility(
     cat_coverage = (sum(cat_match_scores) / len(cat_match_scores)) if cat_match_scores else 1.0
 
     relevant_fields = 0
+    per_field_relevance: dict[str, float] = {}
     for f_name, f_desc, f_cat in field_info:
-        matches_any_kw = any(
-            _match_keyword_against_field(kw, f_name, f_desc, f_cat)[0]
-            for kw in target_keywords
+        keyword_score = max(
+            (_match_keyword_against_field(kw, f_name, f_desc, f_cat)[1] for kw in target_keywords),
+            default=0.0,
         )
-        matches_any_cat = any(
-            _match_category(tc, f_cat)[0]
-            for tc in target_categories
+        category_score = max(
+            (_match_category(tc, f_cat)[1] for tc in target_categories),
+            default=0.0,
         )
-        if matches_any_kw or matches_any_cat:
+        per_field_relevance[f_name] = round(max(keyword_score, category_score), 4)
+        if per_field_relevance[f_name] >= 0.25:
             relevant_fields += 1
     field_relevance = (relevant_fields / len(field_info)) if field_info else 0.0
 
@@ -615,9 +664,14 @@ def compute_semantic_compatibility(
 
     return {
         "compatibility_score": compatibility_score,
+        "coverage_score": compatibility_score,
+        "keyword_coverage": round(kw_coverage, 4),
+        "category_coverage": round(cat_coverage, 4),
+        "field_relevance": round(field_relevance, 4),
         "is_supported": is_supported,
         "matched_proxies": matched_proxies,
         "unmatched_proxies": unmatched_proxies,
+        "per_field_relevance": per_field_relevance,
     }
 
 
@@ -702,21 +756,24 @@ def retrieve_semantic_fields(
                     continue
         available.add(name)
 
-    # Fallback to all_names if hard filtering was overly aggressive
+    fallback_path = "none"
+    # Fallback to all_names if hard filtering was overly aggressive.
     if len(available) < min_fields:
+        fallback_path = "metadata_scope_relaxed"
         available = {n for n in all_names if n.lower() not in excluded_set}
 
     def tokens(value: object) -> set[str]:
-        return {
-            tok.lower()
-            for tok in re.findall(r"[a-z0-9]+", str(value).replace("_", " ").lower())
-            if len(tok) > 1 and tok.lower() not in COMMON_STOPWORDS
-        }
+        return _expand_concept_tokens(value)
 
     # Extract target keywords and categories with THEME_CATEGORY_MAPPING
     effective_keywords: list[str] = list(target_keywords or [])
     if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
         effective_keywords.extend(packet.target_field_keywords)
+    # SA2 may provide structured proxy concepts before the ResearchPacket schema grows.
+    for attr in ("target_proxies", "proxy_concepts", "required_field_concepts"):
+        values = getattr(packet, attr, None)
+        if values:
+            effective_keywords.extend(str(value) for value in values if value)
 
     raw_requested_categories: list[str] = []
     if target_categories:
@@ -746,13 +803,13 @@ def retrieve_semantic_fields(
         elif norm_cat:
             mapped_target_categories.add(norm_cat)
 
-    # Query tokens from hypothesis, mechanism, topic, formula patterns, conditioning, and keywords
+    # Query tokens from hypothesis, mechanism, topic, conditioning, and keywords.
     conditioning_list = list(getattr(packet, "conditioning", ()) or [])
     query_parts = [
         str(getattr(packet, "hypothesis", "") or ""),
         str(getattr(packet, "mechanism", "") or ""),
         topic or "",
-        " ".join(getattr(packet, "formula_patterns", ()) or ()),
+        # Raw paper formula patterns are intentionally excluded from retrieval context.
         " ".join(conditioning_list),
         " ".join(effective_keywords),
     ]
@@ -801,9 +858,11 @@ def retrieve_semantic_fields(
             if cat_key in effective_categories or any(ec in cat_key for ec in effective_categories):
                 score += 5.0
 
-        # Target keywords bonus (Decision 36 Stage 2 LLM Keywords)
+            # Target keywords bonus with controlled concept/synonym expansion.
         if effective_keywords:
-            kw_tokens = {k.lower() for k in effective_keywords if k}
+            kw_tokens: set[str] = set()
+            for keyword in effective_keywords:
+                kw_tokens.update(tokens(keyword))
             score += 4.0 * len(kw_tokens & tokens(name))
 
         # Coverage bonus (favour high universe coverage)
@@ -847,9 +906,10 @@ def retrieve_semantic_fields(
         if is_group(name):
             return False
         name_low = name.lower()
-        return name_low in {"close", "open", "high", "low", "returns", "return", "vwap", "price"} or (
-            any(k in name_low for k in ["close", "open", "high", "low", "returns", "return", "vwap"])
-        )
+        if name_low in {"close", "open", "high", "low", "returns", "return", "vwap", "price"}:
+            return True
+        toks = set(re.findall(r"[a-z0-9]+", name_low))
+        return bool(toks & {"close", "open", "high", "low", "returns", "return", "vwap", "price"})
 
     def is_price_volume(name: str) -> bool:
         if is_group(name):
@@ -968,8 +1028,7 @@ def retrieve_semantic_fields(
     )
     valid_candidates = [n for n in ranked_candidates if score_field(n) > -50.0]
 
-    # Target between min_fields and max_fields (e.g. 10 to 25)
-    target_count = max(min_fields, min(max_fields, 25))
+    target_count = max(min_fields, min(max_fields, 64))
     selected: list[str] = []
     seen_stems: set[str] = set()
 
@@ -985,18 +1044,20 @@ def retrieve_semantic_fields(
         seen_stems.add(stem)
         return True
 
-    # 1. Essential Group Gate: always preserve at least 1-2 Group fields (subindustry, sector)
-    # to avoid AST Unit Gate Mismatch, strictly adhering to equity cross-sectional hierarchy
-    # (subindustry > industry > sector > country > exchange)
+    # Essential Group Gate: always preserve at least 1-2 Group fields to avoid AST Unit Gate mismatch
     group_target_min = min(2, len(all_group_fields))
     for g in all_group_fields:
         if sum(1 for f in selected if is_group(f)) >= group_target_min:
             break
         try_add(g)
 
-    # 2. Essential Price Gate: always preserve at least 1-2 Price fields (close, returns)
-    # to avoid AST Unit Gate Mismatch
-    price_target_min = min(2, len(all_price_fields))
+    # Price fields are mandatory only for explicit price, volume, or flow hypotheses.
+    price_intent_tokens = {"price", "volume", "flow", "return", "momentum", "liquidity", "turnover", "volatility"}
+    requires_price = bool(query & price_intent_tokens) or any(
+        any(token in category.lower() for token in price_intent_tokens)
+        for category in raw_requested_categories
+    )
+    price_target_min = min(2, len(all_price_fields)) if requires_price else min(1, len(all_price_fields))
     for p in all_price_fields:
         if sum(1 for f in selected if is_price(f)) >= price_target_min:
             break
@@ -1180,9 +1241,10 @@ def retrieve_semantic_fields(
             break
         try_add(f)
 
-    # 5. Fallback only if distinct stems are fewer than min_fields:
-    # Allow up to 2 fields per metric stem family
+    # 5. Fallback only if distinct stems are fewer than min_fields.
+    # Allow up to 2 fields per metric stem family and expose the path.
     if len(selected) < min_fields:
+        fallback_path = "stem_dedup_relaxed"
         stem_counts: dict[str, int] = {}
         for s in selected:
             stem = _metric_stem(s)
@@ -1199,13 +1261,30 @@ def retrieve_semantic_fields(
 
     # 6. Absolute safety fallback to reach min_fields if candidate pool allows
     if len(selected) < min_fields and available:
+        fallback_path = "ranked_candidate_fill"
         for f in ranked_candidates:
             if f not in selected and f.lower() not in excluded_set:
                 selected.append(f)
             if len(selected) >= min_fields:
                 break
 
-    return sorted([f for f in selected if f.lower() not in excluded_set])
+    result = sorted([f for f in selected if f.lower() not in excluded_set])
+    telemetry = compute_semantic_compatibility(
+        target_keywords=list(dict.fromkeys(effective_keywords)),
+        target_categories=list(dict.fromkeys(raw_requested_categories)),
+        selected_field_names=result,
+        catalog=catalog,
+    )
+    telemetry["fallback_path"] = fallback_path
+    telemetry["target_count"] = target_count
+    telemetry["selected_count"] = len(result)
+    category_counts: dict[str, int] = {}
+    for field in result:
+        meta = metadata.get(field)
+        category = str(getattr(meta, "category", "UNKNOWN") or "UNKNOWN")
+        category_counts[category] = category_counts.get(category, 0) + 1
+    telemetry["category_counts"] = category_counts
+    return SemanticFieldSelection(result, telemetry=telemetry)
 
 
 compile_alpha_generation_context = retrieve_semantic_fields
@@ -1511,6 +1590,7 @@ def build_dynamic_exploration_guidance(
     by_name = {getattr(f, "name", str(f)): f for f in fields_list} if fields_list else {}
 
     categories_in_context: set[str] = set()
+    # Guidance remains structure-agnostic; categories only describe available context.
     for fname in injected_fields:
         f = by_name.get(fname)
         if f:

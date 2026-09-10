@@ -736,10 +736,9 @@ def _legacy_select_prompt_fields(
         if field_name in available:
             selected_set.add(field_name)
 
-    # 1. Packet claims/hypothesis/formula tokens (explicitly requested/hypothesized)
+    # 1. Packet claims/hypothesis tokens (explicitly requested/hypothesized)
     claims_text = " ".join(c.text for c in packet.claims)
-    pats_text = " ".join(packet.formula_patterns)
-    packet_text = f"{packet.hypothesis} {pats_text} {claims_text}"
+    packet_text = f"{packet.hypothesis} {claims_text}"
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", packet_text)
     for token in tokens:
         token_lower = token.lower()

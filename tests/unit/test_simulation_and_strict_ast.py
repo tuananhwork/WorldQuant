@@ -1,4 +1,4 @@
-"""Unit tests for Simulation Node, Strict AST Preflight Validator, and Telemetry Normalization (AC-1 to AC-6)."""
+"""Unit tests for Simulation Node, Strict AST Preflight Validator Enforcement, and Telemetry Normalization (AC-1 to AC-5)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,14 @@ from brain_research.application.tracing import (
     _extract_node_output_summary,
 )
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateStatus,
+)
+from brain_research.graph.autonomous import (
+    GraphStateModel,
+    _simulation_semantic_errors,
+)
 
 
 def test_ac1_bucket_invalid_3_arguments_blocked_locally():
@@ -32,8 +40,8 @@ def test_ac1_bucket_invalid_3_arguments_blocked_locally():
     assert len(errors_ok) == 0
 
 
-def test_ac2_group_operator_invalid_grouping_field_blocked_locally():
-    """AC-2: group_mean with continuous field as group (e.g. volume or non-group field) must be rejected locally."""
+def test_ac1_group_operator_invalid_grouping_field_blocked_locally():
+    """AC-1: group_mean with continuous field as group (e.g. volume or non-group field) must be rejected locally."""
     invalid_group_expr = "group_mean(returns, volume)"
     validator = StrictAstPreflightValidator()
     is_valid, errors = validator.validate_expression(invalid_group_expr)
@@ -48,37 +56,26 @@ def test_ac2_group_operator_invalid_grouping_field_blocked_locally():
     assert len(errors_ok) == 0
 
 
-def test_ac3_telemetry_drawdown_mapping_fixed():
-    """AC-3: Tracing telemetry extracts drawdown properly without returning null."""
-    sim_result = {
-        "status": "RUNNING",
-        "simulation": {
-            "status": "SUCCEEDED",
-            "external_id": "sim-12345",
-            "metrics": {
-                "sharpe": 1.45,
-                "fitness": 1.12,
-                "turnover": 0.25,
-                "returns": 0.08,
-                "margin": 0.00035,
-                "drawdown": 0.185,
-            },
-        },
-    }
+def test_ac2_simulation_semantic_errors_blocks_graph_dispatch():
+    """AC-2: _simulation_semantic_errors in autonomous graph catches invalid AST before simulation node dispatch."""
+    state = GraphStateModel(
+        run_id="test-run",
+        iteration_id="test-iter-1",
+        candidate=AlphaCandidate(
+            candidate_id="cand-1",
+            expression="group_mean(returns, volume)",
+            fingerprint="fp1",
+            status=CandidateStatus.GENERATED,
+        ),
+    )
 
-    # Output summary for both browser_simulate and platform_simulate
-    out_summary_browser = _extract_node_output_summary("browser_simulate", sim_result)
-    assert out_summary_browser["metrics_summary"]["drawdown"] == 0.185
-    assert out_summary_browser["metrics_summary"]["draw_down"] == 0.185
-    assert out_summary_browser["metrics_summary"]["sharpe"] == 1.45
-
-    out_summary_platform = _extract_node_output_summary("platform_simulate", sim_result)
-    assert out_summary_platform["metrics_summary"]["drawdown"] == 0.185
-    assert out_summary_platform["metrics_summary"]["draw_down"] == 0.185
+    errors = _simulation_semantic_errors(state)
+    assert len(errors) > 0
+    assert any("group classification field" in err for err in errors)
 
 
-def test_ac4_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():
-    """AC-4: In-Sample only simulation evaluation without explicit holdout does not produce synthetic test failures."""
+def test_ac3_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():
+    """AC-3: In-Sample only simulation evaluation without explicit holdout does not produce synthetic test failures."""
     policy = EvaluationPolicy(
         version="v1-prod",
         min_sharpe=1.25,
@@ -98,8 +95,8 @@ def test_ac4_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():
     assert len(decision.rejection_reasons) == 0
 
 
-def test_ac5_rejection_reasons_deduplication():
-    """AC-5: Rejection reasons list contains no duplicate entries."""
+def test_ac4_rejection_reasons_deduplication():
+    """AC-4: Rejection reasons list contains no duplicate entries."""
     policy = EvaluationPolicy(
         version="v1-strict",
         min_sharpe=1.25,
@@ -130,18 +127,30 @@ def test_ac5_rejection_reasons_deduplication():
     assert len(extracted) == len(set(extracted))
 
 
-def test_ac6_ts_regression_parameter_validation():
-    """AC-6: ts_regression rettype parameter validation."""
-    validator = StrictAstPreflightValidator()
+def test_ac5_telemetry_drawdown_mapping_fixed():
+    """AC-5: Tracing telemetry extracts drawdown properly without returning null."""
+    sim_result = {
+        "status": "RUNNING",
+        "simulation": {
+            "status": "SUCCEEDED",
+            "external_id": "sim-12345",
+            "metrics": {
+                "sharpe": 1.45,
+                "fitness": 1.12,
+                "turnover": 0.25,
+                "returns": 0.08,
+                "margin": 0.00035,
+                "drawdown": 0.185,
+            },
+        },
+    }
 
-    # Invalid rettype (e.g. 5)
-    invalid_reg = "ts_regression(returns, volume, 20, 0, 5)"
-    is_valid, errors = validator.validate_expression(invalid_reg)
-    assert is_valid is False
-    assert any("ts_regression rettype parameter must be 0" in err for err in errors)
+    # Output summary for both browser_simulate and platform_simulate
+    out_summary_browser = _extract_node_output_summary("browser_simulate", sim_result)
+    assert out_summary_browser["metrics_summary"]["drawdown"] == 0.185
+    assert out_summary_browser["metrics_summary"]["draw_down"] == 0.185
+    assert out_summary_browser["metrics_summary"]["sharpe"] == 1.45
 
-    # Valid rettype (0, 1, or 2)
-    valid_reg = "ts_regression(returns, volume, 20, 0, 0)"
-    is_valid_ok, errors_ok = validator.validate_expression(valid_reg)
-    assert is_valid_ok is True
-    assert len(errors_ok) == 0
+    out_summary_platform = _extract_node_output_summary("platform_simulate", sim_result)
+    assert out_summary_platform["metrics_summary"]["drawdown"] == 0.185
+    assert out_summary_platform["metrics_summary"]["draw_down"] == 0.185

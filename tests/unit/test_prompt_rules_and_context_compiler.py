@@ -371,4 +371,80 @@ def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
     assert any(f in selected for f in ["subindustry", "sector"])
     assert "mean_equity_sentiment_score" in selected
 
+def test_metric_stem_scalable_vendor_prefix_stripping() -> None:
+    from brain_research.application.context_compiler import _metric_stem
+
+    # 5 variants of EPS High across vendors, frequencies, and detail tiers must all map to 'eps'
+    assert _metric_stem("anl4_afv4_eps_high") == "eps"
+    assert _metric_stem("anl4_fs_detail_estimates_basic_af_v4_nd_eps_high") == "eps"
+    assert _metric_stem("anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high") == "eps"
+    assert _metric_stem("anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high") == "eps"
+    assert _metric_stem("anl4_qfv4_eps_high") == "eps"
+
+    # Multi-vendor normalization (Fundamental, News, Price Volume)
+    assert _metric_stem("fn_comp_options_out_intrinsic_value_a") == "options_out_intrinsic_value"
+    assert _metric_stem("fn_entity_common_stock_shares_out_a") == "common_stock_shares_out"
+    assert _metric_stem("nws18_qep_sentiment_score") == "sentiment"
+    assert _metric_stem("pv13_revere_index_cap") == "revere_index_cap"
+
+
+def test_semantic_fields_concept_deduplication_eps_high() -> None:
+    from brain_research.application.context_compiler import retrieve_semantic_fields
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    # Catalog contains 5 variants of EPS High + other distinct concepts
+    fields = [
+        CatalogField(name="anl4_afv4_eps_high", category="ANALYST", description="EPS Highest estimate"),
+        CatalogField(name="anl4_fs_detail_estimates_basic_af_v4_nd_eps_high", category="ANALYST", description="EPS Basic Highest estimate"),
+        CatalogField(name="anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high", category="ANALYST", description="EPS Quarterly Delayed Highest estimate"),
+        CatalogField(name="anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high", category="ANALYST", description="EPS Quarterly Basic Highest estimate"),
+        CatalogField(name="anl4_qfv4_eps_high", category="ANALYST", description="EPS Quarterly Highest estimate"),
+        CatalogField(name="est_eps", category="ANALYST", description="Mean consensus EPS estimate"),
+        CatalogField(name="sales", category="FUNDAMENTAL", description="Annual total revenue"),
+        CatalogField(name="operating_income", category="FUNDAMENTAL", description="Operating income"),
+        CatalogField(name="vwap", category="PRICE_VOLUME", description="Volume weighted average price"),
+        CatalogField(name="returns", category="PRICE_VOLUME", description="Daily returns"),
+        CatalogField(name="subindustry", category="GROUP", description="Subindustry grouping", data_type="group"),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="test-eps-dedup",
+        fields=fields,
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-eps-test",
+        source_manifest=["src-1"],
+        hypothesis="Analyst forecast dispersion around EPS predicts return reversal.",
+        target_categories=["ANALYST", "FUNDAMENTAL", "PRICE_VOLUME"],
+        target_field_keywords=["eps", "sales", "operating_income"],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                source_ids=["src-1"],
+                as_of=now,
+                leakage_checked=True,
+                text="EPS estimate dispersion anomaly.",
+            )
+        ],
+        created_at=now,
+    )
+
+    selected = retrieve_semantic_fields(
+        catalog,
+        packet=packet,
+        min_fields=5,
+        max_fields=15,
+        target_keywords=["eps", "sales", "operating_income"],
+        target_categories=["ANALYST", "FUNDAMENTAL", "PRICE_VOLUME"],
+    )
+
+    # Only 1 variant of the EPS High metric family should be chosen
+    eps_high_variants = [f for f in selected if "eps_high" in f]
+    assert len(eps_high_variants) <= 1, f"Expected at most 1 EPS High variant but got: {eps_high_variants}"
+
+    # Other distinct concepts must have room in the prompt
+    assert "subindustry" in selected
+    assert any(f in selected for f in ["vwap", "returns"])
 

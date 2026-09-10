@@ -218,3 +218,50 @@ def test_hypothesis_fallback_dynamic_policy_thresholds():
     assert sharpe_crit.threshold == 1.65
     assert turnover_crit.threshold == 0.35
 
+def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
+    """Verify AC-1: Macro proxies (e.g. macro_yield_curve, macro_regime, T10Y2Y) are filtered out from equity candidate target proxies."""
+    formulation = HypothesisFormulation(
+        title="Equity Clean Proxies",
+        statement="Equities with revenue surprise drift positively.",
+        rationale="Earnings momentum.",
+        target_proxies=["sales", "operating_profitability"],
+        expected_direction="positive",
+        holding_horizon_days=20,
+        falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
+        falsification_thresholds=[
+            FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
+            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+        ],
+    )
+    client = DummyLLMClient(formulation)
+    # Packet containing macro proxies in hypothesis_payload and conditioning
+    packet = ResearchPacketBuilder().build([_make_artifact()], "Seed hypothesis")
+    from brain_research.domain.research import (
+        Horizon,
+        HorizonUnit,
+        ResearchHypothesisPayload,
+    )
+    packet = packet.model_copy(
+        update={
+            "hypothesis_payload": ResearchHypothesisPayload(
+                anomaly_name="Macro Anomaly Test",
+                economic_mechanism="Macro regime conditioning test.",
+                horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
+                target_proxies=["macro_yield_curve", "macro_regime", "sales", "T10Y2Y", "operating_profitability"],
+            )
+        }
+    )
+    state = initial_state()
+    state["research_packet"] = packet.model_dump(mode="json")
+
+    _hypothesis_agent(state, llm_client=client)
+
+    assert client.call_count == 1
+    # Check that candidate target proxies in user prompt do not contain macro indicators
+    assert "macro_yield_curve" not in client.last_user
+    assert "macro_regime" not in client.last_user
+    assert "T10Y2Y" not in client.last_user
+    # Equity proxies are retained
+    assert "sales" in client.last_user
+    assert "operating_profitability" in client.last_user
+

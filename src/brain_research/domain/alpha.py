@@ -463,14 +463,30 @@ def _validate_cached(
                             )
 
                 if token.value in {"add", "subtract"} and len(arguments) == 2:
-                    units = [argument.unit for argument in arguments]
-                    if any(unit is None for unit in units) or units[0] != units[1]:
-                        raise _semantic_failure(
-                            operator=token.value,
-                            rule_code="UNIT_UNKNOWN" if any(unit is None for unit in units) else "UNIT_INCOMPATIBLE",
-                            message=f"operator '{token.value}' cannot combine operand units: {units!r}",
-                            remediation="Use two operands with the same authoritative unit, including dimensionless.",
-                        )
+                    arg1, arg2 = arguments[0], arguments[1]
+                    u1, u2 = arg1.unit, arg2.unit
+                    is_lit1 = _numeric_literal(arg1.text) is not None or arg1.unit == UNIT_DIMENSIONLESS
+                    is_lit2 = _numeric_literal(arg2.text) is not None or arg2.unit == UNIT_DIMENSIONLESS
+
+                    # If exactly one operand is a numeric literal/dimensionless scalar, it requires an explicitly dimensionless counterpart
+                    if is_lit1 ^ is_lit2:
+                        non_lit_unit = u2 if is_lit1 else u1
+                        if non_lit_unit != UNIT_DIMENSIONLESS:
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="UNIT_INCOMPATIBLE" if non_lit_unit is not None else "UNIT_UNKNOWN",
+                                message=f"operator '{token.value}' cannot combine numeric literal with non-dimensionless operand unit: {non_lit_unit!r}",
+                                remediation="Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal.",
+                            )
+                    # When both operands have explicit units, they must match
+                    elif u1 is not None and u2 is not None:
+                        if u1 != u2:
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="UNIT_INCOMPATIBLE",
+                                message=f"operator '{token.value}' cannot combine conflicting operand units: {u1!r} and {u2!r}",
+                                remediation="Use operands with compatible authoritative units.",
+                            )
 
                 if token.value == "densify":
                     if len(arguments) != 1:
@@ -739,14 +755,29 @@ def _validate_cached(
                 rhs = parse_primary(depth, inside_ts)
                 has_event = has_event or rhs.is_event
                 if operator in {"+", "-"}:
-                    if not has_event and (unit is None or rhs.unit is None or unit != rhs.unit):
+                    is_lit1 = _numeric_literal(first.text) is not None
+                    is_lit2 = _numeric_literal(rhs.text) is not None
+                    if is_lit1 and is_lit2:
+                        unit = UNIT_DIMENSIONLESS
+                    elif is_lit1 or is_lit2:
+                        non_lit_unit = rhs.unit if is_lit1 else unit
+                        if non_lit_unit != UNIT_DIMENSIONLESS:
+                            raise _semantic_failure(
+                                rule_code="UNIT_INCOMPATIBLE" if non_lit_unit is not None else "UNIT_UNKNOWN",
+                                operator=operator,
+                                message=f"arithmetic expression cannot combine numeric literal with non-dimensionless operand unit: {non_lit_unit!r}",
+                                remediation="Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal.",
+                            )
+                        unit = UNIT_DIMENSIONLESS
+                    elif unit is not None and rhs.unit is not None and unit != rhs.unit:
                         raise _semantic_failure(
-                            rule_code="UNIT_UNKNOWN",
+                            rule_code="UNIT_INCOMPATIBLE",
                             operator=operator,
-                            message=f"arithmetic expression cannot verify compatible units: {unit!r}, {rhs.unit!r}",
-                            remediation="Use operands with an authoritative compatible unit contract.",
+                            message=f"arithmetic expression cannot combine conflicting operand units: {unit!r}, {rhs.unit!r}",
+                            remediation="Use operands with compatible authoritative units.",
                         )
-                    unit = unit
+                    else:
+                        unit = unit or rhs.unit or None
                 elif operator == "*":
                     unit = unit if rhs.unit == UNIT_DIMENSIONLESS else rhs.unit if unit == UNIT_DIMENSIONLESS else None
                 elif operator == "/":

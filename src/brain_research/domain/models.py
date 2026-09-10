@@ -285,6 +285,7 @@ class ResearchPacket(StrictModel):
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     requested_sources_count: int | None = Field(default=None, ge=0)
     successful_sources_count: int | None = Field(default=None, ge=0)
+    theme: str | None = Field(default=None, max_length=128)
 
     @property
     def has_falsifiable_contract(self) -> bool:
