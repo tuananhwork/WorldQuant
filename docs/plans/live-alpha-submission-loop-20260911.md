@@ -65,6 +65,16 @@ dossier theo active catalog trước khi gọi LLM, đưa catalog-backed intent
 inventory vào prompt, và ghi rõ mọi fallback proxy trong assumptions; không
 đổi `FieldIntentMapper` thành một phép ánh xạ spread giả.
 
+2026-09-11 — vòng `loop-20260911-11` vẫn kết thúc `BLOCKED` ở
+`expression_agent`, nhưng nguyên nhân thực tế xảy ra sớm hơn: packet được
+research provider chuyển vào dưới dạng nguyên abstract dài, LLM đã tạo
+formulation nhưng `_hypothesis_statement_consistent` loại vì tỷ lệ lexical
+overlap dưới 15%. Fallback giữ packet legacy với `target_intents` rỗng,
+`supporting_claim_ids` rỗng và không thể chạy field gate. Bước tiếp theo sẽ
+phân biệt source-shaped packet với hypothesis ngắn do người dùng cung cấp để
+cho phép tái cấu trúc có citation từ dossier; consistency gate vẫn giữ cho
+packet ngắn và có chủ đích.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

@@ -31,6 +31,7 @@ from brain_research.domain.models import (
 from brain_research.graph.autonomous import (
     _clean_boundary_truncate,
     _hypothesis_agent,
+    _hypothesis_statement_consistent,
     _retain_supported_target_categories,
 )
 from brain_research.graph.state import GraphStateModel
@@ -332,3 +333,20 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
     assert intent_map.bindings[0].selected_fields == ["mean_composite_sentiment_score"]
     prompt = client.complete_json.call_args.kwargs["user"]
     assert "bid_ask_spread" not in prompt
+
+
+def test_source_shaped_packet_can_be_reformulated_from_evidence_dossier() -> None:
+    """A long source abstract is evidence input, not an immutable hypothesis statement."""
+    source_packet = (
+        "Large Language Model-Driven Small-Capitalization Trading: Integrating Financial News Sentiment, "
+        "Macroeconomic Indicators, and Technical Signals. "
+        "We study uncertainty-aware portfolio construction across multiple stock-selection regimes and holding periods. "
+        "The paper evaluates model-predicted risk, transaction costs, and macro exposure in Russell 2000 equities."
+    )
+    generated = "News sentiment and trading liquidity predict cross-sectional equity returns."
+
+    assert _hypothesis_statement_consistent(source_packet, generated)
+    assert not _hypothesis_statement_consistent(
+        "Short-term analyst revisions predict returns.",
+        "Balance-sheet leverage predicts cash-flow resilience.",
+    )

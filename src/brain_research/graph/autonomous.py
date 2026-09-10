@@ -381,6 +381,18 @@ def _hypothesis_statement_consistent(packet_statement: str, generated_statement:
     if not packet_statement or not generated_statement:
         return True
     packet_lower = packet_statement.strip().lower()
+    source_shaped_markers = (
+        "we study",
+        "this paper",
+        "we evaluate",
+        "in this paper",
+        "the paper",
+    )
+    if len(packet_lower) >= 320 and any(marker in packet_lower for marker in source_shaped_markers):
+        # Research providers may place a full abstract in ``hypothesis``. It
+        # is evidence to be distilled, not a user-authored statement that the
+        # LLM must repeat verbatim; citation and contract gates still apply.
+        return True
     if any(packet_lower.startswith(m) for m in ("seed", "initial seed", "explore", "testing", "test")):
         return True
     packet_terms = set(re.findall(r"[a-z]{4,}", packet_lower))
