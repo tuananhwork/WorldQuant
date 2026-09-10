@@ -73,6 +73,25 @@ def test_trace_node_requires_active_trace_by_default() -> None:
         mock_client.start_as_current_observation.assert_not_called()
 
 
+def test_trace_node_accepts_explicit_propagated_context() -> None:
+    LangfuseTracer.reset()
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = None
+    mock_obs = MagicMock()
+    obs_enter = mock_client.start_as_current_observation.return_value.__enter__
+    obs_enter.return_value = mock_obs
+    trace_context = {"trace_id": "trace-explicit", "parent_span_id": "span-root"}
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        with LangfuseTracer.trace_node(
+            "propagated_node",
+            trace_context=trace_context,
+        ) as obs:
+            assert obs is mock_obs
+
+    assert mock_client.start_as_current_observation.call_args.kwargs["trace_context"] == trace_context
+
+
 def test_trace_node_executes_when_trace_is_active() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
@@ -165,4 +184,3 @@ def test_trace_run_injects_metadata_and_updates_root_output() -> None:
         update_call = run_obs.update.call_args
         assert "output" in update_call.kwargs
         assert update_call.kwargs["output"] is not None
-

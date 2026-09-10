@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import datetime, timezone
 from typing import Any
 
@@ -31,6 +32,7 @@ from brain_research.application.evaluator import (
     LocalCorrelationProxy,
 )
 from brain_research.application.submission import request_hash
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.catalog_data import (
@@ -1285,7 +1287,22 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 "settings": normalized_settings,
                 "regular": request.expression,
             }
-            resp = self._api_post(client_ctx, "/simulations", payload)
+            with LangfuseTracer.trace_span(
+                "brain_api:submit_simulation",
+                input_data={
+                    "candidate_id": request.candidate_id,
+                    "operation_key": request.operation_key,
+                    "expression": request.expression,
+                    "settings": normalized_settings,
+                },
+                error_output=lambda exc: {
+                    "candidate_id": request.candidate_id,
+                    "operation_key": request.operation_key,
+                    "status": "FAILED",
+                    "error_type": type(exc).__name__,
+                },
+            ) as submit_obs:
+                resp = self._api_post(client_ctx, "/simulations", payload)
             sim_id: str | None = None
             if "Location" in resp.headers:
                 loc = resp.headers["Location"].rstrip("/").split("/")[-1]
@@ -1304,6 +1321,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 raise BrowserContractError(
                     "Simulation submission succeeded but no simulation ID was returned"
                 )
+            if submit_obs is not None and hasattr(submit_obs, "update"):
+                try:
+                    submit_obs.update(
+                        output={
+                            "operation_key": request.operation_key,
+                            "simulation_id": sim_id,
+                            "status": "SUBMITTED",
+                        }
+                    )
+                except Exception:
+                    pass
 
             # Exponential Backoff Async Polling Loop
             poll_interval = getattr(
@@ -1329,7 +1357,36 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 if self.lease_renewer is not None:
                     self.lease_renewer()
 
-                poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
+                with LangfuseTracer.trace_span(
+                    "brain_api:poll_simulation",
+                    input_data={
+                        "candidate_id": request.candidate_id,
+                        "operation_key": request.operation_key,
+                        "simulation_id": sim_id,
+                    },
+                    error_output=lambda exc: {
+                        "candidate_id": request.candidate_id,
+                        "operation_key": request.operation_key,
+                        "simulation_id": sim_id,
+                        "status": "FAILED",
+                        "error_type": type(exc).__name__,
+                    },
+                ) as poll_obs:
+                    poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
+                    if poll_obs is not None and hasattr(poll_obs, "update"):
+                        try:
+                            poll_obs.update(
+                                output={
+                                    "simulation_id": sim_id,
+                                    "status": (
+                                        str(poll_data.get("status", "UNKNOWN")).upper()
+                                        if isinstance(poll_data, dict)
+                                        else "INVALID_RESPONSE"
+                                    ),
+                                }
+                            )
+                        except Exception:
+                            pass
                 if not isinstance(poll_data, dict):
                     time.sleep(current_interval)
                     current_interval = min(
@@ -1656,8 +1713,14 @@ class BrainDirectApiAdapter(BrowserAdapter):
         else:
             first_session_exception: Exception | None = None
             with ThreadPoolExecutor(max_workers=concurrency) as executor:
+                parent_context = copy_context()
                 future_to_idx = {
-                    executor.submit(_worker_simulate, req, submit_idx): idx
+                    executor.submit(
+                        parent_context.copy().run,
+                        _worker_simulate,
+                        req,
+                        submit_idx,
+                    ): idx
                     for submit_idx, (idx, req) in enumerate(requests_to_execute)
                 }
                 for future in as_completed(future_to_idx):

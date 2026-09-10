@@ -170,6 +170,8 @@ class OpenAICompatibleClient:
             self._record_usage(payload)
             try:
                 content = payload["choices"][0]["message"]["content"]
+                parsed = _parse_json_content(content)
+                result = response_model.model_validate(parsed)
                 if generation_obs is not None and hasattr(generation_obs, "update"):
                     try:
                         prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
@@ -179,14 +181,21 @@ class OpenAICompatibleClient:
                             "output": completion_tok,
                             "total": prompt_tok + completion_tok,
                         }
-                        generation_obs.update(
-                            output=content,
-                            usage_details=usage_details,
-                        )
+                        cost_details = {
+                            key: float(self._last_usage[key])
+                            for key in ("cost", "total_cost", "cost_usd")
+                            if key in self._last_usage
+                        }
+                        update_kwargs: dict[str, Any] = {
+                            "output": result.model_dump(mode="json"),
+                            "usage_details": usage_details,
+                        }
+                        if cost_details:
+                            update_kwargs["cost_details"] = cost_details
+                        generation_obs.update(**update_kwargs)
                     except Exception:
                         pass
-                parsed = _parse_json_content(content)
-                return response_model.model_validate(parsed)
+                return result
             except (
                 KeyError,
                 IndexError,

@@ -17,6 +17,37 @@ _ACTIVE_TRACE_CONTEXT: ContextVar[Any | None] = ContextVar(
 )
 
 
+def _has_active_trace(client: Any, trace_context: Any | None = None) -> bool:
+    """Return whether an SDK or explicitly propagated trace is available."""
+    if trace_context is not None or _ACTIVE_TRACE_CONTEXT.get() is not None:
+        return True
+    try:
+        return client.get_current_trace_id() is not None
+    except Exception:
+        return False
+
+
+def _mark_observation_error(
+    observation: Any,
+    exc: BaseException,
+    extra_output: dict[str, Any] | None = None,
+) -> None:
+    """Best-effort error finalization shared by every tracing context manager."""
+    if observation is None or not hasattr(observation, "update"):
+        return
+    try:
+        output = {"status": "ERROR", "error": str(exc)}
+        if extra_output:
+            output.update(extra_output)
+        observation.update(
+            level="ERROR",
+            status_message=str(exc),
+            output=output,
+        )
+    except Exception:
+        pass
+
+
 def _observation_trace_context(observation: Any) -> Any | None:
     """Build an explicit SDK context for propagation across graph boundaries."""
     if isinstance(observation, dict):
@@ -192,6 +223,7 @@ class LangfuseTracer:
         prop_cm = None
         obs_cm = None
         obs = None
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
         try:
             from langfuse import propagate_attributes
 
@@ -218,25 +250,25 @@ class LangfuseTracer:
 
         try:
             with _activate_observation(obs):
+                if obs is not None and hasattr(obs, "update"):
+                    try:
+                        obs.update(output={"run_id": run_id, "status": "RUNNING"})
+                    except Exception:
+                        pass
                 yield obs
+        except Exception as exc:
+            exit_info = (type(exc), exc, exc.__traceback__)
+            _mark_observation_error(obs, exc)
+            raise
         finally:
-            if obs is not None and hasattr(obs, "update"):
-                try:
-                    # Do not overwrite the run-loop's terminal status with a
-                    # generic COMPLETED marker during context cleanup. The
-                    # observation itself is complete, while the workflow may
-                    # have ended as BLOCKED/NEEDS_REVIEW/FAILED.
-                    obs.update(output={"run_id": run_id, "persisted": True})
-                except Exception:
-                    pass
             if obs_cm is not None:
                 try:
-                    obs_cm.__exit__(None, None, None)
+                    obs_cm.__exit__(*exit_info)
                 except Exception:
                     pass
             if prop_cm is not None:
                 try:
-                    prop_cm.__exit__(None, None, None)
+                    prop_cm.__exit__(*exit_info)
                 except Exception:
                     pass
             try:
@@ -269,15 +301,12 @@ class LangfuseTracer:
             **(metadata or {}),
         }
 
-        is_nested = False
-        try:
-            is_nested = client.get_current_trace_id() is not None
-        except Exception:
-            is_nested = False
+        is_nested = _has_active_trace(client)
 
         prop_cm = None
         obs_cm = None
         obs = None
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
         try:
             if not is_nested:
                 from langfuse import propagate_attributes
@@ -312,15 +341,19 @@ class LangfuseTracer:
         try:
             with _activate_observation(obs):
                 yield obs
+        except Exception as exc:
+            exit_info = (type(exc), exc, exc.__traceback__)
+            _mark_observation_error(obs, exc)
+            raise
         finally:
             if obs_cm is not None:
                 try:
-                    obs_cm.__exit__(None, None, None)
+                    obs_cm.__exit__(*exit_info)
                 except Exception:
                     pass
             if prop_cm is not None:
                 try:
-                    prop_cm.__exit__(None, None, None)
+                    prop_cm.__exit__(*exit_info)
                 except Exception:
                     pass
             if not is_nested:
@@ -350,18 +383,13 @@ class LangfuseTracer:
             yield None
             return
 
-        if require_active_trace:
-            has_active = False
-            try:
-                has_active = client.get_current_trace_id() is not None
-            except Exception:
-                has_active = False
-            if not has_active:
-                yield None
-                return
+        if require_active_trace and not _has_active_trace(client, trace_context):
+            yield None
+            return
 
         obs_cm = None
         obs = None
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
         try:
             obs_cm = client.start_as_current_observation(
                 trace_context=trace_context or _ACTIVE_TRACE_CONTEXT.get(),
@@ -377,10 +405,14 @@ class LangfuseTracer:
         try:
             with _activate_observation(obs):
                 yield obs
+        except Exception as exc:
+            exit_info = (type(exc), exc, exc.__traceback__)
+            _mark_observation_error(obs, exc)
+            raise
         finally:
             if obs_cm is not None:
                 try:
-                    obs_cm.__exit__(None, None, None)
+                    obs_cm.__exit__(*exit_info)
                 except Exception:
                     pass
 
@@ -404,6 +436,11 @@ class LangfuseTracer:
 
         obs_cm = None
         obs = None
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
+        if not _has_active_trace(client):
+            yield None
+            return
+
         try:
             obs_cm = client.start_as_current_observation(
                 trace_context=_ACTIVE_TRACE_CONTEXT.get(),
@@ -420,10 +457,14 @@ class LangfuseTracer:
         try:
             with _activate_observation(obs):
                 yield obs
+        except Exception as exc:
+            exit_info = (type(exc), exc, exc.__traceback__)
+            _mark_observation_error(obs, exc)
+            raise
         finally:
             if obs_cm is not None:
                 try:
-                    obs_cm.__exit__(None, None, None)
+                    obs_cm.__exit__(*exit_info)
                 except Exception:
                     pass
 
@@ -434,6 +475,7 @@ class LangfuseTracer:
         name: str,
         input_data: Any = None,
         metadata: dict[str, Any] | None = None,
+        error_output: Callable[[BaseException], dict[str, Any]] | None = None,
     ) -> Generator[Any, None, None]:
         """Span for fine-grained internal operations (e.g., fetch_source, ast_validation, dedupe_check)."""
         client = cls.get_client()
@@ -443,6 +485,11 @@ class LangfuseTracer:
 
         obs_cm = None
         obs = None
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
+        if not _has_active_trace(client):
+            yield None
+            return
+
         try:
             obs_cm = client.start_as_current_observation(
                 trace_context=_ACTIVE_TRACE_CONTEXT.get(),
@@ -458,10 +505,20 @@ class LangfuseTracer:
         try:
             with _activate_observation(obs):
                 yield obs
+        except Exception as exc:
+            exit_info = (type(exc), exc, exc.__traceback__)
+            extra_output = None
+            if error_output is not None:
+                try:
+                    extra_output = error_output(exc)
+                except Exception:
+                    extra_output = None
+            _mark_observation_error(obs, exc, extra_output=extra_output)
+            raise
         finally:
             if obs_cm is not None:
                 try:
-                    obs_cm.__exit__(None, None, None)
+                    obs_cm.__exit__(*exit_info)
                 except Exception:
                     pass
 
@@ -750,12 +807,16 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             rp_raw = _safe_get(result, "research_packet")
             packet = _safe_dict(result, "research_packet")
             sources = packet.get("source_manifest") or _safe_get(rp_raw, "source_manifest") or []
-            source_uris = sources if isinstance(sources, list) else []
+            source_urls = packet.get("source_urls") or _safe_get(rp_raw, "source_urls") or {}
+            if isinstance(source_urls, dict) and source_urls:
+                source_uris = list(source_urls.values())
+            else:
+                source_uris = sources if isinstance(sources, list) else []
             output["packet_id"] = packet.get("packet_id") or _safe_get(rp_raw, "packet_id")
             topic = packet.get("topic") or _safe_get(rp_raw, "topic") or (result.get("research_topic") if isinstance(result, dict) else _safe_get(result, "research_topic"))
             if topic is not None:
                 output["topic"] = topic
-            output["source_count"] = len(sources) if isinstance(sources, list) else 0
+            output["source_count"] = len(source_uris)
             has_contract = packet.get("has_falsifiable_contract")
             if has_contract is None:
                 has_contract = _safe_get(rp_raw, "has_falsifiable_contract")
@@ -823,7 +884,15 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["candidate_id"] = cand.get("candidate_id") or _safe_get(cand_raw, "candidate_id")
             output["expression"] = cand.get("expression") or _safe_get(cand_raw, "expression")
             output["fingerprint"] = cand.get("fingerprint") or _safe_get(cand_raw, "fingerprint")
-            output["batch_count"] = len(batch) if isinstance(batch, list) else 0
+            output["batch_count"] = (
+                len(batch)
+                if isinstance(batch, list) and batch
+                else (
+                    1 + len(result.get("candidate_queue", []))
+                    if cand.get("candidate_id")
+                    else 0
+                )
+            )
             output["selected_prompt_fields"] = prompt_fields[:20] if isinstance(prompt_fields, list) else []
             output["prompt_fields_count"] = len(prompt_fields) if isinstance(prompt_fields, list) else 0
             status_val = cand.get("status") or _safe_get(cand_raw, "status") or output.get("status")
@@ -832,7 +901,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             batch = result.get("candidate_batch") or []
             errors = result.get("errors") or []
             output["is_valid"] = not result.get("static_validation_failed")
-            output["valid_count"] = len(batch) if isinstance(batch, list) else 0
+            candidate = _safe_dict(result, "candidate")
+            output["valid_count"] = (
+                len(batch)
+                if isinstance(batch, list) and batch
+                else int(bool(candidate.get("expression") and output["is_valid"]))
+            )
             output["errors"] = errors[:5] if isinstance(errors, list) else []
         elif name == "dedupe":
             cand = _safe_dict(result, "candidate")
@@ -959,12 +1033,14 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             eval_res = _safe_dict(result, "evaluation")
             eval_raw = _safe_get(result, "evaluation")
             scorecard = _safe_dict(eval_res, "scorecard") or _safe_dict(result, "scorecard")
+            diagnostic_report = _safe_dict(result, "diagnostic_report")
             findings = result.get("findings") if isinstance(result, dict) else _safe_get(result, "findings") or []
 
             output["candidate_id"] = cand.get("candidate_id") or _safe_get(cand_raw, "candidate_id") or eval_res.get("candidate_id") or _safe_get(eval_raw, "candidate_id")
             output["passed"] = eval_res.get("passed") if "passed" in eval_res else (_safe_get(eval_raw, "passed") if _safe_get(eval_raw, "passed") is not None else (result.get("passed") if isinstance(result, dict) else _safe_get(result, "passed")))
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else (_safe_get(eval_raw, "rejection_reasons") if _safe_get(eval_raw, "rejection_reasons") is not None else (result.get("rejection_reasons") if isinstance(result, dict) else _safe_get(result, "rejection_reasons")))
             output["scorecard"] = scorecard if scorecard else None
+            output["diagnostic_report"] = diagnostic_report or None
 
             fail_cat = eval_res.get("failure_category") or _safe_get(eval_raw, "failure_category") or (result.get("failure_category") if isinstance(result, dict) else _safe_get(result, "failure_category"))
             if fail_cat is not None:
@@ -973,6 +1049,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             diag_sev = eval_res.get("diagnostic_severity") or _safe_get(eval_raw, "diagnostic_severity") or (result.get("diagnostic_severity") if isinstance(result, dict) else _safe_get(result, "diagnostic_severity"))
             if diag_sev is not None:
                 output["diagnostic_severity"] = diag_sev
+            elif diagnostic_report.get("stability_flag") is not None:
+                output["diagnostic_severity"] = diagnostic_report.get("stability_flag")
+            if "failure_category" not in output:
+                failure_category = diagnostic_report.get("fault_culprit") or diagnostic_report.get("root_cause_attribution")
+                if failure_category:
+                    output["failure_category"] = failure_category
 
             output["remediation_variants"] = eval_res.get("remediation_variants", [])
             output["findings_count"] = len(findings) if isinstance(findings, list) else 0
@@ -992,6 +1074,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["reason"] = reason
             output["plan_id"] = plan_id
             output["candidate_queue_length"] = queue_len
+            output["consecutive_jump_failures"] = result.get("consecutive_jump_failures")
         elif name == "submit_preflight":
             sub_req = _safe_dict(result, "submission_request")
             output["preflight_passed"] = sub_req.get("passed")
@@ -1006,6 +1089,30 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
     except Exception:
         fallback_status = _safe_get(result, "status")
         return {"status": str(fallback_status) if fallback_status is not None else "COMPLETED"}
+
+
+def _extract_node_trace_metadata(name: str, state: GraphState) -> dict[str, Any]:
+    """Attach stable run/iteration lineage without duplicating full state payloads."""
+    if not isinstance(state, dict):
+        return {"node": name}
+    metadata: dict[str, Any] = {"node": name}
+    for key in ("run_id", "iteration_id"):
+        if state.get(key) is not None:
+            metadata[key] = state[key]
+    context = state.get("trace_context")
+    if isinstance(context, dict):
+        if context.get("hypothesis_id") is not None:
+            metadata["hypothesis_id"] = context["hypothesis_id"]
+        if context.get("card_hash") is not None:
+            metadata["card_hash"] = context["card_hash"]
+    hypothesis = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
+    card = _safe_dict(state, "hypothesis_card")
+    if hypothesis.get("hypothesis_id") is not None:
+        metadata.setdefault("hypothesis_id", hypothesis["hypothesis_id"])
+    card_hash = card.get("card_hash") or hypothesis.get("card_hash")
+    if card_hash is not None:
+        metadata.setdefault("card_hash", card_hash)
+    return metadata
 
 
 def traced_graph_node(
@@ -1024,19 +1131,11 @@ def traced_graph_node(
                 as_type=as_type,
                 trace_context=state.get("trace_context") if isinstance(state, dict) else None,
                 input_data=input_summary,
+                metadata=_extract_node_trace_metadata(name, state),
             ) as obs:
                 try:
                     result = fn(state)
-                except Exception as exc:
-                    if obs is not None and hasattr(obs, "update"):
-                        try:
-                            obs.update(
-                                level="ERROR",
-                                status_message=str(exc),
-                                output={"error": str(exc), "status": "ERROR"},
-                            )
-                        except Exception:
-                            pass
+                except Exception:
                     raise
 
                 if obs is not None and hasattr(obs, "update"):

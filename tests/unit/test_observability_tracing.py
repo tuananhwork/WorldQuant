@@ -526,6 +526,7 @@ def test_telemetry_matrix_nodes() -> None:
     assert out == {
         "status": "RUNNING",
         "simulation_status": "SUCCESS",
+        "extraction_status": "COMPLETED",
         "external_id": "sim-999",
         "metrics_summary": {
             "sharpe": 1.6,
@@ -569,6 +570,7 @@ def test_telemetry_matrix_nodes() -> None:
         "passed": None,
         "rejection_reasons": None,
         "scorecard": None,
+        "diagnostic_report": None,
         "remediation_variants": ["variant_1"],
         "findings_count": 1,
     }
@@ -590,6 +592,7 @@ def test_telemetry_matrix_nodes() -> None:
         "reason": None,
         "plan_id": None,
         "candidate_queue_length": None,
+        "consecutive_jump_failures": None,
     }
 
     # 11. persist_memory
@@ -622,3 +625,20 @@ def test_safe_fallbacks_on_empty_or_malformed_state() -> None:
     assert unknown_inp == {"status": "CUSTOM", "iteration_id": "iter-x"}
     unknown_out = _extract_node_output_summary("unknown_custom_node", {"status": "CUSTOM_OUT"})
     assert unknown_out == {"status": "CUSTOM_OUT"}
+
+
+def test_research_summary_uses_canonical_source_urls() -> None:
+    out = _extract_node_output_summary(
+        "research_agent",
+        {
+            "status": "RUNNING",
+            "research_packet": {
+                "packet_id": "packet-1",
+                "source_manifest": ["arxiv-1"],
+                "source_urls": {"arxiv-1": "https://arxiv.org/abs/1234.5678"},
+            },
+        },  # type: ignore[arg-type]
+    )
+
+    assert out["source_count"] == 1
+    assert out["source_uris"] == ["https://arxiv.org/abs/1234.5678"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from threading import RLock
 from typing import Any
 
@@ -55,6 +56,12 @@ class FixtureBrowserAdapter(BrowserAdapter):
         with LangfuseTracer.trace_span(
             "brain_api:submit_simulation",
             input_data={"candidate_id": request.candidate_id, "expression": request.expression},
+            error_output=lambda exc: {
+                "candidate_id": request.candidate_id,
+                "operation_key": request.operation_key,
+                "status": "FAILED",
+                "error_type": type(exc).__name__,
+            },
         ) as obs:
             with self._count_lock:
                 self.simulation_calls += 1
@@ -78,6 +85,33 @@ class FixtureBrowserAdapter(BrowserAdapter):
                     external_id=f"sim-{request.operation_key}",
                     metrics={"sharpe": 0.0},
                 )
+            with LangfuseTracer.trace_span(
+                "brain_api:poll_simulation",
+                input_data={
+                    "candidate_id": request.candidate_id,
+                    "operation_key": request.operation_key,
+                    "simulation_id": sim_res.external_id,
+                },
+                error_output=lambda exc: {
+                    "candidate_id": request.candidate_id,
+                    "operation_key": request.operation_key,
+                    "simulation_id": sim_res.external_id,
+                    "status": "FAILED",
+                    "error_type": type(exc).__name__,
+                },
+            ) as poll_obs:
+                if poll_obs is not None and hasattr(poll_obs, "update"):
+                    try:
+                        poll_obs.update(
+                            output={
+                                "status": sim_res.status.value
+                                if hasattr(sim_res.status, "value")
+                                else str(sim_res.status),
+                                "external_id": sim_res.external_id,
+                            }
+                        )
+                    except Exception:
+                        pass
             if obs is not None and hasattr(obs, "update"):
                 try:
                     obs.update(output={
@@ -124,8 +158,9 @@ class FixtureBrowserAdapter(BrowserAdapter):
 
         results: list[SimulationResult | None] = [None] * len(requests)
         with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            parent_context = copy_context()
             future_to_idx = {
-                executor.submit(self.simulate, req): idx
+                executor.submit(parent_context.copy().run, self.simulate, req): idx
                 for idx, req in enumerate(requests)
             }
             for future in as_completed(future_to_idx):

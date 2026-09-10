@@ -157,9 +157,20 @@ class SourceCollector:
             logger.warning("Failed saving to source cache: %s", exc)
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
+        started_at = time.perf_counter()
+        cache_hit = False
         with LangfuseTracer.trace_span(
             "research:fetch_source",
             input_data={"source_id": source.source_id, "uri": source.uri, "tier": source.tier},
+            error_output=lambda exc: {
+                "source_id": source.source_id,
+                "uri": source.uri,
+                "status": "FAILED",
+                "cache_hit": cache_hit,
+                "latency_ms": round((time.perf_counter() - started_at) * 1000, 3),
+                "byte_size": 0,
+                "error": str(exc),
+            },
         ) as obs:
             if not source.allowlisted:
                 raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
@@ -174,6 +185,7 @@ class SourceCollector:
 
             cached = self._get_from_cache(source.uri)
             if cached is not None:
+                cache_hit = True
                 content, content_type_str = cached
             else:
                 last_exc: Exception | None = None
@@ -236,6 +248,10 @@ class SourceCollector:
                 try:
                     obs.update(output={
                         "source_id": artifact.source_id,
+                        "uri": artifact.uri,
+                        "status": "SUCCEEDED",
+                        "cache_hit": cache_hit,
+                        "latency_ms": round((time.perf_counter() - started_at) * 1000, 3),
                         "content_type": artifact.content_type,
                         "byte_size": artifact.byte_size,
                         "sha256": artifact.sha256,

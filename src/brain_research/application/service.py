@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -113,6 +113,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None = None,
         started_at: datetime | None = None,
         theme: FactorTheme | str | None = None,
+        _trace_run: bool = True,
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
         leases = RunLeaseManager(self.engine)
@@ -134,12 +135,17 @@ class AutonomousRunService:
                 raise BrowserContractError(f"run lease lost for run {run_identifier}")
 
         try:
-            with LangfuseTracer.trace_run(
-                run_id=run_identifier,
-                metadata={"source_uris": source_uris or []},
-                settings=self.settings,
-            ):
-                return self._run_once(
+            trace_scope = (
+                LangfuseTracer.trace_run(
+                    run_id=run_identifier,
+                    metadata={"source_uris": source_uris or []},
+                    settings=self.settings,
+                )
+                if _trace_run
+                else nullcontext(None)
+            )
+            with trace_scope as run_obs:
+                result = self._run_once(
                     source_uris=source_uris,
                     run_id=run_identifier,
                     iteration_id=iteration_id,
@@ -148,6 +154,24 @@ class AutonomousRunService:
                     lease_renewer=renew_lease,
                     theme=theme,
                 )
+                if run_obs is not None and hasattr(run_obs, "update"):
+                    try:
+                        run_obs.update(
+                            output={
+                                "run_id": run_identifier,
+                                "iteration_id": iteration_id,
+                                "status": result.status.value,
+                                "current_node": result.current_node,
+                                "terminal_summary": (
+                                    result.terminal_summary.model_dump(mode="json")
+                                    if result.terminal_summary is not None
+                                    else None
+                                ),
+                            }
+                        )
+                    except Exception:
+                        pass
+                return result
         finally:
             leases.release(run_id=run_identifier, owner_id=owner_id)
 
@@ -505,6 +529,7 @@ class AutonomousRunService:
                     simulation_settings=chosen_sim_settings,
                     started_at=run_started_at,
                     theme=theme,
+                    _trace_run=False,
                 )
                 results.append(result)
                 if result.status in {
