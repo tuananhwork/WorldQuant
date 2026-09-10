@@ -227,6 +227,15 @@ def test_rate_limit_delay_adds_boundary_margin_for_one_second_limit():
     assert _rate_limit_delay(response, 5.0) == 1.1
 
 
+def test_rate_limit_delay_uses_the_largest_server_reset():
+    response = httpx.Response(
+        429,
+        headers={"Retry-After": "1", "ratelimit-reset": "30"},
+    )
+
+    assert _rate_limit_delay(response, 5.0) == 30.0
+
+
 def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
     settings = _mock_settings(tmp_path)
 

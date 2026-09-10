@@ -37,6 +37,7 @@ DEFAULT_RICH_CATALOG_PAGE_DELAY_SECONDS = 2.1
 
 def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
     """Return a bounded retry delay from numeric rate-limit headers."""
+    valid_delays: list[float] = []
     for header in ("Retry-After", "ratelimit-reset"):
         raw_value = response.headers.get(header)
         if raw_value is None:
@@ -46,8 +47,11 @@ def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
         except (TypeError, ValueError):
             continue
         if math.isfinite(delay) and delay >= 0:
-            return delay + 0.1 if delay <= 1.0 else delay
-    return fallback
+            valid_delays.append(delay)
+    if not valid_delays:
+        return fallback
+    selected_delay = max(valid_delays)
+    return selected_delay + 0.1 if selected_delay <= 1.0 else selected_delay
 
 
 @dataclass(frozen=True)

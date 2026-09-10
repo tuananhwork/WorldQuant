@@ -39,6 +39,11 @@ catalog sync và phải giữ fail-closed khi không có rich cache.
 retry đúng 1,0 giây vẫn bị từ chối lặp lại. Đây là dấu hiệu cần thêm một
 biên an toàn nhỏ cho giới hạn 1 request/second, không tăng vô hạn số retry.
 
+2026-09-11 — vòng `loop-20260911-06` chờ `Retry-After: 27` giây rồi vẫn nhận
+hai lần 429 với `Retry-After: 1`. Các probe cùng phiên cho thấy hai bucket
+minute/second có reset khác nhau; vì vậy adapter phải chọn thời gian chờ lớn
+nhất trong các header rate-limit có sẵn, thay vì ưu tiên một header duy nhất.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
