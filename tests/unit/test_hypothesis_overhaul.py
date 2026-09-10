@@ -161,8 +161,9 @@ def test_hypothesis_agent_initial_formulation_assigns_theme_tag_and_persists_sta
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
             FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
         ],
-        target_categories=["holding"],
-        target_field_keywords=["insider", "institution"],
+            target_categories=["holding"],
+            target_field_keywords=["insider", "institution"],
+            supporting_claim_ids=["claim-1"],
     )
     client = MockLLMClient(formulation)
     state = initial_state()
@@ -226,8 +227,9 @@ def test_hypothesis_agent_pivot_calls_llm_with_prior_falsification_reflection() 
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
             FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
         ],
-        target_categories=["pv"],
-        target_field_keywords=["spread", "order_flow"],
+            target_categories=["pv"],
+            target_field_keywords=["spread", "order_flow"],
+            supporting_claim_ids=["claim-1"],
     )
     client = MockLLMClient(pivoted_formulation)
 

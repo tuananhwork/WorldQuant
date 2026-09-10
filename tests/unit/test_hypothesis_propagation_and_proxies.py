@@ -107,6 +107,7 @@ def test_hypothesis_agent_outputs_research_packet_in_state_dict_update():
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Low Sharpe"),
             FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="High turnover"),
         ],
+        supporting_claim_ids=["claim-1"],
     )
     client = DummyLLMClient(formulation)
     packet = _make_packet()

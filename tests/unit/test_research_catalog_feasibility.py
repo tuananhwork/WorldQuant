@@ -165,9 +165,10 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
             )
         ],
         target_categories=["ANALYST_ESTIMATES", "MACROECONOMIC"],
-        target_field_keywords=["target_price", "est_eps", "yield_curve"],
-        target_proxies=["analyst_target_revision"],
-    )
+            target_field_keywords=["target_price", "est_eps", "yield_curve"],
+            target_proxies=["analyst_target_revision"],
+            supporting_claim_ids=["claim-1"],
+        )
 
     out = _hypothesis_agent(state, llm_client=mock_client)
     assert out["current_hypothesis"] is not None

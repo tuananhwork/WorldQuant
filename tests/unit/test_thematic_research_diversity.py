@@ -190,6 +190,7 @@ def test_hypothesis_agent_prompts_prior_hypotheses_and_orthogonal_constraint():
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Sharpe too low"),
             FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="Turnover too high"),
         ],
+        supporting_claim_ids=["claim-1"],
     )
     client = MockLLMClient(formulation)
 

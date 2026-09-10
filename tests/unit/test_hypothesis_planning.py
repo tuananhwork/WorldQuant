@@ -1,0 +1,87 @@
+"""Tests for evidence-first hypothesis planning contracts."""
+
+from datetime import datetime, timezone
+
+import pytest
+
+from brain_research.application.hypothesis_planning import (
+    build_evidence_dossier,
+    normalize_hypothesis_formulation,
+)
+from brain_research.application.research import ResearchPacketBuilder
+from brain_research.domain.models import EvidenceQuality, HypothesisFormulation
+from brain_research.domain.research import SourceArtifact
+
+
+def _packet():
+    artifact = SourceArtifact(
+        source_id="source-live-like",
+        uri="https://example.org/research",
+        tier="academic-paper",
+        retrieved_at=datetime.now(timezone.utc),
+        content_type="text/plain",
+        sha256="a" * 64,
+        byte_size=22,
+        text="Momentum and liquidity evidence.",
+        evidence_quality=EvidenceQuality.CITED,
+    )
+    return ResearchPacketBuilder().build([artifact], "Momentum hypothesis")
+
+
+def test_dossier_preserves_hash_and_assigns_stable_claim_id():
+    dossier = build_evidence_dossier(_packet())
+
+    assert dossier.claims[0].claim_id == "claim-1"
+    assert dossier.claims[0].content_hash == "a" * 64
+    assert dossier.source_manifest == ["a" * 64]
+    assert '"claim_id": "claim-1"' in dossier.render()
+
+
+def test_dossier_rejects_unknown_provider_citation():
+    packet = _packet()
+    formulation = HypothesisFormulation(
+        title="Momentum",
+        statement="Momentum persists.",
+        rationale="Delayed information diffusion.",
+        expected_direction="positive",
+        holding_horizon_days=21,
+        supporting_claim_ids=["claim-unknown"],
+    )
+
+    with pytest.raises(ValueError, match="unknown claims"):
+        normalize_hypothesis_formulation(formulation, build_evidence_dossier(packet))
+
+
+def test_dossier_redacts_formula_patterns_and_rejects_non_english_claim_text():
+    packet = _packet()
+    claim = packet.claims[0].model_copy(
+        update={"text": "Momentum evidence supports rank(volume) persistence."}
+    )
+    formula_packet = packet.model_copy(
+        update={"claims": [claim], "formula_patterns": ["rank(volume)"]}
+    )
+    dossier = build_evidence_dossier(formula_packet)
+    rendered = dossier.render()
+
+    assert "rank(volume)" not in rendered
+    assert "formula patterns" not in rendered.lower()
+
+    non_english = packet.model_copy(
+        update={
+            "claims": [packet.claims[0].model_copy(update={"text": "Tăng trưởng thanh khoản."})]
+        }
+    )
+    assert build_evidence_dossier(non_english).claims == []
+
+
+def test_normalizer_requires_a_cited_dossier_claim():
+    formulation = HypothesisFormulation(
+        title="Momentum",
+        statement="Momentum persists.",
+        rationale="Delayed information diffusion.",
+        expected_direction="positive",
+        holding_horizon_days=21,
+    )
+
+    with pytest.raises(ValueError, match="at least one dossier claim"):
+        normalize_hypothesis_formulation(formulation, build_evidence_dossier(_packet()))

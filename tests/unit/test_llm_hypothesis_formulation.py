@@ -2,6 +2,10 @@
 
 from datetime import datetime, timezone
 
+from brain_research.application.hypothesis_planning import (
+    build_evidence_dossier,
+    normalize_hypothesis_formulation,
+)
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.domain.models import (
     EvidenceQuality,
@@ -115,6 +119,7 @@ def test_hypothesis_agent_with_llm_generates_active_hypothesis():
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Sharpe too low"),
             FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="Turnover too high"),
         ],
+        supporting_claim_ids=["claim-1"],
     )
     client = DummyLLMClient(formulation)
     packet = ResearchPacketBuilder().build([_make_artifact()], "Initial seed hypothesis")
@@ -146,7 +151,7 @@ def test_hypothesis_agent_fallback_on_llm_failure():
     # Should not raise; graceful fallback
     output = _hypothesis_agent(state, llm_client=client)
     hyp = output["current_hypothesis"]
-    assert hyp["status"] == "ACTIVE"
+    assert hyp["status"] == "EXPLORATION_ONLY"
     assert hyp["hypothesis_id"].startswith("hyp-")
 
 def test_system_prompt_debiasing_no_field_examples():
@@ -176,7 +181,7 @@ def test_system_prompt_debiasing_no_field_examples():
     assert "eps_forecast" not in client.last_system
     assert "analyst_dispersion" not in client.last_system
     assert "target_price" not in client.last_system
-    assert "5-8 concrete financial data field keywords describing relevant catalog features" in client.last_system
+    assert "field selection must be resolved later through the active catalog" in client.last_system
 
 
 def test_hypothesis_fallback_dynamic_policy_thresholds():
@@ -257,11 +262,31 @@ def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
     _hypothesis_agent(state, llm_client=client)
 
     assert client.call_count == 1
-    # Check that candidate target proxies in user prompt do not contain macro indicators
+    # Check that candidate data intents in the evidence dossier exclude macro indicators.
     assert "macro_yield_curve" not in client.last_user
     assert "macro_regime" not in client.last_user
     assert "T10Y2Y" not in client.last_user
-    # Equity proxies are retained
     assert "sales" in client.last_user
     assert "operating_profitability" in client.last_user
 
+
+def test_hypothesis_provider_prose_is_normalized_to_domain_direction_and_intents():
+    packet = ResearchPacketBuilder().build([_make_artifact()], "Momentum hypothesis")
+    formulation = HypothesisFormulation(
+        title="Momentum",
+        statement="Momentum persists over the holding horizon.",
+        mechanism="Delayed information diffusion.",
+        expected_direction="Positive: higher-ranked stocks outperform lower-ranked stocks.",
+        holding_horizon_days=21,
+        target_intents=["cross-sectional momentum ranking"],
+        supporting_claim_ids=["claim-1"],
+    )
+
+    normalized = normalize_hypothesis_formulation(
+        formulation,
+        build_evidence_dossier(packet),
+    )
+
+    assert normalized.expected_direction == "positive"
+    assert normalized.rationale == "Delayed information diffusion."
+    assert normalized.target_proxies == ["cross-sectional momentum ranking"]

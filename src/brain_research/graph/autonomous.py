@@ -30,6 +30,12 @@ from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
 from brain_research.application.generation import AlphaGenerator
+from brain_research.application.hypothesis_planning import (
+    build_evidence_dossier,
+    normalize_expected_direction,
+    normalize_hypothesis_formulation,
+    sanitize_english_context,
+)
 from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
 from brain_research.application.manager import (
     ResearchManager,
@@ -370,9 +376,10 @@ def _hypothesis_statement_consistent(packet_statement: str, generated_statement:
 
 def _clean_boundary_truncate(text: str, max_chars: int, fallback_min_chars: int = 40) -> str:
     """Truncate text at clean sentence or word boundary without breaking words mid-character."""
-    if not text or len(text) <= max_chars:
-        return text or ""
-    sliced = text[:max_chars]
+    clean_text = sanitize_english_context(text)
+    if not clean_text or len(clean_text) <= max_chars:
+        return clean_text
+    sliced = clean_text[:max_chars]
     sentence_delims = [". ", ".\n", "! ", "? ", "\n"]
     best_idx = -1
     for delim in sentence_delims:
@@ -477,6 +484,7 @@ def _build_hypothesis_from_formulation(
     tags: list[str],
     policy: Any | None = None,
     valid_categories: list[str] | None = None,
+    allow_active: bool = True,
 ) -> tuple[ResearchHypothesis, ResearchPacket]:
     packet_contract_complete = packet.has_falsifiable_contract
     parsed_criteria: list[FalsificationCriterion] = []
@@ -503,29 +511,32 @@ def _build_hypothesis_from_formulation(
                 )
     if len(parsed_criteria) < 2:
         min_s = (
-            getattr(policy, "min_sharpe", 1.25)
+            getattr(policy, "min_sharpe", None)
             if policy
-            else (policy.get("min_sharpe", 1.25) if isinstance(policy, dict) else 1.25)
+            else (policy.get("min_sharpe") if isinstance(policy, dict) else None)
         )
         max_to = (
-            getattr(policy, "max_turnover", 0.70)
+            getattr(policy, "max_turnover", None)
             if policy
-            else (policy.get("max_turnover", 0.70) if isinstance(policy, dict) else 0.70)
+            else (policy.get("max_turnover") if isinstance(policy, dict) else None)
         )
-        parsed_criteria = [
-            FalsificationCriterion(
-                metric="sharpe",
-                operator="<",
-                threshold=float(min_s),
-                window="in-sample",
-            ),
-            FalsificationCriterion(
-                metric="turnover",
-                operator=">",
-                threshold=float(max_to),
-                window="in-sample",
-            ),
-        ]
+        if min_s is not None and max_to is not None:
+            parsed_criteria = [
+                FalsificationCriterion(
+                    metric="sharpe",
+                    operator="<",
+                    threshold=float(min_s),
+                    window="in-sample",
+                ),
+                FalsificationCriterion(
+                    metric="turnover",
+                    operator=">",
+                    threshold=float(max_to),
+                    window="in-sample",
+                ),
+            ]
+    if len(parsed_criteria) < 2 and packet.falsification_criteria:
+        parsed_criteria = list(packet.falsification_criteria)
 
     statement = formulation.statement.strip()
     hyp_id = formulation.lineage_id or f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
@@ -534,12 +545,8 @@ def _build_hypothesis_from_formulation(
         packet.model_dump_json().encode()
     ).hexdigest()
     title = (formulation.title or statement)[:60]
-    rationale = formulation.rationale
-    exp_dir = (
-        ExpectedDirection.NEGATIVE
-        if str(formulation.expected_direction).lower() == "negative"
-        else ExpectedDirection.POSITIVE
-    )
+    rationale = (formulation.rationale or formulation.mechanism or packet.mechanism or "").strip()
+    exp_dir = ExpectedDirection(normalize_expected_direction(formulation.expected_direction))
     horiz = Horizon(
         value=max(1, formulation.holding_horizon_days),
         unit=HorizonUnit.DAYS,
@@ -572,9 +579,15 @@ def _build_hypothesis_from_formulation(
             "context_snapshot_hash": context_snapshot_hash,
             "target_categories": target_cats[:16],
             "target_field_keywords": target_kws[:32],
+            "supporting_claim_ids": list(formulation.supporting_claim_ids),
+            "target_intents": list(formulation.target_intents)[:8],
+            "assumptions": list(formulation.assumptions)[:8],
         }
     )
 
+    generated_contract_complete = bool(
+        rationale and exp_dir and horiz and parsed_criteria
+    )
     hyp = ResearchHypothesis(
         hypothesis_id=hyp_id,
         goal_id=goal_id,
@@ -584,7 +597,12 @@ def _build_hypothesis_from_formulation(
         statement=statement,
         status=(
             HypothesisStatus.ACTIVE
-            if packet_contract_complete
+            if (
+                packet_contract_complete
+                and packet.sufficient_for_promotion
+                and allow_active
+                and generated_contract_complete
+            )
             else HypothesisStatus.EXPLORATION_ONLY
         ),
         rationale=rationale,
@@ -596,6 +614,9 @@ def _build_hypothesis_from_formulation(
         provenance_refs=list(packet.provenance_refs),
         target_categories=target_cats,
         target_field_keywords=target_kws,
+        supporting_claim_ids=list(formulation.supporting_claim_ids),
+        target_intents=list(formulation.target_intents)[:8],
+        assumptions=list(formulation.assumptions)[:8],
         tags=tags,
     )
     return hyp, updated_packet
@@ -607,6 +628,7 @@ def _hypothesis_agent(
     llm_client: Any | None = None,
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
+    llm_formulation_succeeded = False
     if current.research_packet is None:
         output = _with_event(
             current, "hypothesis_agent", "HYPOTHESIS_BLOCKED", reason="NO_PACKET"
@@ -652,6 +674,13 @@ def _hypothesis_agent(
         current.catalog,
         packet_categories=list(getattr(current_packet, "target_categories", []) or []),
     )
+    prompt_target_univ = sanitize_english_context(target_univ, fallback="UNSPECIFIED_UNIVERSE")
+    prompt_target_reg = sanitize_english_context(target_reg, fallback="UNSPECIFIED_REGION")
+    prompt_catalog_categories = [
+        sanitize_english_context(category)
+        for category in valid_catalog_categories
+        if sanitize_english_context(category)
+    ]
 
     goal = current.research_goal or ResearchGoal(
         goal_id=f"goal-{current.run_id}",
@@ -746,12 +775,14 @@ def _hypothesis_agent(
             elif current_packet.falsification_criteria:
                 for c in current_packet.falsification_criteria:
                     prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
-            min_s_default = getattr(current.policy, "min_sharpe", 1.25) if current.policy else 1.25
-            max_to_default = getattr(current.policy, "max_turnover", 0.70) if current.policy else 0.70
             prev_criteria_str = (
                 ", ".join(prev_criteria_list)
                 if prev_criteria_list
-                else f"sharpe < {min_s_default}, turnover > {max_to_default}"
+                else (
+                    "No prior falsification criteria available; active policy thresholds are "
+                    f"min_sharpe={getattr(current.policy, 'min_sharpe', None)}, "
+                    f"max_turnover={getattr(current.policy, 'max_turnover', None)}."
+                )
             )
 
             system_prompt = (
@@ -762,7 +793,7 @@ def _hypothesis_agent(
                 "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
                 "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
                 "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
-                f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(valid_catalog_categories)}\n"
+                f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(prompt_catalog_categories)}\n"
                 "SUPPORTED ALPHA CAPABILITIES: Analyst Consensus Estimates & Revisions, Point-in-time Corporate Fundamentals, "
                 "Intraday/Interday Price-Volume & Range Volatilities, News Sentiment & Event Shocks, Options Implied Volatility & Skew.\n"
                 "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
@@ -770,17 +801,18 @@ def _hypothesis_agent(
                 "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                 "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
                 "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
-                "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories list above, "
-                "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
+                "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
+                "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
+                "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "
                 "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
-                f"All hypotheses must target cross-sectional equity alphas for the active universe ({target_univ})."
+                f"All hypotheses must target cross-sectional equity alphas for the active universe ({prompt_target_univ})."
             )
             user_prompt = (
-                f"Target Universe: {target_univ} ({target_reg})\n"
-                f"Available Platform Categories: {', '.join(valid_catalog_categories)}\n"
+                f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
+                f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
                 f"- Mechanism: {_clean_boundary_truncate(prev_mechanism, 400)}\n"
@@ -791,8 +823,6 @@ def _hypothesis_agent(
                 f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets).\n\n"
                 f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
                 f"Theme Guidance: {theme_guidance['economic_rationale']}\n"
-                f"Suggested Target Categories: {', '.join(theme_guidance['target_categories'])}\n"
-                f"Suggested Target Keywords: {', '.join(theme_guidance['target_keywords'])}\n"
             )
 
             pivot_formulation: HypothesisFormulation | None = None
@@ -804,6 +834,7 @@ def _hypothesis_agent(
                         response_model=HypothesisFormulation,
                         temperature=0.5,
                         metadata=hypothesis_llm_metadata,
+                        strict_schema=False,
                     )
                 except TypeError:
                     pivot_formulation = client.complete_json(
@@ -817,6 +848,15 @@ def _hypothesis_agent(
                 pivot_formulation = None
 
             if pivot_formulation is not None:
+                try:
+                    pivot_formulation = normalize_hypothesis_formulation(
+                        pivot_formulation, build_evidence_dossier(current_packet)
+                    )
+                except ValueError as exc:
+                    logger.warning("LLM hypothesis pivot proposal rejected: %s", exc)
+                    pivot_formulation = None
+
+            if pivot_formulation is not None:
                 next_hyp, updated_packet = _build_hypothesis_from_formulation(
                     pivot_formulation,
                     goal_id=goal.goal_id,
@@ -828,7 +868,9 @@ def _hypothesis_agent(
                     ],
                     policy=current.policy,
                     valid_categories=valid_catalog_categories,
+                    allow_active=current_packet.sufficient_for_promotion,
                 )
+                llm_formulation_succeeded = True
                 bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
@@ -987,39 +1029,8 @@ def _hypothesis_agent(
                     if packet.hypothesis_payload
                     else packet.hypothesis[:256]
                 )
-                mechanism_scaffold = (
-                    packet.hypothesis_payload.economic_mechanism
-                    if packet.hypothesis_payload
-                    else (packet.mechanism or packet.hypothesis)
-                )
-                claims_summary = "\n".join(
-                    [f"- {_clean_boundary_truncate(_strip_backtest_numeric_anchors(c.text), 1200)}" for c in packet.claims[:5]]
-                )
-                raw_proxies = (
-                    packet.hypothesis_payload.target_proxies
-                    if packet.hypothesis_payload
-                    else list(packet.conditioning)
-                )
-                # Filter out pure macroeconomic/FRED time-series indicators from cross-sectional equity candidate proxies
-                macro_indicator_tokens = {
-                    "macro_yield_curve",
-                    "macro_regime",
-                    "t10y2y",
-                    "vixcls",
-                    "fed_funds",
-                    "inflation_expectation",
-                    "sovereign_yield",
-                }
-                target_proxies = [
-                    p for p in raw_proxies
-                    if p.lower() not in macro_indicator_tokens and not p.lower().startswith("macro_")
-                ]
-                expected_dir = (
-                    packet.hypothesis_payload.expected_direction.value
-                    if packet.hypothesis_payload and packet.hypothesis_payload.expected_direction is not None
-                    else (packet.expected_direction.value if packet.expected_direction is not None else "positive")
-                )
-                horizon_days = packet.horizon.value if packet.horizon else 20
+                dossier = build_evidence_dossier(packet)
+                claims_summary = dossier.render()
 
                 existing_hyp_texts: list[str] = []
                 for h in current.hypotheses:
@@ -1049,43 +1060,26 @@ def _hypothesis_agent(
                     )
 
                 system_prompt = (
-                    "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
-                    "economically grounded, falsifiable market hypotheses.\n"
-                    "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
-                    "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-                    "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-                    "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-                    "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
-                    f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(valid_catalog_categories)}\n"
-                    "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
-                    "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                    "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
-                    "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories above, "
-                    "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
-                    "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
-                    "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
-                    "You MUST select target_categories ONLY from the available platform dataset categories list above. "
-                    "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
-                    f"All hypotheses must target cross-sectional equity alphas for the active universe ({target_univ})."
+                    "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
+                    "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
+                    f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
+                    f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
+                    "Do not use pure macro series as single-stock features. "
+                    "Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
+                    "target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
+                    "target_categories, assumptions. "
+                    "expected_direction must be exactly positive, negative, or null. "
+                    "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
+                    "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
                 user_prompt = (
-                    f"Target Universe: {target_univ} ({target_reg})\n"
-                    f"Available Platform Categories: {', '.join(valid_catalog_categories)}\n"
-                    f"Research Topic / Anomaly: {anomaly_name}\n"
-                    f"Economic Mechanism Scaffolding: {mechanism_scaffold}\n"
-                    f"Academic Claims & Evidence:\n{claims_summary}\n"
-                    f"Candidate Target Proxies: {', '.join(target_proxies) if target_proxies else 'unspecified'}\n"
-                    f"Expected Direction: {expected_dir}\n"
-                    f"Optimal Holding Horizon Days: {horizon_days}\n"
-                    f"Active Evaluation Policy Thresholds: min_sharpe={getattr(current.policy, 'min_sharpe', None)}, min_fitness={getattr(current.policy, 'min_fitness', None)}, max_turnover={getattr(current.policy, 'max_turnover', None)}\n"
-                    "Packet Contract: refine the supplied packet hypothesis and preserve its economic mechanism; do not replace it with an unrelated mechanism.\n"
-                    f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
-                    f"Theme Rationale: {theme_guidance['economic_rationale']}\n"
-                    f"Suggested Target Categories: {', '.join(theme_guidance['target_categories'])}\n"
-                    f"Suggested Target Keywords: {', '.join(theme_guidance['target_keywords'])}\n"
-                    f"{prior_hyp_context}\n"
-                    "Formulate a definitive quantitative hypothesis with measurable falsification thresholds, target categories, and target field keywords, "
-                    "ensuring it is distinct and orthogonal to prior hypotheses."
+                    f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
+                    f"Candidate data intents from research: {', '.join(dossier.data_intents) if dossier.data_intents else 'unspecified'}\n"
+                    f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
+                    f"Policy thresholds: min_sharpe={getattr(current.policy, 'min_sharpe', None)}, "
+                    f"min_fitness={getattr(current.policy, 'min_fitness', None)}, max_turnover={getattr(current.policy, 'max_turnover', None)}\n"
+                    f"{prior_hyp_context}"
+                    "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
                 )
 
                 try:
@@ -1096,6 +1090,7 @@ def _hypothesis_agent(
                             response_model=HypothesisFormulation,
                             temperature=0.5,
                             metadata=hypothesis_llm_metadata,
+                            strict_schema=False,
                         )
                     except TypeError:
                         formulation = client.complete_json(
@@ -1111,6 +1106,15 @@ def _hypothesis_agent(
                     )
                     formulation = None
 
+            if formulation is not None:
+                try:
+                    formulation = normalize_hypothesis_formulation(
+                        formulation, build_evidence_dossier(current_packet)
+                    )
+                except ValueError as exc:
+                    logger.warning("LLM hypothesis proposal rejected: %s", exc)
+                    formulation = None
+
             if formulation is not None and not _hypothesis_statement_consistent(current_packet.hypothesis, formulation.statement):
                 logger.warning("LLM hypothesis diverged from packet; preserving packet hypothesis")
                 formulation = None
@@ -1123,7 +1127,9 @@ def _hypothesis_agent(
                     tags=[active_theme.value, "llm_formulated_hypothesis", "initial_hypothesis"],
                     policy=current.policy,
                     valid_categories=valid_catalog_categories,
+                    allow_active=current_packet.sufficient_for_promotion,
                 )
+                llm_formulation_succeeded = True
                 bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
@@ -1148,6 +1154,8 @@ def _hypothesis_agent(
                     status=(
                         HypothesisStatus.ACTIVE
                         if current_packet.has_falsifiable_contract
+                        and current_packet.sufficient_for_promotion
+                        and llm_formulation_succeeded
                         else HypothesisStatus.EXPLORATION_ONLY
                     ),
                     mechanism=current_packet.mechanism,
@@ -1170,7 +1178,7 @@ def _hypothesis_agent(
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
 
-    if not packet_contract_complete:
+    if not packet_contract_complete or not current_packet.sufficient_for_promotion:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
 
     existing_hyps = [
@@ -1189,8 +1197,12 @@ def _hypothesis_agent(
         hypothesis_id=hyp.hypothesis_id,
         hypothesis_status=hyp.status.value,
         contract_complete=hyp.has_falsifiable_contract,
-        evidence_eligible=hyp.has_falsifiable_contract,
-        **({"reason": "INCOMPLETE_FALSIFIABLE_CONTRACT"} if not hyp.has_falsifiable_contract else {}),
+        evidence_eligible=(hyp.status == HypothesisStatus.ACTIVE and hyp.has_falsifiable_contract),
+        **({"reason": (
+            "INCOMPLETE_FALSIFIABLE_CONTRACT"
+            if not hyp.has_falsifiable_contract
+            else "INCOMPLETE_OR_UNVERIFIED_HYPOTHESIS"
+        )} if hyp.status != HypothesisStatus.ACTIVE else {}),
     )
     output.update(
         {

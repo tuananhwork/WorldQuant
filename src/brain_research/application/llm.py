@@ -111,6 +111,7 @@ class OpenAICompatibleClient:
         temperature: float = 1.0,
         max_tokens: int | None = None,
         metadata: dict[str, Any] | None = None,
+        strict_schema: bool = True,
     ) -> ModelT:
         schema = response_model.model_json_schema()
         body: dict[str, Any] = {
@@ -120,14 +121,18 @@ class OpenAICompatibleClient:
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": response_model.__name__,
-                    "strict": True,
-                    "schema": schema,
-                },
-            },
+            "response_format": (
+                {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": response_model.__name__,
+                        "strict": True,
+                        "schema": schema,
+                    },
+                }
+                if strict_schema
+                else {"type": "json_object"}
+            ),
         }
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
@@ -147,7 +152,7 @@ class OpenAICompatibleClient:
             metadata=generation_metadata,
         ) as generation_obs:
             response = self._post_with_retries(body)
-            if response.status_code in {400, 422}:
+            if strict_schema and response.status_code in {400, 422}:
                 # Some compatible proxies expose JSON mode but not the newer
                 # json_schema response format.  Pydantic remains the final contract.
                 fallback_body = {

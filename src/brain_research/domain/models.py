@@ -214,18 +214,70 @@ class FalsificationMetricThreshold(StrictModel):
 class HypothesisFormulation(StrictModel):
     """Bounded structured hypothesis formulation with immutable lineage identity."""
 
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_provider_shapes(cls, value: Any) -> Any:
+        """Accept common JSON-mode provider shapes before strict validation."""
+
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        rationale = data.get("rationale")
+        if isinstance(rationale, dict):
+            sourced = rationale.get("sourced_evidence", [])
+            if isinstance(sourced, list):
+                evidence = [str(item).strip() for item in sourced if str(item).strip()]
+                data["rationale"] = (
+                    "Sourced evidence: " + "; ".join(evidence) if evidence else ""
+                )
+            else:
+                data["rationale"] = str(sourced or "")
+            assumptions = rationale.get("assumptions")
+            if isinstance(assumptions, list) and not data.get("assumptions"):
+                data["assumptions"] = assumptions
+        if isinstance(data.get("falsification_thresholds"), dict):
+            # Qualitative descriptions cannot become numeric policy thresholds.
+            # The graph derives missing thresholds from the active policy.
+            data["falsification_thresholds"] = []
+        elif isinstance(data.get("falsification_thresholds"), list) and any(
+            not isinstance(item, dict) for item in data["falsification_thresholds"]
+        ):
+            data["falsification_thresholds"] = []
+        horizon = data.get("holding_horizon_days")
+        if isinstance(horizon, dict):
+            for key in ("max", "value", "min"):
+                candidate = horizon.get(key)
+                if isinstance(candidate, int) and not isinstance(candidate, bool):
+                    data["holding_horizon_days"] = candidate
+                    break
+        elif isinstance(horizon, list):
+            numeric_horizons = [
+                item for item in horizon
+                if isinstance(item, int) and not isinstance(item, bool)
+            ]
+            if numeric_horizons:
+                data["holding_horizon_days"] = max(numeric_horizons)
+        if data.get("expected_direction") is None:
+            data["expected_direction"] = "null"
+        return data
+
     title: str = Field(min_length=1, max_length=256)
     statement: str = Field(min_length=1, max_length=8_192)
-    rationale: str = Field(min_length=1, max_length=8_192)
+    rationale: str = Field(default="", max_length=8_192)
+    # Provider-compatible alias used by evidence-first planners.
+    mechanism: str | None = Field(default=None, max_length=8_192)
     lineage_id: str | None = Field(default=None, min_length=1, max_length=128)
     context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
     target_proxies: list[str] = Field(default_factory=list, max_length=32)
-    expected_direction: str = Field(default="positive", max_length=32)
+    expected_direction: str = Field(default="positive", max_length=256)
     holding_horizon_days: int = Field(default=20, ge=1, le=10_000)
     falsification_criteria: list[str] = Field(default_factory=list, max_length=32)
     falsification_thresholds: list[FalsificationMetricThreshold] = Field(default_factory=list, max_length=32)
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
+    target_intents: list[str] = Field(default_factory=list, max_length=8)
+    assumptions: list[str] = Field(default_factory=list, max_length=8)
 
 
 class FalsificationCriterion(StrictModel):
@@ -329,6 +381,9 @@ class ResearchPacket(StrictModel):
     context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
+    target_intents: list[str] = Field(default_factory=list, max_length=8)
+    assumptions: list[str] = Field(default_factory=list, max_length=8)
     requested_sources_count: int | None = Field(default=None, ge=0)
     successful_sources_count: int | None = Field(default=None, ge=0)
     theme: str | None = Field(default=None, max_length=128)
@@ -804,6 +859,9 @@ class ResearchHypothesis(StrictModel):
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
+    supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
+    target_intents: list[str] = Field(default_factory=list, max_length=8)
+    assumptions: list[str] = Field(default_factory=list, max_length=8)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -1073,4 +1131,3 @@ class CorrelationCheckResult:
     @property
     def correlated_alpha_id(self) -> str | None:
         return self.matched_alpha_id
-
