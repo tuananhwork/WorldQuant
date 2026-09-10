@@ -229,6 +229,15 @@ thể quay lại state với `card_hash=None`; fix tiếp theo sẽ bind toàn b
 batch trước khi queue hóa và tiếp tục loại expression WQ không hợp lệ ở local
 gate.
 
+2026-09-11 — vòng `loop-20260911-30` đã chạy 7/7 request WQ thật thành công,
+không có semantic/unit/lineage error; candidate cuối giữ `card_hash` đúng với
+card và transferability `DIRECT`, với intents `sentiment_score`, `returns`,
+`volatility`. Metrics nằm trong Sharpe `0.07..0.36`, fitness `0.01..0.16`,
+turnover `0.2590..0.5141`; tất cả fail `LOW_SHARPE`, `LOW_FITNESS` và
+`CONCENTRATED_WEIGHT`, chưa có submission attempt. LLM pivot có lúc trả các
+claim ID ngoài dossier nhưng fallback evidence-bound tiếp tục hoạt động; vòng
+kế tiếp cần thử signal families mới qua cùng contract.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
