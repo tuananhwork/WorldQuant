@@ -858,8 +858,40 @@ class BrainDirectApiAdapter(BrowserAdapter):
         max_retries = 3
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
+            request_started = time.perf_counter()
             try:
-                resp = client.get(url, headers=self._headers(client))
+                with LangfuseTracer.trace_span(
+                    "brain_api:http_get",
+                    input_data={
+                        "method": "GET",
+                        "path": path,
+                        "attempt": attempt + 1,
+                    },
+                    metadata={"path": path, "attempt": attempt + 1},
+                    error_output=lambda exc: {
+                        "method": "GET",
+                        "path": path,
+                        "attempt": attempt + 1,
+                        "status": "FAILED",
+                        "error_type": type(exc).__name__,
+                        "latency_ms": round((time.perf_counter() - request_started) * 1000, 3),
+                    },
+                ) as request_obs:
+                    resp = client.get(url, headers=self._headers(client))
+                    if request_obs is not None and hasattr(request_obs, "update"):
+                        try:
+                            request_obs.update(
+                                output={
+                                    "method": "GET",
+                                    "path": path,
+                                    "attempt": attempt + 1,
+                                    "status_code": resp.status_code,
+                                    "content_type": resp.headers.get("content-type"),
+                                    "latency_ms": round((time.perf_counter() - request_started) * 1000, 3),
+                                }
+                            )
+                        except Exception:
+                            pass
             except httpx.RequestError as exc:
                 if attempt == max_retries - 1:
                     raise BrowserContractError(
@@ -931,8 +963,41 @@ class BrainDirectApiAdapter(BrowserAdapter):
         max_retries = 3
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
+            request_started = time.perf_counter()
             try:
-                resp = client.post(url, json=json_data, headers=self._headers(client))
+                with LangfuseTracer.trace_span(
+                    "brain_api:http_post",
+                    input_data={
+                        "method": "POST",
+                        "path": path,
+                        "attempt": attempt + 1,
+                        "payload_keys": sorted(str(key) for key in json_data),
+                    },
+                    metadata={"path": path, "attempt": attempt + 1},
+                    error_output=lambda exc: {
+                        "method": "POST",
+                        "path": path,
+                        "attempt": attempt + 1,
+                        "status": "FAILED",
+                        "error_type": type(exc).__name__,
+                        "latency_ms": round((time.perf_counter() - request_started) * 1000, 3),
+                    },
+                ) as request_obs:
+                    resp = client.post(url, json=json_data, headers=self._headers(client))
+                    if request_obs is not None and hasattr(request_obs, "update"):
+                        try:
+                            request_obs.update(
+                                output={
+                                    "method": "POST",
+                                    "path": path,
+                                    "attempt": attempt + 1,
+                                    "status_code": resp.status_code,
+                                    "content_type": resp.headers.get("content-type"),
+                                    "latency_ms": round((time.perf_counter() - request_started) * 1000, 3),
+                                }
+                            )
+                        except Exception:
+                            pass
             except httpx.RequestError as exc:
                 if attempt == max_retries - 1:
                     raise BrowserContractError(
@@ -1327,6 +1392,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         output={
                             "operation_key": request.operation_key,
                             "simulation_id": sim_id,
+                            "status_code": resp.status_code,
+                            "response_headers": sorted(str(key) for key in resp.headers.keys()),
                             "status": "SUBMITTED",
                         }
                     )
@@ -1383,6 +1450,20 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                         if isinstance(poll_data, dict)
                                         else "INVALID_RESPONSE"
                                     ),
+                                    "alpha_id": (
+                                        _optional_text(
+                                            poll_data.get("alpha")
+                                            or poll_data.get("alpha_id")
+                                            or poll_data.get("alphaId")
+                                        )
+                                        if isinstance(poll_data, dict)
+                                        else None
+                                    ),
+                                    "response_keys": sorted(
+                                        str(key) for key in poll_data
+                                    )
+                                    if isinstance(poll_data, dict)
+                                    else [],
                                 }
                             )
                         except Exception:
@@ -1467,6 +1548,32 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     if ast_fp:
                         self.simulation_cache.put(ast_fp, set_hash, simulation_res)
 
+                    with LangfuseTracer.trace_span(
+                        "brain_api:simulation_result",
+                        input_data={
+                            "candidate_id": request.candidate_id,
+                            "operation_key": request.operation_key,
+                            "simulation_id": sim_id,
+                            "alpha_id": alpha_id,
+                        },
+                    ) as result_obs:
+                        if result_obs is not None and hasattr(result_obs, "update"):
+                            try:
+                                result_obs.update(
+                                    output={
+                                        "status": simulation_res.status.value,
+                                        "external_id": simulation_res.external_id,
+                                        "metrics": simulation_res.metrics,
+                                        "metric_set_names": sorted(simulation_res.metric_sets),
+                                        "metrics_source": simulation_res.metrics_source,
+                                        "provenance": simulation_res.provenance.value,
+                                        "fitness_mode": simulation_res.fitness_mode.value,
+                                        "quality_grade": simulation_res.quality_grade,
+                                        "checks_count": len(simulation_res.checks),
+                                    }
+                                )
+                            except Exception:
+                                pass
                     return simulation_res
 
                 if status in {"ERROR", "FAILED", "CANCELLED"}:
@@ -1496,6 +1603,26 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     )
                     if self.simulation_store is not None and reservation_created:
                         self.simulation_store.complete_simulation(failed_res)
+                    with LangfuseTracer.trace_span(
+                        "brain_api:simulation_result",
+                        input_data={
+                            "candidate_id": request.candidate_id,
+                            "operation_key": request.operation_key,
+                            "simulation_id": sim_id,
+                        },
+                    ) as result_obs:
+                        if result_obs is not None and hasattr(result_obs, "update"):
+                            try:
+                                result_obs.update(
+                                    output={
+                                        "status": failed_res.status.value,
+                                        "external_id": failed_res.external_id,
+                                        "error_code": failed_res.error_code,
+                                        "reason": str(reason),
+                                    }
+                                )
+                            except Exception:
+                                pass
                     return failed_res
 
                 time.sleep(current_interval)
@@ -1862,6 +1989,68 @@ class BrainDirectApiAdapter(BrowserAdapter):
         timeout: float | None = None,
         poll_interval: float = 3.0,
     ) -> dict[str, Any]:
+        """Trace and execute the pre-submission check/reconciliation call."""
+        with LangfuseTracer.trace_span(
+            "brain_api:check_submission",
+            input_data={
+                "alpha_id": alpha_id,
+                "poll_pending": poll_pending,
+                "timeout_seconds": timeout,
+                "poll_interval_seconds": poll_interval,
+            },
+            error_output=lambda exc: {
+                "alpha_id": alpha_id,
+                "status": "FAILED",
+                "error_type": type(exc).__name__,
+            },
+        ) as check_obs:
+            data = self._check_submission(
+                alpha_id,
+                client=client,
+                poll_pending=poll_pending,
+                timeout=timeout,
+                poll_interval=poll_interval,
+            )
+            if check_obs is not None and hasattr(check_obs, "update"):
+                try:
+                    checks = (data.get("is", {}) or {}).get("checks", [])
+                    if not isinstance(checks, list):
+                        checks = data.get("checks", [])
+                    if not isinstance(checks, list):
+                        checks = []
+                    check_obs.update(
+                        output={
+                            "alpha_id": alpha_id,
+                            "status": "COMPLETED",
+                            "check_count": len(checks),
+                            "failed_count": sum(
+                                1
+                                for check in checks
+                                if isinstance(check, dict)
+                                and str(check.get("result", check.get("status", ""))).upper()
+                                in {"FAIL", "FAILED"}
+                            ),
+                            "pending_count": sum(
+                                1
+                                for check in checks
+                                if isinstance(check, dict)
+                                and str(check.get("result", check.get("status", ""))).upper()
+                                == "PENDING"
+                            ),
+                        }
+                    )
+                except Exception:
+                    pass
+            return data
+
+    def _check_submission(
+        self,
+        alpha_id: str,
+        client: httpx.Client | None = None,
+        poll_pending: bool = True,
+        timeout: float | None = None,
+        poll_interval: float = 3.0,
+    ) -> dict[str, Any]:
         """Query GET /alphas/{alpha_id}/check to inspect platform checks before submission.
 
         If poll_pending is True, polls while any check is PENDING until all finish or timeout.
@@ -1942,6 +2131,48 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 client_ctx.close()
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
+        """Trace the full two-step alpha submission and reconciliation flow."""
+        with LangfuseTracer.trace_span(
+            "brain_api:submit_alpha",
+            input_data={
+                "candidate_id": request.candidate_id,
+                "operation_key": request.operation_key,
+                "alpha_id": request.alpha_id,
+                "expression": request.expression,
+                "settings": request.settings,
+            },
+            error_output=lambda exc: {
+                "candidate_id": request.candidate_id,
+                "operation_key": request.operation_key,
+                "alpha_id": request.alpha_id,
+                "status": "FAILED",
+                "error_type": type(exc).__name__,
+            },
+        ) as submit_obs:
+            record = self._submit(request)
+            if submit_obs is not None and hasattr(submit_obs, "update"):
+                try:
+                    submit_obs.update(
+                        output={
+                            "operation_key": record.operation_key,
+                            "status": record.status.value,
+                            "external_id": record.external_id,
+                            "alpha_id": record.alpha_id,
+                            "stage": record.stage,
+                            "date_submitted": record.date_submitted,
+                            "sharpe": record.sharpe,
+                            "fitness": record.fitness,
+                            "turnover": record.turnover,
+                            "returns": record.returns,
+                            "self_correlation": record.self_correlation,
+                            "checks_count": len(record.checks),
+                        }
+                    )
+                except Exception:
+                    pass
+            return record
+
+    def _submit(self, request: SubmissionRequest) -> SubmissionRecord:
         if not request.alpha_id:
             raise BrowserContractError("submission requires a reconciled alpha id")
         self._before_external("submission", self.settings.wqb_daily_submission_limit)

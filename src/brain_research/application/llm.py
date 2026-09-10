@@ -144,7 +144,18 @@ class OpenAICompatibleClient:
         }
         if max_tokens is not None:
             generation_metadata["max_tokens"] = max_tokens
+        generation_metadata.update(
+            {
+                "configured_model": self.settings.llm_model_name,
+                "resolved_model": self.current_model_name,
+                "strict_schema": strict_schema,
+                "provider_base_url": self.settings.llm_base_url.rstrip("/"),
+            }
+        )
 
+        fallback_used = False
+        response_status: int | None = None
+        response_id: str | None = None
         with LangfuseTracer.trace_generation(
             name=f"llm:{response_model.__name__}",
             model=self.model_name,
@@ -152,6 +163,7 @@ class OpenAICompatibleClient:
             metadata=generation_metadata,
         ) as generation_obs:
             response = self._post_with_retries(body)
+            response_status = response.status_code
             if strict_schema and response.status_code in {400, 422}:
                 # Some compatible proxies expose JSON mode but not the newer
                 # json_schema response format.  Pydantic remains the final contract.
@@ -160,6 +172,8 @@ class OpenAICompatibleClient:
                     "response_format": {"type": "json_object"},
                 }
                 response = self._post_with_retries(fallback_body)
+                fallback_used = True
+                response_status = response.status_code
             try:
                 response.raise_for_status()
             except httpx.HTTPError as exc:
@@ -167,6 +181,8 @@ class OpenAICompatibleClient:
                     "LLM provider returned an unusable response"
                 ) from exc
             payload = response.json()
+            raw_response_id = payload.get("id") if isinstance(payload, dict) else None
+            response_id = str(raw_response_id) if raw_response_id is not None else None
             self._record_usage(payload)
             try:
                 content = payload["choices"][0]["message"]["content"]
@@ -189,6 +205,13 @@ class OpenAICompatibleClient:
                         update_kwargs: dict[str, Any] = {
                             "output": result.model_dump(mode="json"),
                             "usage_details": usage_details,
+                            "metadata": {
+                                **generation_metadata,
+                                "response_status": response_status,
+                                "response_id": response_id,
+                                "fallback_json_mode": fallback_used,
+                                "usage_present": bool(self._last_usage),
+                            },
                         }
                         if cost_details:
                             update_kwargs["cost_details"] = cost_details

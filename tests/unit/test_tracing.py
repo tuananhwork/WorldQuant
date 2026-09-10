@@ -6,9 +6,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from brain_research.application.tracing import LangfuseTracer, traced_graph_node
+from brain_research.application.tracing import (
+    LangfuseTracer,
+    traced_graph_node,
+    traced_graph_route,
+)
 from brain_research.config import Settings
-from brain_research.graph.state import GraphState
+from brain_research.graph.state import GraphState, initial_state
 
 
 def test_tracer_disabled_by_default() -> None:
@@ -104,6 +108,68 @@ def test_trace_node_executes_when_trace_is_active() -> None:
         with LangfuseTracer.trace_node("active_node", as_type="span") as obs:
             assert obs is mock_obs
         mock_client.start_as_current_observation.assert_called_once()
+
+
+def test_traced_graph_route_records_decision_under_explicit_context() -> None:
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = None
+    mock_obs = MagicMock()
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = mock_obs
+    trace_context = {"trace_id": "trace-route", "parent_span_id": "span-iteration"}
+
+    route = traced_graph_route("after_evaluation", lambda state: "analyze")
+    state: GraphState = {
+        "status": "RUNNING",
+        "current_node": "evaluate",
+        "trace_context": trace_context,
+        "audit_events": [{"event_type": "evaluation_completed", "payload": {}}],
+    }
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        assert route(state) == "analyze"
+
+    call = mock_client.start_as_current_observation.call_args
+    assert call.kwargs["name"] == "route:after_evaluation"
+    assert call.kwargs["trace_context"] == trace_context
+    mock_obs.update.assert_called_once_with(
+        output={
+            "route": "analyze",
+            "status": "RUNNING",
+            "last_event_type": "evaluation_completed",
+        }
+    )
+
+
+def test_traced_graph_node_summarizes_merged_delta_state() -> None:
+    mock_client = MagicMock()
+    mock_client.get_current_trace_id.return_value = "trace-node"
+    mock_obs = MagicMock()
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = mock_obs
+
+    @traced_graph_node("browser_simulate")
+    def browser_simulate(state: GraphState) -> GraphState:
+        return {
+            "simulation": {
+                "status": "SUCCEEDED",
+                "external_id": "sim-1",
+                "metrics": {"fitness": 1.25, "sharpe": 1.4},
+            }
+        }
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        browser_simulate(initial_state())
+
+    output_calls = [
+        call.kwargs["output"]
+        for call in mock_obs.update.call_args_list
+        if "output" in call.kwargs
+    ]
+    assert output_calls
+    output = output_calls[-1]
+    assert output["status"] == "RUNNING"
+    assert output["simulation_status"] == "SUCCEEDED"
+    assert output["external_id"] == "sim-1"
+    assert output["metrics_summary"]["fitness"] == 1.25
 
 
 def test_tracer_records_scores_when_available() -> None:

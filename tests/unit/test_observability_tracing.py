@@ -315,6 +315,8 @@ def test_telemetry_matrix_nodes() -> None:
         "target_categories": [],
         "target_field_keywords": [],
         "claims_count": 0,
+        "requested_source_count": None,
+        "sufficient_for_promotion": False,
     }
 
     # 3. hypothesis_agent
@@ -329,6 +331,8 @@ def test_telemetry_matrix_nodes() -> None:
         "packet_id": "pkt-1",
         "packet_hypothesis": "Mean reversion after 5d",
         "research_topic": "momentum",
+        "prior_hypotheses_count": 0,
+        "card_hash": None,
     }
     out = _extract_node_output_summary(
         "hypothesis_agent",
@@ -348,6 +352,12 @@ def test_telemetry_matrix_nodes() -> None:
         "statement": "Mean reversion after 5d",
         "hypothesis_status": "ACCEPTED",
         "contract_complete": True,
+        "goal_id": None,
+        "lineage_id": None,
+        "card_hash": None,
+        "transferability_status": None,
+        "target_categories": [],
+        "target_field_keywords": [],
     }
 
     # 4. planner_agent
@@ -392,6 +402,12 @@ def test_telemetry_matrix_nodes() -> None:
         },
         "target_universe": None,
         "target_region": None,
+        "hypothesis_id": None,
+        "parent_experiment_id": None,
+        "expected_information_gain": None,
+        "expected_cost": None,
+        "priority": None,
+        "required_intents": [],
     }
 
     # 5. expression_agent
@@ -427,6 +443,16 @@ def test_telemetry_matrix_nodes() -> None:
         "batch_count": 2,
         "selected_prompt_fields": [],
         "prompt_fields_count": 0,
+        "generated_candidate_count": None,
+        "rejected_count": None,
+        "prompt_model_version": None,
+        "prompt_hash": None,
+        "card_hash": None,
+        "hypothesis_id": None,
+        "plan_id": None,
+        "budget_usage": {},
+        "field_gate_status": None,
+        "expression_coverage": None,
     }
 
     # 6. static_validate
@@ -456,6 +482,9 @@ def test_telemetry_matrix_nodes() -> None:
         "is_valid": True,
         "valid_count": 1,
         "errors": [],
+        "candidate_id": None,
+        "normalized_expression": None,
+        "validation_event": None,
     }
 
     # 7. dedupe
@@ -490,6 +519,9 @@ def test_telemetry_matrix_nodes() -> None:
         "is_duplicate": False,
         "fingerprint": "fp-123",
         "candidate_status": "DEDUPLICATED",
+        "consecutive_duplicates": None,
+        "dedup_consecutive_failures": None,
+        "candidate_queue_length": 0,
     }
 
     # 8. browser_simulate
@@ -528,6 +560,24 @@ def test_telemetry_matrix_nodes() -> None:
         "simulation_status": "SUCCESS",
         "extraction_status": "COMPLETED",
         "external_id": "sim-999",
+        "alpha_id": None,
+        "operation_key": None,
+        "metrics_source": None,
+        "provenance": None,
+        "fitness_mode": None,
+        "metric_sets": {
+            "names": [],
+            "has_train": False,
+            "has_test": False,
+            "holdout_is_derived": False,
+        },
+        "train_dataset_id": None,
+        "test_dataset_id": None,
+        "activity_status": None,
+        "activity_reason": None,
+        "quality_grade": None,
+        "checks_count": 0,
+        "error_code": None,
         "metrics_summary": {
             "sharpe": 1.6,
             "fitness": 1.1,
@@ -571,8 +621,12 @@ def test_telemetry_matrix_nodes() -> None:
         "rejection_reasons": None,
         "scorecard": None,
         "diagnostic_report": None,
+        "diagnostic_summary": None,
         "remediation_variants": ["variant_1"],
         "findings_count": 1,
+        "failure_context": None,
+        "reflection_directives_count": 0,
+        "diagnostic_culprits": [],
     }
 
     # 10. research_decision
@@ -593,6 +647,9 @@ def test_telemetry_matrix_nodes() -> None:
         "plan_id": None,
         "candidate_queue_length": None,
         "consecutive_jump_failures": None,
+        "allocation_action": None,
+        "experiment_type": None,
+        "terminal_summary": None,
     }
 
     # 11. persist_memory
@@ -600,12 +657,22 @@ def test_telemetry_matrix_nodes() -> None:
         "persist_memory",
         {"run_id": "run-001", "iteration_id": "iter-001"},  # type: ignore[arg-type]
     )
-    assert inp == {"run_id": "run-001", "iteration_id": "iter-001"}
+    assert inp == {
+        "run_id": "run-001",
+        "iteration_id": "iter-001",
+        "experiments_count": 0,
+        "findings_count": 0,
+    }
     out = _extract_node_output_summary(
         "persist_memory",
         {"status": "COMPLETED"},  # type: ignore[arg-type]
     )
-    assert out == {"status": "COMPLETED", "persisted": True}
+    assert out == {
+        "status": "COMPLETED",
+        "persisted": True,
+        "persisted_experiment_count": 0,
+        "persisted_finding_count": 0,
+    }
 
 
 def test_safe_fallbacks_on_empty_or_malformed_state() -> None:

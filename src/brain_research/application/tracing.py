@@ -476,6 +476,7 @@ class LangfuseTracer:
         input_data: Any = None,
         metadata: dict[str, Any] | None = None,
         error_output: Callable[[BaseException], dict[str, Any]] | None = None,
+        trace_context: Any | None = None,
     ) -> Generator[Any, None, None]:
         """Span for fine-grained internal operations (e.g., fetch_source, ast_validation, dedupe_check)."""
         client = cls.get_client()
@@ -486,13 +487,13 @@ class LangfuseTracer:
         obs_cm = None
         obs = None
         exit_info: tuple[Any, Any, Any] = (None, None, None)
-        if not _has_active_trace(client):
+        if not _has_active_trace(client, trace_context):
             yield None
             return
 
         try:
             obs_cm = client.start_as_current_observation(
-                trace_context=_ACTIVE_TRACE_CONTEXT.get(),
+                trace_context=trace_context or _ACTIVE_TRACE_CONTEXT.get(),
                 name=name,
                 as_type="span",
                 input=input_data,
@@ -612,6 +613,106 @@ def _safe_dict(data: Any, key: str | None = None) -> dict[str, Any]:
     return {}
 
 
+def _enum_value(value: Any) -> Any:
+    """Return a stable primitive for enum-like values in trace payloads."""
+    return getattr(value, "value", value)
+
+
+def _last_event_payload(state: GraphState) -> dict[str, Any]:
+    """Read the latest bounded audit payload without assuming model types."""
+    events = _safe_get(state, "audit_events", []) or []
+    if not isinstance(events, list) or not events:
+        return {}
+    event = events[-1]
+    payload = _safe_get(event, "payload", {})
+    return payload if isinstance(payload, dict) else {}
+
+
+def _metric_set_summary(simulation: dict[str, Any]) -> dict[str, Any]:
+    """Summarize metric partitions while preserving their provenance semantics."""
+    metric_sets = simulation.get("metric_sets") or {}
+    if not isinstance(metric_sets, dict):
+        metric_sets = {}
+    return {
+        "names": sorted(str(name) for name in metric_sets),
+        "has_train": bool(metric_sets.get("train") or metric_sets.get("is")),
+        "has_test": bool(metric_sets.get("test") or metric_sets.get("os")),
+        "holdout_is_derived": bool(simulation.get("holdout_is_derived", False)),
+    }
+
+
+def _diagnostic_summary(report: dict[str, Any]) -> dict[str, Any] | None:
+    """Keep diagnostic lineage useful without emitting the full report text."""
+    if not report:
+        return None
+    subperiod = _safe_dict(report, "subperiod_performance")
+    return {
+        "candidate_id": report.get("candidate_id"),
+        "fault_culprit": report.get("fault_culprit"),
+        "fault_reason": report.get("fault_reason"),
+        "root_cause_attribution": report.get("root_cause_attribution"),
+        "stability_flag": report.get("stability_flag"),
+        "actionable_prescription": report.get("actionable_prescription"),
+        "sub_component_count": len(report.get("sub_components") or []),
+        "component_attribution_count": len(report.get("component_attributions") or []),
+        "subperiod": {
+            "stability_flag": subperiod.get("stability_flag"),
+            "decay_rate": subperiod.get("decay_rate"),
+            "positive_years_ratio": subperiod.get("positive_years_ratio"),
+        }
+        if subperiod
+        else None,
+    }
+
+
+def traced_graph_route(
+    name: str,
+    fn: Callable[..., str],
+) -> Callable[..., str]:
+    """Trace a LangGraph conditional-edge decision with bounded lineage data."""
+
+    def wrapped(state: GraphState, *args: Any, **kwargs: Any) -> str:
+        events = _safe_get(state, "audit_events", []) or []
+        last_event = events[-1] if isinstance(events, list) and events else None
+        input_data = {
+            "status": _safe_get(state, "status"),
+            "current_node": _safe_get(state, "current_node"),
+            "candidate_id": _safe_get(
+                _safe_get(state, "candidate"), "candidate_id"
+            ),
+            "last_event_type": _safe_get(last_event, "event_type"),
+        }
+        metadata = {
+            "route": name,
+            **{
+                key: _safe_get(state, key)
+                for key in ("run_id", "iteration_id")
+                if _safe_get(state, key) is not None
+            },
+        }
+        with LangfuseTracer.trace_span(
+            f"route:{name}",
+            input_data=input_data,
+            metadata=metadata,
+            trace_context=_safe_get(state, "trace_context"),
+        ) as obs:
+            target = fn(state, *args, **kwargs)
+            if obs is not None and hasattr(obs, "update"):
+                try:
+                    obs.update(
+                        output={
+                            "route": str(target),
+                            "status": _safe_get(state, "status"),
+                            "last_event_type": input_data["last_event_type"],
+                        }
+                    )
+                except Exception:
+                    pass
+            return target
+
+    return wrapped
+
+
 def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
     """Safely extract node-specific input summary according to the telemetry matrix."""
     try:
@@ -643,16 +744,31 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
             return res
         elif name == "research_manager":
             packet = _safe_dict(state, "research_packet")
-            return {
+            budget = _safe_dict(state, "research_budget")
+            result = {
                 "topic": state.get("research_topic"),
                 "packet_id": packet.get("packet_id"),
+                "findings_count": len(state.get("findings") or []),
+                "hypotheses_count": len(state.get("hypotheses") or []),
+                "experiments_count": len(state.get("experiments") or []),
+                "experiments_consumed": budget.get("experiments_consumed"),
+                "remaining_experiments": max(
+                    0,
+                    int(budget.get("max_total_experiments", 0) or 0)
+                    - int(budget.get("experiments_consumed", 0) or 0),
+                )
+                if budget
+                else None,
             }
+            return result
         elif name == "hypothesis_agent":
             packet = _safe_dict(state, "research_packet")
             return {
                 "packet_id": packet.get("packet_id"),
                 "packet_hypothesis": packet.get("hypothesis"),
                 "research_topic": state.get("research_topic"),
+                "prior_hypotheses_count": len(state.get("hypotheses") or []),
+                "card_hash": _safe_get(_safe_get(state, "hypothesis_card"), "card_hash"),
             }
         elif name == "planner_agent":
             hyp = _safe_dict(state, "current_hypothesis") or _safe_dict(state, "hypothesis")
@@ -704,6 +820,8 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
             screening_sim = _safe_dict(state, "screening_simulation")
             return {
                 "screening_status": screening_sim.get("status"),
+                "candidate_id": _safe_get(_safe_get(state, "candidate"), "candidate_id"),
+                "screening_metrics": screening_sim.get("metrics") or {},
             }
         elif name in {"browser_simulate", "simulation_node", "platform_simulate"}:
             cand = _safe_dict(state, "candidate")
@@ -720,6 +838,7 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
                 "expression": cand.get("expression"),
                 "simulation_status": sim.get("status"),
                 "sim_metrics": sim.get("metrics"),
+                "simulation_metric_sets": _metric_set_summary(sim),
             }
         elif name == "analyze":
             cand = _safe_dict(state, "candidate")
@@ -752,20 +871,39 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
         elif name == "submit_preflight":
             cand = _safe_dict(state, "candidate")
             eval_res = _safe_dict(state, "evaluation")
+            readiness = _safe_dict(state, "candidate_readiness")
             return {
                 "candidate_id": cand.get("candidate_id"),
                 "evaluation_passed": eval_res.get("passed"),
+                "promotion_stage": _safe_get(_safe_get(state, "promotion_decision"), "stage"),
+                "readiness": readiness.get("readiness"),
+                "autonomous_submit_enabled": _safe_get(
+                    _safe_get(state, "policy"), "autonomous_submit_enabled"
+                ),
             }
         elif name == "browser_submit":
             cand = _safe_dict(state, "candidate")
             return {
                 "candidate_id": cand.get("candidate_id"),
                 "submission_request": state.get("submission_request"),
+                "alpha_id": _safe_get(_safe_get(state, "submission_request"), "alpha_id"),
             }
         elif name == "persist_memory":
             return {
                 "run_id": state.get("run_id"),
                 "iteration_id": state.get("iteration_id"),
+                "experiments_count": len(state.get("experiments") or []),
+                "findings_count": len(state.get("findings") or []),
+            }
+        elif name in {"optimize_agent", "robustness_agent", "promotion_agent", "reconcile", "improve_or_queue"}:
+            candidate = _safe_dict(state, "candidate")
+            return {
+                "candidate_id": candidate.get("candidate_id"),
+                "expression": candidate.get("expression"),
+                "hypothesis_id": _safe_get(_safe_get(state, "current_hypothesis"), "hypothesis_id"),
+                "plan_id": _safe_get(_safe_get(state, "experiment_plan"), "plan_id"),
+                "simulation_count": state.get("simulation_count", 0),
+                "experiments_count": len(state.get("experiments") or []),
             }
         else:
             return {
@@ -816,7 +954,18 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             topic = packet.get("topic") or _safe_get(rp_raw, "topic") or (result.get("research_topic") if isinstance(result, dict) else _safe_get(result, "research_topic"))
             if topic is not None:
                 output["topic"] = topic
-            output["source_count"] = len(source_uris)
+            successful_sources = packet.get("successful_sources_count")
+            if successful_sources is None:
+                successful_sources = _safe_get(rp_raw, "successful_sources_count")
+            output["source_count"] = (
+                int(successful_sources)
+                if isinstance(successful_sources, int)
+                else len(source_uris)
+            )
+            requested_sources = packet.get("requested_sources_count")
+            if requested_sources is None:
+                requested_sources = _safe_get(rp_raw, "requested_sources_count")
+            output["requested_source_count"] = requested_sources
             has_contract = packet.get("has_falsifiable_contract")
             if has_contract is None:
                 has_contract = _safe_get(rp_raw, "has_falsifiable_contract")
@@ -834,9 +983,35 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["target_field_keywords"] = keywords[:8] if isinstance(keywords, list) else []
             claims = packet.get("claims") if "claims" in packet else _safe_get(rp_raw, "claims")
             output["claims_count"] = len(claims) if isinstance(claims, list) else 0
+            output["sufficient_for_promotion"] = bool(
+                packet.get("sufficient_for_promotion")
+                if "sufficient_for_promotion" in packet
+                else _safe_get(rp_raw, "sufficient_for_promotion", False)
+            )
         elif name == "research_manager":
             alloc = _safe_dict(result, "research_allocation")
-            output["allocation_action"] = alloc.get("action")
+            budget = _safe_dict(result, "research_budget")
+            output.update(
+                {
+                    "allocation_id": alloc.get("allocation_id"),
+                    "allocation_action": _enum_value(alloc.get("action")),
+                    "selected_hypothesis_id": alloc.get("selected_hypothesis_id"),
+                    "selected_branch_id": alloc.get("selected_branch_id"),
+                    "selected_opportunity_id": alloc.get("selected_opportunity_id"),
+                    "selected_theme": alloc.get("selected_theme"),
+                    "objective": alloc.get("objective"),
+                    "expected_information_gain": alloc.get("expected_information_gain"),
+                    "estimated_cost": alloc.get("estimated_cost"),
+                    "experiments_consumed": budget.get("experiments_consumed"),
+                    "remaining_experiments": max(
+                        0,
+                        int(budget.get("max_total_experiments", 0) or 0)
+                        - int(budget.get("experiments_consumed", 0) or 0),
+                    )
+                    if budget
+                    else None,
+                }
+            )
         elif name == "hypothesis_agent":
             hyp = _safe_dict(result, "current_hypothesis") or _safe_dict(result, "hypothesis")
             output["hypothesis_id"] = hyp.get("hypothesis_id")
@@ -845,6 +1020,17 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 output["hypothesis_status"] = hyp.get("status")
             if hyp.get("has_falsifiable_contract") is not None:
                 output["contract_complete"] = hyp.get("has_falsifiable_contract")
+            output["goal_id"] = hyp.get("goal_id")
+            output["lineage_id"] = hyp.get("lineage_id")
+            output["card_hash"] = (
+                _safe_get(_safe_get(result, "hypothesis_card"), "card_hash")
+                or hyp.get("card_hash")
+            )
+            output["transferability_status"] = _safe_get(
+                _safe_get(result, "hypothesis_card"), "transferability_status"
+            )
+            output["target_categories"] = (hyp.get("target_categories") or [])[:16]
+            output["target_field_keywords"] = (hyp.get("target_field_keywords") or [])[:32]
         elif name == "planner_agent":
             plan = _safe_dict(result, "experiment_plan") or _safe_dict(result, "plan")
             plan_raw = _safe_get(result, "experiment_plan") or _safe_get(result, "plan")
@@ -871,6 +1057,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["simulation_settings"] = sim_settings
             output["target_universe"] = plan.get("target_universe") or sim_settings.get("universe") or result.get("target_universe") or _safe_get(plan_raw, "target_universe")
             output["target_region"] = plan.get("target_region") or sim_settings.get("region") or result.get("target_region") or _safe_get(plan_raw, "target_region")
+            output["hypothesis_id"] = plan.get("hypothesis_id") or _safe_get(plan_raw, "hypothesis_id")
+            output["parent_experiment_id"] = plan.get("parent_experiment_id") or _safe_get(plan_raw, "parent_experiment_id")
+            output["expected_information_gain"] = plan.get("expected_information_gain")
+            output["expected_cost"] = plan.get("expected_cost")
+            output["priority"] = plan.get("priority")
+            output["required_intents"] = (plan.get("required_intents") or [])[:32]
         elif name == "expression_agent":
             cand = _safe_dict(result, "candidate")
             cand_raw = _safe_get(result, "candidate")
@@ -888,15 +1080,28 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 len(batch)
                 if isinstance(batch, list) and batch
                 else (
-                    1 + len(result.get("candidate_queue", []))
-                    if cand.get("candidate_id")
-                    else 0
+                    int(_last_event_payload(result).get("candidate_count"))
+                    if isinstance(_last_event_payload(result).get("candidate_count"), int)
+                    else (1 + len(result.get("candidate_queue", [])) if cand.get("candidate_id") else 0)
                 )
             )
+            event_payload = _last_event_payload(result)
+            output["generated_candidate_count"] = event_payload.get("candidate_count")
+            output["rejected_count"] = event_payload.get("rejected_count")
+            output["prompt_model_version"] = (
+                result.get("prompt_model_version") or event_payload.get("prompt_model_version")
+            )
+            output["prompt_hash"] = result.get("prompt_hash") or event_payload.get("prompt_hash")
             output["selected_prompt_fields"] = prompt_fields[:20] if isinstance(prompt_fields, list) else []
             output["prompt_fields_count"] = len(prompt_fields) if isinstance(prompt_fields, list) else 0
             status_val = cand.get("status") or _safe_get(cand_raw, "status") or output.get("status")
             output["status"] = str(status_val) if status_val is not None else "COMPLETED"
+            output["card_hash"] = cand.get("card_hash") or _safe_get(cand_raw, "card_hash")
+            output["hypothesis_id"] = cand.get("hypothesis_id") or _safe_get(cand_raw, "hypothesis_id")
+            output["plan_id"] = cand.get("plan_id") or _safe_get(cand_raw, "plan_id")
+            output["budget_usage"] = result.get("budget_usage") or {}
+            output["field_gate_status"] = _safe_get(_safe_get(result, "field_intent_map"), "status")
+            output["expression_coverage"] = _safe_get(result, "expression_coverage")
         elif name == "static_validate":
             batch = result.get("candidate_batch") or []
             errors = result.get("errors") or []
@@ -908,18 +1113,30 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 else int(bool(candidate.get("expression") and output["is_valid"]))
             )
             output["errors"] = errors[:5] if isinstance(errors, list) else []
+            candidate = _safe_dict(result, "candidate")
+            output["candidate_id"] = candidate.get("candidate_id")
+            output["normalized_expression"] = candidate.get("expression")
+            output["validation_event"] = _last_event_payload(result).get("reason")
         elif name == "dedupe":
             cand = _safe_dict(result, "candidate")
             status = cand.get("status")
             output["is_duplicate"] = (status == "DUPLICATE")
             output["fingerprint"] = cand.get("fingerprint")
             output["candidate_status"] = status
+            output["consecutive_duplicates"] = result.get("consecutive_duplicates")
+            output["dedup_consecutive_failures"] = result.get("dedup_consecutive_failures")
+            output["candidate_queue_length"] = len(result.get("candidate_queue") or [])
         elif name == "screening_simulate":
             screening_sim = _safe_dict(result, "screening_simulation")
             output["screening_status"] = screening_sim.get("status")
+            output["screening_external_id"] = screening_sim.get("external_id")
+            output["screening_metrics"] = screening_sim.get("metrics") or {}
+            output["screening_error_code"] = screening_sim.get("error_code")
         elif name == "screening_evaluate":
             screening_eval = _safe_dict(result, "screening_evaluation")
             output["screening_passed"] = screening_eval.get("passed")
+            output["screening_rejection_reasons"] = screening_eval.get("rejection_reasons") or []
+            output["screening_scorecard"] = screening_eval.get("scorecard") or {}
         elif name in {"browser_simulate", "simulation_node", "platform_simulate"}:
             sim = _safe_dict(result, "simulation")
             sim_metrics = _safe_dict(sim, "metrics")
@@ -963,6 +1180,19 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             if "activity_reason" in sim or "error_reason" in sim:
                 output["error_reason"] = sim.get("activity_reason") or sim.get("error_reason")
             output["external_id"] = sim.get("external_id")
+            output["alpha_id"] = sim.get("alpha_id")
+            output["operation_key"] = sim.get("operation_key")
+            output["metrics_source"] = _enum_value(sim.get("metrics_source"))
+            output["provenance"] = _enum_value(sim.get("provenance"))
+            output["fitness_mode"] = _enum_value(sim.get("fitness_mode"))
+            output["metric_sets"] = _metric_set_summary(sim)
+            output["train_dataset_id"] = sim.get("train_dataset_id")
+            output["test_dataset_id"] = sim.get("test_dataset_id")
+            output["activity_status"] = sim.get("activity_status")
+            output["activity_reason"] = sim.get("activity_reason")
+            output["quality_grade"] = sim.get("quality_grade")
+            output["checks_count"] = len(sim.get("checks") or [])
+            output["error_code"] = sim.get("error_code")
             output["metrics_summary"] = metrics_summary
             if "graph_status" in result:
                 output["graph_status"] = result.get("graph_status")
@@ -1017,7 +1247,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["portfolio_correlation"] = (
                 scorecard.get("portfolio_correlation")
                 if scorecard.get("portfolio_correlation") is not None
-                else risk_summary.get("weight_concentration")
+                else scorecard.get("max_absolute_correlation")
             )
             output["self_correlation"] = (
                 scorecard.get("self_correlation")
@@ -1025,6 +1255,16 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 else eval_res.get("self_correlation")
             )
             output["risk_summary"] = risk_summary
+            output["metrics_source"] = _enum_value(eval_res.get("metrics_source"))
+            output["provenance"] = _enum_value(eval_res.get("provenance"))
+            output["fitness_mode"] = _enum_value(eval_res.get("fitness_mode"))
+            output["metric_sets"] = _metric_set_summary(sim)
+            output["train_dataset_id"] = eval_res.get("train_dataset_id")
+            output["test_dataset_id"] = eval_res.get("test_dataset_id")
+            output["evaluation_status"] = _enum_value(eval_res.get("status"))
+            output["risk_has_risk"] = risk_summary.get("has_risk")
+            output["sub_universe_sharpe"] = risk_summary.get("sub_universe_sharpe")
+            output["weight_concentration"] = risk_summary.get("weight_concentration")
             output["checks"] = sim.get("checks") or result.get("checks") or []
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else _safe_get(eval_raw, "rejection_reasons")
         elif name == "analyze":
@@ -1041,6 +1281,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else (_safe_get(eval_raw, "rejection_reasons") if _safe_get(eval_raw, "rejection_reasons") is not None else (result.get("rejection_reasons") if isinstance(result, dict) else _safe_get(result, "rejection_reasons")))
             output["scorecard"] = scorecard if scorecard else None
             output["diagnostic_report"] = diagnostic_report or None
+            output["diagnostic_summary"] = _diagnostic_summary(diagnostic_report)
 
             fail_cat = eval_res.get("failure_category") or _safe_get(eval_raw, "failure_category") or (result.get("failure_category") if isinstance(result, dict) else _safe_get(result, "failure_category"))
             if fail_cat is not None:
@@ -1058,6 +1299,9 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
 
             output["remediation_variants"] = eval_res.get("remediation_variants", [])
             output["findings_count"] = len(findings) if isinstance(findings, list) else 0
+            output["failure_context"] = _safe_dict(result, "failure_context") or None
+            output["reflection_directives_count"] = len(result.get("reflection_directives") or [])
+            output["diagnostic_culprits"] = (result.get("diagnostic_culprits") or [])[:16]
         elif name == "research_decision":
             decision = (result.get("research_decision") if isinstance(result, dict) else None) or _safe_get(result, "research_decision") or (result.get("decision") if isinstance(result, dict) else None) or _safe_get(result, "decision")
             reason = (result.get("research_decision_reason") if isinstance(result, dict) else None) or _safe_get(result, "research_decision_reason") or (result.get("reason") if isinstance(result, dict) else None) or _safe_get(result, "reason")
@@ -1075,15 +1319,95 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["plan_id"] = plan_id
             output["candidate_queue_length"] = queue_len
             output["consecutive_jump_failures"] = result.get("consecutive_jump_failures")
+            output["allocation_action"] = _safe_get(_safe_get(result, "research_allocation"), "action")
+            output["experiment_type"] = _safe_get(_safe_get(result, "experiment_plan"), "experiment_type")
+            output["terminal_summary"] = result.get("terminal_summary")
         elif name == "submit_preflight":
             sub_req = _safe_dict(result, "submission_request")
             output["preflight_passed"] = sub_req.get("passed")
+            output["operation_key"] = sub_req.get("operation_key")
+            output["alpha_id"] = sub_req.get("alpha_id")
+            output["evidence_ref_count"] = len(sub_req.get("evidence_refs") or [])
+            output["block_reason"] = _last_event_payload(result).get("reason")
         elif name == "browser_submit":
             sub = _safe_dict(result, "submission")
             output["submission_status"] = sub.get("status")
             output["alpha_id"] = sub.get("alpha_id")
+            output["operation_key"] = sub.get("operation_key")
+            output["external_id"] = sub.get("external_id")
+            output["stage"] = sub.get("stage")
+            output["date_submitted"] = sub.get("date_submitted")
+            output["checks_count"] = len(sub.get("checks") or [])
+            output["self_correlation"] = sub.get("self_correlation")
+            output["error_code"] = _safe_get(_safe_get(result, "last_external_operation"), "status")
         elif name == "persist_memory":
             output["persisted"] = True
+            output["persisted_experiment_count"] = len(result.get("experiments") or [])
+            output["persisted_finding_count"] = len(result.get("findings") or [])
+        elif name == "optimize_agent":
+            report = _safe_dict(result, "optimization_report")
+            output.update(
+                {
+                    "improved": report.get("improved"),
+                    "iterations_run": report.get("iterations_run"),
+                    "initial_score": report.get("initial_score"),
+                    "best_score": report.get("best_score"),
+                    "initial_metrics": report.get("initial_metrics") or {},
+                    "best_metrics": report.get("best_metrics") or {},
+                    "history_count": len(report.get("history") or []),
+                    "candidate_id": _safe_get(_safe_get(result, "candidate"), "candidate_id"),
+                }
+            )
+        elif name == "robustness_agent":
+            report = _safe_dict(result, "robustness_report")
+            output.update(
+                {
+                    "candidate_id": report.get("candidate_id"),
+                    "status": _enum_value(report.get("status")) or output.get("status"),
+                    "test_type": _enum_value(report.get("test_type")),
+                    "passed": report.get("passed"),
+                    "configurations_tested": report.get("configurations_tested"),
+                    "passed_count": report.get("passed_count"),
+                    "failed_count": report.get("failed_count"),
+                    "pass_rate": report.get("pass_rate"),
+                    "deflated_sharpe_ratio": report.get("deflated_sharpe_ratio"),
+                    "parameter_cliff_detected": report.get("parameter_cliff_detected"),
+                    "confidence": report.get("confidence"),
+                    "failure_patterns": (report.get("failure_patterns") or [])[:16],
+                    "early_stopped": bool(_safe_dict(report, "details").get("early_stopped", False)),
+                }
+            )
+        elif name == "promotion_agent":
+            promotion = _safe_dict(result, "promotion_decision")
+            portfolio = _safe_dict(result, "portfolio_assessment")
+            readiness = _safe_dict(result, "candidate_readiness")
+            output.update(
+                {
+                    "stage": _enum_value(promotion.get("stage")),
+                    "promoted": promotion.get("promoted"),
+                    "passed_gates": (promotion.get("passed_gates") or [])[:16],
+                    "rejection_reasons": (promotion.get("rejection_reasons") or [])[:16],
+                    "promotion_confidence": promotion.get("confidence"),
+                    "portfolio_ready": portfolio.get("is_portfolio_ready"),
+                    "max_absolute_correlation": portfolio.get("max_absolute_correlation"),
+                    "marginal_sharpe_gain": portfolio.get("marginal_sharpe_gain"),
+                    "readiness": _enum_value(readiness.get("readiness")),
+                    "eligible_for_submit": readiness.get("eligible_for_submit"),
+                    "readiness_reasons": (readiness.get("reasons") or [])[:16],
+                }
+            )
+        elif name == "reconcile":
+            sim = _safe_dict(result, "simulation")
+            sub = _safe_dict(result, "submission")
+            output.update(
+                {
+                    "simulation_status": _enum_value(sim.get("status")),
+                    "simulation_external_id": sim.get("external_id"),
+                    "submission_status": _enum_value(sub.get("status")),
+                    "submission_external_id": sub.get("external_id"),
+                    "last_external_operation": _safe_dict(result, "last_external_operation") or None,
+                }
+            )
 
         return output
     except Exception:
@@ -1140,7 +1464,42 @@ def traced_graph_node(
 
                 if obs is not None and hasattr(obs, "update"):
                     try:
-                        output_summary = _extract_node_output_summary(name, result)
+                        merged_result: GraphState = (
+                            {**state, **result}
+                            if isinstance(state, dict) and isinstance(result, dict)
+                            else result
+                        )
+
+                        # ``_with_event`` creates a terminal summary before a
+                        # node applies its final status/candidate delta. Refresh
+                        # it from the merged state so the span does not report
+                        # the pre-terminal candidate disposition.
+                        if isinstance(result, dict) and result.get("terminal_summary"):
+                            try:
+                                from brain_research.graph.state import (
+                                    GraphStateModel,
+                                    make_terminal_summary,
+                                )
+
+                                summary = _safe_dict(result, "terminal_summary")
+                                merged_model = GraphStateModel.from_state(merged_result)
+                                result["terminal_summary"] = make_terminal_summary(
+                                    merged_model,
+                                    terminal_gate=str(summary.get("terminal_gate") or name),
+                                    terminal_reason=str(summary.get("terminal_reason") or "TERMINAL"),
+                                    candidate_disposition=summary.get("candidate_disposition"),
+                                    decision=summary.get("decision"),
+                                    field_gate_status=summary.get("field_gate_status"),
+                                    simulation_status=summary.get("simulation_status"),
+                                    evaluation_status=summary.get("evaluation_status"),
+                                    metrics_completeness=str(summary.get("metrics_completeness") or "unknown"),
+                                    submission_status=summary.get("submission_status"),
+                                ).model_dump(mode="json")
+                                merged_result["terminal_summary"] = result["terminal_summary"]
+                            except Exception:
+                                pass
+
+                        output_summary = _extract_node_output_summary(name, merged_result)
 
                         if name == "evaluate":
                             trace_ctx = (

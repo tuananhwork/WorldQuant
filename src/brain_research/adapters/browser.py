@@ -55,7 +55,12 @@ class FixtureBrowserAdapter(BrowserAdapter):
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         with LangfuseTracer.trace_span(
             "brain_api:submit_simulation",
-            input_data={"candidate_id": request.candidate_id, "expression": request.expression},
+            input_data={
+                "candidate_id": request.candidate_id,
+                "operation_key": request.operation_key,
+                "expression": request.expression,
+                "settings": request.settings,
+            },
             error_output=lambda exc: {
                 "candidate_id": request.candidate_id,
                 "operation_key": request.operation_key,
@@ -177,39 +182,84 @@ class FixtureBrowserAdapter(BrowserAdapter):
         timeout: float | None = None,
         poll_interval: float = 3.0,
     ) -> dict[str, Any]:
-        self.check_submission_calls += 1
-        if self.check_submission_result is not None:
-            return self.check_submission_result
-        return {
-            "is": {
-                "checks": [
-                    {"name": "LOW_SHARPE", "result": "PASS"},
-                    {"name": "LOW_FITNESS", "result": "PASS"},
-                    {"name": "LOW_TURNOVER", "result": "PASS"},
-                    {"name": "HIGH_TURNOVER", "result": "PASS"},
-                    {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
-                    {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS"},
-                    {"name": "SELF_CORRELATION", "result": "PASS"},
-                    {"name": "MATCHES_COMPETITION", "result": "PASS"},
-                ]
-            }
-        }
+        with LangfuseTracer.trace_span(
+            "brain_api:check_submission",
+            input_data={"alpha_id": alpha_id, "poll_pending": poll_pending},
+        ) as check_obs:
+            self.check_submission_calls += 1
+            if self.check_submission_result is not None:
+                result = self.check_submission_result
+            else:
+                result = {
+                    "is": {
+                        "checks": [
+                            {"name": "LOW_SHARPE", "result": "PASS"},
+                            {"name": "LOW_FITNESS", "result": "PASS"},
+                            {"name": "LOW_TURNOVER", "result": "PASS"},
+                            {"name": "HIGH_TURNOVER", "result": "PASS"},
+                            {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
+                            {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS"},
+                            {"name": "SELF_CORRELATION", "result": "PASS"},
+                            {"name": "MATCHES_COMPETITION", "result": "PASS"},
+                        ]
+                    }
+                }
+            if check_obs is not None and hasattr(check_obs, "update"):
+                try:
+                    checks = (result.get("is", {}) or {}).get("checks", [])
+                    check_obs.update(
+                        output={
+                            "status": "COMPLETED",
+                            "check_count": len(checks) if isinstance(checks, list) else 0,
+                        }
+                    )
+                except Exception:
+                    pass
+            return result
 
     def submit(self, request: SubmissionRequest) -> SubmissionRecord:
-        self.submit_calls += 1
-        if self.submit_timeout:
-            raise BrowserOperationTimeoutError(request.operation_key)
-        if self.submit_result is not None:
-            return self.submit_result
-        return SubmissionRecord(
-            operation_key=request.operation_key,
-            candidate_id=request.candidate_id,
-            candidate_fingerprint=request.candidate_fingerprint,
-            request_hash="fixture-request-hash",
-            status=SubmissionStatus.SUCCEEDED,
-            external_id=f"alpha-{request.operation_key}",
-            evidence_refs=[f"fixture://submission/{request.operation_key}"],
-        )
+        with LangfuseTracer.trace_span(
+            "brain_api:submit_alpha",
+            input_data={
+                "candidate_id": request.candidate_id,
+                "operation_key": request.operation_key,
+                "alpha_id": request.alpha_id,
+                "expression": request.expression,
+            },
+            error_output=lambda exc: {
+                "operation_key": request.operation_key,
+                "status": "FAILED",
+                "error_type": type(exc).__name__,
+            },
+        ) as submit_obs:
+            self.submit_calls += 1
+            if self.submit_timeout:
+                raise BrowserOperationTimeoutError(request.operation_key)
+            if self.submit_result is not None:
+                result = self.submit_result
+            else:
+                result = SubmissionRecord(
+                    operation_key=request.operation_key,
+                    candidate_id=request.candidate_id,
+                    candidate_fingerprint=request.candidate_fingerprint,
+                    request_hash="fixture-request-hash",
+                    status=SubmissionStatus.SUCCEEDED,
+                    external_id=f"alpha-{request.operation_key}",
+                    evidence_refs=[f"fixture://submission/{request.operation_key}"],
+                )
+            if submit_obs is not None and hasattr(submit_obs, "update"):
+                try:
+                    submit_obs.update(
+                        output={
+                            "operation_key": result.operation_key,
+                            "status": result.status.value,
+                            "external_id": result.external_id,
+                            "evidence_ref_count": len(result.evidence_refs),
+                        }
+                    )
+                except Exception:
+                    pass
+            return result
 
 
 class InMemorySubmissionStore(SubmissionStore):
