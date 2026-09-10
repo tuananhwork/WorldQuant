@@ -115,6 +115,16 @@ evidence: admission đang chỉ xét candidate đầu tiên của batch. Sửa t
 sẽ đánh giá toàn bộ batch, chọn candidate semantic-complete nếu có, hoặc dùng
 fallback được dựng từ toàn bộ field mapping.
 
+2026-09-11 — vòng `loop-20260911-17` xác nhận provider và catalog/hypothesis
+đều hoạt động, nhưng vẫn dừng trước mô phỏng với
+`EXPRESSION_MISSING_INTENT:volatility`. State cho thấy field map `SUPPORTED`
+đã có đủ ba intent và expression LLM đầu tiên chỉ dùng `snt_social_value`
+cùng `returns`. Nguyên nhân còn sót lại là `_expression_agent` không truyền
+`effective_mode` vào `AlphaGenerator`, nên batch semantic admission trong
+generator mặc định `shadow`; enforced gate chỉ chạy lại sau khi candidate đầu
+tiên đã được chọn. Fix tiếp theo sẽ truyền mode thực tế vào cả generator và
+alpha-agent call, kèm regression test, rồi rerun enforced trước khi gọi WQ.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

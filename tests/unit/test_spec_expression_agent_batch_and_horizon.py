@@ -13,6 +13,7 @@ from brain_research.application.generation import (
 )
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.models import (
+    AlphaCandidate,
     ExperimentPlan,
     ExperimentType,
     ResearchClaim,
@@ -106,6 +107,36 @@ def test_ac1_queue_first_consumption(sample_catalog):
     assert len(result.candidate_queue) == 0
     # mock_generator was NOT invoked
     mock_generator.generate.assert_not_called()
+
+
+def test_expression_agent_forwards_effective_pipeline_mode(sample_catalog):
+    """Semantic batch admission must receive the run's enforced pipeline mode."""
+    mock_generator = MagicMock()
+    mock_generator.generate.return_value = MagicMock(
+        candidates=[
+            AlphaCandidate(
+                candidate_id="cand-mode-1",
+                expression="rank(close)",
+                fingerprint="fp-mode-1",
+            )
+        ],
+        prompt_version="v1",
+        model_name="mock",
+        prompt_hash="h" * 64,
+        rejected_expressions=[],
+        usage={},
+    )
+    packet = _make_packet("pkt-mode", "Enforced mode forwarding")
+    state = GraphStateModel(
+        run_id="run-mode-forwarding",
+        catalog=sample_catalog,
+        research_packet=packet,
+        pipeline_v2_mode="enforced",
+    ).to_state()
+
+    _expression_agent(generator=mock_generator)(state)
+
+    assert mock_generator.generate.call_args.kwargs["pipeline_v2_mode"] == "enforced"
 
 
 def test_ac2_preserve_llm_ranking_order(sample_catalog):

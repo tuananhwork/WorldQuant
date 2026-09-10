@@ -1659,6 +1659,7 @@ def _expression_agent(
                             diagnostic_culprits=diag_culprits,
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
+                            pipeline_v2_mode=effective_mode.value,
                         )
                     else:
                         assert generator is not None
@@ -1680,6 +1681,7 @@ def _expression_agent(
                             diagnostic_culprits=diag_culprits,
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
+                            pipeline_v2_mode=effective_mode.value,
                         )
                 except TypeError:
                     try:
