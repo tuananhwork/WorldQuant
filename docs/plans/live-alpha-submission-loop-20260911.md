@@ -125,6 +125,17 @@ generator mặc định `shadow`; enforced gate chỉ chạy lại sau khi candi
 tiên đã được chọn. Fix tiếp theo sẽ truyền mode thực tế vào cả generator và
 alpha-agent call, kèm regression test, rồi rerun enforced trước khi gọi WQ.
 
+2026-09-11 — vòng `loop-20260911-18` đã tạo candidate semantic-complete và
+được WQ mô phỏng thật. API trả simulation `1JwJflcNF5hQ8NFShk7skU1` và
+`alpha_id=883vX2QX`; metrics authoritative là Sharpe `0.32`, fitness `0.13`,
+turnover `0.4942`, đồng thời check `CONCENTRATED_WEIGHT` thất bại. Candidate
+bị loại bởi policy, không được submit. Khi graph thử các candidate còn lại,
+fallback queue cũ chỉ có các expression thiếu intent hoặc đã trùng; run kết
+thúc `SEMANTIC_DUPLICATE` trước khi có candidate mới. Sửa tiếp theo sẽ làm
+fallback batch sinh nhiều topology nhưng mỗi topology vẫn phủ toàn bộ mapped
+fields và loại expression đã có trong history, để pipeline tiếp tục thử nghiệm
+thật thay vì lặp cùng một alpha.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

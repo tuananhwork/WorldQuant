@@ -501,11 +501,20 @@ def _catalog_fallback_expressions(
     limit: int,
     *,
     required_fields: list[str] | None = None,
+    excluded_expressions: list[str] | None = None,
 ) -> list[str]:
     """Build conservative fallbacks from the active catalog, never a fixed alpha list."""
     compiler = ExpressionCompiler(catalog)
     fields = sorted(catalog.field_names)
     operators = catalog.operator_map
+    excluded_normalized: set[str] = set()
+    for excluded in excluded_expressions or []:
+        validation = compiler.validate(str(excluded))
+        excluded_normalized.add(
+            validation.normalized_expression
+            if validation.valid
+            else re.sub(r"\s+", "", str(excluded).lower())
+        )
     candidates: list[str] = []
     field_types = {field.name: field.data_type.strip().lower() for field in catalog.fields}
     matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
@@ -553,21 +562,52 @@ def _catalog_fallback_expressions(
         if len(candidates) >= limit or expression in candidates:
             return
         validation = compiler.validate(expression)
-        if validation.valid:
+        if validation.valid and validation.normalized_expression not in excluded_normalized:
             candidates.append(validation.normalized_expression)
 
     group_candidates = [g for g in ("subindustry", "sector", "industry", "market") if g in fields]
     group_field = group_candidates[0] if group_candidates else None
 
     # If the LLM response is unusable, preserve the card's semantic contract
-    # in the deterministic fallback.  A generic catalog-valid field would
+    # in every deterministic fallback. A generic catalog-valid field would
     # otherwise make the candidate look executable while dropping required
-    # economic drivers.
-    if required_matrix_fields and len(required_matrix_fields) > 1 and "multiply" in operators:
-        combined = required_matrix_fields[0]
-        for field_name in required_matrix_fields[1:]:
-            combined = f"multiply({combined},{field_name})"
-        add(combined)
+    # economic drivers. Build several catalog-derived topologies so that a
+    # failed first simulation can advance to a genuinely new formulation.
+    if required_matrix_fields and len(required_matrix_fields) > 1:
+        def _fold(operator_name: str, terms: list[str]) -> str | None:
+            operator = operators.get(operator_name)
+            if operator is None or not (operator.min_args <= 2 <= operator.max_args):
+                return None
+            result = terms[0]
+            for term in terms[1:]:
+                result = f"{operator_name}({result},{term})"
+            return result
+
+        ranked = [f"rank({name})" for name in required_matrix_fields] if "rank" in operators else []
+        zscored = [f"zscore({name})" for name in required_matrix_fields] if "zscore" in operators else []
+        if "reverse" in operators and len(required_matrix_fields) >= 2:
+            # The intent mapper orders these fields by the card contract. The
+            # second mapped driver is inverted only as a bounded diversity
+            # variant; the semantic gate still requires all mapped fields.
+            if ranked:
+                ranked[1] = f"reverse({ranked[1]})"
+            if zscored:
+                zscored[1] = f"reverse({zscored[1]})"
+
+        if ranked and "add" in operators:
+            add(_fold("add", ranked) or "")
+            if group_field and "group_neutralize" in operators:
+                core = _fold("add", ranked)
+                if core:
+                    add(f"group_neutralize({core},{group_field})")
+        if zscored and "add" in operators:
+            add(_fold("add", zscored) or "")
+        if ranked and "multiply" in operators:
+            add(_fold("multiply", ranked) or "")
+
+        raw_fields = _fold("multiply", required_matrix_fields)
+        if raw_fields:
+            add(raw_fields)
 
     windows = (5, 20, 60)
     generators = []
@@ -2347,6 +2387,19 @@ class AlphaGenerator:
 
         selected_exprs = _select_diverse_expressions(hygienic_valid_exprs, self.max_candidates)
 
+        fallback_exclusions = list(excluded_expressions or [])
+        for prior in prior_experiments or []:
+            if isinstance(prior, dict):
+                prior_candidate = prior.get("candidate") or {}
+                prior_expression = prior_candidate.get("expression") or prior.get("expression")
+            else:
+                prior_expression = getattr(prior, "expression", None)
+                if not prior_expression:
+                    prior_candidate = getattr(prior, "candidate", None)
+                    prior_expression = getattr(prior_candidate, "expression", None)
+            if prior_expression:
+                fallback_exclusions.append(str(prior_expression))
+
         # In real rollout modes, semantic admission is evaluated across the
         # whole LLM batch before the first candidate is exposed downstream.
         # This prevents a syntactically valid but partial first expression
@@ -2381,6 +2434,7 @@ class AlphaGenerator:
                     self.compiler.catalog,
                     self.max_candidates,
                     required_fields=required_intent_fields,
+                    excluded_expressions=fallback_exclusions,
                 )
 
         for index, expression in enumerate(selected_exprs):
@@ -2403,6 +2457,7 @@ class AlphaGenerator:
                 self.compiler.catalog,
                 self.max_candidates,
                 required_fields=required_intent_fields,
+                excluded_expressions=fallback_exclusions,
             )
 
             for fb_idx, expression in enumerate(fallbacks):

@@ -560,6 +560,38 @@ def test_catalog_fallback_preserves_all_required_intent_fields():
     assert all(field in fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
 
 
+def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
+    from brain_research.application.generation import _catalog_fallback_expressions
+
+    catalog = BrainCatalog(
+        catalog_version="intent-fallback-batch",
+        fields=[
+            CatalogField(name=name, category="Model", data_type="matrix")
+            for name in ["sentiment_score", "momentum", "returns"]
+        ],
+        operators=[
+            CatalogOperator(name="add", category="Arithmetic", min_args=2, max_args=2, signature="add(x, y)"),
+            CatalogOperator(name="multiply", category="Arithmetic", min_args=2, max_args=2, signature="multiply(x, y)"),
+            CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)"),
+            CatalogOperator(name="reverse", category="Transformational", min_args=1, max_args=1, signature="reverse(x)"),
+            CatalogOperator(name="zscore", category="Cross Sectional", min_args=1, max_args=1, signature="zscore(x)"),
+        ],
+    )
+
+    fallbacks = _catalog_fallback_expressions(
+        catalog,
+        limit=4,
+        required_fields=["sentiment_score", "momentum", "returns"],
+    )
+
+    assert len(fallbacks) == 4
+    assert len(set(fallbacks)) == 4
+    assert all(
+        all(field in expression for field in ["sentiment_score", "momentum", "returns"])
+        for expression in fallbacks
+    )
+
+
 def test_enforced_generation_replaces_partial_batch_with_semantic_fallback(monkeypatch):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
     from brain_research.domain.models import (
