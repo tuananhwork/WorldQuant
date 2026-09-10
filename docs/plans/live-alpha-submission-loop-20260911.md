@@ -247,6 +247,14 @@ một lần hết hạn HTTP 401 nhưng adapter renewal thành công và không 
 job. Vòng kế tiếp cần ưu tiên group/liquidity normalization để xử lý hai checks
 này, không hạ policy threshold.
 
+2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
+simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
+candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
+turnover `0.0864`, nhưng vẫn fail `LOW_SHARPE`, `LOW_FITNESS` và
+`CONCENTRATED_WEIGHT`; chưa có submission attempt. Card giữ các intent
+catalog-backed và các pivot LLM sai claim ID tiếp tục được fallback evidence-bound
+xử lý. Vòng tiếp theo tiếp tục search topology mới với nguyên policy.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
