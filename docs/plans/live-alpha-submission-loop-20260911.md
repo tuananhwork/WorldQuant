@@ -44,6 +44,17 @@ hai lần 429 với `Retry-After: 1`. Các probe cùng phiên cho thấy hai buc
 minute/second có reset khác nhau; vì vậy adapter phải chọn thời gian chờ lớn
 nhất trong các header rate-limit có sẵn, thay vì ưu tiên một header duy nhất.
 
+2026-09-11 — vòng `loop-20260911-09` đã refresh thành công rich catalog
+(`live-rich-2026-09-10`, 4.367 fields, 66 operators) và gọi LLM thật, nhưng
+Langfuse ghi `field_gate_status=UNSUPPORTED`, `prompt_fields_count=0`,
+`terminal_gate=expression_agent`; không có simulation/submission. Kiểm tra
+snapshot cho thấy WQ cung cấp category, type, dataset, region, universe, delay
+và coverage, nhưng không cung cấp unit hoặc supported horizons. Hàm
+`FieldIntentMapper._field_authoritative` lại bắt buộc cả hai trường không có
+trong endpoint, khiến mọi intent bị đánh dấu `UNSUPPORTED_METADATA`. Fix tiếp
+theo sẽ tách metadata scope/type authoritative khỏi unit contract còn thiếu;
+unit gate vẫn phải fail-closed khi biểu thức thực sự trộn unit không tương thích.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

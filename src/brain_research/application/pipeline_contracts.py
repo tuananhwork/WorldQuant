@@ -243,19 +243,14 @@ def set_card_transferability(
 def _field_authoritative(field: CatalogField) -> bool:
     category = str(field.category or "").strip().lower()
     data_type = str(field.data_type or "").strip().lower()
-    unit = str(field.unit or "").strip().lower()
-    has_horizon = bool(field.supported_horizons) or field.delay is not None or field.min_delay is not None
     has_scope = bool(field.scope) or bool(field.region and field.universe)
     return bool(
         category
         and category not in {"unknown", "other"}
         and data_type
         and data_type != "unknown"
-        and unit
-        and unit != "unknown"
         and field.is_event is not None
         and field.coverage is not None
-        and has_horizon
         and has_scope
     )
 

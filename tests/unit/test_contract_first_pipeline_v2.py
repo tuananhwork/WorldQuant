@@ -214,6 +214,44 @@ def test_unknown_catalog_metadata_is_fail_closed_outside_shadow() -> None:
     assert shadow.simulation_allowed and shadow.shadow_only
 
 
+def test_live_catalog_metadata_without_optional_units_is_usable_for_intent_mapping() -> None:
+    catalog = BrainCatalog(
+        catalog_version="live-rich-test",
+        fields=[
+            CatalogField(
+                name="sentiment_score",
+                category="News",
+                description="Average composite sentiment for news stories",
+                data_type="matrix",
+                is_event=True,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                date_coverage=1.0,
+                metadata_status="authoritative",
+            )
+        ],
+        operators=[
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+            )
+        ],
+    )
+    card = _card().model_copy(
+        update={"required_intents": ["sentiment_score"], "supporting_claim_ids": []}
+    )
+
+    result = FieldIntentMapper(catalog, mode="enforced").map(card)
+
+    assert result.status.value == "SUPPORTED"
+    assert result.bindings[0].metadata_authoritative is True
+
+
 def test_legacy_state_defaults_and_terminal_summary_preserve_lineage() -> None:
     legacy = GraphStateModel.from_state({"run_id": "legacy-run"})
     assert legacy.pipeline_v2_mode is PipelineV2Mode.SHADOW
