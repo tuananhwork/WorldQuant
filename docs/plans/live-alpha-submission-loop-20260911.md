@@ -195,8 +195,9 @@ card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e7
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
 Metrics tốt nhất là Sharpe `0.48`, fitness `0.26`, turnover `0.0581`, vẫn
 fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Mutation của
-exploration jump được bind đúng card và không còn external unit error; run
-kết thúc `RUNNING` tại `persist_memory`, chưa submission. Vòng kế tiếp cần
+exploration jump được bind đúng card, nhưng artifact WQ ghi
+`Incompatible unit ... equal ... Unit[Group:1]`; run kết thúc `RUNNING` tại
+`persist_memory`, chưa submission. Vòng kế tiếp cần
 tiếp tục đa dạng hóa topology/field combination để tránh lặp cùng signal
 family yếu.
 
@@ -206,7 +207,7 @@ family yếu.
 metrics tốt nhất Sharpe `0.48`, fitness `0.26`, turnover `0.0581`, nhưng vẫn
 fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Exploration jump ban
 đầu không có card metadata nhưng semantic gate đã cho qua; mutation kế tiếp
-được bind đúng card và không còn lỗi Group-unit trước external call. Run kết
+được bind đúng card nhưng artifact WQ đã trả lỗi Group-unit ở `equal`. Run kết
 thúc `RUNNING` tại `persist_memory` sau 5 experiment, chưa submission. Vòng
 tiếp theo tiếp tục tìm candidate đạt toàn bộ policy.
 

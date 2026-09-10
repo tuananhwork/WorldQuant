@@ -286,7 +286,6 @@ GROUP_OPERATORS: frozenset[str] = frozenset(
 GROUP_ARGUMENT_POSITIONS: dict[str, frozenset[int]] = {
     **{operator: frozenset({1}) for operator in GROUP_OPERATORS},
     "densify": frozenset({0}),
-    "equal": frozenset({0, 1}),
 }
 
 

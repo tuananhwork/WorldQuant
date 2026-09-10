@@ -73,6 +73,7 @@ def test_ac1_group_field_cannot_be_used_as_numeric_or_logical_input():
     for invalid_expr in (
         "and(add(snt_social_value_fast_d1,volume),subindustry)",
         "bucket(add(snt_social_value_fast_d1,volume),subindustry)",
+        "equal(returns,subindustry)",
     ):
         is_valid, errors = validator.validate_expression(invalid_expr)
 
