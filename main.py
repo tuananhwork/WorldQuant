@@ -34,6 +34,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="factor theme to research (e.g. analyst_sentiment, volume_liquidity)",
     )
     run.set_defaults(handler=_run)
+    lab = subparsers.add_parser(
+        "research-lab",
+        help="run opportunity-led independent research turns",
+    )
+    lab.add_argument("--topic", default="cross-sectional equity alpha discovery")
+    lab.add_argument("--turns", type=int, default=5)
+    lab.add_argument("--run-id", default=None)
+    lab.add_argument("--source", action="append", dest="sources", default=[])
+    lab.add_argument(
+        "--start-index",
+        type=int,
+        default=0,
+        help="rotate the first discovery lane for independent reruns",
+    )
+    lab.add_argument(
+        "--no-expressions",
+        action="store_true",
+        help="stop after thesis and catalog feasibility; useful for cheap smoke tests",
+    )
+    lab.add_argument("--report", default=None, help="optional evidence report path")
+    lab.set_defaults(handler=_research_lab)
     worker = subparsers.add_parser("worker")
     worker.add_argument("--source", action="append", dest="sources", default=[])
     worker.add_argument(
@@ -393,6 +414,32 @@ def _run(args: argparse.Namespace) -> int:
     finally:
         service.close()
     return 0
+
+
+def _research_lab(args: argparse.Namespace) -> int:
+    from brain_research.application.research_lab import ResearchLab
+
+    settings = load_settings()
+    lab = ResearchLab(
+        settings,
+        generate_expressions=not args.no_expressions,
+    )
+    try:
+        report = lab.run(
+            topic=args.topic,
+            turns=args.turns,
+            run_id=args.run_id,
+            source_uris=args.sources or None,
+            start_index=args.start_index,
+            report_path=args.report,
+        )
+        print(json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True))
+        return 0 if report.independent and len(report.turns) == report.requested_turns else 2
+    except Exception as exc:
+        print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
+        return 1
+    finally:
+        lab.close()
 
 
 def _worker(args: argparse.Namespace) -> int:
