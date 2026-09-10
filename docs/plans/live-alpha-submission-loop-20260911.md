@@ -34,6 +34,11 @@ headers của WQ là `1 request/second`, `30 requests/minute` và có
 trọng tín hiệu này; thay đổi tiếp theo chỉ tập trung vào pacing/backoff của
 catalog sync và phải giữ fail-closed khi không có rich cache.
 
+2026-09-11 — các vòng `loop-20260911-03` và `loop-20260911-04` tiếp tục bị
+429 ở page đầu. Header trả `Retry-After: 1` sau khi cửa sổ phút đã reset;
+retry đúng 1,0 giây vẫn bị từ chối lặp lại. Đây là dấu hiệu cần thêm một
+biên an toàn nhỏ cho giới hạn 1 request/second, không tăng vô hạn số retry.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
@@ -58,7 +63,7 @@ Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 
 1. Tạo test tái hiện route wrapper không làm mất type-hint runtime; test phải fail trước fix.
 2. Sửa wiring tracing tối thiểu; test mới và test tracing hiện có phải pass.
 3. Chạy lại CLI end-to-end, chờ process kết thúc, lưu run id/status/error và kiểm tra trace/log.
-4. Xử lý rate-limit theo header server và pacing tối thiểu giữa các request; không dùng summary làm fallback cho real execution.
+4. Xử lý rate-limit theo header server, biên an toàn cho giới hạn 1 request/second và pacing tối thiểu giữa các request; không dùng summary làm fallback cho real execution.
 5. Khi catalog đã an toàn, tiếp tục xử lý các lỗi thực tế theo cùng chu kỳ test → fix → commit → rerun.
 6. Nghiệm thu chỉ khi đồng thời có:
    - `uv run python main.py run ...` exit code 0;

@@ -9,6 +9,7 @@ from pydantic import SecretStr
 
 from brain_research.adapters.catalog_sync import (
     _map_recommended_operators,
+    _rate_limit_delay,
     check_catalog_delta,
     sync_rich_catalog,
 )
@@ -218,6 +219,12 @@ def test_sync_rich_catalog_honors_retry_after_header(tmp_path: Path, monkeypatch
     sync_rich_catalog(settings, http_client=client, delay_seconds=0.0)
 
     assert sleeps == [7.0]
+
+
+def test_rate_limit_delay_adds_boundary_margin_for_one_second_limit():
+    response = httpx.Response(429, headers={"Retry-After": "1"})
+
+    assert _rate_limit_delay(response, 5.0) == 1.1
 
 
 def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):

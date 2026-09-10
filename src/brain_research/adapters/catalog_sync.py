@@ -46,7 +46,7 @@ def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
         except (TypeError, ValueError):
             continue
         if math.isfinite(delay) and delay >= 0:
-            return delay
+            return delay + 0.1 if delay <= 1.0 else delay
     return fallback
 
 
