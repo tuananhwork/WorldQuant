@@ -68,7 +68,11 @@ from brain_research.application.theme_diversification import (
     ThemeBanditEngine,
     check_in_memory_decorrelation,
 )
-from brain_research.application.tracing import LangfuseTracer, traced_graph_node
+from brain_research.application.tracing import (
+    LangfuseTracer,
+    traced_graph_node,
+    traced_graph_route,
+)
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -5102,13 +5106,13 @@ def build_autonomous_workflow(
     builder.add_edge(START, "load_policy")
     builder.add_conditional_edges(
         "load_policy",
-        _route_after_policy,
+        traced_graph_route("after_policy", _route_after_policy),
         {"load_catalog": "load_catalog", "browser_simulate": "browser_simulate"},
     )
     builder.add_edge("load_catalog", "research_agent")
     builder.add_conditional_edges(
         "research_agent",
-        _route_after_research,
+        traced_graph_route("after_research", _route_after_research),
         {
             "research_manager": "research_manager",
             "persist_memory": "persist_memory",
@@ -5116,7 +5120,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "research_manager",
-        _route_after_manager,
+        traced_graph_route("after_manager", _route_after_manager),
         {
             "hypothesis_agent": "hypothesis_agent",
             "robustness_agent": "robustness_agent",
@@ -5128,17 +5132,20 @@ def build_autonomous_workflow(
     builder.add_edge("planner_agent", "expression_agent")
     builder.add_conditional_edges(
         "expression_agent",
-        _route_after_expression,
+        traced_graph_route("after_expression", _route_after_expression),
         {"static_validate": "static_validate", "persist_memory": "persist_memory"},
     )
     builder.add_conditional_edges(
         "static_validate",
-        _route_after_static_validate,
+        traced_graph_route("after_static_validate", _route_after_static_validate),
         {"dedupe": "dedupe", "persist_memory": "persist_memory"},
     )
     builder.add_conditional_edges(
         "dedupe",
-        lambda state: _route_after_dedupe(state, force_screening=enable_screening),
+        traced_graph_route(
+            "after_dedupe",
+            lambda state: _route_after_dedupe(state, force_screening=enable_screening),
+        ),
         {
             "screening_simulate": "screening_simulate",
             "browser_simulate": "browser_simulate",
@@ -5148,7 +5155,7 @@ def build_autonomous_workflow(
     builder.add_edge("screening_simulate", "screening_evaluate")
     builder.add_conditional_edges(
         "screening_evaluate",
-        _route_after_screening_evaluate,
+        traced_graph_route("after_screening_evaluate", _route_after_screening_evaluate),
         {
             "browser_simulate": "browser_simulate",
             "persist_memory": "persist_memory",
@@ -5156,7 +5163,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "browser_simulate",
-        _route_after_simulation,
+        traced_graph_route("after_simulation", _route_after_simulation),
         {
             "evaluate": "evaluate",
             "reconcile": "reconcile",
@@ -5165,7 +5172,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "evaluate",
-        _route_after_evaluation,
+        traced_graph_route("after_evaluation", _route_after_evaluation),
         {
             "analyze": "analyze",
             "persist_memory": "persist_memory",
@@ -5173,14 +5180,14 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "analyze",
-        _route_after_analyze,
+        traced_graph_route("after_analyze", _route_after_analyze),
         {
             "research_decision": "research_decision",
         },
     )
     builder.add_conditional_edges(
         "research_decision",
-        _route_after_research_decision,
+        traced_graph_route("after_research_decision", _route_after_research_decision),
         {
             "optimize_agent": "optimize_agent",
             "robustness_agent": "robustness_agent",
@@ -5192,7 +5199,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "optimize_agent",
-        _route_after_optimize,
+        traced_graph_route("after_optimize", _route_after_optimize),
         {
             "robustness_agent": "robustness_agent",
             "persist_memory": "persist_memory",
@@ -5200,7 +5207,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "robustness_agent",
-        _route_after_robustness,
+        traced_graph_route("after_robustness", _route_after_robustness),
         {
             "promotion_agent": "promotion_agent",
             "persist_memory": "persist_memory",
@@ -5208,7 +5215,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "promotion_agent",
-        _route_after_promotion,
+        traced_graph_route("after_promotion", _route_after_promotion),
         {
             "submit_preflight": "submit_preflight",
             "persist_memory": "persist_memory",
@@ -5216,7 +5223,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "submit_preflight",
-        _route_after_preflight,
+        traced_graph_route("after_preflight", _route_after_preflight),
         {
             "browser_submit": "browser_submit",
             "persist_memory": "persist_memory",
@@ -5226,7 +5233,7 @@ def build_autonomous_workflow(
     builder.add_edge("reconcile", "persist_memory")
     builder.add_conditional_edges(
         "persist_memory",
-        _route_after_persist,
+        traced_graph_route("after_persist", _route_after_persist),
         {
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",

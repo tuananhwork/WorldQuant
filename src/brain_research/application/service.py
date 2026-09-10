@@ -186,7 +186,91 @@ class AutonomousRunService:
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
     ) -> GraphStateModel:
-        memory_data = self.repository.load_research_memory()
+        """Run all per-iteration preparation and graph execution in one span."""
+        with LangfuseTracer.trace_iteration(
+            run_id=run_id,
+            iteration_id=iteration_id,
+            metadata={
+                "source_uri_count": len(source_uris or []),
+                "simulation_settings": simulation_settings or {},
+                "theme": (
+                    theme.value if isinstance(theme, FactorTheme) else str(theme)
+                    if theme is not None
+                    else None
+                ),
+            },
+            settings=self.settings,
+        ) as iter_obs:
+            trace_context = trace_context_for_state(iter_obs)
+            result = self._run_once_impl(
+                source_uris=source_uris,
+                run_id=run_id,
+                iteration_id=iteration_id,
+                simulation_settings=simulation_settings,
+                started_at=started_at,
+                lease_renewer=lease_renewer,
+                theme=theme,
+                trace_context=trace_context,
+            )
+            if iter_obs is not None and hasattr(iter_obs, "update"):
+                try:
+                    iter_obs.update(
+                        output={
+                            "run_id": run_id,
+                            "iteration_id": iteration_id,
+                            "status": result.status.value,
+                            "current_node": result.current_node,
+                            "catalog_version": (
+                                result.catalog.catalog_version
+                                if result.catalog is not None
+                                else None
+                            ),
+                            "simulation_settings": result.simulation_settings,
+                            "source_manifest_count": len(result.source_manifest),
+                            "experiment_count": len(result.experiments),
+                            "finding_count": len(result.findings),
+                            "terminal_summary": (
+                                result.terminal_summary.model_dump(mode="json")
+                                if result.terminal_summary is not None
+                                else None
+                            ),
+                        }
+                    )
+                except Exception:
+                    pass
+            return result
+
+    def _run_once_impl(
+        self,
+        *,
+        source_uris: list[str] | None,
+        run_id: str,
+        iteration_id: str,
+        simulation_settings: dict[str, str] | None,
+        started_at: datetime | None,
+        lease_renewer: LeaseRenewer | None = None,
+        theme: FactorTheme | str | None = None,
+        trace_context: dict[str, str] | None = None,
+    ) -> GraphStateModel:
+        with LangfuseTracer.trace_span(
+            "db:load_research_memory",
+            input_data={"run_id": run_id, "iteration_id": iteration_id},
+            metadata={"run_id": run_id, "iteration_id": iteration_id},
+            trace_context=trace_context,
+        ) as memory_obs:
+            memory_data = self.repository.load_research_memory()
+            if memory_obs is not None and hasattr(memory_obs, "update"):
+                try:
+                    memory_obs.update(
+                        output={
+                            "finding_count": len(memory_data.get("findings", [])),
+                            "hypothesis_count": len(memory_data.get("hypotheses", [])),
+                            "experiment_count": len(memory_data.get("experiments", [])),
+                            "known_correlation_count": len(memory_data.get("known_correlations", [])),
+                        }
+                    )
+                except Exception:
+                    pass
         cartography_data = memory_data.get("cartography")
         cartography = (
             FactorCartography.model_validate(cartography_data)
@@ -245,21 +329,70 @@ class AutonomousRunService:
                 iteration_index=iter_num,
             )
 
-        resolved_sources = source_uris or self._resolve_sources(
-            selected_theme,
-            iteration_index=iter_num,
-        )
-        try:
-            packet = self._build_research_packet(
-                resolved_sources,
-                theme=selected_theme,
-                seen_titles=seen_titles,
-                seen_ids=seen_ids,
-                objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
-                lineage_id=f"lineage-{run_id}",
-                call_id=f"research-{run_id}-{iteration_id}",
-                iteration_id=iteration_id,
+        with LangfuseTracer.trace_span(
+            "research:resolve_sources",
+            input_data={
+                "theme": selected_theme.value
+                if isinstance(selected_theme, FactorTheme)
+                else str(selected_theme),
+                "iteration_index": iter_num,
+                "provided_source_count": len(source_uris or []),
+            },
+            metadata={"run_id": run_id, "iteration_id": iteration_id},
+            trace_context=trace_context,
+        ) as source_obs:
+            resolved_sources = source_uris or self._resolve_sources(
+                selected_theme,
+                iteration_index=iter_num,
             )
+            if source_obs is not None and hasattr(source_obs, "update"):
+                try:
+                    source_obs.update(
+                        output={
+                            "source_count": len(resolved_sources),
+                            "source_uris": resolved_sources[:8],
+                            "source_selection": "provided" if source_uris else "thematic",
+                        }
+                    )
+                except Exception:
+                    pass
+        try:
+            with LangfuseTracer.trace_span(
+                "research:build_packet",
+                input_data={
+                    "source_count": len(resolved_sources),
+                    "theme": selected_theme.value
+                    if isinstance(selected_theme, FactorTheme)
+                    else str(selected_theme),
+                },
+                metadata={"run_id": run_id, "iteration_id": iteration_id},
+                trace_context=trace_context,
+            ) as packet_obs:
+                packet = self._build_research_packet(
+                    resolved_sources,
+                    theme=selected_theme,
+                    seen_titles=seen_titles,
+                    seen_ids=seen_ids,
+                    objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
+                    lineage_id=f"lineage-{run_id}",
+                    call_id=f"research-{run_id}-{iteration_id}",
+                    iteration_id=iteration_id,
+                )
+                if packet_obs is not None and hasattr(packet_obs, "update"):
+                    try:
+                        packet_obs.update(
+                            output={
+                                "packet_id": packet.packet_id,
+                                "evidence_quality": packet.evidence_quality.value,
+                                "fallback_reason": packet.fallback_reason,
+                                "requested_source_count": packet.requested_sources_count,
+                                "successful_source_count": packet.successful_sources_count,
+                                "claim_count": len(packet.claims),
+                                "source_urls": list(packet.source_urls.values())[:8],
+                            }
+                        )
+                    except Exception:
+                        pass
         except TypeError:
             packet = self._build_research_packet(resolved_sources)
         policy = PolicySnapshot(
@@ -285,17 +418,37 @@ class AutonomousRunService:
         selected_catalog: BrainCatalog
         is_synthetic = self.settings.wqb_adapter_mode == "fixture"
         if hasattr(browser, "read_catalog"):
-            try:
-                selected_catalog = browser.read_catalog()
-            except Exception as cat_exc:
-                if not is_synthetic:
-                    raise BrowserContractError(
-                        f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
-                    ) from cat_exc
-                selected_catalog = default_catalog()
-                selected_catalog = selected_catalog.model_copy(
-                    update={"catalog_version": "synthetic-default-v1"}
-                )
+            with LangfuseTracer.trace_span(
+                "brain_api:load_catalog",
+                input_data={"adapter_mode": self.settings.wqb_adapter_mode},
+                metadata={"run_id": run_id, "iteration_id": iteration_id},
+                trace_context=trace_context,
+            ) as catalog_obs:
+                try:
+                    selected_catalog = browser.read_catalog()
+                    catalog_source = "adapter"
+                except Exception as cat_exc:
+                    if not is_synthetic:
+                        raise BrowserContractError(
+                            f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
+                        ) from cat_exc
+                    selected_catalog = default_catalog()
+                    selected_catalog = selected_catalog.model_copy(
+                        update={"catalog_version": "synthetic-default-v1"}
+                    )
+                    catalog_source = "synthetic_fallback"
+                if catalog_obs is not None and hasattr(catalog_obs, "update"):
+                    try:
+                        catalog_obs.update(
+                            output={
+                                "catalog_version": selected_catalog.catalog_version,
+                                "field_count": len(selected_catalog.fields),
+                                "operator_count": len(selected_catalog.operators),
+                                "source": catalog_source,
+                            }
+                        )
+                    except Exception:
+                        pass
         else:
             if not is_synthetic:
                 raise BrowserContractError(
@@ -434,33 +587,12 @@ class AutonomousRunService:
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 state["research_memory"] = memory.model_dump(mode="json")
-                with LangfuseTracer.trace_iteration(
-                    run_id=run_id,
-                    iteration_id=iteration_id,
-                    metadata={
-                        "catalog_version": selected_catalog.catalog_version,
-                        "simulation_settings": state.get("simulation_settings"),
-                    },
-                    settings=self.settings,
-                ) as iter_obs:
-                    if iter_obs is not None:
-                        trace_context = trace_context_for_state(iter_obs)
-                        if trace_context is not None:
-                            state["trace_context"] = trace_context
-                    result = graph.invoke(
-                        state,
-                        {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
-                    )
-                    if iter_obs is not None and hasattr(iter_obs, "update"):
-                        try:
-                            iter_obs.update(
-                                output={
-                                    "status": result.get("status"),
-                                    "current_node": result.get("current_node"),
-                                }
-                            )
-                        except Exception:
-                            pass
+                if trace_context is not None:
+                    state["trace_context"] = trace_context
+                result = graph.invoke(
+                    state,
+                    {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
+                )
         return GraphStateModel.from_state(result)
 
     def _create_browser_adapter(
