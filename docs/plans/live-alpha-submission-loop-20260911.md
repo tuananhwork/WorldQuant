@@ -190,6 +190,16 @@ submission. Fix tiếp theo sẽ validate/bind queue ngay tại research-decisio
 giữ planner variant dưới hypothesis/card hiện hành cho đến khi hypothesis node
 tạo card mới.
 
+2026-09-11 — vòng `loop-20260911-26` đã chạy 7 mô phỏng WQ thật, không còn
+semantic/unit error cục bộ sau khi loại `equal(..., group)` khỏi các vị trí
+numeric. Alpha IDs gồm `wpY9rNVv`, `Vk6dWLoG`, `e796jXEO`, `LL950j3e`,
+`0mRj1nv1`, `883vM6Rl` và `ZY0mOoZn`; candidate tốt nhất đạt Sharpe `0.79`,
+fitness `0.60`, turnover `0.2533`, nhưng vẫn fail `LOW_SHARPE`,
+`LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Audit state cho thấy candidate từ
+planner/exploration vẫn mất `card_hash`, trong khi mutation đã bind đúng card;
+fix tiếp theo sẽ bind mọi nhánh compile của research-decision và chặn
+`bucket(..., field)` trước khi dispatch WQ.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.

@@ -81,6 +81,15 @@ def test_ac1_group_field_cannot_be_used_as_numeric_or_logical_input():
         assert any("Group input" in error for error in errors)
 
 
+def test_ac1_bucket_count_must_be_numeric():
+    """AC-1: a field cannot be sent as bucket's numeric bucket-count argument."""
+    validator = StrictAstPreflightValidator()
+    is_valid, errors = validator.validate_expression("bucket(rank(returns), adv20)")
+
+    assert is_valid is False
+    assert any("bucket count" in error for error in errors)
+
+
 def test_ac2_simulation_semantic_errors_blocks_graph_dispatch():
     """AC-2: _simulation_semantic_errors in autonomous graph catches invalid AST before simulation node dispatch."""
     state = GraphStateModel(

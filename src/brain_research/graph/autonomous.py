@@ -3446,6 +3446,22 @@ def _research_decision(
                         ],
                         hypothesis_id=current.current_hypothesis.hypothesis_id,
                     )
+                    compiled = _bind_candidate_to_current_contract(current, compiled)
+                    if compiled is None:
+                        return _with_event(
+                            current,
+                            "research_decision",
+                            "CANDIDATE_CONTRACT_BLOCKED",
+                            decision=decision.value,
+                            reason="ROBUSTNESS_VARIANT_FAILED_ACTIVE_CONTRACT",
+                            plan_id=plan.plan_id,
+                        ) | {
+                            "research_decision": decision.value,
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "next_candidate_queued": False,
+                            "status": RunStatus.BLOCKED.value,
+                        }
                     output = _with_event(
                         current,
                         "research_decision",
@@ -3640,6 +3656,22 @@ def _research_decision(
                     hypothesis_id=hyp.hypothesis_id,
                     version=(cand_base.version + 1) if cand_base else 1,
                 )
+                compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump)
+                if compiled_jump is None:
+                    return _with_event(
+                        current,
+                        "research_decision",
+                        "CANDIDATE_CONTRACT_BLOCKED",
+                        decision=ExperimentDecision.EXPLORATION_JUMP.value,
+                        reason="EXPLORATION_JUMP_FAILED_ACTIVE_CONTRACT",
+                        plan_id=jump_plan.plan_id,
+                    ) | {
+                        "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                        "candidate_batch": [],
+                        "candidate_queue": [],
+                        "next_candidate_queued": False,
+                        "status": RunStatus.BLOCKED.value,
+                    }
                 output = _with_event(
                     current,
                     "research_decision",
@@ -3776,7 +3808,9 @@ def _research_decision(
                                 hypothesis_id=current.current_hypothesis.hypothesis_id,
                                 version=current.candidate.version + 1,
                             )
-                            crossover_cands.append(c_cand)
+                            c_cand = _bind_candidate_to_current_contract(current, c_cand)
+                            if c_cand is not None:
+                                crossover_cands.append(c_cand)
 
                     if crossover_cands:
                         primary_cand = crossover_cands[0]
@@ -3828,7 +3862,11 @@ def _research_decision(
                     hypothesis_id=current.current_hypothesis.hypothesis_id,
                     version=current.candidate.version + 1,
                 )
-                if compiled_opt.fingerprint != current.candidate.fingerprint:
+                compiled_opt = _bind_candidate_to_current_contract(current, compiled_opt)
+                if (
+                    compiled_opt is not None
+                    and compiled_opt.fingerprint != current.candidate.fingerprint
+                ):
                     output = _with_event(
                         current,
                         "research_decision",
@@ -3905,6 +3943,8 @@ def _research_decision(
                         hypothesis_id=refined_hyp.hypothesis_id,
                         version=current.candidate.version + 1,
                     )
+            if mod_compiled is not None:
+                mod_compiled = _bind_candidate_to_current_contract(current, mod_compiled)
 
             if (
                 mod_compiled is not None

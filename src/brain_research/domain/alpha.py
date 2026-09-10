@@ -697,6 +697,19 @@ def _validate_cached(
                             ),
                             remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
                         )
+                    if len(arguments) == 2 and _numeric_literal(arguments[1].text) is None:
+                        raise _semantic_failure(
+                            operator="bucket",
+                            rule_code="SEMANTIC_BUCKET_BOUNDARY_TYPE",
+                            message=(
+                                "Operator 'bucket' requires a numeric bucket count "
+                                f"as its second argument, but received '{arguments[1].text}'."
+                            ),
+                            remediation=(
+                                "Use a numeric literal such as bucket(rank(x), 5), "
+                                "or use if_else for conditional branching."
+                            ),
+                        )
 
                 # Strict grouping field validation:
                 # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
