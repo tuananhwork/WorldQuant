@@ -247,6 +247,14 @@ một lần hết hạn HTTP 401 nhưng adapter renewal thành công và không 
 job. Vòng kế tiếp cần ưu tiên group/liquidity normalization để xử lý hai checks
 này, không hạ policy threshold.
 
+2026-09-11 — vòng `loop-20260911-33` kết thúc `BLOCKED` sau 13/13
+simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
+candidate `candidate29-jump-412fd6bf` đạt Sharpe `0.55`, fitness `0.31`,
+turnover `0.0864`, nhưng vẫn fail `LOW_SHARPE`, `LOW_FITNESS` và
+`CONCENTRATED_WEIGHT`; run có 0 submission attempt. Pivot LLM tiếp tục trả
+claim ID không thuộc dossier nhưng fallback evidence-bound không làm hỏng
+pipeline.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
