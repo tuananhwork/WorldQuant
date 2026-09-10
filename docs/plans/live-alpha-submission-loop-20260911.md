@@ -255,6 +255,13 @@ turnover `0.0864`, nhưng vẫn fail `LOW_SHARPE`, `LOW_FITNESS` và
 claim ID không thuộc dossier nhưng fallback evidence-bound không làm hỏng
 pipeline.
 
+2026-09-11 — vòng `loop-20260911-34` không tạo simulation request: toàn bộ
+candidate đầu vào bị cross-run dedupe và circuit-breaker đạt 5 duplicate,
+sau đó checkpoint dừng ở `persist_memory` với trạng thái `RUNNING` và không
+có submission. Đây là vòng không hợp lệ để đánh giá chất lượng WQ; vòng kế
+tiếp sẽ tiếp tục từ branch hiện tại với log stdout/stderr được lưu riêng để
+giữ lại lỗi process nếu runtime bị ngắt.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
