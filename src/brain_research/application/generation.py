@@ -969,40 +969,72 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         return "Allowed fields by Category:\n- None: none"
 
     fields_list = getattr(catalog, "fields", [])
-    by_name = {getattr(field, "name", str(field)): field for field in fields_list} if fields_list else {}
+    by_name: dict[str, Any] = {}
+    for field in fields_list or []:
+        if isinstance(field, dict):
+            field_name = field.get("name") or field.get("field_name")
+        else:
+            field_name = getattr(field, "name", None) or getattr(field, "field_name", None)
+        if field_name:
+            by_name[str(field_name)] = field
+
+    def field_value(field: Any, key: str, default: Any = None) -> Any:
+        if isinstance(field, dict):
+            return field.get(key, default)
+        return getattr(field, key, default)
+
+    def format_field(name: str, field: Any) -> str:
+        if field is None:
+            return f"{name} [category=unknown, type=unknown, description=unknown]"
+        raw_category = field_value(field, "category", "")
+        category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
+        raw_type = field_value(field, "data_type", "")
+        data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
+        parts = [f"category={category}", f"type={data_type}"]
+        metadata_fields = (
+            ("unit", "unit"),
+            ("dataset_id", "dataset"),
+            ("subcategory", "subcategory"),
+            ("region", "region"),
+            ("delay", "delay"),
+            ("universe", "universe"),
+            ("coverage", "coverage"),
+            ("date_coverage", "date_coverage"),
+            ("is_event", "event"),
+            ("field_role", "role"),
+        )
+        for key, label in metadata_fields:
+            value = field_value(field, key)
+            if value is not None and value != "":
+                parts.append(f"{label}={value}")
+        operators = field_value(field, "recommended_operators", []) or []
+        if operators:
+            parts.append("operators=" + "|".join(str(op) for op in operators if str(op)))
+        raw_desc = field_value(field, "description", "")
+        description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
+        parts.append(f"description={description}")
+        return f"{name} [{', '.join(parts)}]"
 
     # Support legacy flat format for isolated test catalogs
     if getattr(catalog, "catalog_version", "") == "test":
         formatted_flat: list[str] = []
         for name in sorted(set(field_names)):
-            field = by_name.get(name)
-            if field is not None:
-                raw_desc = getattr(field, "description", "")
-                description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
-                raw_cat = getattr(field, "category", "")
-                category = str(raw_cat).strip()[:128] if raw_cat else "unknown"
-                raw_type = getattr(field, "data_type", "")
-                data_type = str(raw_type).strip()[:128] if raw_type else "unknown"
-                formatted_flat.append(f"{name} [category={category}, type={data_type}, description={description}]")
-            else:
-                formatted_flat.append(f"{name} [category=unknown, type=unknown, description=unknown]")
+            formatted_flat.append(format_field(name, by_name.get(name)))
         return "; ".join(formatted_flat)
 
     category_groups: dict[str, list[str]] = {}
     for name in sorted(set(field_names)):
         field = by_name.get(name)
         if field is not None:
-            raw_cat = getattr(field, "category", None)
-            if isinstance(field, dict):
-                raw_cat = field.get("category")
+            raw_cat = field_value(field, "category")
             cat_str = str(getattr(raw_cat, "value", raw_cat) or "").strip()
             category = cat_str.upper() if cat_str else "OTHER"
             if category in ("GROUP", "CLASSIFICATIONS"):
                 category = "CLASSIFICATION"
 
-            raw_desc = getattr(field, "description", None) if not isinstance(field, dict) else field.get("description")
+            raw_desc = field_value(field, "description")
             description = str(raw_desc).strip()[:256] if raw_desc else ""
-            raw_type = getattr(field, "data_type", None) if not isinstance(field, dict) else field.get("data_type")
+            raw_type = field_value(field, "data_type")
             data_type = str(raw_type).strip()[:128] if raw_type else ""
 
             # Eliminate UNKNOWN / [unknown] by heuristic fallback
@@ -1016,17 +1048,7 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
                 if not description:
                     description = inf_desc
 
-            if category == "CLASSIFICATION":
-                field_entry = name
-            else:
-                if data_type and description:
-                    field_entry = f"{name} [{data_type}: {description}]"
-                elif description:
-                    field_entry = f"{name} [{description}]"
-                elif data_type:
-                    field_entry = f"{name} [{data_type}]"
-                else:
-                    field_entry = name
+            field_entry = format_field(name, field)
         else:
             category = "OTHER"
             field_entry = name
@@ -1609,6 +1631,10 @@ class GenerationResult(StrictModel):
     is_supported: bool | None = None
 
 
+class CatalogContextUnsupportedError(ValueError):
+    """Raised when the scoped catalog cannot support the requested hypothesis."""
+
+
 def _select_diverse_expressions(expressions: list[str], limit: int) -> list[str]:
     """Select valid expressions using quality-neutral novelty rather than keyword bias."""
     if limit <= 0:
@@ -2018,6 +2044,15 @@ class AlphaGenerator:
         compat_dict.setdefault("mandatory_status", {})
         compat_dict.setdefault("matched_proxies", [])
         compat_dict.setdefault("unmatched_proxies", [])
+
+        if (sim_keywords or sim_categories) and not compat_dict.get("catalog_supported", False):
+            mandatory = compat_dict.get("mandatory_status", {})
+            missing = ", ".join(name for name, ok in mandatory.items() if not ok)
+            suffix = f"; missing mandatory drivers: {missing}" if missing else ""
+            raise CatalogContextUnsupportedError(
+                "CATALOG_CONTEXT_UNSUPPORTED: the scoped catalog cannot support "
+                f"the requested hypothesis{suffix}"
+            )
 
         try:
             response = self.client.complete_json(

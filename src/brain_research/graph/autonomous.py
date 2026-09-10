@@ -64,6 +64,7 @@ from brain_research.domain.ast_evaluator import (
     extract_field_nodes,
     parse_ast,
 )
+from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING
 from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
@@ -447,6 +448,27 @@ def _extract_available_catalog_categories(catalog: Any, packet_categories: list[
     return sorted(cats)
 
 
+def _retain_supported_target_categories(
+    requested: list[str],
+    valid_categories: list[str],
+) -> list[str]:
+    """Keep physical catalog categories and known abstract themes as routing intents."""
+    def normalize(value: object) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
+
+    valid_by_key = {normalize(category): category for category in valid_categories if str(category).strip()}
+    retained: list[str] = []
+    for category in requested:
+        raw = str(category).strip()
+        key = normalize(raw)
+        if not key:
+            continue
+        if key in valid_by_key or key.upper() in THEME_CATEGORY_MAPPING:
+            if raw not in retained:
+                retained.append(raw)
+    return retained or list(valid_categories[:2])
+
+
 def _build_hypothesis_from_formulation(
     formulation: HypothesisFormulation,
     *,
@@ -530,10 +552,7 @@ def _build_hypothesis_from_formulation(
     ]
     target_cats = list(getattr(formulation, "target_categories", []) or [])
     if valid_categories:
-        valid_set = {c.upper() for c in valid_categories}
-        target_cats = [c for c in target_cats if c.upper() in valid_set]
-        if not target_cats:
-            target_cats = valid_categories[:2]
+        target_cats = _retain_supported_target_categories(target_cats, valid_categories)
     raw_target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
     target_kws = [
         kw for kw in raw_target_kws
@@ -1120,8 +1139,7 @@ def _hypothesis_agent(
                     if not target_kws:
                         target_kws = list(guidance.get("target_keywords", []) or [])
                 if valid_catalog_categories:
-                    valid_set = {c.upper() for c in valid_catalog_categories}
-                    target_cats = [c for c in target_cats if c.upper() in valid_set] or valid_catalog_categories[:2]
+                    target_cats = _retain_supported_target_categories(target_cats, valid_catalog_categories)
                 hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     goal_id=goal.goal_id,

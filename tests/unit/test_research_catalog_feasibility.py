@@ -28,6 +28,7 @@ from brain_research.domain.models import (
 from brain_research.graph.autonomous import (
     _clean_boundary_truncate,
     _hypothesis_agent,
+    _retain_supported_target_categories,
 )
 from brain_research.graph.state import GraphStateModel
 
@@ -93,6 +94,16 @@ def test_clean_boundary_truncate() -> None:
     assert not truncated.endswith("o")
     # Must end with full word or punctuation
     assert truncated.endswith(".") or truncated.endswith("...") or truncated[-1].isalnum()
+
+
+def test_known_abstract_theme_survives_physical_category_filter() -> None:
+    """Theme routing intents must survive even when their mapped categories are physical names."""
+    retained = _retain_supported_target_categories(
+        ["SHORT_INTEREST", "MACROECONOMIC"],
+        ["NEWS", "PRICE_VOLUME"],
+    )
+
+    assert retained == ["SHORT_INTEREST"]
 
 
 def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -> None:

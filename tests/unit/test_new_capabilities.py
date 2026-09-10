@@ -194,8 +194,45 @@ def test_catalog_field_metadata_prompt_is_bounded_and_selected():
         CatalogField(name="secret", category="private", description="do not send"),
     ], operators=[CatalogOperator(name="rank", min_args=1, max_args=1)])
     rendered = _format_prompt_fields(catalog, ["close"])
-    assert rendered == "close [category=price, type=float, description=Closing price]"
+    assert rendered == "close [category=price, type=float, operators=rank|ts_rank, description=Closing price]"
     assert "secret" not in rendered and "123.45" not in rendered
+
+
+def test_catalog_field_prompt_includes_scope_and_dataset_metadata():
+    from brain_research.application.generation import _format_prompt_fields
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    catalog = BrainCatalog(
+        catalog_version="rich-metadata",
+        fields=[CatalogField(
+            name="short_interest",
+            category="NEWS",
+            data_type="matrix",
+            unit="ratio",
+            dataset_id="short-lending-v2",
+            subcategory="securities_lending",
+            region="USA",
+            delay=1,
+            universe="TOP3000",
+            coverage=0.87,
+            date_coverage=0.92,
+            is_event=False,
+            recommended_operators=["rank"],
+        )],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+
+    rendered = _format_prompt_fields(catalog, ["short_interest"])
+
+    assert "dataset=short-lending-v2" in rendered
+    assert "subcategory=securities_lending" in rendered
+    assert "region=USA" in rendered
+    assert "delay=1" in rendered
+    assert "universe=TOP3000" in rendered
+    assert "coverage=0.87" in rendered
+    assert "date_coverage=0.92" in rendered
+    assert "unit=ratio" in rendered
+    assert "operators=rank" in rendered
 
 
 def test_catalog_field_metadata_normalizes_missing_and_malformed_values():

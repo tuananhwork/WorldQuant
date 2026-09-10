@@ -664,7 +664,7 @@ def test_generation_taxonomy_expressions_explicit_api() -> None:
     assert res_dedup == ["divide(liabilities, assets)"]
 
 
-def test_prompt_omits_recommended_operator_metadata() -> None:
+def test_prompt_includes_recommended_operator_metadata() -> None:
     from brain_research.application.generation import _format_prompt_fields
     from brain_research.domain.alpha import CatalogField
 
@@ -675,7 +675,7 @@ def test_prompt_omits_recommended_operator_metadata() -> None:
     )
     formatted = _format_prompt_fields(type("Catalog", (), {"fields": [field]})(), ["custom_signal"])
     assert "recommended_operators" not in formatted
-    assert "secret_preferred_operator" not in formatted
+    assert "operators=secret_preferred_operator" in formatted
     assert "custom_signal" in formatted
 
 
@@ -971,13 +971,15 @@ def test_prompt_formats_fields_by_category_chunking() -> None:
 
     assert "Allowed fields by Category:" in formatted
     assert "- FUNDAMENTAL_BASIC:" in formatted
-    assert "assets [matrix:" in formatted
-    assert "cash [matrix:" in formatted
+    assert "assets [category=FUNDAMENTAL_BASIC, type=matrix" in formatted
+    assert "cash [category=FUNDAMENTAL_BASIC, type=matrix" in formatted
     assert "- OPTIONS:" in formatted
-    assert "implied_volatility_call_30 [matrix:" in formatted
+    assert "implied_volatility_call_30 [category=OPTIONS, type=matrix" in formatted
     assert "- ANALYST_ESTIMATES:" in formatted
-    assert "eps [matrix:" in formatted
-    assert "- CLASSIFICATION: sector, subindustry" in formatted
+    assert "eps [category=ANALYST_ESTIMATES, type=matrix" in formatted
+    assert "- CLASSIFICATION:" in formatted
+    assert "sector [category=CLASSIFICATION, type=group" in formatted
+    assert "subindustry [category=CLASSIFICATION, type=group" in formatted
 
 
 def test_cross_dataset_mandate_in_prompt() -> None:

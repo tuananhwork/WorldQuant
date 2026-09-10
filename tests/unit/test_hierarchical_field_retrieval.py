@@ -235,6 +235,51 @@ def test_hierarchical_coverage_filtering() -> None:
     assert "us_low_cov_field" not in selected
 
 
+def test_scope_filter_is_never_relaxed_when_scoped_pool_is_small() -> None:
+    """A small safe scope must be preferred over filling from incompatible fields."""
+    fields = [
+        CatalogField(name="valid_close", category="PRICE_VOLUME", region="USA", delay=1, universe="TOP3000", coverage=0.90),
+        CatalogField(name="wrong_region", category="PRICE_VOLUME", region="EUR", delay=1, universe="TOP3000", coverage=0.90),
+        CatalogField(name="wrong_delay", category="PRICE_VOLUME", region="USA", delay=0, universe="TOP3000", coverage=0.90),
+        CatalogField(name="wrong_universe", category="PRICE_VOLUME", region="USA", delay=1, universe="TOP500", coverage=0.90),
+        CatalogField(name="wrong_license", category="PRICE_VOLUME", region="USA", delay=1, universe="TOP3000", coverage=0.90, is_licensed=False),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="scope-regression",
+        fields=fields,
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    packet = ResearchPacket(
+        packet_id="pkt-scope-regression",
+        source_manifest=["src-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-scope-regression",
+                text="Scoped price signal claim",
+                source_ids=["src-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Scoped price signal",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    selected = retrieve_semantic_fields(
+        catalog,
+        packet,
+        min_fields=10,
+        max_fields=10,
+        region="USA",
+        delay=1,
+        universe="TOP3000",
+        min_coverage=0.30,
+    )
+
+    assert selected == ["valid_close"]
+    assert selected.telemetry["fallback_path"] == "insufficient_scoped_fields"
+
+
 def test_target_keywords_and_categories_weighting() -> None:
     catalog = _sample_hierarchical_catalog()
     packet = _sample_packet()

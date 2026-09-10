@@ -778,10 +778,11 @@ def retrieve_semantic_fields(
         available.add(name)
 
     fallback_path = "none"
-    # Fallback to all_names if hard filtering was overly aggressive.
+    # Never relax the metadata scope to satisfy a field-count preference. A
+    # smaller prompt with valid region/delay/universe/license is safer than
+    # silently handing the LLM incompatible fields.
     if len(available) < min_fields:
-        fallback_path = "metadata_scope_relaxed"
-        available = {n for n in all_names if n.lower() not in excluded_set}
+        fallback_path = "insufficient_scoped_fields"
 
     def tokens(value: object) -> set[str]:
         return _expand_concept_tokens(value)
@@ -854,7 +855,7 @@ def retrieve_semantic_fields(
 
     topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
 
-    def score_field(name: str) -> float:
+    def lexical_score_field(name: str) -> float:
         meta = metadata[name]
         has_meta = meta is not None
         cat = str(getattr(meta, "category", "") or "").upper()
@@ -906,6 +907,36 @@ def retrieve_semantic_fields(
                 score += 1.0
 
         return score
+
+    # Deterministic semantic projection: expand controlled concept aliases and
+    # compare them with field metadata. RRF combines this rank with the
+    # lexical/BM25-like rank without adding a model/dependency to retrieval.
+    semantic_scores: dict[str, float] = {}
+    for name in available:
+        meta = metadata[name]
+        desc = str(getattr(meta, "description", "") or "") if meta is not None else ""
+        cat = str(getattr(meta, "category", "") or "") if meta is not None else ""
+        field_tokens = tokens(f"{name} {desc} {cat}")
+        concept_scores = [
+            len(tokens(keyword) & field_tokens) / max(1, len(tokens(keyword)))
+            for keyword in effective_keywords
+            if tokens(keyword)
+        ]
+        category_scores = [
+            len(tokens(category) & documents[name]) / max(1, len(tokens(category)))
+            for category in effective_categories
+            if tokens(category)
+        ]
+        semantic_scores[name] = max(concept_scores + category_scores + [0.0])
+
+    lexical_ranked = sorted(available, key=lambda n: (-lexical_score_field(n), n))
+    semantic_ranked = sorted(available, key=lambda n: (-semantic_scores[n], n))
+    lexical_ranks = {name: rank for rank, name in enumerate(lexical_ranked, start=1)}
+    semantic_ranks = {name: rank for rank, name in enumerate(semantic_ranked, start=1)}
+
+    def score_field(name: str) -> float:
+        rrf = (1.0 / (60 + lexical_ranks[name])) + (1.0 / (60 + semantic_ranks[name]))
+        return lexical_score_field(name) + 8.0 * semantic_scores[name] + 20.0 * rrf
 
     # Field categorization helpers for stratified quotas and unit safety
     def is_group(name: str) -> bool:
@@ -988,14 +1019,9 @@ def retrieve_semantic_fields(
         if cat_key in alt_cats or any(ac in cat_key or cat_key in ac for ac in alt_cats):
             return True
         if effective_keywords:
-            kw_tokens = {k.lower() for k in effective_keywords if k}
-            if kw_tokens & tokens(name):
-                return True
             desc = str(getattr(meta, "description", "") or "").lower() if meta else ""
-            if any(k.lower() in desc for k in effective_keywords if k):
+            if any(_field_matches_concept(name, desc, cat, keyword) for keyword in effective_keywords if keyword):
                 return True
-        if any(k in cat for k in ["NEWS", "SOCIAL", "ANALYST", "OPTION", "ESG", "MICROSTRUCTURE", "SENTIMENT"]):
-            return True
         return False
 
     _group_tier = {
@@ -1251,8 +1277,9 @@ def retrieve_semantic_fields(
         )
     elif is_alt_theme:
         ordered_candidates = (
-            [f for f in valid_candidates if not is_fundamental(f) and f not in selected]
-            + [f for f in valid_candidates if is_fundamental(f) and f not in selected]
+            [f for f in valid_candidates if is_target_alt(f) and f not in selected]
+            + [f for f in valid_candidates if is_price_volume(f) and f not in selected]
+            + [f for f in valid_candidates if is_group(f) and f not in selected]
         )
     else:
         ordered_candidates = [f for f in valid_candidates if f not in selected]
@@ -1265,7 +1292,8 @@ def retrieve_semantic_fields(
     # 5. Fallback only if distinct stems are fewer than min_fields.
     # Allow up to 2 fields per metric stem family and expose the path.
     if len(selected) < min_fields:
-        fallback_path = "stem_dedup_relaxed"
+        if fallback_path == "none":
+            fallback_path = "stem_dedup_relaxed"
         stem_counts: dict[str, int] = {}
         for s in selected:
             stem = _metric_stem(s)
@@ -1282,14 +1310,17 @@ def retrieve_semantic_fields(
 
     # 6. Absolute safety fallback to reach min_fields if candidate pool allows
     if len(selected) < min_fields and available:
-        fallback_path = "ranked_candidate_fill"
+        if fallback_path == "none":
+            fallback_path = "ranked_candidate_fill"
         for f in ranked_candidates:
             if f not in selected and f.lower() not in excluded_set:
                 selected.append(f)
             if len(selected) >= min_fields:
                 break
 
-    result = sorted([f for f in selected if f.lower() not in excluded_set])
+    # Keep retrieval relevance order; downstream rendering may group by
+    # category, but the list is also consumed as ranked context.
+    result = [f for f in selected if f.lower() not in excluded_set]
     telemetry = compute_semantic_compatibility(
         target_keywords=list(dict.fromkeys(effective_keywords)),
         target_categories=list(dict.fromkeys(raw_requested_categories)),

@@ -514,6 +514,12 @@ def sync_rich_catalog(
                         dcov_val = float(raw_dcov)
                     except (ValueError, TypeError):
                         dcov_val = None
+                raw_licensed = item.get("isLicensed", item.get("is_licensed", True))
+                licensed = (
+                    raw_licensed
+                    if isinstance(raw_licensed, bool)
+                    else str(raw_licensed).lower() not in {"0", "false", "no"}
+                )
 
                 all_fields_dict[name] = CatalogField(
                     name=name,
@@ -529,6 +535,7 @@ def sync_rich_catalog(
                     delay=delay_val,
                     coverage=cov_val,
                     date_coverage=dcov_val,
+                    is_licensed=licensed,
                 )
 
             offset += len(results)

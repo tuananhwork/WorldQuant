@@ -6,12 +6,15 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
+import pytest
+
 from brain_research.application.context_compiler import (
     compute_semantic_compatibility,
     summarize_catalog_capabilities,
 )
 from brain_research.application.generation import (
     AlphaGenerator,
+    CatalogContextUnsupportedError,
     _select_prompt_fields,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
@@ -280,6 +283,37 @@ def test_generation_records_compatibility_and_is_supported() -> None:
     assert captured_metadata["compatibility_score"] >= 0.70
     assert captured_metadata["is_supported"] is True
     assert "eps" in captured_metadata["matched_proxies"]
+
+
+def test_generation_blocks_llm_when_catalog_cannot_support_requested_theme() -> None:
+    """Unsupported thematic context must not spend an LLM call on off-theme fields."""
+    catalog = _build_mock_catalog([
+        {"name": "est_eps", "category": "ANALYST_ESTIMATES", "description": "Consensus EPS estimate"},
+    ])
+    packet = ResearchPacket(
+        packet_id="pkt-unsupported-theme",
+        source_manifest=["src-manifest-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-unsupported-theme",
+                text="Short interest pressure claim",
+                source_ids=["src-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Short interest pressure predicts negative returns",
+        target_categories=["SHORT_INTEREST"],
+        target_field_keywords=["short_interest"],
+        created_at=datetime.now(timezone.utc),
+    )
+    mock_client = MagicMock()
+    generator = AlphaGenerator(client=mock_client, catalog=catalog)
+
+    with pytest.raises(CatalogContextUnsupportedError, match="CATALOG_CONTEXT_UNSUPPORTED"):
+        generator.generate(packet)
+
+    mock_client.complete_json.assert_not_called()
 
 
 def test_semantic_compatibility_unsupported_when_zero_matched_proxies_despite_category_overlap() -> None:

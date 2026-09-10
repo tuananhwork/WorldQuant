@@ -191,6 +191,34 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
     assert not fund_selected, f"Irrelevant fundamental fields were unexpectedly selected: {fund_selected}"
 
 
+def test_alternative_quota_does_not_leak_unrelated_categories() -> None:
+    """Short-interest quota must not silently turn analyst/options/ESG fields into proxies."""
+    fields = [
+        CatalogField(name="short_interest", category="NEWS", description="Short interest ratio"),
+        CatalogField(name="borrow_fee", category="NEWS", description="Stock borrow fee rate"),
+        CatalogField(name="news_sentiment", category="NEWS", description="News sentiment"),
+        CatalogField(name="analyst_rating", category="ANALYST", description="Consensus analyst rating"),
+        CatalogField(name="option_gamma", category="OPTIONS", description="Dealer option gamma exposure"),
+        CatalogField(name="esg_score", category="ESG", description="Environmental social governance score"),
+        CatalogField(name="close", category="PRICE_VOLUME", description="Closing price"),
+        CatalogField(name="volume", category="PRICE_VOLUME", description="Trading volume"),
+        CatalogField(name="sector", category="CLASSIFICATION", data_type="group", description="Sector"),
+        CatalogField(name="industry", category="CLASSIFICATION", data_type="group", description="Industry"),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="short-interest-leakage-regression",
+        fields=fields,
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    packet = _make_packet(hypothesis="Short interest pressure", target_categories=["SHORT_INTEREST"])
+
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=1, max_fields=8)
+
+    assert "short_interest" in selected
+    assert "borrow_fee" in selected
+    assert not {"analyst_rating", "option_gamma", "esg_score"}.intersection(selected)
+
+
 def test_thematic_adaptive_quota_pure_price_volume() -> None:
     """Test Purely Price/Volume theme:
 
