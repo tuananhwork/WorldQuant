@@ -275,7 +275,13 @@ class FieldIntentMapper:
     _approved_proxy_names: dict[str, set[str]] = {
         "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover"},
         "operating_profitability": {"operating_income", "operating_margin", "ebit", "ebitda", "roic"},
-        "sentiment_score": {"sent_sentiment_score", "news_sentiment", "sentiment"},
+        "sentiment_score": {
+            "sent_sentiment_score",
+            "news_sentiment",
+            "sentiment",
+            "snt_social_value",
+            "snt_value",
+        },
         "liquidity": {"adv20", "adv60", "turnover", "bid_ask_spread"},
         "volatility": {"returns", "realized_volatility", "volatility"},
     }
@@ -361,10 +367,16 @@ class FieldIntentMapper:
                 target_categories = {
                     _norm(category) for category in (card.target_categories or [])
                 }
-                if "news" in target_categories:
+                has_regular_news_matrix = any(
+                    _norm(item[0].category) == "news"
+                    and str(item[0].data_type or "").lower() == "matrix"
+                    and item[0].is_event is False
+                    for item in candidates
+                )
+                if "news" in target_categories and has_regular_news_matrix:
                     # Financial-news evidence should not silently resolve to a
                     # social-media proxy when an authoritative News matrix is
-                    # available in the active catalog.
+                    # with regular (non-event) operator semantics is available.
                     candidates = sorted(
                         candidates,
                         key=lambda item: (

@@ -252,6 +252,56 @@ def test_live_catalog_metadata_without_optional_units_is_usable_for_intent_mappi
     assert result.bindings[0].metadata_authoritative is True
 
 
+def test_news_event_matrix_does_not_displace_regular_sentiment_proxy() -> None:
+    catalog = BrainCatalog(
+        catalog_version="news-event-proxy",
+        fields=[
+            CatalogField(
+                name="mean_composite_sentiment_score",
+                category="News",
+                data_type="matrix",
+                is_event=True,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="snt_social_value",
+                category="Social Media",
+                data_type="matrix",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+        ],
+        operators=[
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+            )
+        ],
+    )
+    card = _card().model_copy(
+        update={
+            "required_intents": ["sentiment_score"],
+            "target_categories": ["News"],
+            "supporting_claim_ids": [],
+        }
+    )
+
+    result = FieldIntentMapper(catalog, mode="enforced").map(card)
+
+    assert result.bindings[0].selected_fields == ["snt_social_value"]
+
+
 def test_legacy_state_defaults_and_terminal_summary_preserve_lineage() -> None:
     legacy = GraphStateModel.from_state({"run_id": "legacy-run"})
     assert legacy.pipeline_v2_mode is PipelineV2Mode.SHADOW

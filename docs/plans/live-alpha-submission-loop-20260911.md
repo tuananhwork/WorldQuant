@@ -147,6 +147,16 @@ chưa giữ card semantic contract. Vòng fix tiếp theo sẽ ưu tiên field N
 evidence financial-news, yêu cầu per-expression intent coverage trong prompt,
 và làm jump card-aware bằng các topology fallback còn mới.
 
+2026-09-11 — vòng `loop-20260911-20` dừng trước simulation. LLM provider
+trả HTTP 200 và batch có đủ bốn intent theo prompt, nhưng field mapper vừa
+đổi sang `mean_composite_sentiment_score` (News matrix, `event=True`); compiler
+không cho phép các operator cross-sectional trên event input. Do đó fallback
+không tạo được expression contract-valid và graph giữ candidate cũ
+`ts_decay_linear(anl4_capex_std,5)`, rồi enforced gate chặn với unsupported
+field/missing intents. Sửa tiếp theo chỉ ưu tiên News khi field là matrix
+regular (`is_event=False`); nếu không, giữ regular proxy hiện có và test rõ
+quy tắc này.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
