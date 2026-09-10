@@ -1107,6 +1107,47 @@ def _hypothesis_agent(
                     else f"Orthogonal {current.research_topic} pivot"
                 )
                 hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
+                fallback_mapper = FieldIntentMapper(
+                    current.catalog or default_catalog(),
+                    mode=PipelineV2Mode.ENFORCED.value,
+                )
+                raw_fallback_intents = list(
+                    current_packet.target_intents or current_packet.conditioning
+                )
+                fallback_intents = fallback_mapper.supported_intents(
+                    raw_fallback_intents,
+                    require_authoritative=True,
+                    regular_only=True,
+                )
+                for raw_intent in raw_fallback_intents:
+                    normalized_intent = re.sub(
+                        r"[^a-z0-9]+", "_", str(raw_intent).lower()
+                    ).strip("_")
+                    replacement = _INTENT_GENERALIZATIONS.get(normalized_intent)
+                    if (
+                        replacement
+                        and replacement not in fallback_intents
+                        and fallback_mapper.supported_intents(
+                            [replacement],
+                            require_authoritative=True,
+                            regular_only=True,
+                        )
+                    ):
+                        fallback_intents.append(replacement)
+                if not fallback_intents:
+                    fallback_intents = _catalog_backed_intents(
+                        current.catalog, []
+                    )[:4]
+                fallback_claim_ids = list(current_packet.supporting_claim_ids)
+                if not fallback_claim_ids:
+                    fallback_claim_ids = [
+                        claim.claim_id
+                        for claim in current_packet.claims
+                        if str(claim.source_tier).lower()
+                        not in ResearchSourceGate._macro_tiers
+                    ][:1]
+                if not fallback_claim_ids and current_packet.claims:
+                    fallback_claim_ids = [current_packet.claims[0].claim_id]
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     goal_id=goal.goal_id,
@@ -1125,6 +1166,8 @@ def _hypothesis_agent(
                     provenance_refs=list(current_packet.provenance_refs),
                     target_categories=target_cats_source,
                     target_field_keywords=target_kws_source,
+                    supporting_claim_ids=fallback_claim_ids,
+                    target_intents=fallback_intents[:8],
                     tags=["pivoted_hypothesis"],
                 )
             else:
@@ -1150,12 +1193,14 @@ def _hypothesis_agent(
                     "mechanism": next_hyp.mechanism,
                     "expected_direction": next_hyp.expected_direction,
                     "horizon": next_hyp.horizon,
-                    "conditioning": list(next_hyp.conditioning)[:64],
-                    "falsification_criteria": list(next_hyp.falsification_criteria),
-                    "target_categories": active_target_cats[:16],
-                    "target_field_keywords": active_target_kws[:32],
-                }
-            )
+                        "conditioning": list(next_hyp.conditioning)[:64],
+                        "falsification_criteria": list(next_hyp.falsification_criteria),
+                        "target_categories": active_target_cats[:16],
+                        "target_field_keywords": active_target_kws[:32],
+                        "supporting_claim_ids": list(next_hyp.supporting_claim_ids),
+                        "target_intents": list(next_hyp.target_intents)[:8],
+                    }
+                )
             current_packet = updated_packet
             current = current.model_copy(update={"research_packet": updated_packet})
         else:

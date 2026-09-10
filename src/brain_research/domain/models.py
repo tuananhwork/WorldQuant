@@ -583,7 +583,6 @@ class CanonicalHypothesisCard(StrictModel):
         proxies = list(
             raw.get("allowed_proxy_intents")
             or raw.get("target_proxies")
-            or packet_data.get("target_field_keywords")
             or []
         )
         hypothesis_id = str(raw.get("hypothesis_id") or packet_data.get("hypothesis_id") or "hypothesis-legacy")

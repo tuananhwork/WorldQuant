@@ -124,6 +124,37 @@ def test_canonical_card_is_immutable_and_parity_is_strict() -> None:
     assert not validate_card_parity(card, structured_hypothesis=formulation).passed
 
 
+def test_card_does_not_treat_field_keywords_as_proxy_allowlist() -> None:
+    packet = ResearchPacket(
+        packet_id="packet-keywords",
+        source_manifest=["source-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Sentiment information predicts equity returns.",
+                source_ids=["paper-1"],
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Sentiment predicts equity returns",
+        target_field_keywords=["volume", "sentiment"],
+        created_at=utc_now(),
+    )
+
+    card = CanonicalHypothesisCard.from_hypothesis(
+        {
+            "hypothesis_id": "hyp-keywords",
+            "lineage_id": "lineage-keywords",
+            "statement": packet.hypothesis,
+            "target_intents": ["sentiment_score"],
+        },
+        packet=packet,
+    )
+
+    assert card.allowed_proxy_intents == []
+
+
 def test_source_gate_blocks_unresolved_claim_and_macro_only_evidence() -> None:
     card = _card()
     packet = ResearchPacket(

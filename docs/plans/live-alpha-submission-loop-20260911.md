@@ -169,6 +169,16 @@ có submission. Fix tiếp theo sẽ suy ra Group unit từ `data_type=group` d�
 catalog không có chuỗi unit, cấm Group ở numeric/logical argument position,
 lọc mutation/queue qua semantic gate, và bind lại toàn bộ lineage vào card.
 
+2026-09-11 — vòng `loop-20260911-22` exit code `0` nhưng bị `BLOCKED` trước
+simulation/submission. LLM hypothesis formulation lỗi schema; fallback đã giữ
+conditioning thô `sentiment_score` + `bid_ask_spread`, không có supporting claim
+ID, và card coi các keyword `volume/volatility/...` như proxy allowlist. Kết quả
+là `SOURCE_TRANSFERABILITY:BLOCKED`, `UNSUPPORTED_INTENT:bid_ask_spread` và
+candidate cũ `ts_decay_linear(anl4_capex_std,5)` bị gate chặn. Fix tiếp theo sẽ
+để fallback dùng catalog-backed intents, tổng quát hóa `bid_ask_spread` thành
+`liquidity`, chọn claim nguồn đã có khi provider không trả formulation, và
+không dùng `target_field_keywords` như danh sách field proxy được phép.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
