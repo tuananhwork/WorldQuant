@@ -55,6 +55,16 @@ trong endpoint, khiến mọi intent bị đánh dấu `UNSUPPORTED_METADATA`. F
 theo sẽ tách metadata scope/type authoritative khỏi unit contract còn thiếu;
 unit gate vẫn phải fail-closed khi biểu thức thực sự trộn unit không tương thích.
 
+2026-09-11 — vòng `loop-20260911-10` xác nhận fix metadata đã được nạp nhưng
+pipeline vẫn dừng ở `expression_agent` với `field_gate_status=UNSUPPORTED` và
+không có candidate/simulation/submission. Recompute trực tiếp từ rich snapshot
+cho thấy `sentiment_score` có proxy authoritative (`composite_sentiment_score_2`)
+nhưng `bid_ask_spread` không có field tương ứng; planner vẫn nhận cả hai intent
+từ research dossier nên canonical card bị `PARTIAL`. Fix tiếp theo sẽ lọc
+dossier theo active catalog trước khi gọi LLM, đưa catalog-backed intent
+inventory vào prompt, và ghi rõ mọi fallback proxy trong assumptions; không
+đổi `FieldIntentMapper` thành một phép ánh xạ spread giả.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

@@ -297,7 +297,57 @@ class FieldIntentMapper:
             overlap = len(intent_tokens & searchable) / max(1, len(intent_tokens))
             if overlap >= 0.75:
                 proxies.append((field, MappingKind.APPROVED_PROXY, round(min(0.95, overlap), 3), "catalog description/role supports an approved proxy"))
+        # Prefer regular matrix inputs for ordinary cross-sectional intents.
+        # Event vectors remain available when explicitly requested, but should
+        # not win merely because the live endpoint returns them first.
+        proxies.sort(
+            key=lambda item: (
+                _field_authoritative(item[0]),
+                str(item[0].data_type or "").lower() == "matrix",
+                item[0].is_event is False,
+                item[2],
+                item[0].coverage if item[0].coverage is not None else -1.0,
+            ),
+            reverse=True,
+        )
         return exact or proxies
+
+    def has_authoritative_fields(self) -> bool:
+        """Whether the catalog contains any field safe for real-mode planning."""
+
+        return any(_field_authoritative(field) for field in self.catalog.fields)
+
+    def supported_intents(
+        self,
+        intents: list[str] | tuple[str, ...],
+        *,
+        require_authoritative: bool = False,
+        regular_only: bool = False,
+    ) -> list[str]:
+        """Return intents with a usable catalog mapping, preserving input order."""
+
+        supported: list[str] = []
+        for intent in intents:
+            value = str(intent).strip()
+            if not value or value in supported:
+                continue
+            candidates = self._candidates(value)
+            if regular_only:
+                candidates = [
+                    candidate
+                    for candidate in candidates
+                    if str(candidate[0].data_type or "").lower() == "matrix"
+                    and candidate[0].is_event is False
+                ]
+            if require_authoritative:
+                candidates = [
+                    candidate
+                    for candidate in candidates
+                    if _field_authoritative(candidate[0])
+                ]
+            if candidates:
+                supported.append(value)
+        return supported
 
     def map(self, card: CanonicalHypothesisCard) -> FieldIntentMap:
         required = list(dict.fromkeys(card.required_intents))

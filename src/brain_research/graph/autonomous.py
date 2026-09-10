@@ -492,6 +492,104 @@ def _retain_supported_target_categories(
     return retained or list(valid_categories[:2])
 
 
+_CATALOG_INTENT_FALLBACKS = (
+    "sentiment_score",
+    "volume",
+    "liquidity",
+    "returns",
+    "volatility",
+    "earnings",
+    "analyst_estimates",
+    "profitability",
+    "momentum",
+)
+_INTENT_GENERALIZATIONS = {
+    "bid_ask_spread": "liquidity",
+}
+
+
+def _catalog_backed_intents(
+    catalog: BrainCatalog | dict[str, Any] | None,
+    requested: list[str],
+) -> list[str]:
+    """Return regular, authoritative intent choices for the active catalog."""
+
+    if isinstance(catalog, dict):
+        try:
+            active_catalog = BrainCatalog.model_validate(catalog)
+        except Exception:
+            return list(requested)
+    else:
+        active_catalog = catalog or default_catalog()
+    mapper = FieldIntentMapper(active_catalog, mode=PipelineV2Mode.ENFORCED.value)
+    if not mapper.has_authoritative_fields():
+        # Legacy fixtures and pre-sync states do not have enough metadata to
+        # constrain the LLM. The real loader never permits them for execution.
+        return list(dict.fromkeys(str(item).strip() for item in requested if str(item).strip()))
+    return mapper.supported_intents(
+        [*requested, *_CATALOG_INTENT_FALLBACKS],
+        require_authoritative=True,
+        regular_only=True,
+    )
+
+
+def _reconcile_formulation_intents(
+    formulation: HypothesisFormulation,
+    catalog: BrainCatalog | dict[str, Any] | None,
+) -> HypothesisFormulation:
+    """Generalize unavailable concepts explicitly before card construction."""
+
+    if isinstance(catalog, dict):
+        try:
+            active_catalog = BrainCatalog.model_validate(catalog)
+        except Exception:
+            return formulation
+    else:
+        active_catalog = catalog or default_catalog()
+    mapper = FieldIntentMapper(active_catalog, mode=PipelineV2Mode.ENFORCED.value)
+    if not mapper.has_authoritative_fields():
+        return formulation
+
+    raw_intents = list(formulation.target_intents or formulation.target_proxies)
+    valid_intents = mapper.supported_intents(
+        raw_intents,
+        require_authoritative=True,
+        regular_only=True,
+    )
+    unavailable = [item for item in raw_intents if item not in valid_intents]
+    for item in unavailable:
+        replacement = _INTENT_GENERALIZATIONS.get(re.sub(r"[^a-z0-9]+", "_", item.lower()).strip("_"))
+        if replacement and replacement not in valid_intents and mapper.supported_intents(
+            [replacement], require_authoritative=True, regular_only=True
+        ):
+            valid_intents.append(replacement)
+    if not valid_intents:
+        valid_intents = _catalog_backed_intents(active_catalog, [])[:2]
+    if not valid_intents:
+        return formulation
+
+    supported_proxies = mapper.supported_intents(
+        list(formulation.target_proxies),
+        require_authoritative=True,
+        regular_only=True,
+    )
+    if not supported_proxies:
+        supported_proxies = list(valid_intents)
+    assumptions = list(formulation.assumptions)
+    if unavailable:
+        rendered = ", ".join(dict.fromkeys(unavailable))
+        assumptions.append(
+            f"The active catalog lacks {rendered}; the hypothesis uses an explicitly approved broader catalog intent proxy."
+        )
+    return formulation.model_copy(
+        update={
+            "target_intents": valid_intents[:8],
+            "target_proxies": supported_proxies[:32],
+            "assumptions": list(dict.fromkeys(assumptions))[:8],
+        }
+    )
+
+
 def _build_hypothesis_from_formulation(
     formulation: HypothesisFormulation,
     *,
@@ -800,6 +898,10 @@ def _hypothesis_agent(
                     f"max_turnover={getattr(current.policy, 'max_turnover', None)}."
                 )
             )
+            pivot_catalog_intents = _catalog_backed_intents(
+                current.catalog,
+                list(getattr(current_packet, "conditioning", []) or []),
+            )
 
             system_prompt = (
                 "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
@@ -819,6 +921,8 @@ def _hypothesis_agent(
                 "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                 "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
                 "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
+                f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
+                "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
                 "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
@@ -867,6 +971,9 @@ def _hypothesis_agent(
                 try:
                     pivot_formulation = normalize_hypothesis_formulation(
                         pivot_formulation, build_evidence_dossier(current_packet)
+                    )
+                    pivot_formulation = _reconcile_formulation_intents(
+                        pivot_formulation, current.catalog
                     )
                 except ValueError as exc:
                     logger.warning("LLM hypothesis pivot proposal rejected: %s", exc)
@@ -1047,6 +1154,10 @@ def _hypothesis_agent(
                 )
                 dossier = build_evidence_dossier(packet)
                 claims_summary = dossier.render()
+                catalog_backed_intents = _catalog_backed_intents(
+                    current.catalog,
+                    list(dossier.data_intents),
+                )
 
                 existing_hyp_texts: list[str] = []
                 for h in current.hypotheses:
@@ -1086,11 +1197,13 @@ def _hypothesis_agent(
                     "target_categories, assumptions. "
                     "expected_direction must be exactly positive, negative, or null. "
                     "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
+                    f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(catalog_backed_intents) or 'unspecified'}. "
+                    "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
                     "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
                 user_prompt = (
                     f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
-                    f"Candidate data intents from research: {', '.join(dossier.data_intents) if dossier.data_intents else 'unspecified'}\n"
+                    f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n"
                     f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
                     f"Policy thresholds: min_sharpe={getattr(current.policy, 'min_sharpe', None)}, "
                     f"min_fitness={getattr(current.policy, 'min_fitness', None)}, max_turnover={getattr(current.policy, 'max_turnover', None)}\n"
@@ -1126,6 +1239,9 @@ def _hypothesis_agent(
                 try:
                     formulation = normalize_hypothesis_formulation(
                         formulation, build_evidence_dossier(current_packet)
+                    )
+                    formulation = _reconcile_formulation_intents(
+                        formulation, current.catalog
                     )
                 except ValueError as exc:
                     logger.warning("LLM hypothesis proposal rejected: %s", exc)

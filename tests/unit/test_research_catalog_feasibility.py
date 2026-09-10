@@ -9,12 +9,15 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
+from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.application.thematic_research import (
     THEME_ARXIV_QUERIES,
     extract_economic_hypothesis,
 )
+from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import (
+    CanonicalHypothesisCard,
     ExpectedDirection,
     FalsificationCriterion,
     FalsificationMetricThreshold,
@@ -236,3 +239,96 @@ def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
     assert "borrow_fee" not in updated_pkt.target_field_keywords
     assert "est_eps" in updated_pkt.target_field_keywords
     assert "sales" in updated_pkt.target_field_keywords
+
+
+def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> None:
+    """Unsupported research intents must be explicitly generalized before card creation."""
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-live-intents",
+        source_manifest=["src-1"],
+        created_at=now,
+        hypothesis="News sentiment and liquidity friction predict equity returns.",
+        mechanism="Information shocks and trading frictions create temporary cross-sectional mispricing.",
+        expected_direction=ExpectedDirection.POSITIVE,
+        horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
+        falsification_criteria=[
+            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="in-sample"),
+            FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="in-sample"),
+        ],
+        claims=[
+            ResearchClaim(
+                claim_id="clm-1",
+                source_ids=["src-1"],
+                source_tier="paper",
+                text="News sentiment and liquidity information predict cross-sectional equity returns.",
+                as_of=now,
+                leakage_checked=True,
+            )
+        ],
+    )
+    catalog = BrainCatalog(
+        catalog_version="live-rich-test",
+        fields=[
+            {
+                "name": "mean_composite_sentiment_score",
+                "category": "News",
+                "description": "Average composite sentiment score for news stories.",
+                "data_type": "matrix",
+                "is_event": False,
+                "region": "USA",
+                "universe": "TOP3000",
+                "delay": 1,
+                "coverage": 1.0,
+                "metadata_status": "authoritative",
+            },
+            {
+                "name": "adv20",
+                "category": "Price Volume",
+                "description": "Average daily volume in past 20 days.",
+                "data_type": "matrix",
+                "is_event": False,
+                "region": "USA",
+                "universe": "TOP3000",
+                "delay": 1,
+                "coverage": 1.0,
+                "metadata_status": "authoritative",
+            },
+        ],
+        operators=[{"name": "rank", "min_args": 1, "max_args": 1, "category": "Cross Sectional", "signature": "rank(x)"}],
+    )
+    formulation = HypothesisFormulation(
+        title="Sentiment and liquidity friction",
+        statement=packet.hypothesis,
+        rationale=packet.mechanism or "",
+        expected_direction="positive",
+        holding_horizon_days=20,
+        target_proxies=["sentiment_score", "bid_ask_spread"],
+        target_intents=["sentiment_score", "bid_ask_spread"],
+        supporting_claim_ids=["claim-1"],
+        falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
+    )
+    client = MagicMock()
+    client.complete_json.return_value = formulation
+    state = GraphStateModel(
+        run_id="run-live-intents",
+        iteration_id="iteration-1",
+        research_packet=packet,
+        catalog=catalog,
+        simulation_settings={"universe": "TOP3000", "region": "USA"},
+        research_decision="NEW_HYPOTHESIS",
+    ).to_state()
+
+    out = _hypothesis_agent(state, llm_client=client)
+
+    card = out["hypothesis_card"]
+    assert card["required_intents"] == ["sentiment_score", "liquidity"]
+    assert "bid_ask_spread" not in card["required_intents"]
+    assert any("bid_ask_spread" in assumption for assumption in card["assumptions"])
+    intent_map = FieldIntentMapper(catalog, mode="enforced").map(
+        CanonicalHypothesisCard.model_validate(card)
+    )
+    assert intent_map.status.value == "SUPPORTED"
+    assert intent_map.bindings[0].selected_fields == ["mean_composite_sentiment_score"]
+    prompt = client.complete_json.call_args.kwargs["user"]
+    assert "bid_ask_spread" not in prompt
