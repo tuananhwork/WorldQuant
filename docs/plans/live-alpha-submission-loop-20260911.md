@@ -219,6 +219,16 @@ tiếp theo sẽ dùng cùng resolver catalog-backed cho initial fallback như p
 fallback, bind claim non-macro và chỉ cho phép candidate phủ `sentiment_score`
 và proxy `liquidity`.
 
+2026-09-11 — vòng `loop-20260911-29` đã vượt qua fallback contract và chạy
+4 request WQ thật (3 `SUCCEEDED`, 1 `FAILED` do expression/operator runtime),
+với candidate đạt metrics trong khoảng Sharpe `-0.82..0.33` và fitness
+`-0.28..0.08`; tất cả bị policy reject, chưa có submission attempt. State cuối
+giữ card với intents `sentiment_score`, `returns`, `liquidity`, `volatility`
+và transferability `DIRECT`. Tuy nhiên candidate queue sinh từ batch vẫn có
+thể quay lại state với `card_hash=None`; fix tiếp theo sẽ bind toàn bộ generated
+batch trước khi queue hóa và tiếp tục loại expression WQ không hợp lệ ở local
+gate.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.

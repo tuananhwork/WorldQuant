@@ -2040,6 +2040,43 @@ def _expression_agent(
                 if active_intent_map is not None:
                     blocked["field_intent_map"] = active_intent_map.model_dump(mode="json")
                 return blocked
+        # Rebind every generated candidate, not only the primary candidate.
+        # Otherwise a later queue-consumption step can dispatch an otherwise
+        # valid expression without the active card hash or semantic signature.
+        rebound_candidates: list[AlphaCandidate] = []
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        for generated_candidate in candidates:
+            validation = compiler.validate(generated_candidate.expression)
+            if not validation.valid:
+                continue
+            bound_candidate = _bind_candidate_to_current_contract(
+                current, generated_candidate
+            )
+            if bound_candidate is not None:
+                rebound_candidates.append(bound_candidate)
+        candidates = rebound_candidates
+        if not candidates:
+            blocked = _with_event(
+                current,
+                "expression_agent",
+                "GENERATION_BLOCKED",
+                reason="all generated candidates failed active contract rebinding",
+            )
+            blocked.update(
+                {
+                    "status": RunStatus.BLOCKED.value,
+                    "candidate_batch": [],
+                    "candidate_queue": [],
+                    "errors": bound_errors(
+                        [
+                            *current.errors,
+                            "all generated candidates failed active contract rebinding",
+                        ]
+                    ),
+                }
+            )
+            return blocked
+
         # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
         is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)
         queue_payload = (
