@@ -1088,10 +1088,15 @@ def _hypothesis_agent(
                     matched_opp = opps[0]
                 if matched_opp:
                     r_planner = ResearchPlanner(memory=memory)
-                    next_hyp = r_planner.formulate_hypothesis_from_opportunity(
+                    opportunity_hyp = r_planner.formulate_hypothesis_from_opportunity(
                         goal=goal,
                         opportunity=matched_opp,
                     )
+                    packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
+                    if opportunity_hyp.supporting_claim_ids and set(
+                        opportunity_hyp.supporting_claim_ids
+                    ).issubset(packet_claim_ids):
+                        next_hyp = opportunity_hyp
                 else:
                     next_hyp = None
             else:
@@ -1101,9 +1106,24 @@ def _hypothesis_agent(
             target_kws_source = list(getattr(current_packet, "target_field_keywords", []) or [])
 
             if next_hyp is None:
-                claim_text = (
-                    current_packet.claims[1].text
+                ordered_claims = (
+                    [*current_packet.claims[1:], current_packet.claims[0]]
                     if len(current_packet.claims) > 1
+                    else list(current_packet.claims)
+                )
+                fallback_claim = next(
+                    (
+                        claim
+                        for claim in ordered_claims
+                        if str(claim.source_tier).lower()
+                        not in ResearchSourceGate._macro_tiers
+                        and "fred" not in " ".join(claim.source_ids).lower()
+                    ),
+                    ordered_claims[0],
+                )
+                claim_text = (
+                    fallback_claim.text
+                    if ordered_claims
                     else f"Orthogonal {current.research_topic} pivot"
                 )
                 hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
@@ -1138,16 +1158,14 @@ def _hypothesis_agent(
                     fallback_intents = _catalog_backed_intents(
                         current.catalog, []
                     )[:4]
-                fallback_claim_ids = list(current_packet.supporting_claim_ids)
-                if not fallback_claim_ids:
-                    fallback_claim_ids = [
-                        claim.claim_id
-                        for claim in current_packet.claims
-                        if str(claim.source_tier).lower()
-                        not in ResearchSourceGate._macro_tiers
-                    ][:1]
-                if not fallback_claim_ids and current_packet.claims:
-                    fallback_claim_ids = [current_packet.claims[0].claim_id]
+                packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
+                fallback_claim_ids = [
+                    claim_id
+                    for claim_id in current_packet.supporting_claim_ids
+                    if claim_id in packet_claim_ids
+                ]
+                if not fallback_claim_ids and ordered_claims:
+                    fallback_claim_ids = [fallback_claim.claim_id]
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     goal_id=goal.goal_id,
@@ -1158,6 +1176,8 @@ def _hypothesis_agent(
                         if current_packet.has_falsifiable_contract
                         else HypothesisStatus.EXPLORATION_ONLY
                     ),
+                    lineage_id=hyp_id,
+                    context_snapshot_hash=hypothesis_context_hash,
                     mechanism=current_packet.mechanism,
                     expected_direction=current_packet.expected_direction,
                     horizon=current_packet.horizon,
@@ -1405,8 +1425,28 @@ def _hypothesis_agent(
                         "target_field_keywords": target_kws[:32],
                     }
                 )
-                current_packet = updated_packet
-                current = current.model_copy(update={"research_packet": updated_packet})
+            current_packet = updated_packet
+            current = current.model_copy(update={"research_packet": updated_packet})
+
+    # The packet is the durable evidence envelope for the active hypothesis.
+    # Keep its identity synchronized after fallback/opportunity pivots so the
+    # card parity gate cannot compare a new hypothesis with the prior packet.
+    updated_packet = updated_packet.model_copy(
+        update={
+            "hypothesis_id": hyp.hypothesis_id,
+            "lineage_id": hyp.lineage_id or hyp.hypothesis_id,
+            "context_snapshot_hash": (
+                hyp.context_snapshot_hash
+                or updated_packet.context_snapshot_hash
+                or hypothesis_context_hash
+            ),
+            "supporting_claim_ids": (
+                list(hyp.supporting_claim_ids)
+                if hyp.supporting_claim_ids
+                else list(updated_packet.supporting_claim_ids)
+            ),
+        }
+    )
 
     if not packet_contract_complete or not current_packet.sufficient_for_promotion:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})

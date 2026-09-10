@@ -176,6 +176,8 @@ def test_pivot_branch_synchronizes_and_outputs_research_packet():
     assert out_packet["horizon"] == output["current_hypothesis"]["horizon"]
     assert out_packet["conditioning"] == output["current_hypothesis"]["conditioning"]
     assert out_packet["falsification_criteria"] == output["current_hypothesis"]["falsification_criteria"]
+    assert out_packet["hypothesis_id"] == output["current_hypothesis"]["hypothesis_id"]
+    assert out_packet["lineage_id"] == output["current_hypothesis"]["lineage_id"]
 
 
 def test_pivot_branch_with_string_pivot_decision():

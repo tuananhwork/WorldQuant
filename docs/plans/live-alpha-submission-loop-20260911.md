@@ -200,6 +200,16 @@ planner/exploration vẫn mất `card_hash`, trong khi mutation đã bind đúng
 fix tiếp theo sẽ bind mọi nhánh compile của research-decision và chặn
 `bucket(..., field)` trước khi dispatch WQ.
 
+2026-09-11 — vòng `loop-20260911-27` đã chạy 5 mô phỏng WQ thật, tất cả
+`SUCCEEDED` ở execution mode `REAL`, với Sharpe `-0.25..0.66` và fitness
+`-0.06..0.17`; không candidate nào đạt policy và không có submission attempt.
+Sau failure, pivot LLM bị reject vì không cite dossier claim; fallback
+opportunity đưa hypothesis mới không đồng bộ `hypothesis_id` với packet và
+các intent `fnd_roe`/`fnd_roa` không có catalog mapping, làm graph dừng ở
+`CARD_PARITY`/`SOURCE_TRANSFERABILITY`. Fix tiếp theo sẽ chỉ dùng fallback
+claim từ evidence non-macro, đồng bộ identity packet-card, và không nhận
+opportunity hypothesis thiếu claim IDs.
+
 2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
 card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
 `O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
