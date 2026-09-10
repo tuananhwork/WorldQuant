@@ -1,0 +1,174 @@
+"""Unit tests for Research Engine catalog awareness, single-stock relevance filtering, and data feasibility gate.
+
+Decisions: docs/decisions/53-research-engine-catalog-awareness-and-feasibility-gate.md
+Plans: docs/plans/53-research-engine-catalog-awareness-and-feasibility-gate.md
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+from brain_research.application.thematic_research import (
+    THEME_ARXIV_QUERIES,
+    extract_economic_hypothesis,
+)
+from brain_research.domain.cartography import FactorTheme
+from brain_research.domain.models import (
+    ExpectedDirection,
+    FalsificationCriterion,
+    FalsificationMetricThreshold,
+    Horizon,
+    HorizonUnit,
+    HypothesisFormulation,
+    ResearchClaim,
+    ResearchHypothesis,
+    ResearchPacket,
+)
+from brain_research.graph.autonomous import (
+    _clean_boundary_truncate,
+    _hypothesis_agent,
+)
+from brain_research.graph.state import GraphStateModel
+
+SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Simple Dynamic Stock/Bond/Gold Portfolios</title>
+    <summary>For more than four decades, the 60/40 stock/bond portfolio has served as a benchmark. In this paper we evaluate dynamic asset allocation across stocks, bonds, and gold with monthly rebalancing. These portfolios also outperform a suite of standard risk-based allocation methods.</summary>
+    <published>2026-09-07T19:58:36Z</published>
+    <category term="q-fin.PM"/>
+    <category term="math.OC"/>
+    <link href="http://arxiv.org/abs/2609.00001"/>
+  </entry>
+  <entry>
+    <title>Analyst Target Price Revision Drift in US Equities</title>
+    <summary>We study how sell-side analyst revisions in price targets generate persistent cross-sectional abnormal returns across US equities. Stocks with large upward revisions outperform their industry peers over a 60-day horizon.</summary>
+    <published>2026-09-06T10:00:00Z</published>
+    <category term="q-fin.PR"/>
+    <link href="http://arxiv.org/abs/2609.00002"/>
+  </entry>
+</feed>
+"""
+
+
+def test_thematic_queries_refined() -> None:
+    """Verify arXiv queries for analyst sentiment do not use overly broad 'OR forecast'."""
+    query = THEME_ARXIV_QUERIES[FactorTheme.ANALYST_SENTIMENT]
+    assert "OR forecast" not in query
+    assert "sentiment" in query or "analyst" in query
+
+
+def test_extract_economic_hypothesis_skips_macro_asset_allocation() -> None:
+    """extract_economic_hypothesis must skip multi-asset macro allocation papers and pick single-stock anomalies."""
+    payload = extract_economic_hypothesis(SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO)
+    assert payload is not None
+    # Should skip Paper 1 (Stock/Bond/Gold) and pick Paper 2 (Analyst Target Price Revision Drift)
+    assert "Stock/Bond/Gold" not in payload.anomaly_name
+    assert "Analyst Target Price Revision Drift" in payload.anomaly_name
+
+
+def test_extract_economic_hypothesis_yield_verb_not_macro_curve() -> None:
+    """Ensure the English verb 'yield' (e.g. 'yield improvement') does not get mapped to macro_yield_curve."""
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <title>Cross-Sectional Momentum in US Stocks</title>
+    <summary>We study momentum strategies that yield further substantial improvement in risk-adjusted performance without using leverage.</summary>
+    <published>2026-09-05T00:00:00Z</published>
+    <category term="q-fin.PR"/>
+  </entry>
+</feed>
+"""
+    payload = extract_economic_hypothesis(xml)
+    assert payload is not None
+    assert "macro_yield_curve" not in payload.target_proxies
+
+
+def test_clean_boundary_truncate() -> None:
+    """Verify _clean_boundary_truncate does not break words mid-character."""
+    text = "For more than four decades, the 60/40 stock/bond portfolio has served as a benchmark. In this paper we ask: how much improvement over benchmark."
+    truncated = _clean_boundary_truncate(text, max_chars=90)
+    assert not truncated.endswith("improv")
+    assert not truncated.endswith("o")
+    # Must end with full word or punctuation
+    assert truncated.endswith(".") or truncated.endswith("...") or truncated[-1].isalnum()
+
+
+def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -> None:
+    """_hypothesis_agent should prompt available catalog categories and filter out hallucinated ones like MACROECONOMIC."""
+    packet = ResearchPacket(
+        packet_id="pkt-1",
+        source_manifest=["src-1"],
+        created_at=datetime.now(timezone.utc),
+        hypothesis="Test exploratory research on analyst revisions",
+        mechanism="Sell-side analyst price target upgrades generate persistent informed drift.",
+        expected_direction=ExpectedDirection.POSITIVE,
+        horizon=Horizon(value=60, unit=HorizonUnit.DAYS),
+        falsification_criteria=[
+            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="in-sample"),
+            FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="in-sample"),
+        ],
+        claims=[
+            ResearchClaim(
+                claim_id="clm-1",
+                source_ids=["src-1"],
+                text="Analyst target revisions predict positive 60-day cross-sectional equity excess returns.",
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+    )
+
+    state = GraphStateModel(
+        run_id="run-test-feasibility",
+        iteration_id="iteration-1",
+        research_packet=packet,
+        catalog={
+            "catalog_version": "catalog-v1",
+            "fields": [
+                {"name": "est_eps", "category": "ANALYST_ESTIMATES"},
+                {"name": "target_price", "category": "ANALYST_ESTIMATES"},
+                {"name": "close", "category": "PRICE_VOLUME"},
+            ],
+            "operators": [
+                {"name": "abs", "min_args": 1, "max_args": 1}
+            ],
+        },
+        simulation_settings={"universe": "TOP500", "region": "USA"},
+        research_decision="NEW_HYPOTHESIS",
+    ).to_state()
+
+    # Mock client that returns MACROECONOMIC (which is not in catalog)
+    mock_client = MagicMock()
+    mock_client.complete_json.return_value = HypothesisFormulation(
+        title="Macro-Yield-Curve Filtered Analyst Drift",
+        statement="Equities with upward analyst target revisions exhibit persistent excess returns.",
+        rationale="Analyst consensus revisions create sustained drift.",
+        expected_direction="positive",
+        holding_horizon_days=60,
+        falsification_criteria=["Sharpe ratio below 1.20"],
+        falsification_thresholds=[
+            FalsificationMetricThreshold(
+                metric="sharpe_ratio", operator="<", threshold=1.2, rationale="Hurdle"
+            )
+        ],
+        target_categories=["ANALYST_ESTIMATES", "MACROECONOMIC"],
+        target_field_keywords=["target_price", "est_eps", "yield_curve"],
+        target_proxies=["analyst_target_revision"],
+    )
+
+    out = _hypothesis_agent(state, llm_client=mock_client)
+    assert out["current_hypothesis"] is not None
+    hyp = ResearchHypothesis.model_validate(out["current_hypothesis"])
+
+    # Feasibility gate must strip out MACROECONOMIC
+    assert "MACROECONOMIC" not in hyp.target_categories
+    assert "ANALYST_ESTIMATES" in hyp.target_categories
+
+    # Check that prompt sent to LLM included catalog categories
+    call_args = mock_client.complete_json.call_args
+    user_prompt = call_args.kwargs.get("user") or call_args[1].get("user")
+    system_prompt = call_args.kwargs.get("system") or call_args[1].get("system")
+    assert "ANALYST_ESTIMATES" in user_prompt or "ANALYST_ESTIMATES" in system_prompt
+    assert "TOP500" in user_prompt or "TOP500" in system_prompt

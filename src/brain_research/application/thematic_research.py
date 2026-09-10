@@ -30,7 +30,7 @@ THEME_ARXIV_QUERIES: dict[FactorTheme, str] = {
     FactorTheme.VOLUME_LIQUIDITY: 'cat:q-fin.TR AND (liquidity OR "order flow" OR microstructure)',
     FactorTheme.FUNDAMENTAL_VALUATION: 'cat:q-fin.PM AND (valuation OR "earnings quality" OR "book to market")',
     FactorTheme.QUALITY_PROFITABILITY: 'cat:q-fin.PM AND (profitability OR "capital expenditure" OR roic)',
-    FactorTheme.ANALYST_SENTIMENT: 'cat:q-fin.PM AND (sentiment OR "analyst recommendation" OR forecast)',
+    FactorTheme.ANALYST_SENTIMENT: 'cat:q-fin.PM AND (sentiment OR "analyst recommendation" OR "target price" OR "earnings surprise")',
     FactorTheme.VOLATILITY_RISK: 'cat:q-fin.RM AND (volatility OR skewness OR "tail risk")',
     FactorTheme.MACRO_CROSS_ASSET: 'cat:q-fin.PM AND (macro OR "yield curve" OR inflation)',
 }
@@ -435,6 +435,25 @@ def extract_thematic_evidence(
     return text, patterns, pub_date
 
 
+def _is_single_stock_equity_relevant(paper: dict[str, Any]) -> bool:
+    """Check if paper focuses on single-stock / firm-level anomalies rather than macro asset allocation."""
+    title = (paper.get("title") or "").lower()
+    summary = (paper.get("summary") or "").lower()
+    combined = f"{title} {summary}"
+
+    macro_multi_asset_signatures = (
+        "stock/bond/gold",
+        "60/40",
+        "asset allocation",
+        "dynamic asset allocation",
+        "multi-asset",
+        "stock/bond",
+        "bond portfolio",
+        "sovereign bond",
+    )
+    return not any(sig in combined for sig in macro_multi_asset_signatures)
+
+
 def extract_economic_hypothesis(
     text: str,
     uri: str = "",
@@ -459,11 +478,15 @@ def extract_economic_hypothesis(
             else set()
         )
 
+        # Prioritize single-stock equity papers over multi-asset macro allocation
+        equity_papers = [cand for cand in papers if _is_single_stock_equity_relevant(cand)]
+        pool = equity_papers if equity_papers else papers
+
         p: dict[str, Any]
         if seen_titles_norm or seen_ids_norm:
             unseen = [
                 cand
-                for cand in papers
+                for cand in pool
                 if cand.get("title", "").strip().lower() not in seen_titles_norm
                 and cand.get("link", "").strip().lower() not in seen_ids_norm
             ]
@@ -477,14 +500,14 @@ def extract_economic_hypothesis(
             else:
                 idx = (
                     selected_index
-                    if (selected_index is not None and 0 <= selected_index < len(papers))
+                    if (selected_index is not None and 0 <= selected_index < len(pool))
                     else 0
                 )
-                p = papers[idx]
-        elif selected_index is not None and 0 <= selected_index < len(papers):
-            p = papers[selected_index]
+                p = pool[idx]
+        elif selected_index is not None and 0 <= selected_index < len(pool):
+            p = pool[selected_index]
         else:
-            p = papers[0]
+            p = pool[0]
 
         title = (p.get("title") or "Academic Market Anomaly").strip()
         summary = (p.get("summary") or "").strip()
@@ -583,7 +606,11 @@ def extract_economic_hypothesis(
             ("quality", "capital_efficiency"),
             ("profitability", "operating_profitability"),
             ("roic", "return_on_invested_capital"),
-            ("yield", "macro_yield_curve"),
+            ("dividend yield", "dividend_yield"),
+            ("earnings yield", "earnings_yield"),
+            ("yield curve", "macro_yield_curve"),
+            ("treasury yield", "macro_yield_curve"),
+            ("bond yield", "macro_yield_curve"),
             ("inflation", "inflation_expectation"),
         ]
         for kw, proxy in kw_map:

@@ -24,6 +24,8 @@ DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
     "universe": "TOP3000",
     "delay": "1",
     "decay": "10",
+    "neutralization": "SUBINDUSTRY",
+    "truncation": "0.08",
     "instrumentType": "EQUITY",
 }
 

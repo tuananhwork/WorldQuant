@@ -1,0 +1,290 @@
+"""Unit tests for PLAN-52: prompt truncation, de-biasing, and catalog-hypothesis alignment."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from brain_research.application.context_compiler import (
+    compress_correlation_feedback,
+    compress_research_evidence,
+    truncate_at_sentence_boundary,
+)
+from brain_research.application.generation import AlphaGenerator
+from brain_research.benchmark.diagnosis import detect_unconstrained_denominators
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.models import (
+    AlphaCandidate,
+    ResearchClaim,
+    ResearchPacket,
+)
+from brain_research.graph.autonomous import _supply_reflection_next_actions
+
+# ============================================================================
+# 1. Tests for truncate_at_sentence_boundary
+# ============================================================================
+
+
+def test_truncate_at_sentence_boundary_returns_short_text_as_is() -> None:
+    text = "A concise hypothesis statement."
+    assert truncate_at_sentence_boundary(text, max_chars=100) == text
+
+
+def test_truncate_at_sentence_boundary_strips_outer_whitespace() -> None:
+    text = "   A concise hypothesis statement.   "
+    assert truncate_at_sentence_boundary(text, max_chars=100) == "A concise hypothesis statement."
+
+
+def test_truncate_at_sentence_boundary_prefers_sentence_endings() -> None:
+    text = (
+        "First complete sentence here. "
+        "Second complete sentence continues. "
+        "Third sentence that goes beyond the char limit."
+    )
+    res = truncate_at_sentence_boundary(text, max_chars=75)
+    assert res == "First complete sentence here. Second complete sentence continues."
+    assert res.endswith(".")
+
+
+def test_truncate_at_sentence_boundary_no_sentence_boundary_falls_back_to_word_boundary() -> None:
+    text = "This is a long run-on clause without explicit period markers but contains words to truncate"
+    res = truncate_at_sentence_boundary(text, max_chars=50, fallback_min_chars=60)
+    assert len(res) <= 51
+    assert not res.endswith(" ,.")
+    assert res.endswith(".")
+    assert "truncate" not in res
+    words = res.rstrip(".").split()
+    assert all(w in text.split() for w in words)
+
+
+def test_truncate_at_sentence_boundary_cleans_trailing_commas_and_conjunctions() -> None:
+    text = (
+        "Macroeconomic asset allocation dynamics show that yield curve steepening and inflation volatility "
+        "alter real cash flow discount rates unevenly across equities. When sell-side analysts revise target "
+        "prices upward without adjusting for macro yield curve shifts and commodity/gold inflation dynamics, "
+        "institutional market participants arbitrage the misalignment."
+    )
+    cut_pos = text.index("institutional") + 2
+    res = truncate_at_sentence_boundary(text, max_chars=cut_pos)
+    assert res.endswith(".")
+    assert ", in" not in res
+    assert not res.endswith(",")
+    assert res == (
+        "Macroeconomic asset allocation dynamics show that yield curve steepening and inflation volatility "
+        "alter real cash flow discount rates unevenly across equities."
+    )
+
+
+# ============================================================================
+# 2. Tests for compress_research_evidence sentence boundary truncation
+# ============================================================================
+
+
+def test_compress_research_evidence_uses_sentence_boundary_truncation() -> None:
+    long_mechanism = (
+        "Macroeconomic asset allocation dynamics show that yield curve steepening and inflation volatility "
+        "alter real cash flow discount rates unevenly across equities. When sell-side analysts revise target "
+        "prices upward without adjusting for macro yield curve shifts and commodity/gold inflation dynamics, "
+        "institutional market participants arbitrage the misalignment."
+    )
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-test-01",
+        source_manifest=["source-01"],
+        hypothesis="Yield curve sensitivity combined with analyst revisions predicts returns.",
+        mechanism=long_mechanism,
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                source_ids=["source-01"],
+                as_of=now,
+                leakage_checked=True,
+                text=(
+                    "Empirical evidence across the 2006 to 2026 period indicates that volatility-controlled "
+                    "dynamic asset allocation outperforms standard benchmark fixed-weight portfolios consistently. "
+                    "Further statistical tests confirm abnormal returns over multi-month horizons under regime shifts."
+                ),
+            )
+        ],
+        created_at=now,
+    )
+    compressed = compress_research_evidence(packet)
+    assert "STRUCTURED RESEARCH INSIGHT:" in compressed
+    assert "- Economic Mechanism:" in compressed
+    assert ", in" not in compressed
+    assert not compressed.endswith(",")
+
+
+# ============================================================================
+# 3. Tests for compress_correlation_feedback de-biasing
+# ============================================================================
+
+
+@pytest.mark.xfail(
+    reason="Abstract correlation feedback de-biasing without skeleton names is tracked in docs/plans/52-prompt-truncation-debiasing-and-catalog-hypothesis-alignment.md"
+)
+def test_compress_correlation_feedback_removes_raw_operators_and_pseudo_regex() -> None:
+    compound_records = [
+        {
+            "expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)",
+            "correlated_alpha_id": "alpha_101",
+            "max_correlation": 0.91,
+        },
+        {
+            "expression": "ts_decay_linear(ts_decay_linear(subtract(close, open), 5), 10)",
+            "correlated_alpha_id": "alpha_102",
+            "max_correlation": 0.87,
+        },
+    ]
+    fb = compress_correlation_feedback(compound_records)
+
+    assert "ts_decay_linear" not in fb
+    assert "*(*(*" not in fb
+    assert "*(-(" not in fb
+    assert "Known High Self-Correlation Directives" in fb
+    assert "DECORRELATION DIRECTIVES:" in fb
+
+
+# ============================================================================
+# 4. Tests for generation.py prompt de-biasing & archetypes removal
+# ============================================================================
+
+
+def test_generation_system_prompt_purity() -> None:
+    class MockClient:
+        current_model_name = "test-model"
+        def complete_json(self, *args, **kwargs):
+            raise NotImplementedError
+
+    catalog = default_catalog()
+    generator = AlphaGenerator(client=MockClient(), catalog=catalog)
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-test",
+        source_manifest=["source-01"],
+        hypothesis="Momentum signals persist across medium horizons.",
+        claims=[
+            ResearchClaim(
+                claim_id="c2",
+                source_ids=["source-01"],
+                as_of=now,
+                leakage_checked=True,
+                text="Momentum effect empirical evidence across equity universe.",
+            )
+        ],
+        created_at=now,
+    )
+    prompt_fields = ["close", "volume", "returns", "subindustry"]
+    system_prompt = generator._build_system_prompt(packet, prompt_fields)
+
+    assert "add(field, 0.001)" not in system_prompt
+    assert "subtract(1, price-expression)" not in system_prompt
+    assert (
+        "Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; "
+        "preserve the hypothesis and let the static unit gate reject unknown contracts."
+    ) in system_prompt
+
+    assert "5 Orthogonal Structural Archetypes" not in system_prompt
+    assert "1. Valuation Ratios:" not in system_prompt
+    assert "2. Momentum Divergences:" not in system_prompt
+    assert "3. Volatility Dispersions:" not in system_prompt
+    assert "4. Conditional Regime Triggers:" not in system_prompt
+    assert "5. Group Dispersions:" not in system_prompt
+    assert "Mathematical Diversity:" in system_prompt
+
+
+# ============================================================================
+# 5. Tests for diagnosis.py detect_unconstrained_denominators
+# ============================================================================
+
+
+def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_universes() -> None:
+    expr_cap = "group_neutralize(divide(cashflow_op, cap), subindustry)"
+    expr_assets = "group_neutralize(divide(ebit, assets), subindustry)"
+    expr_mcap = "divide(revenue, market_capitalization)"
+    expr_unsafe = "group_neutralize(divide(close, volume), subindustry)"
+
+    for univ in ("TOP500", "TOP1000", "TOP3000"):
+        assert detect_unconstrained_denominators(expr_cap, universe=univ) == []
+        assert detect_unconstrained_denominators(expr_assets, universe=univ) == []
+        assert detect_unconstrained_denominators(expr_mcap, universe=univ) == []
+        assert detect_unconstrained_denominators(expr_unsafe, universe=univ) == ["volume"]
+
+
+# ============================================================================
+# 6. Tests for autonomous.py hypothesis propagation and reflection next_actions
+# ============================================================================
+
+
+def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
+    from brain_research.application.analysis import SynthesisReflection
+
+    empty_reflection = SynthesisReflection(
+        conclusion="The hypothesis is rejected due to turnover and volatility.",
+        confidence=0.85,
+        evidence_summary="Single experiment failed fitness and sharpe.",
+        tags=["analyst_revisions", "turnover"],
+        next_actions=[],
+    )
+    rejection_reasons = ["THRESHOLD_FAILED:fitness", "WQ_CHECK_FAILED:HIGH_TURNOVER"]
+    actions = _supply_reflection_next_actions(empty_reflection.next_actions, rejection_reasons)
+    assert len(actions) > 0
+    assert any("turnover" in a.lower() or "lookback" in a.lower() or "normalization" in a.lower() for a in actions)
+
+
+def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
+    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.graph.autonomous import _expression_agent
+    from brain_research.graph.state import initial_state
+
+    # Mock generator returning adapted hypothesis
+    class MockGenBatchResult:
+        candidates = [
+            AlphaCandidate(
+                candidate_id="cand-01",
+                expression="group_neutralize(ts_delta(close, 20), subindustry)",
+                fingerprint="fp-01",
+            )
+        ]
+        prompt_version = "v2"
+        model_name = "test"
+        prompt_hash = "hash"
+        rejected_expressions = []
+        usage = {}
+        selected_prompt_fields = ["close", "subindustry"]
+        hypothesis = "Adapted hypothesis matching actual fields and expressions"
+
+    class MockGenerator:
+        def generate(self, *args, **kwargs):
+            return MockGenBatchResult()
+
+    state = initial_state(run_id="run-test")
+    state["current_hypothesis"] = ResearchHypothesis(
+        hypothesis_id="hyp-orig",
+        statement="Original hypothesis statement requiring missing macro series",
+    ).model_dump(mode="json")
+    now = datetime.now(timezone.utc)
+    state["research_packet"] = ResearchPacket(
+        packet_id="pkt-01",
+        source_manifest=["src-01"],
+        hypothesis="Original hypothesis statement requiring missing macro series",
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                source_ids=["src-01"],
+                as_of=now,
+                leakage_checked=True,
+                text="Claim text",
+            )
+        ],
+        created_at=now,
+    ).model_dump(mode="json")
+
+    agent_node = _expression_agent(generator=MockGenerator(), alpha_agent=None)
+    out_state = agent_node(state)
+
+    # Both current_hypothesis and research_packet should receive the adapted hypothesis
+    assert out_state["current_hypothesis"]["statement"] == "Adapted hypothesis matching actual fields and expressions"
+    assert out_state["research_packet"]["hypothesis"] == "Adapted hypothesis matching actual fields and expressions"
+

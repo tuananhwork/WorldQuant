@@ -464,6 +464,15 @@ def _validate_cached(
                 # Explicit catalog marker for operators preserving the first input unit.
                 if result_unit == "propagate" and arguments:
                     result_unit = arguments[0].unit
+
+                # Multiplicative and ratio unit inference for dimensionless quantities
+                if token.value in {"multiply", "divide"} and len(arguments) == 2:
+                    if (
+                        arguments[0].unit == UNIT_DIMENSIONLESS
+                        and arguments[1].unit == UNIT_DIMENSIONLESS
+                    ):
+                        result_unit = UNIT_DIMENSIONLESS
+
                 if result_unit is None and token.value in {"add", "subtract"} and arguments:
                     result_unit = arguments[0].unit
                 parsed_result = _Parsed(

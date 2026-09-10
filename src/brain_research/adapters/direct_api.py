@@ -315,6 +315,26 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
     signature = op.signature if (op.signature and op.signature.strip()) else known.get("signature", op.signature)
     definition = op.definition if (op.definition and op.definition.strip()) else (known.get("definition") or known.get("signature") or op.definition)
     example = op.example if (op.example and op.example.strip()) else known.get("example", op.example)
+    output_unit = op.output_unit
+    if not output_unit:
+        output_unit = known.get("output_unit")
+        if not output_unit:
+            op_lower = op.name.lower()
+            if op_lower in {
+                "rank", "group_rank", "group_zscore", "group_scale",
+                "ts_rank", "ts_zscore", "ts_skewness", "ts_kurtosis",
+                "ts_corr", "quantile", "ts_quantile", "scale", "normalize", "winsorize",
+                "bucket", "and", "or", "not", "equal", "not_equal", "greater",
+                "greater_equal", "less", "less_equal", "is_nan",
+            }:
+                output_unit = "dimensionless"
+            elif op_lower in {
+                "group_neutralize", "group_backfill", "group_mean", "ts_mean",
+                "ts_std_dev", "ts_delta", "ts_delay", "ts_decay_linear",
+                "ts_decay_exp_window", "ts_min", "ts_max", "ts_backfill",
+                "ts_av_diff", "ts_sum", "ts_product", "abs", "sign", "max", "min",
+            }:
+                output_unit = "propagate"
     return op.model_copy(update={
         "min_args": min_args,
         "max_args": max_args,
@@ -323,6 +343,7 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
         "signature": signature,
         "definition": definition,
         "example": example,
+        "output_unit": output_unit,
     })
 
 

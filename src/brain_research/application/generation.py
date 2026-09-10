@@ -1608,6 +1608,80 @@ class AlphaGenerator:
         self.max_candidates = max(1, min(max_candidates, 32))
         self.temperature = max(0.0, min(float(temperature), 2.0))
 
+    def _build_system_prompt(self, packet: ResearchPacket, prompt_fields: list[str]) -> str:
+        cat_op_categories = sorted(
+            {op.category for op in self.compiler.catalog.operators if op.category}
+        )
+        cat_field_categories = sorted(
+            {
+                f.category.upper()
+                for f in self.compiler.catalog.fields
+                if f.category and str(f.category).lower() not in ("unknown", "other", "")
+            }
+        )
+        dynamic_event_fields = sorted(
+            f.name for f in self.compiler.catalog.fields if getattr(f, "is_event", False)
+        ) or sorted(EVENT_TYPE_FIELDS & self.compiler.catalog.field_names) or sorted(EVENT_TYPE_FIELDS)
+
+        catalog_meta_parts: list[str] = []
+        if cat_op_categories:
+            catalog_meta_parts.append(
+                f"- Available Operator Categories: {', '.join(cat_op_categories)}"
+            )
+        if cat_field_categories:
+            catalog_meta_parts.append(
+                f"- Available Field Categories: {', '.join(cat_field_categories)}"
+            )
+        catalog_meta_section = "\n".join(catalog_meta_parts)
+        if catalog_meta_section:
+            catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
+
+        objective_hierarchy_section = build_objective_hierarchy()
+
+        catalog_alt_categories = sorted(
+            {
+                f.category
+                for f in self.compiler.catalog.fields
+                if f.category and f.category not in {"UNKNOWN", "OTHER", "CLASSIFICATION", "PRICE_VOLUME", "FUNDAMENTAL_BASIC"}
+            }
+        )
+        if any(f in self.compiler.catalog.field_names for f in ("implied_volatility_call_30", "iv_rank")):
+            cross_dataset_sys = "- Cross-Dataset Exploration: Combine alternative data fields (e.g. Analyst Estimates, News Sentiment, Short Interest, Options/IV) with technical price/volume drivers.\n"
+        elif catalog_alt_categories:
+            cross_dataset_sys = f"- Cross-Dataset Exploration: Combine alternative data fields (e.g. {', '.join(catalog_alt_categories)}) with technical price/volume drivers.\n"
+        else:
+            cross_dataset_sys = ""
+
+        return (
+            "You are a WorldQuant BRAIN quantitative alpha researcher generating "
+            "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
+            "(keys: 'hypothesis' and 'expressions').\n"
+            "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
+            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
+            f"{catalog_meta_section}\n\n"
+            f"{objective_hierarchy_section}\n\n"
+            "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
+            f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
+            "- Each operator call must satisfy its catalog argument count bounds.\n"
+            "- Group operators require a valid group classification field matching operator signature.\n"
+            "- Operator Contract for 'densify': 'densify' accepts only Group units (e.g. subindustry, sector, exchange) to create dense integer IDs. NEVER use densify() on continuous financial matrix fields. For forward filling missing values of continuous financial matrix fields, MUST use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)'.\n"
+            "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
+            "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
+            "- Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
+            "- Never invent citations, credentials, or submit actions.\n\n"
+            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
+            f"- DO NOT use event-type fields ({', '.join(dynamic_event_fields)}) inside time-series operators.\n"
+            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n\n"
+            "EXPLORATION AND DIVERSITY GUIDANCE:\n"
+            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
+            f"{cross_dataset_sys}"
+            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
+        )
+
+
     def generate(
         self,
         packet: ResearchPacket,

@@ -52,6 +52,48 @@ def clean_evidence_text(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def truncate_at_sentence_boundary(
+    text: str,
+    max_chars: int,
+    fallback_min_chars: int = 60,
+) -> str:
+    """Truncate text cleanly at sentence boundary without mid-word cuts or dangling commas.
+
+    If text length is within max_chars, returns stripped text as-is.
+    Searches for the last complete sentence ending ('. ', '! ', '? ', '.\n', etc.)
+    that ends at or before max_chars.
+    If no sentence boundary >= fallback_min_chars exists, cuts at the last word boundary
+    before max_chars, strips trailing punctuation/whitespace, and appends '.'.
+    """
+    clean = text.strip()
+    if not clean or len(clean) <= max_chars:
+        return clean
+
+    best_sentence_end = -1
+    for match in re.finditer(r"([.!?])(?:\s+|\n+|$)", clean[: max_chars + 1]):
+        end_idx = match.end(1)
+        if end_idx <= max_chars:
+            best_sentence_end = end_idx
+
+    if best_sentence_end >= fallback_min_chars:
+        return clean[:best_sentence_end].strip()
+
+    # Fallback to word boundary
+    sub = clean[:max_chars]
+    last_space = sub.rfind(" ")
+    if last_space > 0:
+        sub = sub[:last_space]
+
+    sub = re.sub(r",\s+(?:in|and|or|with|to|for|of|by|the|a|an)\b.*$", "", sub, flags=re.IGNORECASE)
+    sub = re.sub(r"[,;:\-\s]+$", "", sub)
+    if not sub:
+        return clean[:max_chars].strip()
+
+    if not sub.endswith((".", "!", "?")):
+        sub += "."
+    return sub
+
+
 def extract_signal_structural_fingerprint(expr: str) -> str:
     """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers."""
     if not expr or not isinstance(expr, str):
@@ -170,8 +212,8 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
 
     lines = [
         "STRUCTURED RESEARCH INSIGHT:",
-        f"- Economic Mechanism: {mechanism[:300]}",
-        f"- Empirical Claim: {empirical_text[:350]}",
+        f"- Economic Mechanism: {truncate_at_sentence_boundary(mechanism, max_chars=350)}",
+        f"- Empirical Claim: {truncate_at_sentence_boundary(empirical_text, max_chars=350)}",
         f"- Alpha Implication: Direction={direction_str} | Horizon={horizon_str} | Goal=Construct orthogonal alpha expressing this specific mechanism with controlled turnover.",
     ]
     return "\n".join(lines)
