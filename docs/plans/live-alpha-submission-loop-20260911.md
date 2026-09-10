@@ -190,6 +190,26 @@ submission. Fix tiếp theo sẽ validate/bind queue ngay tại research-decisio
 giữ planner variant dưới hypothesis/card hiện hành cho đến khi hypothesis node
 tạo card mới.
 
+2026-09-11 — vòng `loop-20260911-25` tiếp tục chạy 5 mô phỏng WQ thật với
+card lineage đầy đủ ở 4 candidate generation đầu; alpha IDs gồm `e796YMqE`,
+`O0rJ30Qq`, `e796joR6` (reused cho neutralized variant) và `WjPL5w2x`.
+Metrics tốt nhất là Sharpe `0.48`, fitness `0.26`, turnover `0.0581`, vẫn
+fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Mutation của
+exploration jump được bind đúng card và không còn external unit error; run
+kết thúc `RUNNING` tại `persist_memory`, chưa submission. Vòng kế tiếp cần
+tiếp tục đa dạng hóa topology/field combination để tránh lặp cùng signal
+family yếu.
+
+2026-09-11 — vòng `loop-20260911-24` xác nhận các candidate queue đầu đã giữ
+đúng hypothesis/card lineage và chạy 5 mô phỏng WQ thật. Alpha IDs là
+`0mRjVn2q`, `9qVEeaOx`, `j23eprXe` (một response được WQ reuse) và `QP3YxYjW`;
+metrics tốt nhất Sharpe `0.48`, fitness `0.26`, turnover `0.0581`, nhưng vẫn
+fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Exploration jump ban
+đầu không có card metadata nhưng semantic gate đã cho qua; mutation kế tiếp
+được bind đúng card và không còn lỗi Group-unit trước external call. Run kết
+thúc `RUNNING` tại `persist_memory` sau 5 experiment, chưa submission. Vòng
+tiếp theo tiếp tục tìm candidate đạt toàn bộ policy.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
