@@ -688,6 +688,20 @@ def compute_semantic_compatibility(
     }
 
 
+def _universe_covers(field_universe: object, target_universe: object) -> bool:
+    """Return whether a catalog universe contains the requested nested universe."""
+
+    field_value = str(field_universe or "").strip().upper()
+    target_value = str(target_universe or "").strip().upper()
+    if not field_value or not target_value or field_value == target_value:
+        return True
+    if field_value in {"ALL", "GLOBAL"}:
+        return True
+    field_match = re.fullmatch(r"TOP(\d+)", field_value)
+    target_match = re.fullmatch(r"TOP(\d+)", target_value)
+    return bool(field_match and target_match and int(field_match.group(1)) >= int(target_match.group(1)))
+
+
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -768,7 +782,7 @@ def retrieve_semantic_fields(
             # Check universe if specified on field
             f_universe = getattr(item, "universe", None)
             if universe and f_universe:
-                if str(f_universe).upper() != str(universe).upper():
+                if not _universe_covers(f_universe, universe):
                     continue
             # Check coverage threshold
             f_cov = getattr(item, "coverage", None)

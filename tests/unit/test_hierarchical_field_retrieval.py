@@ -280,6 +280,24 @@ def test_scope_filter_is_never_relaxed_when_scoped_pool_is_small() -> None:
     assert selected.telemetry["fallback_path"] == "insufficient_scoped_fields"
 
 
+def test_parent_universe_fields_cover_nested_target_universe() -> None:
+    """TOP3000 catalog fields are usable when the run targets its TOP500 subset."""
+    catalog = _sample_hierarchical_catalog()
+    packet = _sample_packet()
+
+    selected = retrieve_semantic_fields(
+        catalog,
+        packet,
+        min_fields=1,
+        max_fields=5,
+        region="USA",
+        delay=1,
+        universe="TOP500",
+    )
+
+    assert "us_analyst_eps" in selected
+
+
 def test_target_keywords_and_categories_weighting() -> None:
     catalog = _sample_hierarchical_catalog()
     packet = _sample_packet()

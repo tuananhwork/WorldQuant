@@ -75,6 +75,14 @@ phân biệt source-shaped packet với hypothesis ngắn do người dùng cung
 cho phép tái cấu trúc có citation từ dossier; consistency gate vẫn giữ cho
 packet ngắn và có chủ đích.
 
+2026-09-11 — vòng `loop-20260911-12` đã tạo hypothesis ACTIVE và intent map
+`SUPPORTED` (`sentiment_score`, `momentum`, `returns`), nhưng expression
+generation chọn 0 field trước khi gọi LLM vì target runtime là `TOP500` còn
+rich catalog ghi universe field là `TOP3000`. Đây là quan hệ universe lồng
+nhau hợp lệ, không phải catalog thiếu field. Selector sẽ coi `TOPN` lớn hơn
+hoặc bằng target `TOPN` là scope bao phủ, đồng thời vẫn loại field hẹp hơn;
+scope region/delay/license và mọi gate semantic khác không đổi.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
