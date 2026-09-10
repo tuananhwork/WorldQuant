@@ -172,3 +172,55 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
     system_prompt = call_args.kwargs.get("system") or call_args[1].get("system")
     assert "ANALYST_ESTIMATES" in user_prompt or "ANALYST_ESTIMATES" in system_prompt
     assert "TOP500" in user_prompt or "TOP500" in system_prompt
+
+def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
+    """_build_hypothesis_from_formulation must filter out 13f, insider, borrow_fee, and macro curve markers."""
+    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-raw",
+        source_manifest=["src-1"],
+        created_at=now,
+        hypothesis="Original raw hypothesis",
+        claims=[
+            ResearchClaim(
+                claim_id="clm-1",
+                source_ids=["src-1"],
+                text="Empirical research claim.",
+                as_of=now,
+                leakage_checked=True,
+            )
+        ],
+    )
+    formulation = HypothesisFormulation(
+        title="Insider Ownership and Borrow Fee Squeeze",
+        statement="13F Institutional ownership and executive insider buys coupled with borrow fee spikes generate alpha.",
+        rationale="Informed holdings drift.",
+        expected_direction="positive",
+        holding_horizon_days=30,
+        falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
+        falsification_thresholds=[],
+        target_categories=["ANALYST", "FUNDAMENTAL"],
+        target_field_keywords=["insider_trading", "13f_holdings", "borrow_fee", "est_eps", "sales"],
+        target_proxies=["insider_net_buy", "borrow_fee_bps", "consensus_eps"],
+    )
+
+    hyp, updated_pkt = _build_hypothesis_from_formulation(
+        formulation,
+        goal_id="goal-1",
+        packet=packet,
+        tags=["test"],
+        valid_categories=["ANALYST", "FUNDAMENTAL"],
+    )
+
+    # Unsupported proxies and keywords must be stripped
+    assert "insider_net_buy" not in updated_pkt.conditioning
+    assert "borrow_fee_bps" not in updated_pkt.conditioning
+    assert "consensus_eps" in updated_pkt.conditioning
+
+    assert "insider_trading" not in updated_pkt.target_field_keywords
+    assert "13f_holdings" not in updated_pkt.target_field_keywords
+    assert "borrow_fee" not in updated_pkt.target_field_keywords
+    assert "est_eps" in updated_pkt.target_field_keywords
+    assert "sales" in updated_pkt.target_field_keywords

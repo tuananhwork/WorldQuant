@@ -222,6 +222,29 @@ class ThemeBanditEngine:
             return InvestmentThemeEnum[theme_str.upper()]
         except KeyError:
             pass
+
+        # Robust mapping for FactorTheme & aliases
+        alias_norm = theme_str.upper().replace(" ", "_").replace("-", "_")
+        aliases: dict[str, InvestmentThemeEnum] = {
+            "ANALYST_SENTIMENT": InvestmentThemeEnum.ANALYST_CONSENSUS,
+            "ANALYST_CONSENSUS": InvestmentThemeEnum.ANALYST_CONSENSUS,
+            "PRICE_MOMENTUM_REVERSAL": InvestmentThemeEnum.PRICE_VOLUME_REVERSION,
+            "PRICE_VOLUME_REVERSION": InvestmentThemeEnum.PRICE_VOLUME_REVERSION,
+            "VOLUME_LIQUIDITY": InvestmentThemeEnum.MARKET_MICROSTRUCTURE,
+            "MARKET_MICROSTRUCTURE": InvestmentThemeEnum.MARKET_MICROSTRUCTURE,
+            "FUNDAMENTAL_VALUATION": InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+            "FUNDAMENTAL_QUALITY": InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+            "QUALITY_PROFITABILITY": InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+            "FOOTNOTES_CONSERVATISM": InvestmentThemeEnum.FOOTNOTES_CONSERVATISM,
+            "SHORT_INTEREST": InvestmentThemeEnum.SHORT_INTEREST,
+            "VOLATILITY_RISK": InvestmentThemeEnum.SHORT_INTEREST,
+            "INSTITUTIONAL_FLOW": InvestmentThemeEnum.INSTITUTIONAL_FLOW,
+            "ESG_ALTERNATIVE": InvestmentThemeEnum.ESG_ALTERNATIVE,
+            "MACRO_CROSS_ASSET": InvestmentThemeEnum.INSTITUTIONAL_FLOW,
+        }
+        if alias_norm in aliases:
+            return aliases[alias_norm]
+
         raise ValueError(f"Unknown investment theme: {theme}")
 
     def record_result(

@@ -259,7 +259,7 @@ def test_source_collector_respects_source_timeout_seconds(monkeypatch):
 
     monkeypatch.setattr(research_module.httpx, "Client", Client)
     monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
-    collector = SourceCollector(Settings(source_timeout_seconds=25.0), {"example.org"})
+    collector = SourceCollector(Settings(source_timeout_seconds=25.0), {"example.org"}, enable_cache=False)
     collector.fetch(
         SourceSpec(source_id="timeout-check", uri="https://example.org/data", tier="paper", allowlisted=True)
     )

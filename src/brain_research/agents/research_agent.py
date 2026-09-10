@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
+from brain_research.domain.manager import FactorTheme
 from brain_research.domain.models import EvidenceQuality, ResearchPacket
 from brain_research.domain.research import (
     HypothesisContract,
@@ -60,9 +61,14 @@ class ResearchAgent:
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
         selected_index: int | None = None,
+        theme: FactorTheme | str | None = None,
+        rejection_reasons: Iterable[str] | None = None,
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
 
+        normalized_rejections = tuple(str(reason) for reason in (rejection_reasons or ()) if str(reason).strip())
+        if len(normalized_rejections) >= 2 and theme is not None:
+            theme = FactorTheme.VOLUME_LIQUIDITY if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value else FactorTheme.QUALITY_PROFITABILITY
         specs = [
             SourceSpec(
                 source_id=f"source-{index + 1}",
@@ -96,6 +102,7 @@ class ResearchAgent:
                     requested_sources_count=len(specs),
                     has_academic_source=has_academic_source,
                     academic_success=academic_success,
+                    theme=theme,
                 )
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
@@ -118,7 +125,7 @@ class ResearchAgent:
             text=fallback_text,
             evidence_quality=EvidenceQuality.SYNTHETIC_FALLBACK,
         )
-        return self.packet_builder.build([fallback_artifact], hypothesis=hypothesis, contract=contract)
+        return self.packet_builder.build([fallback_artifact], hypothesis=hypothesis, contract=contract, theme=theme)
 
     def resolve_packet(
         self,

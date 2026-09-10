@@ -18,6 +18,7 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
+from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserAuthenticationRequiredError,
@@ -228,6 +229,9 @@ def _research_agent(
             "RESEARCH_PACKET_ACCEPTED",
             packet_id=packet.packet_id,
             source_count=len(packet.source_manifest),
+            target_categories=list(packet.target_categories),
+            target_field_keywords=list(packet.target_field_keywords),
+            claim_previews=[claim.text[:300] for claim in packet.claims],
         )
         output.update(
             {
@@ -335,6 +339,27 @@ def _research_manager(
         return output
 
     return node
+
+
+def _strip_backtest_numeric_anchors(text: str) -> str:
+    """Remove paper performance metrics while preserving economic mechanism text."""
+    if not text:
+        return ""
+    return re.sub(r"(?i)(?:sharpe|information ratio|fitness|turnover|return)[^.!?\n]{0,100}?(?:[-+]?\d+(?:\.\d+)?(?:%|\s*bps)?)[^.!?\n]*[.!?]?", "", text)
+
+
+def _hypothesis_statement_consistent(packet_statement: str, generated_statement: str) -> bool:
+    """Require meaningful lexical overlap when refining an existing detailed packet hypothesis."""
+    if not packet_statement or not generated_statement:
+        return True
+    packet_lower = packet_statement.strip().lower()
+    if any(packet_lower.startswith(m) for m in ("seed", "initial seed", "explore", "testing", "test")):
+        return True
+    packet_terms = set(re.findall(r"[a-z]{4,}", packet_lower))
+    if len(packet_terms) < 4:
+        return True
+    generated_terms = set(re.findall(r"[a-z]{4,}", generated_statement.lower()))
+    return bool(packet_terms and generated_terms and len(packet_terms & generated_terms) / len(packet_terms) >= 0.15)
 
 
 def _clean_boundary_truncate(text: str, max_chars: int, fallback_min_chars: int = 40) -> str:
@@ -492,14 +517,23 @@ def _build_hypothesis_from_formulation(
         value=max(1, formulation.holding_horizon_days),
         unit=HorizonUnit.DAYS,
     )
-    cond = formulation.target_proxies or list(packet.conditioning)
+    unsupported_markers = {"13f", "insider", "borrow_fee", "loan_utilization", "t10y2y", "macro_yield_curve"}
+    cond = [
+        str(c)
+        for c in (formulation.target_proxies or list(packet.conditioning))
+        if not any(u in str(c).lower() for u in unsupported_markers)
+    ]
     target_cats = list(getattr(formulation, "target_categories", []) or [])
     if valid_categories:
         valid_set = {c.upper() for c in valid_categories}
         target_cats = [c for c in target_cats if c.upper() in valid_set]
         if not target_cats:
             target_cats = valid_categories[:2]
-    target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
+    raw_target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
+    target_kws = [
+        kw for kw in raw_target_kws
+        if not any(u in str(kw).lower() for u in unsupported_markers)
+    ]
 
     updated_packet = packet.model_copy(
         update={
@@ -682,14 +716,18 @@ def _hypothesis_agent(
                 "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                 "economically grounded, falsifiable market hypotheses.\n"
                 "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
-                "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                "When evaluating sentiment, options skew, or analyst revisions, explicitly assess the dual economic forces: "
                 "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
                 "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
                 "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
                 f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(valid_catalog_categories)}\n"
+                "SUPPORTED ALPHA CAPABILITIES: Analyst Consensus Estimates & Revisions, Point-in-time Corporate Fundamentals, "
+                "Intraday/Interday Price-Volume & Range Volatilities, News Sentiment & Event Shocks, Options Implied Volatility & Skew.\n"
+                "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
+                "Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices), or Securities Lending Borrow Fees.\n"
                 "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                 "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
+                "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                 "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories list above, "
                 "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
@@ -881,8 +919,15 @@ def _hypothesis_agent(
             current = current.model_copy(update={"research_packet": updated_packet})
         else:
             formulation: HypothesisFormulation | None = None
-            active_theme = bandit.select_next_theme(recent_theme_tags)
-            theme_guidance = bandit.get_theme_guidance(active_theme)
+            if current_packet and current_packet.theme:
+                try:
+                    active_theme = bandit.normalize_theme(current_packet.theme)
+                except Exception:
+                    active_theme = bandit.select_next_theme(recent_theme_tags)
+                theme_guidance = bandit.get_theme_guidance(active_theme)
+            else:
+                active_theme = bandit.select_next_theme(recent_theme_tags)
+                theme_guidance = bandit.get_theme_guidance(active_theme)
 
             if client is not None and hasattr(client, "complete_json") and current_packet.has_falsifiable_contract:
                 packet = current_packet
@@ -897,13 +942,27 @@ def _hypothesis_agent(
                     else (packet.mechanism or packet.hypothesis)
                 )
                 claims_summary = "\n".join(
-                    [f"- {_clean_boundary_truncate(c.text, 1200)}" for c in packet.claims[:5]]
+                    [f"- {_clean_boundary_truncate(_strip_backtest_numeric_anchors(c.text), 1200)}" for c in packet.claims[:5]]
                 )
-                target_proxies = (
+                raw_proxies = (
                     packet.hypothesis_payload.target_proxies
                     if packet.hypothesis_payload
                     else list(packet.conditioning)
                 )
+                # Filter out pure macroeconomic/FRED time-series indicators from cross-sectional equity candidate proxies
+                macro_indicator_tokens = {
+                    "macro_yield_curve",
+                    "macro_regime",
+                    "t10y2y",
+                    "vixcls",
+                    "fed_funds",
+                    "inflation_expectation",
+                    "sovereign_yield",
+                }
+                target_proxies = [
+                    p for p in raw_proxies
+                    if p.lower() not in macro_indicator_tokens and not p.lower().startswith("macro_")
+                ]
                 expected_dir = (
                     packet.hypothesis_payload.expected_direction.value
                     if packet.hypothesis_payload and packet.hypothesis_payload.expected_direction is not None
@@ -949,7 +1008,7 @@ def _hypothesis_agent(
                     f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(valid_catalog_categories)}\n"
                     "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
                     "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                    "at least 2 quantitative falsification criteria/thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
+                    "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
                     "top 2-3 relevant dataset categories chosen strictly from the available platform dataset categories above, "
                     "and 5-8 concrete financial data field keywords describing relevant catalog features.\n"
                     "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
@@ -967,6 +1026,8 @@ def _hypothesis_agent(
                     f"Candidate Target Proxies: {', '.join(target_proxies) if target_proxies else 'unspecified'}\n"
                     f"Expected Direction: {expected_dir}\n"
                     f"Optimal Holding Horizon Days: {horizon_days}\n"
+                    f"Active Evaluation Policy Thresholds: min_sharpe={getattr(current.policy, 'min_sharpe', None)}, min_fitness={getattr(current.policy, 'min_fitness', None)}, max_turnover={getattr(current.policy, 'max_turnover', None)}\n"
+                    "Packet Contract: refine the supplied packet hypothesis and preserve its economic mechanism; do not replace it with an unrelated mechanism.\n"
                     f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
                     f"Theme Rationale: {theme_guidance['economic_rationale']}\n"
                     f"Suggested Target Categories: {', '.join(theme_guidance['target_categories'])}\n"
@@ -989,6 +1050,10 @@ def _hypothesis_agent(
                         exc,
                     )
                     formulation = None
+
+            if formulation is not None and not _hypothesis_statement_consistent(current_packet.hypothesis, formulation.statement):
+                logger.warning("LLM hypothesis diverged from packet; preserving packet hypothesis")
+                formulation = None
 
             if formulation is not None:
                 hyp, updated_packet = _build_hypothesis_from_formulation(
@@ -1242,7 +1307,7 @@ def _expression_agent(
                                 "candidate": cand_obj.model_dump(mode="json"),
                                 "candidate_id": cand_obj.candidate_id,
                                 "candidate_queue": [
-                                    c.model_dump(mode="json") if hasattr(c, "model_dump") else c
+                                    c.model_dump(mode="json") if isinstance(c, AlphaCandidate) else dict(c)
                                     for c in remaining_queue
                                 ],
                                 "candidate_batch": [],
@@ -1480,10 +1545,16 @@ def _expression_agent(
             prompt_hash=prompt_hash,
             prompt_model_version=prompt_model,
         )
+        # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
+        is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)
         queue_payload = (
-            [c.model_dump(mode="json") for c in candidates[1:]]
-            if len(candidates) > 1
-            else [c.model_dump(mode="json") for c in current.candidate_queue]
+            []
+            if is_fallback_batch
+            else (
+                [c.model_dump(mode="json") for c in candidates[1:]]
+                if len(candidates) > 1
+                else [c.model_dump(mode="json") for c in current.candidate_queue]
+            )
         )
         output.update(
             {
@@ -1783,16 +1854,14 @@ def _dedupe(
 
 
 def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
-    """Re-check the semantic contract immediately before any simulation call."""
-    compiler = ExpressionCompiler(current.catalog or default_catalog())
+    """Re-check the semantic contract immediately before any simulation call using StrictAstPreflightValidator."""
+    validator = StrictAstPreflightValidator(current.catalog or default_catalog())
     candidates = list(current.candidate_batch) if current.candidate_batch else [current.candidate]
     errors: list[str] = []
     for candidate in candidates:
-        validation = compiler.validate(candidate.expression)
-        if not validation.valid:
-            errors.extend(
-                detail.message for detail in validation.error_details
-            )
+        is_valid, errs = validator.validate_expression(candidate.expression)
+        if not is_valid:
+            errors.extend(errs)
     return errors
 
 
@@ -1879,6 +1948,7 @@ def _screening_simulate(
                         "error_code": "BROWSER_TIMEOUT",
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -2114,6 +2184,7 @@ def _browser_simulate(
                         "error_code": "BROWSER_TIMEOUT",
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -2252,17 +2323,11 @@ def _browser_simulate(
                 "candidate_batch": [c.model_dump(mode="json") for c in updated_cands] if current.candidate_batch else [],
                 "simulation": primary_sim.model_dump(mode="json"),
                 "simulation_batch": [r.model_dump(mode="json") for r in sim_results],
-                "research_budget": updated_budget.model_dump(mode="json") if updated_budget else None,
+                "research_budget": updated_budget.model_dump(mode="json") if updated_budget is not None else (current.research_budget.model_dump(mode="json") if current.research_budget else {}),
                 "simulation_count": current.simulation_count + len(sim_results),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "status": (
-                    RunStatus.RUNNING.value
-                    if any(
-                        r.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
-                        for r in sim_results
-                    )
-                    else RunStatus.FAILED.value
-                ),
+                "graph_status": RunStatus.RUNNING.value,
+                "status": RunStatus.RUNNING.value,
             }
         )
         return output
@@ -2309,6 +2374,21 @@ def build_evaluation_reflection_feedback(
     return " ".join(parts)
 
 
+def _metric_quality_issue(simulation: SimulationResult) -> str | None:
+    """Flag successful results whose payload is not metric-complete."""
+    numeric_metrics = [
+        value for value in simulation.metrics.values() if isinstance(value, (int, float))
+    ]
+    if (
+        simulation.status == ExternalOperationStatus.SUCCEEDED
+        and simulation.metrics.get("fitness") is None
+        and numeric_metrics
+        and all(value == 0 for value in numeric_metrics)
+    ):
+        return "METRICS_EXTRACTION_SUSPECT:fitness_missing_all_numeric_metrics_zero"
+    return None
+
+
 def _evaluate(
     state: GraphState, evaluation_agent: EvaluationAgent | None = None
 ) -> GraphState:
@@ -2340,6 +2420,7 @@ def _evaluate(
             if sim_res.status != ExternalOperationStatus.SUCCEEDED:
                 continue
             cand = cand_map.get(sim_res.candidate_id) or current.candidate
+            metric_quality_issue = _metric_quality_issue(sim_res)
             decision = (
                 evaluation_agent.evaluate(
                     candidate_id=cand.candidate_id,
@@ -2367,6 +2448,16 @@ def _evaluate(
                 )
             except TypeError:
                 diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+            if metric_quality_issue:
+                decision = decision.model_copy(
+                    update={
+                        "passed": False,
+                        "rejection_reasons": [
+                            *decision.rejection_reasons,
+                            metric_quality_issue,
+                        ],
+                    }
+                )
             if diagnostics:
                 decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
             evaluated_candidate = cand.model_copy(
@@ -2473,6 +2564,17 @@ def _evaluate(
             test_dataset_id=current.simulation.test_dataset_id,
         )
     )
+    metric_quality_issue = _metric_quality_issue(current.simulation)
+    if metric_quality_issue:
+        decision = decision.model_copy(
+            update={
+                "passed": False,
+                "rejection_reasons": [
+                    *decision.rejection_reasons,
+                    metric_quality_issue,
+                ],
+            }
+        )
     has_to_single = any("TURNOVER" in r.upper() for r in decision.rejection_reasons)
     single_feedback = (
         build_evaluation_reflection_feedback(
@@ -3809,6 +3911,7 @@ def _browser_submit(
                         "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )

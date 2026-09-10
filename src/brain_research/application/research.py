@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -245,6 +246,35 @@ class SourceCollector:
             return artifact
 
 
+_ARXIV_CATEGORY_TARGETS: dict[str, tuple[str, ...]] = {
+    "q-fin.PM": ("Price Volume", "Technical"),
+    "q-fin.TR": ("Price Volume", "Liquidity"),
+    "q-fin.RM": ("Volatility", "Price Volume"),
+}
+
+
+def _research_target_metadata(artifacts: list[SourceArtifact]) -> tuple[list[str], list[str]]:
+    """Derive bounded routing metadata from cited arXiv content only."""
+    categories: list[str] = []
+    keywords: list[str] = []
+    keyword_candidates = (
+        "momentum", "reversal", "trend", "liquidity", "volume", "volatility",
+        "risk", "valuation", "earnings", "profitability", "sentiment", "microstructure",
+    )
+    for artifact in artifacts:
+        if artifact.tier != "academic-paper" or "<feed" not in artifact.text:
+            continue
+        for category in re.findall(r'<category[^>]+term=["\']([^"\']+)', artifact.text):
+            for target in _ARXIV_CATEGORY_TARGETS.get(category, ()):
+                if target not in categories:
+                    categories.append(target)
+        plain = clean_research_text(artifact.text).lower()
+        for keyword in keyword_candidates:
+            if keyword in plain and keyword not in keywords:
+                keywords.append(keyword)
+    return categories[:16], keywords[:32]
+
+
 class ResearchPacketBuilder:
     """Build a cited packet without allowing uncited model assertions."""
 
@@ -261,6 +291,7 @@ class ResearchPacketBuilder:
         requested_sources_count: int | None = None,
         has_academic_source: bool = False,
         academic_success: bool = True,
+        theme: Any = None,
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
@@ -359,6 +390,7 @@ class ResearchPacketBuilder:
                 source_citation="Hypothesis contract",
             )
 
+        target_categories, target_field_keywords = _research_target_metadata(artifacts)
         mech = contract.mechanism if contract else (hypothesis_payload.economic_mechanism if hypothesis_payload else None)
         exp_dir = contract.expected_direction if contract else (hypothesis_payload.expected_direction if hypothesis_payload else None)
         horiz = contract.horizon if contract else (hypothesis_payload.horizon if hypothesis_payload else None)
@@ -403,8 +435,11 @@ class ResearchPacketBuilder:
             falsification_criteria=falsif,
             provenance_refs=prov,
             hypothesis_payload=hypothesis_payload,
+            target_categories=target_categories,
+            target_field_keywords=target_field_keywords,
             requested_sources_count=requested_sources_count or len(artifacts),
             successful_sources_count=len(artifacts),
+            theme=str(theme.value if hasattr(theme, "value") else theme) if theme else None,
         )
 
 

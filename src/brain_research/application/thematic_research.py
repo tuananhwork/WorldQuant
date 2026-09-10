@@ -60,6 +60,7 @@ def build_thematic_sources(
     start_index: int | None = None,
     iteration_index: int | None = None,
     max_results: int = 3,
+    rejection_reasons: Iterable[str] | None = None,
 ) -> list[str]:
     """Build structured query URIs tailored to the factor theme or hypothesis with dynamic pagination."""
     th_enum: FactorTheme | None = None
@@ -86,6 +87,10 @@ def build_thematic_sources(
     sources: list[str] = []
 
     # 1. Determine arXiv quantitative query
+    if th_enum is None and hypothesis:
+        normalized_hypothesis = hypothesis.lower()
+        if any(token in normalized_hypothesis for token in ("market-neutral", "cross-sectional", "price signal")):
+            th_enum = FactorTheme.PRICE_MOMENTUM_REVERSAL
     if th_enum and th_enum in THEME_ARXIV_QUERIES:
         arxiv_q = THEME_ARXIV_QUERIES[th_enum]
     elif hypothesis and any(kw in hypothesis.lower() for kw in ("momentum", "reversal", "trend")):
@@ -109,11 +114,28 @@ def build_thematic_sources(
     if not normalized_allowed or "export.arxiv.org" in normalized_allowed:
         sources.append(arxiv_url)
 
-    # 2. Determine FRED Macro Series
-    fred_series = THEME_FRED_SERIES.get(th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL, ["T10Y2Y"])
-    if not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed:
+    # 2. Determine FRED Macro Series or Secondary Academic Source
+    has_macro_rejection = bool(
+        rejection_reasons
+        and any("macro" in str(r).lower() or "t10y2y" in str(r).lower() for r in rejection_reasons)
+    )
+    if (not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed) and not has_macro_rejection:
+        fred_series = THEME_FRED_SERIES.get(th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL, ["T10Y2Y"])
         for sid in fred_series[:1]:
             sources.append(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}")
+    elif not normalized_allowed or "export.arxiv.org" in normalized_allowed:
+        # Add a second academic query from a distinct category for diversity when macro is rejected
+        secondary_theme = (
+            FactorTheme.VOLUME_LIQUIDITY
+            if th_enum != FactorTheme.VOLUME_LIQUIDITY
+            else FactorTheme.VOLATILITY_RISK
+        )
+        secondary_query = THEME_ARXIV_QUERIES[secondary_theme]
+        sources.append(
+            "https://export.arxiv.org/api/query?search_query="
+            f"{_clean_query_string(secondary_query)}&start={effective_start}&max_results={max_results}"
+            "&sortBy=submittedDate&sortOrder=descending"
+        )
 
     return sources
 

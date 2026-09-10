@@ -864,9 +864,31 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             }
             if sim_metrics.get("drawdown") is not None:
                 metrics_summary["drawdown"] = drawdown_val
+            numeric_metrics = [
+                value
+                for value in metrics_summary.values()
+                if isinstance(value, (int, float))
+            ]
+            metrics_extraction_suspect = bool(
+                sim.get("status") == "SUCCEEDED"
+                and metrics_summary.get("fitness") is None
+                and numeric_metrics
+                and all(value == 0 for value in numeric_metrics)
+            )
+            output["status"] = result.get("status")
             output["simulation_status"] = sim.get("status")
+            if "execution_mode" in sim:
+                output["execution_mode"] = sim.get("execution_mode")
+            if "error_code" in sim:
+                output["error_code"] = sim.get("error_code")
+            if "activity_reason" in sim or "error_reason" in sim:
+                output["error_reason"] = sim.get("activity_reason") or sim.get("error_reason")
             output["external_id"] = sim.get("external_id")
             output["metrics_summary"] = metrics_summary
+            if "graph_status" in result:
+                output["graph_status"] = result.get("graph_status")
+            if metrics_extraction_suspect:
+                output["metrics_extraction_suspect"] = metrics_extraction_suspect
         elif name == "evaluate":
             eval_res = _safe_dict(result, "evaluation")
             eval_raw = _safe_get(result, "evaluation")
@@ -911,6 +933,19 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             )
             output["max_drawdown"] = max_dd
             output["margin"] = margin
+            risk_summary = _safe_dict(eval_res, "risk_summary")
+            output["portfolio_correlation"] = (
+                scorecard.get("portfolio_correlation")
+                if scorecard.get("portfolio_correlation") is not None
+                else risk_summary.get("weight_concentration")
+            )
+            output["self_correlation"] = (
+                scorecard.get("self_correlation")
+                if scorecard.get("self_correlation") is not None
+                else eval_res.get("self_correlation")
+            )
+            output["risk_summary"] = risk_summary
+            output["checks"] = sim.get("checks") or result.get("checks") or []
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else _safe_get(eval_raw, "rejection_reasons")
         elif name == "analyze":
             cand = _safe_dict(result, "candidate")

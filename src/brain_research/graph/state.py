@@ -76,6 +76,7 @@ class GraphState(TypedDict, total=False):
     submission: dict[str, Any]
     last_external_operation: dict[str, Any]
     status: str
+    graph_status: str
     current_node: str
     errors: list[str]
     audit_events: list[dict[str, Any]]
@@ -253,6 +254,7 @@ class GraphStateModel(StrictModel):
     submission: SubmissionRecord | None = None
     last_external_operation: ExternalOperation | None = None
     status: RunStatus = RunStatus.RUNNING
+    graph_status: str | None = None
     current_node: str = "START"
     errors: list[str] = Field(default_factory=list)
     audit_events: list[AuditEvent] = Field(default_factory=list)

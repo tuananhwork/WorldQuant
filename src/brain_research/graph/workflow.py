@@ -269,6 +269,7 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 {
                     "simulation": simulation_payload,
                     "last_external_operation": operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -293,11 +294,8 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             {
                 "simulation": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "status": (
-                    RunStatus.RUNNING.value
-                    if result.status == ExternalOperationStatus.SUCCEEDED
-                    else RunStatus.FAILED.value
-                ),
+                "graph_status": RunStatus.RUNNING.value,
+                "status": RunStatus.RUNNING.value,
             }
         )
         return output

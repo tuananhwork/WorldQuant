@@ -594,6 +594,7 @@ class AutonomousRunService:
             seen_titles=seen_titles,
             seen_ids=seen_ids,
             selected_index=selected_index,
+            theme=theme,
         )
         if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
             resolved_hyp = f"{packet.hypothesis_payload.anomaly_name}: {packet.hypothesis_payload.economic_mechanism}"

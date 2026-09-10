@@ -926,56 +926,73 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self, client: httpx.Client, path: str, json_data: dict[str, Any]
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
-        self._rate_pacer.acquire()
-        try:
-            resp = client.post(url, json=json_data, headers=self._headers(client))
-        except httpx.RequestError as exc:
-            raise BrowserContractError(
-                f"HTTP POST {path} network failure: {exc}"
-            ) from exc
+        max_retries = 3
+        for attempt in range(max_retries):
+            self._rate_pacer.acquire()
+            try:
+                resp = client.post(url, json=json_data, headers=self._headers(client))
+            except httpx.RequestError as exc:
+                if attempt == max_retries - 1:
+                    raise BrowserContractError(
+                        f"HTTP POST {path} network failure: {exc}"
+                    ) from exc
+                time.sleep(1.5 * (attempt + 1))
+                continue
 
-        if resp.status_code in {401, 403}:
-            if (
-                self.settings.wqb_email
-                and self.settings.wqb_password
-                and self.settings.wqb_email.get_secret_value().strip()
-                and self.settings.wqb_password.get_secret_value().strip()
-            ):
+            if resp.status_code in {500, 502, 503, 504} and attempt < max_retries - 1:
                 logger.warning(
-                    "WorldQuant BRAIN session expired (HTTP %s). "
-                    "Attempting automatic cookie renewal...",
+                    "Transient HTTP %s on POST %s; retrying (attempt %d/%d)...",
                     resp.status_code,
+                    path,
+                    attempt + 1,
+                    max_retries,
                 )
-                try:
-                    self.auth_session.get_cookie_header(
-                        force_refresh=True, client=client
-                    )
-                    resp = client.post(
-                        url, json=json_data, headers=self._headers(client)
-                    )
-                except Exception as renew_exc:
-                    logger.error("Automatic cookie renewal failed: %s", renew_exc)
+                time.sleep(2.0 * (attempt + 1))
+                continue
 
-        if resp.status_code in {401, 403}:
-            if path.endswith("/submit") and any(
-                k in resp.text for k in ("checks", "is", "selfCorrelated", "result")
-            ):
-                return resp
-            raise BrowserAuthenticationRequiredError(
-                f"Authentication failed on POST {path}: {resp.status_code}"
-            )
-        if resp.status_code == 429:
-            retry_after = self._retry_after_seconds(resp)
-            self._rate_pacer.trigger_pause(retry_after)
-            raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
-        if resp.status_code not in {200, 201, 202}:
-            if path.endswith("/submit"):
-                return resp
-            raise BrowserContractError(
-                f"Unexpected status code {resp.status_code} on POST {path}: {resp.text}"
-            )
+            if resp.status_code in {401, 403}:
+                if (
+                    self.settings.wqb_email
+                    and self.settings.wqb_password
+                    and self.settings.wqb_email.get_secret_value().strip()
+                    and self.settings.wqb_password.get_secret_value().strip()
+                ):
+                    logger.warning(
+                        "WorldQuant BRAIN session expired (HTTP %s). "
+                        "Attempting automatic cookie renewal...",
+                        resp.status_code,
+                    )
+                    try:
+                        self.auth_session.get_cookie_header(
+                            force_refresh=True, client=client
+                        )
+                        resp = client.post(
+                            url, json=json_data, headers=self._headers(client)
+                        )
+                    except Exception as renew_exc:
+                        logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
-        return resp
+            if resp.status_code in {401, 403}:
+                if path.endswith("/submit") and any(
+                    k in resp.text for k in ("checks", "is", "selfCorrelated", "result")
+                ):
+                    return resp
+                raise BrowserAuthenticationRequiredError(
+                    f"Authentication failed on POST {path}: {resp.status_code}"
+                )
+            if resp.status_code == 429:
+                retry_after = self._retry_after_seconds(resp)
+                self._rate_pacer.trigger_pause(retry_after)
+                raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
+            if resp.status_code not in {200, 201, 202}:
+                if path.endswith("/submit"):
+                    return resp
+                raise BrowserContractError(
+                    f"Unexpected status code {resp.status_code} on POST {path}: {resp.text}"
+                )
+
+            return resp
+        raise BrowserContractError(f"HTTP POST {path} failed after retries")
 
     def _fetch_alpha_details(
         self, client: httpx.Client, alpha_id: str

@@ -120,7 +120,7 @@ class Settings(BaseSettings):
     research_worker_interval_seconds: int = Field(default=300, ge=5, le=86_400)
     research_worker_max_failures: int = Field(default=3, ge=1, le=10)
     research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)
-    research_cache_enabled: bool = False
+    research_cache_enabled: bool = True
     research_allowed_hosts: list[str] = Field(
         default_factory=lambda: [
             "platform.worldquantbrain.com",
@@ -172,7 +172,7 @@ class Settings(BaseSettings):
     policy_approval_path: Path = Path(".local/policy_approved")
     notification_path: Path = Path(".local/notifications.jsonl")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
-    source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    source_timeout_seconds: float = Field(default=8.0, gt=0, le=300)
     langfuse_enabled: bool = False
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
