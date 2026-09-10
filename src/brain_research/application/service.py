@@ -135,7 +135,9 @@ class AutonomousRunService:
 
         try:
             with LangfuseTracer.trace_run(
-                run_id=run_identifier, settings=self.settings
+                run_id=run_identifier,
+                metadata={"source_uris": source_uris or []},
+                settings=self.settings,
             ):
                 return self._run_once(
                     source_uris=source_uris,
@@ -229,6 +231,10 @@ class AutonomousRunService:
                 theme=selected_theme,
                 seen_titles=seen_titles,
                 seen_ids=seen_ids,
+                objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
+                lineage_id=f"lineage-{run_id}",
+                call_id=f"research-{run_id}-{iteration_id}",
+                iteration_id=iteration_id,
             )
         except TypeError:
             packet = self._build_research_packet(resolved_sources)
@@ -584,6 +590,10 @@ class AutonomousRunService:
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
         selected_index: int | None = None,
+        objective: str | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
     ) -> ResearchPacket:
         theme_val = theme.value if isinstance(theme, FactorTheme) else (str(theme) if theme else None)
         initial_hyp = hypothesis or (f"Thematic alpha research on {theme_val}" if theme_val else "Exploratory cross-sectional alpha research")
@@ -595,6 +605,10 @@ class AutonomousRunService:
             seen_ids=seen_ids,
             selected_index=selected_index,
             theme=theme,
+            objective=objective,
+            lineage_id=lineage_id,
+            call_id=call_id,
+            iteration_id=iteration_id,
         )
         if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
             resolved_hyp = f"{packet.hypothesis_payload.anomaly_name}: {packet.hypothesis_payload.economic_mechanism}"

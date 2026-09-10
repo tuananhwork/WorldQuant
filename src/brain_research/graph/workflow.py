@@ -43,6 +43,7 @@ from brain_research.graph.state import (
     GraphStateModel,
     bound_list,
     bound_payload,
+    make_failure_context,
 )
 
 
@@ -164,11 +165,21 @@ def _with_event(
     # Every partial node update must carry forward the persisted run-wide counter.
     # LangGraph merges partial states, but explicit preservation also protects
     # boundaries that validate partial payloads through GraphStateModel defaults.
-    return {
+    result: GraphState = {
         "current_node": node,
         "audit_events": events,
         "simulation_count": state.simulation_count,
     }
+    if node == "research_decision":
+        # The event payload is durable, but Langfuse node summaries read the
+        # partial state returned by the node. Mirror the decision provenance
+        # there so a trace never shows decision=null reason=null when the
+        # audit event contains the actual routing evidence.
+        if bounded_pl.get("decision") is not None:
+            result["research_decision"] = bounded_pl.get("decision")
+        if bounded_pl.get("reason") is not None:
+            result["research_decision_reason"] = bounded_pl.get("reason")
+    return result
 
 
 def _load_policy(state: GraphState) -> GraphState:
@@ -270,6 +281,10 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                     "simulation": simulation_payload,
                     "last_external_operation": operation.model_dump(mode="json"),
                     "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -290,14 +305,25 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             "EXTERNAL_RESULT_RECONCILED",
             status=result.status.value,
         )
+        failure_context = result.failure_context
+        extraction_status = (
+            "COMPLETED" if result.status == ExternalOperationStatus.SUCCEEDED and (result.metrics or result.metric_sets)
+            else "FAILED" if result.status == ExternalOperationStatus.FAILED
+            else "UNKNOWN"
+        )
         output.update(
             {
                 "simulation": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "graph_status": RunStatus.RUNNING.value,
-                "status": RunStatus.RUNNING.value,
+                "graph_status": RunStatus.RUNNING.value if result.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
+                "simulation_status": result.status.value,
+                "extraction_status": extraction_status,
+                "evaluation_status": "PENDING" if result.status == ExternalOperationStatus.SUCCEEDED else "SKIPPED",
+                "status": RunStatus.RUNNING.value if result.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
             }
         )
+        if result.status == ExternalOperationStatus.FAILED:
+            output["failure_context"] = (failure_context or make_failure_context(current, result.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
         return output
 
     return node
@@ -452,10 +478,20 @@ def _browser_submit(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
-        submission_result = service.submit(current.submission_request)
+        try:
+            submission_result = service.submit(current.submission_request)
+        except BrowserOperationTimeoutError:
+            raise
+        except Exception as exc:
+            context = make_failure_context(current, f"SUBMISSION_FAILED:{type(exc).__name__}")
+            output = _with_event(current, "browser_submit", "SUBMISSION_FAILED", reason=str(exc))
+            output.update({"failure_context": context.model_dump(mode="json"), "evaluation_status": current.evaluation_status or "COMPLETED", "status": RunStatus.FAILED.value})
+            return output
         operation_status = (
             ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
             if submission_result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else ExternalOperationStatus.FAILED
+            if submission_result.status == SubmissionStatus.FAILED
             else ExternalOperationStatus.SUCCEEDED
         )
         operation = ExternalOperation(
@@ -469,6 +505,8 @@ def _browser_submit(
         run_status = (
             RunStatus.UNKNOWN_EXTERNAL_RESULT.value
             if submission_result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else RunStatus.FAILED.value
+            if submission_result.status == SubmissionStatus.FAILED
             else RunStatus.RUNNING.value
         )
         output = _with_event(
@@ -484,6 +522,8 @@ def _browser_submit(
                 "status": run_status,
             }
         )
+        if submission_result.status == SubmissionStatus.FAILED:
+            output["failure_context"] = (submission_result.failure_context or make_failure_context(current, "SUBMISSION_FAILED")).model_dump(mode="json")
         return output
 
     return node

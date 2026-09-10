@@ -113,7 +113,12 @@ from brain_research.domain.transformations import (
     sanitize_ast_root_wrappers,
 )
 from brain_research.domain.unit_validation import expression_validation_errors
-from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    make_failure_context,
+)
 from brain_research.graph.workflow import (
     _load_policy,
     _reconcile,
@@ -591,6 +596,24 @@ def _hypothesis_agent(
         return output
 
     current_packet: ResearchPacket = current.research_packet
+    hypothesis_lineage_id = (
+        getattr(current_packet, "lineage_id", None)
+        or getattr(current_packet, "hypothesis_id", None)
+        or f"{current.run_id}:{current.iteration_id}:hypothesis"
+    )
+    hypothesis_context_hash = getattr(current_packet, "context_snapshot_hash", None)
+    if not hypothesis_context_hash:
+        hypothesis_context_hash = hashlib.sha256(
+            current_packet.model_dump_json().encode("utf-8")
+        ).hexdigest()
+    hypothesis_llm_metadata = {
+        "run_id": current.run_id,
+        "iteration_id": current.iteration_id,
+        "hypothesis_id": getattr(current_packet, "hypothesis_id", None),
+        "lineage_id": hypothesis_lineage_id,
+        "context_snapshot_hash": hypothesis_context_hash,
+        "source_uris": list(getattr(current_packet, "source_manifest", []) or [])[:10],
+    }
     # A hypothesis is ACTIVE only when the incoming research packet already
     # carries an explicit, complete falsifiable contract.  Downstream pivot
     # scaffolding may populate packet fields for exploration, but must not
@@ -755,12 +778,21 @@ def _hypothesis_agent(
 
             pivot_formulation: HypothesisFormulation | None = None
             try:
-                pivot_formulation = client.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=HypothesisFormulation,
-                    temperature=0.5,
-                )
+                try:
+                    pivot_formulation = client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=HypothesisFormulation,
+                        temperature=0.5,
+                        metadata=hypothesis_llm_metadata,
+                    )
+                except TypeError:
+                    pivot_formulation = client.complete_json(
+                        system=system_prompt,
+                        user=user_prompt,
+                        response_model=HypothesisFormulation,
+                        temperature=0.5,
+                    )
             except Exception as exc:
                 logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
                 pivot_formulation = None
@@ -1038,12 +1070,21 @@ def _hypothesis_agent(
                 )
 
                 try:
-                    formulation = client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=HypothesisFormulation,
-                        temperature=0.5,
-                    )
+                    try:
+                        formulation = client.complete_json(
+                            system=system_prompt,
+                            user=user_prompt,
+                            response_model=HypothesisFormulation,
+                            temperature=0.5,
+                            metadata=hypothesis_llm_metadata,
+                        )
+                    except TypeError:
+                        formulation = client.complete_json(
+                            system=system_prompt,
+                            user=user_prompt,
+                            response_model=HypothesisFormulation,
+                            temperature=0.5,
+                        )
                 except Exception as exc:
                     logger.warning(
                         "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",
@@ -1949,6 +1990,10 @@ def _screening_simulate(
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
                     "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -2185,6 +2230,10 @@ def _browser_simulate(
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
                     "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -2326,10 +2375,15 @@ def _browser_simulate(
                 "research_budget": updated_budget.model_dump(mode="json") if updated_budget is not None else (current.research_budget.model_dump(mode="json") if current.research_budget else {}),
                 "simulation_count": current.simulation_count + len(sim_results),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "graph_status": RunStatus.RUNNING.value,
+                "graph_status": RunStatus.RUNNING.value if primary_sim.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
+                "simulation_status": primary_sim.status.value,
+                "extraction_status": "COMPLETED" if primary_sim.status == ExternalOperationStatus.SUCCEEDED and (primary_sim.metrics or primary_sim.metric_sets) else "FAILED" if primary_sim.status == ExternalOperationStatus.FAILED else "UNKNOWN",
+                "evaluation_status": "PENDING" if primary_sim.status == ExternalOperationStatus.SUCCEEDED else "SKIPPED",
                 "status": RunStatus.RUNNING.value,
             }
         )
+        if primary_sim.status == ExternalOperationStatus.FAILED:
+            output["failure_context"] = (primary_sim.failure_context or make_failure_context(current, primary_sim.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
         return output
 
     return node
@@ -2521,6 +2575,7 @@ def _evaluate(
         output["candidate_id"] = best_cand.candidate_id
         output["simulation"] = best_sim.model_dump(mode="json")
         output["evaluation"] = best_dec.model_dump(mode="json")
+        output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
         output["current_experiment"] = best_exp.model_dump(mode="json")
         output["experiments"] = [
             *[e.model_dump(mode="json") for e in current.experiments],
@@ -2610,6 +2665,9 @@ def _evaluate(
         reflection_feedback=single_feedback,
     )
     output["evaluation"] = decision.model_dump(mode="json")
+    output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
+    if not decision.passed and decision.failure_context is not None:
+        output["failure_context"] = decision.failure_context.model_dump(mode="json")
     evaluated_candidate = current.candidate.model_copy(
         update={"status": CandidateStatus.EVALUATED}
     )
@@ -3912,6 +3970,10 @@ def _browser_submit(
                     },
                     "last_external_operation": operation.model_dump(mode="json"),
                     "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )

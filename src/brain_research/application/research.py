@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from uuid import uuid4
 
 import httpx
@@ -275,6 +275,23 @@ def _research_target_metadata(artifacts: list[SourceArtifact]) -> tuple[list[str
     return categories[:16], keywords[:32]
 
 
+def canonical_source_url(uri: str) -> str:
+    """Normalize a source URL for stable citation identity."""
+    parsed = urlparse(uri)
+    query = urlencode(sorted(parse_qsl(parsed.query, keep_blank_values=True)))
+    return urlunparse((parsed.scheme.lower(), (parsed.hostname or "").lower(), parsed.path or "/", parsed.params, query, ""))
+
+
+def topic_objective_alignment(topic: str, objective: str) -> bool:
+    """Require meaningful lexical overlap between research topic and objective."""
+    topic_terms = set(re.findall(r"[a-z0-9]+", topic.lower()))
+    objective_terms = set(re.findall(r"[a-z0-9]+", objective.lower()))
+    return bool(topic_terms & objective_terms)
+
+
+_topic_objective_alignment = topic_objective_alignment
+
+
 class ResearchPacketBuilder:
     """Build a cited packet without allowing uncited model assertions."""
 
@@ -292,9 +309,17 @@ class ResearchPacketBuilder:
         has_academic_source: bool = False,
         academic_success: bool = True,
         theme: Any = None,
+        objective: str | None = None,
+        packet_id: str | None = None,
+        hypothesis_id: str | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
+        if objective and not _topic_objective_alignment(hypothesis, objective):
+            raise ValueError("research hypothesis alignment failed for objective")
         claims: list[ResearchClaim] = []
         formula_patterns: set[str] = set()
         hypothesis_payload: ResearchHypothesisPayload | None = None
@@ -333,6 +358,8 @@ class ResearchPacketBuilder:
                     leakage_checked=True,
                     leakage_reasons=[],
                     evidence_quality=artifact.evidence_quality,
+                    locators=[f"char:0-{min(len(artifact.text), 512)}"],
+                    content_hash=artifact.sha256,
                 )
             )
 
@@ -415,7 +442,7 @@ class ResearchPacketBuilder:
             fb_reason = None
 
         return ResearchPacket(
-            packet_id=str(uuid4()),
+            packet_id=packet_id or str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
             artifact_refs=[
                 artifact.snapshot_ref
@@ -440,6 +467,12 @@ class ResearchPacketBuilder:
             requested_sources_count=requested_sources_count or len(artifacts),
             successful_sources_count=len(artifacts),
             theme=str(theme.value if hasattr(theme, "value") else theme) if theme else None,
+            source_urls={a.source_id: canonical_source_url(a.uri) for a in artifacts},
+            claim_source_map={c.claim_id: list(c.source_ids) for c in claims},
+            hypothesis_id=hypothesis_id,
+            lineage_id=lineage_id,
+            call_id=call_id,
+            iteration_id=iteration_id,
         )
 
 

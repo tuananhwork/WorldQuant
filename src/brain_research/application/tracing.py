@@ -222,7 +222,11 @@ class LangfuseTracer:
         finally:
             if obs is not None and hasattr(obs, "update"):
                 try:
-                    obs.update(output={"status": "COMPLETED", "run_id": run_id, "persisted": True})
+                    # Do not overwrite the run-loop's terminal status with a
+                    # generic COMPLETED marker during context cleanup. The
+                    # observation itself is complete, while the workflow may
+                    # have ended as BLOCKED/NEEDS_REVIEW/FAILED.
+                    obs.update(output={"run_id": run_id, "persisted": True})
                 except Exception:
                     pass
             if obs_cm is not None:
@@ -877,6 +881,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             )
             output["status"] = result.get("status")
             output["simulation_status"] = sim.get("status")
+            output["extraction_status"] = result.get("extraction_status") or ("COMPLETED" if sim.get("metrics") or sim.get("metric_sets") else "FAILED")
             if "execution_mode" in sim:
                 output["execution_mode"] = sim.get("execution_mode")
             if "error_code" in sim:
@@ -889,6 +894,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 output["graph_status"] = result.get("graph_status")
             if metrics_extraction_suspect:
                 output["metrics_extraction_suspect"] = metrics_extraction_suspect
+                output["extraction_status"] = "SUSPECT"
         elif name == "evaluate":
             eval_res = _safe_dict(result, "evaluation")
             eval_raw = _safe_get(result, "evaluation")

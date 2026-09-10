@@ -19,6 +19,7 @@ from brain_research.domain.models import (
     ExperimentDecision,
     ExperimentPlan,
     ExternalOperation,
+    FailureContext,
     PolicySnapshot,
     ResearchDecision,
     ResearchFinding,
@@ -77,6 +78,9 @@ class GraphState(TypedDict, total=False):
     last_external_operation: dict[str, Any]
     status: str
     graph_status: str
+    simulation_status: str | None
+    extraction_status: str | None
+    evaluation_status: str | None
     current_node: str
     errors: list[str]
     audit_events: list[dict[str, Any]]
@@ -88,6 +92,7 @@ class GraphState(TypedDict, total=False):
     research_memory: dict[str, Any]
     experiment_plan: dict[str, Any]
     research_decision: str | None
+    research_decision_reason: str | None
     research_allocation: dict[str, Any]
     research_budget: dict[str, Any]
     optimization_report: dict[str, Any]
@@ -105,6 +110,7 @@ class GraphState(TypedDict, total=False):
     reflection_directives: list[str]
     diagnostic_culprits: list[str]
     selected_prompt_fields: list[str]
+    failure_context: dict[str, Any]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -142,6 +148,32 @@ def bound_errors(errors: list[str], max_items: int = MAX_STATE_ERRORS) -> list[s
     """Return non-redundant errors preserving order, capped at max_items."""
     unique_errors = _dedupe_list(errors)
     return bound_list(unique_errors, max_items)
+
+
+def make_failure_context(
+    state: "GraphStateModel",
+    failure_code: str,
+    *,
+    observed_metrics: dict[str, float] | None = None,
+    active_policy_thresholds: dict[str, float] | None = None,
+    quality_flags: tuple[str, ...] = (),
+) -> FailureContext:
+    """Build immutable diagnostic lineage for a failed graph stage."""
+    metrics = dict(observed_metrics or {})
+    thresholds = dict(active_policy_thresholds or {})
+    deltas = {name: metrics[name] - thresholds[name] for name in metrics.keys() & thresholds.keys()}
+    return FailureContext(
+        candidate_id=state.candidate.candidate_id,
+        failure_code=failure_code,
+        hypothesis_id=state.current_hypothesis.hypothesis_id if state.current_hypothesis else None,
+        plan_id=state.experiment_plan.plan_id if state.experiment_plan else None,
+        lineage_id=state.current_hypothesis.lineage_id if state.current_hypothesis else None,
+        observed_metrics=metrics,
+        active_policy_thresholds=thresholds,
+        signed_deltas=deltas,
+        quality_flags=quality_flags,
+        prior_feedback_available=bool(state.reflection_directives or state.diagnostic_culprits),
+    )
 
 
 def bound_payload_value(val: Any) -> Any:
@@ -255,6 +287,9 @@ class GraphStateModel(StrictModel):
     last_external_operation: ExternalOperation | None = None
     status: RunStatus = RunStatus.RUNNING
     graph_status: str | None = None
+    simulation_status: str | None = None
+    extraction_status: str | None = None
+    evaluation_status: str | None = None
     current_node: str = "START"
     errors: list[str] = Field(default_factory=list)
     audit_events: list[AuditEvent] = Field(default_factory=list)
@@ -266,6 +301,7 @@ class GraphStateModel(StrictModel):
     research_memory: dict[str, Any] = Field(default_factory=dict)
     experiment_plan: ExperimentPlan | None = None
     research_decision: ExperimentDecision | ResearchDecision | str | None = None
+    research_decision_reason: str | None = None
     research_allocation: ResearchAllocation | None = None
     research_budget: ResearchBudget | None = None
     optimization_report: dict[str, Any] | None = None
@@ -283,6 +319,7 @@ class GraphStateModel(StrictModel):
     reflection_directives: list[str] = Field(default_factory=list)
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)
+    failure_context: FailureContext | None = None
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

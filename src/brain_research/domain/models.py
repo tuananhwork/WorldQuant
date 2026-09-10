@@ -19,6 +19,21 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Self
 
+FAILURE_CODE_MAX_LENGTH = 128
+FAILURE_CODE_TRUNCATION_SUFFIX = "...[truncated]"
+
+
+def normalize_failure_code(value: str | None) -> str | None:
+    """Normalize and bound diagnostic codes at the domain boundary."""
+    if value is None:
+        return None
+    normalized = " ".join(value.split())
+    if len(normalized) <= FAILURE_CODE_MAX_LENGTH:
+        return normalized
+    prefix_length = FAILURE_CODE_MAX_LENGTH - len(FAILURE_CODE_TRUNCATION_SUFFIX)
+    return normalized[:prefix_length] + FAILURE_CODE_TRUNCATION_SUFFIX
+
+
 DEFAULT_SIMULATION_SETTINGS: dict[str, str] = {
     "region": "USA",
     "universe": "TOP3000",
@@ -256,6 +271,37 @@ class ResearchClaim(StrictModel):
     leakage_checked: bool = False
     leakage_reasons: list[str] = Field(default_factory=list)
     evidence_quality: EvidenceQuality = EvidenceQuality.UNKNOWN
+    locators: list[str] = Field(default_factory=list, max_length=16)
+    content_hash: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+class FailureContext(StrictModel):
+    """Immutable diagnostic context carried across pipeline stages."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, validate_assignment=False)
+
+    candidate_id: str = Field(default="unknown-candidate", min_length=1, max_length=128)
+    failure_code: str | None = Field(default=None, max_length=FAILURE_CODE_MAX_LENGTH)
+
+    @field_validator("failure_code", mode="before")
+    @classmethod
+    def normalize_failure_code_field(cls, value: str | None) -> str | None:
+        return normalize_failure_code(value)
+    span_id: str | None = Field(default=None, max_length=256)
+    observed_metric: float | None = None
+    active_threshold: float | None = None
+    signed_delta: float | None = None
+    quality_flag: str | None = Field(default=None, max_length=64)
+    hypothesis_id: str | None = Field(default=None, max_length=128)
+    plan_id: str | None = Field(default=None, max_length=128)
+    lineage_id: str | None = Field(default=None, max_length=128)
+    evaluation_span_id: str | None = Field(default=None, max_length=256)
+    rejection_span_id: str | None = Field(default=None, max_length=256)
+    observed_metrics: dict[str, float] = Field(default_factory=dict)
+    active_policy_thresholds: dict[str, float] = Field(default_factory=dict)
+    signed_deltas: dict[str, float] = Field(default_factory=dict)
+    quality_flags: tuple[str, ...] = ()
+    prior_feedback_available: bool = False
 
 
 class ResearchPacket(StrictModel):
@@ -286,6 +332,11 @@ class ResearchPacket(StrictModel):
     requested_sources_count: int | None = Field(default=None, ge=0)
     successful_sources_count: int | None = Field(default=None, ge=0)
     theme: str | None = Field(default=None, max_length=128)
+    failure_context: FailureContext | None = None
+    source_urls: dict[str, str] = Field(default_factory=dict)
+    claim_source_map: dict[str, list[str]] = Field(default_factory=dict)
+    call_id: str | None = Field(default=None, max_length=128)
+    iteration_id: str | None = Field(default=None, max_length=128)
 
     @property
     def has_falsifiable_contract(self) -> bool:
@@ -328,6 +379,8 @@ class AlphaCandidate(StrictModel):
     alpha_id: str | None = Field(default=None, max_length=128)
     version: int = Field(default=1, ge=1)
     hypothesis_id: str | None = Field(default=None, max_length=128)
+    plan_id: str | None = Field(default=None, max_length=128)
+    failure_context: FailureContext | None = None
     is_orphaned: bool = False
 
 
@@ -462,6 +515,7 @@ class SimulationResult(StrictModel):
     evidence_refs: list[str] = Field(default_factory=list)
     error_code: str | None = None
     observed_at: datetime = Field(default_factory=utc_now)
+    failure_context: FailureContext | None = None
 
     @field_validator("metrics")
     @classmethod
@@ -562,6 +616,7 @@ class SubmissionRecord(StrictModel):
     settings: dict[str, Any] = Field(default_factory=dict)
     raw_payload: dict[str, Any] = Field(default_factory=dict)
     pnl_series: list[float] = Field(default_factory=list)
+    failure_context: FailureContext | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -701,6 +756,7 @@ class EvaluationDecision(StrictModel):
     motif_fingerprint: str | None = None
     motif_attempts: int | None = None
     motif_peak_metric: float | None = None
+    failure_context: FailureContext | None = None
 
 
 class ResearchGoal(StrictModel):

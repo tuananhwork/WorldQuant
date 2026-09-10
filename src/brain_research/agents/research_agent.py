@@ -9,7 +9,10 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from brain_research.application.artifacts import FileArtifactStore
-from brain_research.application.research import ResearchPacketBuilder, SourceCollector
+from brain_research.application.research import (
+    ResearchPacketBuilder,
+    SourceCollector,
+)
 from brain_research.config import Settings
 from brain_research.domain.manager import FactorTheme
 from brain_research.domain.models import EvidenceQuality, ResearchPacket
@@ -63,6 +66,12 @@ class ResearchAgent:
         selected_index: int | None = None,
         theme: FactorTheme | str | None = None,
         rejection_reasons: Iterable[str] | None = None,
+        objective: str | None = None,
+        packet_id: str | None = None,
+        hypothesis_id: str | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
 
@@ -103,6 +112,12 @@ class ResearchAgent:
                     has_academic_source=has_academic_source,
                     academic_success=academic_success,
                     theme=theme,
+                    objective=objective,
+                    packet_id=packet_id,
+                    hypothesis_id=hypothesis_id,
+                    lineage_id=lineage_id,
+                    call_id=call_id,
+                    iteration_id=iteration_id,
                 )
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
@@ -125,7 +140,18 @@ class ResearchAgent:
             text=fallback_text,
             evidence_quality=EvidenceQuality.SYNTHETIC_FALLBACK,
         )
-        return self.packet_builder.build([fallback_artifact], hypothesis=hypothesis, contract=contract, theme=theme)
+        return self.packet_builder.build(
+            [fallback_artifact],
+            hypothesis=hypothesis,
+            contract=contract,
+            theme=theme,
+            objective=objective,
+            packet_id=packet_id,
+            hypothesis_id=hypothesis_id,
+            lineage_id=lineage_id,
+            call_id=call_id,
+            iteration_id=iteration_id,
+        )
 
     def resolve_packet(
         self,
