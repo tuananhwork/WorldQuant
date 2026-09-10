@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 from datetime import datetime
 from typing import Any, TypedDict
 
@@ -15,11 +17,16 @@ from brain_research.domain.models import (
     AlphaCandidate,
     AuditEvent,
     CandidateExperiment,
+    CanonicalHypothesisCard,
     EvaluationDecision,
     ExperimentDecision,
+    ExperimentDirective,
     ExperimentPlan,
+    ExpressionCoverage,
     ExternalOperation,
     FailureContext,
+    FieldIntentMap,
+    PipelineV2Mode,
     PolicySnapshot,
     ResearchDecision,
     ResearchFinding,
@@ -31,6 +38,7 @@ from brain_research.domain.models import (
     StrictModel,
     SubmissionRecord,
     SubmissionRequest,
+    TerminalSummary,
     utc_now,
 )
 from brain_research.domain.portfolio import PortfolioAssessment
@@ -111,6 +119,13 @@ class GraphState(TypedDict, total=False):
     diagnostic_culprits: list[str]
     selected_prompt_fields: list[str]
     failure_context: dict[str, Any]
+    # Additive v2 contract state. Legacy checkpoints simply omit these keys.
+    hypothesis_card: dict[str, Any]
+    field_intent_map: dict[str, Any]
+    expression_coverage: dict[str, Any]
+    experiment_directive: dict[str, Any]
+    terminal_summary: dict[str, Any]
+    pipeline_v2_mode: str
 
 
 MAX_STATE_AUDIT_EVENTS: int = 50
@@ -120,6 +135,63 @@ MAX_STATE_FINDINGS: int = 20
 MAX_STATE_ERRORS: int = 20
 MAX_PAYLOAD_STR_LEN: int = 1024
 MAX_PAYLOAD_LIST_ITEMS: int = 20
+
+
+def pipeline_mode_for_run(run_id: str, configured: str | PipelineV2Mode | None = None) -> PipelineV2Mode:
+    """Resolve rollout mode, assigning exactly 10 percent of canary runs."""
+
+    raw = str(configured or os.getenv("WQB_ALPHA_PIPELINE_V2_MODE", "shadow")).lower()
+    try:
+        mode = PipelineV2Mode(raw)
+    except ValueError:
+        mode = PipelineV2Mode.SHADOW
+    if mode is not PipelineV2Mode.CANARY:
+        return mode
+    bucket = int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8], 16) % 100
+    return PipelineV2Mode.CANARY if bucket < 10 else PipelineV2Mode.SHADOW
+
+
+def make_terminal_summary(
+    state: "GraphStateModel",
+    *,
+    terminal_gate: str,
+    terminal_reason: str,
+    candidate_disposition: str | None = None,
+    decision: str | None = None,
+    simulation_attempted: bool | None = None,
+    simulation_status: str | None = None,
+    evaluation_status: str | None = None,
+    field_gate_status: str | None = None,
+    metrics_completeness: str = "unknown",
+    submission_attempted: bool | None = None,
+    submission_status: str | None = None,
+) -> TerminalSummary:
+    """Build a complete, non-ambiguous terminal summary for trace/checkpoint use."""
+
+    simulation = state.simulation
+    submission = state.submission
+    raw_decision: Any = state.research_decision
+    decision_value = (
+        getattr(raw_decision, "value", raw_decision)
+        if raw_decision is not None
+        else None
+    )
+    return TerminalSummary(
+        terminal_gate=terminal_gate,
+        terminal_reason=terminal_reason,
+        hypothesis_id=state.hypothesis_card.hypothesis_id if state.hypothesis_card else (state.current_hypothesis.hypothesis_id if state.current_hypothesis else None),
+        card_hash=state.hypothesis_card.card_hash if state.hypothesis_card else None,
+        field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
+        candidate_disposition=candidate_disposition or state.candidate.status.value,
+        history_count=len(state.experiments),
+        decision=decision or decision_value,
+        simulation_attempted=simulation_attempted if simulation_attempted is not None else simulation is not None,
+        simulation_status=simulation_status or (simulation.status.value if simulation else None),
+        evaluation_status=evaluation_status or state.evaluation_status,
+        metrics_completeness=metrics_completeness,
+        submission_attempted=submission_attempted if submission_attempted is not None else submission is not None,
+        submission_status=submission_status or (submission.status.value if submission else None),
+    )
 
 
 def _dedupe_list(items: list[Any]) -> list[Any]:
@@ -236,6 +308,26 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     return bounded
 
 
+def adapt_legacy_checkpoint(state: GraphState | dict[str, Any]) -> dict[str, Any]:
+    """Add v2 defaults to a legacy checkpoint without rewriting its history."""
+
+    adapted = dict(state)
+    if not adapted.get("pipeline_v2_mode"):
+        adapted["pipeline_v2_mode"] = PipelineV2Mode.SHADOW.value
+    if not adapted.get("hypothesis_card"):
+        raw_hypothesis = adapted.get("current_hypothesis")
+        if isinstance(raw_hypothesis, dict) and raw_hypothesis.get("statement"):
+            try:
+                adapted["hypothesis_card"] = CanonicalHypothesisCard.from_hypothesis(
+                    raw_hypothesis
+                ).model_dump(mode="json")
+            except Exception:
+                # A legacy hypothesis may intentionally be incomplete.  Keep
+                # it readable and let the new gate report the missing contract.
+                pass
+    return adapted
+
+
 class GraphStateModel(StrictModel):
     """Pydantic view of ``GraphState`` used at node boundaries."""
 
@@ -320,12 +412,18 @@ class GraphStateModel(StrictModel):
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)
     failure_context: FailureContext | None = None
+    hypothesis_card: CanonicalHypothesisCard | None = None
+    field_intent_map: FieldIntentMap | None = None
+    expression_coverage: ExpressionCoverage | None = None
+    experiment_directive: ExperimentDirective | None = None
+    terminal_summary: TerminalSummary | None = None
+    pipeline_v2_mode: PipelineV2Mode = PipelineV2Mode.SHADOW
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":
         """Validate a graph checkpoint/input at a node boundary."""
 
-        return cls.model_validate(state)
+        return cls.model_validate(adapt_legacy_checkpoint(state))
 
     def to_state(self) -> GraphState:
         """Serialize the validated state into checkpoint-safe primitives."""
@@ -344,6 +442,7 @@ def initial_state(
     workflow_mode: str = "fixture",
     random_seed: int = 0,
     started_at: datetime | None = None,
+    pipeline_v2_mode: str | PipelineV2Mode | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -368,6 +467,7 @@ def initial_state(
         candidate_batch=batch,
         simulation_settings=simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         workflow_mode=workflow_mode,
+        pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         research_budget=ResearchBudget(
             max_total_experiments=20,
             experiments_consumed=0,

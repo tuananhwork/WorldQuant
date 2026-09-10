@@ -1,0 +1,595 @@
+"""Contract-first guards for the v2 alpha research pipeline.
+
+The existing graph has a deliberately broad compatibility surface.  This
+module adds the stricter contracts as pure, deterministic functions so they
+can run in shadow mode, be tested without a browser/LLM, and become the sole
+admission decision in enforced mode.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Iterable, Sequence
+from typing import Any
+
+from pydantic import Field
+
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+    ExpressionCompiler,
+    default_catalog,
+)
+from brain_research.domain.models import (
+    CandidateExperiment,
+    CanonicalHypothesisCard,
+    ExpressionCoverage,
+    ExpressionCoverageStatus,
+    FieldIntentBinding,
+    FieldIntentMap,
+    IntentMapStatus,
+    MappingKind,
+    ResearchHypothesis,
+    ResearchPacket,
+    StrictModel,
+    TransferabilityStatus,
+)
+
+
+def _norm(value: object) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
+
+
+def _tokens(value: object) -> set[str]:
+    return {token for token in re.split(r"[^a-z0-9]+", str(value or "").lower()) if len(token) > 1}
+
+
+class CardParityResult(StrictModel):
+    """Result of checking that every structured view agrees with the card."""
+
+    passed: bool
+    reasons: list[str] = Field(default_factory=list)
+    hypothesis_id: str | None = None
+    card_hash: str | None = None
+
+
+class ClaimResolutionResult(StrictModel):
+    """Resolution and transferability result for research claims."""
+
+    status: TransferabilityStatus
+    resolved_claim_ids: list[str] = Field(default_factory=list)
+    unresolved_claim_ids: list[str] = Field(default_factory=list)
+    relevant_claim_ids: list[str] = Field(default_factory=list)
+    regime_context_claim_ids: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
+class ExpressionGateResult(StrictModel):
+    """Ordered pre-simulation gate result."""
+
+    passed: bool
+    simulation_allowed: bool
+    status: ExpressionCoverageStatus
+    blocking_gate: str | None = None
+    reasons: list[str] = Field(default_factory=list)
+    coverage: ExpressionCoverage
+    card_parity: CardParityResult | None = None
+    semantic_signature: str = ""
+    shadow_only: bool = False
+
+
+def validate_card_parity(
+    card: CanonicalHypothesisCard,
+    *,
+    structured_hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
+    packet: ResearchPacket | dict[str, Any] | None = None,
+) -> CardParityResult:
+    """Reject a structured view that diverges from the immutable card."""
+
+    reasons: list[str] = []
+    for label, value in (("structured_hypothesis", structured_hypothesis), ("research_packet", packet)):
+        if value is None:
+            continue
+        raw = value.model_dump(mode="json") if isinstance(value, StrictModel) else dict(value)
+        identifier = raw.get("hypothesis_id")
+        if identifier and str(identifier) != card.hypothesis_id:
+            reasons.append(f"{label.upper()}_HYPOTHESIS_ID_MISMATCH")
+        lineage = raw.get("lineage_id")
+        if lineage and str(lineage) != card.lineage_id:
+            reasons.append(f"{label.upper()}_LINEAGE_ID_MISMATCH")
+        statement = raw.get("statement") or raw.get("hypothesis")
+        if statement and str(statement).strip() != card.statement.strip():
+            reasons.append(f"{label.upper()}_STATEMENT_MISMATCH")
+        mechanism = raw.get("mechanism") or raw.get("economic_mechanism")
+        if mechanism and card.economic_mechanism and _norm(mechanism) != _norm(card.economic_mechanism):
+            reasons.append(f"{label.upper()}_MECHANISM_MISMATCH")
+        direction = raw.get("expected_direction")
+        if isinstance(direction, dict):
+            direction = direction.get("value")
+        if direction and str(direction).lower() != str(card.expected_direction).lower():
+            reasons.append(f"{label.upper()}_DIRECTION_MISMATCH")
+        horizon = raw.get("holding_horizon_days")
+        if horizon is None and isinstance(raw.get("horizon"), dict):
+            horizon = raw["horizon"].get("value")
+        if horizon is not None and int(horizon) != card.holding_horizon_days:
+            reasons.append(f"{label.upper()}_HORIZON_MISMATCH")
+        supplied_hash = raw.get("card_hash")
+        if supplied_hash and str(supplied_hash) != card.card_hash:
+            reasons.append(f"{label.upper()}_CARD_HASH_MISMATCH")
+    return CardParityResult(
+        passed=not reasons,
+        reasons=list(dict.fromkeys(reasons)),
+        hypothesis_id=card.hypothesis_id,
+        card_hash=card.card_hash,
+    )
+
+
+def card_from_inputs(
+    hypothesis: ResearchHypothesis | dict[str, Any],
+    *,
+    packet: ResearchPacket | None = None,
+    goal: Any | None = None,
+    **kwargs: Any,
+) -> CanonicalHypothesisCard:
+    """Small public adapter used by nodes and callers migrating from legacy state."""
+
+    return CanonicalHypothesisCard.from_hypothesis(
+        hypothesis,
+        packet=packet,
+        goal=goal,
+        **kwargs,
+    )
+
+
+class ResearchSourceGate:
+    """Resolve claims and classify source transferability before planning."""
+
+    _macro_tiers = {"official-macro", "macro", "fred", "worldbank", "oecd"}
+
+    def evaluate(
+        self,
+        card: CanonicalHypothesisCard,
+        packet: ResearchPacket | None,
+        *,
+        target_asset_class: str = "equity",
+        target_universe: str | None = None,
+    ) -> ClaimResolutionResult:
+        if packet is None:
+            return ClaimResolutionResult(
+                status=TransferabilityStatus.UNVERIFIED,
+                reason="research packet is absent",
+            )
+        claims = {claim.claim_id: claim for claim in packet.claims}
+        requested = list(card.supporting_claim_ids)
+        resolved = [claim_id for claim_id in requested if claim_id in claims]
+        unresolved = [claim_id for claim_id in requested if claim_id not in claims]
+        if not requested:
+            unresolved = ["<missing-supporting-claim-id>"]
+        mechanism_terms = _tokens(card.economic_mechanism) | _tokens(card.required_intents)
+        relevant: list[str] = []
+        regime: list[str] = []
+        source_tiers: list[str] = []
+        for claim_id in resolved:
+            claim = claims[claim_id]
+            tier = str(claim.source_tier).lower()
+            source_tiers.append(tier)
+            claim_terms = _tokens(claim.text)
+            if tier in self._macro_tiers or "fred" in " ".join(claim.source_ids).lower():
+                regime.append(claim_id)
+            elif not mechanism_terms or mechanism_terms & claim_terms:
+                relevant.append(claim_id)
+        if unresolved:
+            return ClaimResolutionResult(
+                status=TransferabilityStatus.BLOCKED,
+                resolved_claim_ids=resolved,
+                unresolved_claim_ids=unresolved,
+                relevant_claim_ids=relevant,
+                regime_context_claim_ids=regime,
+                reason="one or more supporting claim IDs do not resolve in the research packet",
+            )
+        if not relevant:
+            status = TransferabilityStatus.NOT_TRANSFERABLE if regime else TransferabilityStatus.UNVERIFIED
+            return ClaimResolutionResult(
+                status=status,
+                resolved_claim_ids=resolved,
+                unresolved_claim_ids=[],
+                relevant_claim_ids=[],
+                regime_context_claim_ids=regime,
+                reason=(
+                    "macro evidence is regime context only and cannot be sole stock-level evidence"
+                    if regime
+                    else "resolved claims do not establish the card's economic mechanism"
+                ),
+            )
+        source_universe = _norm(card.source_universe)
+        target = _norm(target_universe or card.target_universe)
+        same_universe = not source_universe or source_universe == target or target in source_universe
+        if same_universe and not regime:
+            status = TransferabilityStatus.DIRECT
+            reason = "resolved relevant evidence targets the active asset class/universe"
+        else:
+            status = TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION
+            reason = (
+                "relevant mechanism is transferred across source scope with explicit justification; "
+                "exploration only"
+            )
+        return ClaimResolutionResult(
+            status=status,
+            resolved_claim_ids=resolved,
+            unresolved_claim_ids=[],
+            relevant_claim_ids=relevant,
+            regime_context_claim_ids=regime,
+            reason=reason,
+        )
+
+    check = evaluate
+
+
+def set_card_transferability(
+    card: CanonicalHypothesisCard,
+    result: ClaimResolutionResult,
+) -> CanonicalHypothesisCard:
+    """Return a new card with transferability status and a recomputed hash."""
+
+    data = card.model_dump(mode="json", exclude={"card_hash"})
+    data["transferability_status"] = result.status
+    data["transferability_reason"] = result.reason
+    return CanonicalHypothesisCard.model_validate(data)
+
+
+def _field_authoritative(field: CatalogField) -> bool:
+    category = str(field.category or "").strip().lower()
+    data_type = str(field.data_type or "").strip().lower()
+    unit = str(field.unit or "").strip().lower()
+    has_horizon = bool(field.supported_horizons) or field.delay is not None or field.min_delay is not None
+    has_scope = bool(field.scope) or bool(field.region and field.universe)
+    return bool(
+        category
+        and category not in {"unknown", "other"}
+        and data_type
+        and data_type != "unknown"
+        and unit
+        and unit != "unknown"
+        and field.is_event is not None
+        and field.coverage is not None
+        and has_horizon
+        and has_scope
+    )
+
+
+def _operator_authoritative(operator: CatalogOperator) -> bool:
+    return bool(
+        operator.name
+        and operator.min_args <= operator.max_args
+        and (operator.signature or operator.definition)
+        and str(operator.category or "").strip()
+        and str(operator.metadata_status or "authoritative").lower() not in {"unknown", ""}
+    )
+
+
+class FieldIntentMapper:
+    """Map all card intents to authoritative fields, failing closed in real mode."""
+
+    def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
+        self.catalog = catalog or default_catalog()
+        self.mode = str(mode).lower()
+
+    _approved_proxy_names: dict[str, set[str]] = {
+        "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover"},
+        "operating_profitability": {"operating_income", "operating_margin", "ebit", "ebitda", "roic"},
+        "sentiment_score": {"sent_sentiment_score", "news_sentiment", "sentiment"},
+        "liquidity": {"adv20", "adv60", "turnover", "bid_ask_spread"},
+        "volatility": {"returns", "realized_volatility", "volatility"},
+    }
+
+    def _candidates(self, intent: str) -> list[tuple[CatalogField, MappingKind, float, str]]:
+        intent_key = _norm(intent)
+        intent_tokens = _tokens(intent)
+        exact: list[tuple[CatalogField, MappingKind, float, str]] = []
+        proxies: list[tuple[CatalogField, MappingKind, float, str]] = []
+        for field in self.catalog.fields:
+            field_keys = {_norm(field.name), _norm(field.field_name), _norm(field.field_role)}
+            if intent_key in field_keys:
+                exact.append((field, MappingKind.DIRECT, 1.0, "field name directly matches the economic intent"))
+                continue
+            if _norm(field.name) in self._approved_proxy_names.get(intent_key, set()):
+                proxies.append((field, MappingKind.APPROVED_PROXY, 0.85, "field is an explicitly recognized economic proxy"))
+                continue
+            searchable = _tokens(" ".join([field.name, field.field_name or "", field.field_role or "", field.description]))
+            overlap = len(intent_tokens & searchable) / max(1, len(intent_tokens))
+            if overlap >= 0.75:
+                proxies.append((field, MappingKind.APPROVED_PROXY, round(min(0.95, overlap), 3), "catalog description/role supports an approved proxy"))
+        return exact or proxies
+
+    def map(self, card: CanonicalHypothesisCard) -> FieldIntentMap:
+        required = list(dict.fromkeys(card.required_intents))
+        bindings: list[FieldIntentBinding] = []
+        covered: list[str] = []
+        missing: list[str] = []
+        reasons: list[str] = []
+        for intent in required:
+            candidates = self._candidates(intent)
+            if not candidates:
+                missing.append(intent)
+                bindings.append(
+                    FieldIntentBinding(
+                        intent=intent,
+                        mapping_kind=MappingKind.UNSUPPORTED,
+                        rationale="no catalog field is semantically mapped to this required intent",
+                    )
+                )
+                continue
+            field, kind, score, rationale = candidates[0]
+            authoritative = _field_authoritative(field)
+            if kind is MappingKind.APPROVED_PROXY:
+                approved = {_norm(value) for value in card.allowed_proxy_intents}
+                if approved and _norm(field.name) not in approved and _norm(intent) not in approved:
+                    missing.append(intent)
+                    bindings.append(
+                        FieldIntentBinding(
+                            intent=intent,
+                            selected_fields=[field.name],
+                            mapping_kind=MappingKind.UNSUPPORTED,
+                            economic_equivalence_score=score,
+                            category=field.category,
+                            data_type=field.data_type,
+                            unit=field.unit,
+                            is_event=field.is_event,
+                            supported_horizons=list(field.supported_horizons),
+                            delay=field.delay,
+                            coverage=field.coverage,
+                            approved_operators=list(field.recommended_operators),
+                            rationale="proxy is not explicitly approved by the hypothesis card",
+                            metadata_authoritative=authoritative,
+                        )
+                    )
+                    continue
+            if not authoritative and self.mode in {"canary", "enforced"}:
+                reasons.append(f"CATALOG_METADATA_UNKNOWN:{field.name}")
+                bindings.append(
+                    FieldIntentBinding(
+                        intent=intent,
+                        selected_fields=[field.name],
+                        mapping_kind=MappingKind.UNSUPPORTED,
+                        economic_equivalence_score=score,
+                        category=field.category,
+                        data_type=field.data_type,
+                        unit=field.unit,
+                        is_event=field.is_event,
+                        supported_horizons=list(field.supported_horizons),
+                        delay=field.delay,
+                        coverage=field.coverage,
+                        approved_operators=list(field.recommended_operators),
+                        rationale="field metadata is not authoritative enough for real-mode feasibility",
+                        metadata_authoritative=False,
+                    )
+                )
+                covered.append(intent)
+                continue
+            bindings.append(
+                FieldIntentBinding(
+                    intent=intent,
+                    selected_fields=[field.name],
+                    mapping_kind=kind,
+                    economic_equivalence_score=score,
+                    category=field.category,
+                    data_type=field.data_type,
+                    unit=field.unit,
+                    is_event=field.is_event,
+                    supported_horizons=list(field.supported_horizons),
+                    delay=field.delay,
+                    coverage=field.coverage,
+                    approved_operators=list(field.recommended_operators),
+                    rationale=rationale,
+                    metadata_authoritative=authoritative,
+                )
+            )
+            covered.append(intent)
+        if reasons:
+            status = IntentMapStatus.UNSUPPORTED_METADATA
+        elif not required or not covered:
+            status = IntentMapStatus.UNSUPPORTED
+        elif missing:
+            status = IntentMapStatus.PARTIAL
+        else:
+            status = IntentMapStatus.SUPPORTED
+        return FieldIntentMap(
+            hypothesis_id=card.hypothesis_id,
+            card_hash=card.card_hash,
+            bindings=bindings,
+            required_intents=required,
+            covered_intents=list(dict.fromkeys(covered)),
+            missing_intents=list(dict.fromkeys(missing)),
+            status=status,
+            reasons=list(dict.fromkeys(reasons)),
+        )
+
+    map_intents = map
+
+
+def semantic_signature(
+    expression: str,
+    *,
+    card: CanonicalHypothesisCard | None = None,
+    catalog: BrainCatalog | None = None,
+    settings: dict[str, Any] | None = None,
+) -> str:
+    """Create a stable exact/semantic dedupe identity."""
+
+    active_catalog = catalog or default_catalog()
+    validation = ExpressionCompiler(active_catalog).validate(expression)
+    normalized = validation.normalized_expression if validation.valid else " ".join(expression.split())
+    if validation.valid:
+        try:
+            from brain_research.domain.portfolio import ASTDistanceCalculator
+
+            normalized = ASTDistanceCalculator._parse_and_canonicalize(normalized)
+        except Exception:
+            # The compiler-normalized expression is still deterministic when a
+            # legacy expression falls outside the portfolio parser subset.
+            pass
+    fields = []
+    for name in validation.referenced_fields:
+        field = active_catalog.field_map.get(name)
+        fields.append(_norm(field.field_role or field.category or name) if field else _norm(name))
+    operators = sorted(_norm(value) for value in validation.referenced_operators)
+    payload = {
+        "canonical_ast": normalized,
+        "field_families": sorted(fields),
+        "operator_families": operators,
+        "hypothesis_id": card.hypothesis_id if card else None,
+        "card_hash": card.card_hash if card else None,
+        "settings": settings or {},
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class ExpressionFeasibilityGate:
+    """Run the ordered card, intent, metadata, AST, and novelty gates."""
+
+    def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
+        self.catalog = catalog or default_catalog()
+        self.mode = str(mode).lower()
+        self.compiler = ExpressionCompiler(self.catalog)
+
+    def check(
+        self,
+        card: CanonicalHypothesisCard,
+        expression: str,
+        *,
+        field_intent_map: FieldIntentMap | None = None,
+        structured_hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
+        packet: ResearchPacket | dict[str, Any] | None = None,
+        prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
+        prior_fingerprints: Iterable[str] | None = None,
+        settings: dict[str, Any] | None = None,
+    ) -> ExpressionGateResult:
+        parity = validate_card_parity(card, structured_hypothesis=structured_hypothesis, packet=packet)
+        intent_map = field_intent_map or FieldIntentMapper(self.catalog, mode=self.mode).map(card)
+        validation = self.compiler.validate(expression)
+        used_fields = list(validation.referenced_fields)
+        reasons: list[str] = []
+        blocking_gate: str | None = None
+        if not parity.passed:
+            blocking_gate = "CARD_PARITY"
+            reasons.extend(["CARD_PARITY:" + reason for reason in parity.reasons])
+        if card.transferability_status is not TransferabilityStatus.DIRECT:
+            if self.mode in {"canary", "enforced"}:
+                blocking_gate = blocking_gate or "SOURCE_TRANSFERABILITY"
+            reasons.append(
+                f"SOURCE_TRANSFERABILITY:{card.transferability_status.value}"
+            )
+        if intent_map.card_hash != card.card_hash or intent_map.hypothesis_id != card.hypothesis_id:
+            blocking_gate = blocking_gate or "CARD_PARITY"
+            reasons.append("FIELD_INTENT_MAP_CARD_MISMATCH")
+        if intent_map.status in {IntentMapStatus.UNSUPPORTED, IntentMapStatus.PARTIAL}:
+            blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
+            reasons.extend([f"UNSUPPORTED_INTENT:{value}" for value in intent_map.missing_intents])
+        if intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
+            blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
+            reasons.extend(intent_map.reasons)
+        binding_by_field = {
+            field_name: binding
+            for binding in intent_map.bindings
+            for field_name in binding.selected_fields
+        }
+        group_fields = {
+            field.name
+            for field in self.catalog.fields
+            if str(field.data_type or "").lower() in {"group", "classification"}
+            or _norm(field.unit) == "group"
+        }
+        unsupported_fields = [
+            field for field in used_fields
+            if field not in group_fields
+            and (field not in binding_by_field or (
+                not binding_by_field[field].metadata_authoritative and self.mode in {"canary", "enforced"}
+            ))
+        ]
+        if unsupported_fields:
+            blocking_gate = blocking_gate or ("CATALOG_METADATA_UNKNOWN" if self.mode in {"canary", "enforced"} else "FIELD_COVERAGE")
+            reasons.extend([f"UNSUPPORTED_FIELD:{value}" for value in unsupported_fields])
+        covered_intents = [
+            binding.intent
+            for binding in intent_map.bindings
+            if set(binding.selected_fields) & set(used_fields)
+            and binding.mapping_kind is not MappingKind.UNSUPPORTED
+        ]
+        missing_intents = [value for value in intent_map.required_intents if value not in covered_intents]
+        if missing_intents:
+            blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
+            reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
+        if not validation.valid:
+            blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
+            reasons.extend(validation.errors)
+        for operator_name in validation.referenced_operators:
+            operator = self.catalog.operator_map.get(operator_name)
+            if operator is None:
+                continue
+            if not _operator_authoritative(operator) and self.mode in {"canary", "enforced"}:
+                blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
+                reasons.append(f"CATALOG_METADATA_UNKNOWN:operator:{operator_name}")
+        signature = semantic_signature(expression, card=card, catalog=self.catalog, settings=settings)
+        prior_sigs: set[str] = set(str(value) for value in (prior_fingerprints or []))
+        for prior in prior_experiments or []:
+            raw = prior.model_dump(mode="json") if isinstance(prior, StrictModel) else dict(prior)
+            candidate = raw.get("candidate") or {}
+            prior_sigs.add(str(raw.get("semantic_signature") or candidate.get("semantic_signature") or ""))
+            prior_expression = candidate.get("expression") or raw.get("expression")
+            if prior_expression:
+                prior_sigs.add(semantic_signature(str(prior_expression), card=card, catalog=self.catalog, settings=settings))
+        if signature in prior_sigs or (validation.valid and validation.normalized_expression in set(prior_sigs)):
+            blocking_gate = blocking_gate or "DUPLICATE"
+            reasons.append("SEMANTIC_DUPLICATE")
+        status = ExpressionCoverageStatus.SUPPORTED
+        if not validation.valid:
+            status = ExpressionCoverageStatus.INVALID
+        elif unsupported_fields or intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
+            status = ExpressionCoverageStatus.UNSUPPORTED_METADATA
+        elif missing_intents or intent_map.status is not IntentMapStatus.SUPPORTED:
+            status = ExpressionCoverageStatus.PARTIAL
+        if "DUPLICATE" == blocking_gate:
+            status = ExpressionCoverageStatus.DUPLICATE
+        coverage = ExpressionCoverage(
+            expression=expression,
+            used_fields=used_fields,
+            covered_intents=list(dict.fromkeys(covered_intents)),
+            missing_intents=list(dict.fromkeys(missing_intents)),
+            unsupported_fields=list(dict.fromkeys(unsupported_fields)),
+            status=status,
+            reasons=list(dict.fromkeys(reasons)),
+            semantic_signature=signature,
+        )
+        blocked = blocking_gate is not None
+        shadow_only = self.mode == "shadow" and blocked
+        return ExpressionGateResult(
+            passed=not blocked,
+            simulation_allowed=not blocked or shadow_only,
+            status=status,
+            blocking_gate=blocking_gate,
+            reasons=list(dict.fromkeys(reasons)),
+            coverage=coverage,
+            card_parity=parity,
+            semantic_signature=signature,
+            shadow_only=shadow_only,
+        )
+
+    evaluate = check
+    validate = check
+
+
+__all__ = [
+    "CardParityResult",
+    "ClaimResolutionResult",
+    "ExpressionFeasibilityGate",
+    "ExpressionGateResult",
+    "FieldIntentMapper",
+    "ResearchSourceGate",
+    "card_from_inputs",
+    "semantic_signature",
+    "set_card_transferability",
+    "validate_card_parity",
+]

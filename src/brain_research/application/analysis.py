@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import Field, field_validator, model_validator
 
+from brain_research.application.experiment_controller import ExperimentController
 from brain_research.domain.evaluation import (
     ComponentAttribution,
     DiagnosticReport,
@@ -921,6 +922,7 @@ class FindingSynthesizer:
         *,
         prior_findings: list[ResearchFinding] | None = None,
         policy: Any | None = None,
+        trace_metadata: dict[str, Any] | None = None,
     ) -> ResearchFinding | None:
         hyp_exps = [
             e for e in experiments if e.hypothesis_id == hypothesis.hypothesis_id
@@ -1003,6 +1005,7 @@ class FindingSynthesizer:
                     failure_reasons=all_failures,
                     diag_report=diag_report,
                     prior_findings=prior_findings,
+                    trace_metadata=trace_metadata,
                 )
             except Exception as exc:
                 logger.warning(
@@ -1054,6 +1057,21 @@ class FindingSynthesizer:
             f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
         ).hexdigest()[:16]
 
+        root_cause_code = (all_failures[0] if all_failures else None)
+        if root_cause_code:
+            root_cause_code = root_cause_code.split(":", 1)[0].upper()
+        controller = ExperimentController()
+        directive = controller.decide(
+            root_cause_code=root_cause_code,
+            history=hyp_exps,
+            prior_experiment_ids=[experiment.experiment_id for experiment in hyp_exps],
+            current_expression=best_exp.expression if best_exp else None,
+            metrics=best_metrics,
+            metrics_complete=bool(best_exp and best_exp.simulation and best_exp.evaluation),
+            branch_directives=next_actions,
+        )
+        evidence_experiment_ids = list(dict.fromkeys([*supporting, *contradicting]))
+
         return ResearchFinding(
             finding_id=f"finding-{finding_id_hash}",
             hypothesis_id=hypothesis.hypothesis_id,
@@ -1066,6 +1084,12 @@ class FindingSynthesizer:
             failure_patterns=all_failures,
             recommended_next_actions=next_actions,
             tags=tags,
+            parent_experiment_id=best_exp.experiment_id if best_exp else None,
+            root_cause_code=root_cause_code,
+            evidence_experiment_ids=evidence_experiment_ids,
+            branch_directives=directive.branches,
+            stop_rule=("close_failure_basin_after_two_non_improving_rounds" if directive.stop else None),
+            history_count=len(hyp_exps),
             created_at=utc_now(),
         )
 
@@ -1078,6 +1102,7 @@ class FindingSynthesizer:
         failure_reasons: list[str],
         diag_report: DiagnosticReport | None = None,
         prior_findings: list[ResearchFinding] | None = None,
+        trace_metadata: dict[str, Any] | None = None,
     ) -> SynthesisReflection:
         system_prompt, user_prompt = _build_reflection_prompt(
             hypothesis=hypothesis,
@@ -1097,6 +1122,7 @@ class FindingSynthesizer:
             "lineage_id": getattr(hypothesis, "lineage_id", None) or hypothesis.hypothesis_id,
             "context_snapshot_hash": getattr(hypothesis, "context_snapshot_hash", None),
             "experiment_count": len(experiments),
+            **(trace_metadata or {}),
         }
 
         is_mock_obj = _is_mock(gen)

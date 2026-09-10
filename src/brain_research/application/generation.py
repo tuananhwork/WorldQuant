@@ -22,6 +22,12 @@ from brain_research.application.context_compiler import (
     retrieve_semantic_fields,
 )
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.pipeline_contracts import (
+    ExpressionFeasibilityGate,
+    ExpressionGateResult,  # noqa: F401
+    FieldIntentMapper,  # noqa: F401
+    semantic_signature,  # noqa: F401
+)
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -35,6 +41,8 @@ from brain_research.domain.memory import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
+    CanonicalHypothesisCard,
+    ExpressionCoverage,
     ResearchPacket,
     StrictModel,
 )
@@ -970,13 +978,13 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
     fields_list = getattr(catalog, "fields", [])
     by_name: dict[str, Any] = {}
-    for field in fields_list or []:
-        if isinstance(field, dict):
-            field_name = field.get("name") or field.get("field_name")
+    for field_item in fields_list or []:
+        if isinstance(field_item, dict):
+            field_name = field_item.get("name") or field_item.get("field_name")
         else:
-            field_name = getattr(field, "name", None) or getattr(field, "field_name", None)
+            field_name = getattr(field_item, "name", None) or getattr(field_item, "field_name", None)
         if field_name:
-            by_name[str(field_name)] = field
+            by_name[str(field_name)] = field_item
 
     def field_value(field: Any, key: str, default: Any = None) -> Any:
         if isinstance(field, dict):
@@ -1075,7 +1083,16 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
     )
 
     lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
-    return "Allowed fields by Category:\n" + "\n".join(lines)
+    flat_fields = "; ".join(
+        format_field(name, by_name.get(name)) for name in sorted(set(field_names))
+    )
+    return (
+        "Allowed fields: "
+        + flat_fields
+        + "\n"
+        + "Allowed fields by Category:\n"
+        + "\n".join(lines)
+    )
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -1358,9 +1375,10 @@ def _format_compact_experiment_feedback(
         or "HIGH_TURNOVER" in reasons_combined
         or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
     ):
+        reason_codes = ", ".join(reasons) if reasons else "HIGH_TURNOVER"
         return (
             f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); evaluate the trade-off between temporal persistence and responsiveness. -> Fix: explore catalog-valid structures that reduce turnover while preserving the hypothesis."
+            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. -> Fix: explore catalog-valid structures that reduce turnover while preserving the hypothesis."
         )
 
     if (
@@ -1629,6 +1647,7 @@ class GenerationResult(StrictModel):
     selected_prompt_fields: list[str] = Field(default_factory=list)
     compatibility_score: float | None = None
     is_supported: bool | None = None
+    expression_coverage: ExpressionCoverage | None = None
 
 
 class CatalogContextUnsupportedError(ValueError):
@@ -1852,6 +1871,7 @@ class AlphaGenerator:
             parent_token_count = len(re.findall(r"[a-z_][a-z0-9_]*", parent_expr.lower()))
             parent_telemetry_lines = [
                 "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
+                "- Parent Lineage Target: Structural Topology",
                 f"- Parent Alpha ID: {parent_id}",
                 f"- Parent Structural Fingerprint: {parent_fingerprint}; token_count={parent_token_count}",
                 f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
@@ -1859,10 +1879,27 @@ class AlphaGenerator:
                 "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
             ]
             parent_telemetry_section = "\n".join(parent_telemetry_lines)
-            feedback_section = ""
-        else:
-            # Band 1 Stateless Exploration: suppress prior failed experiments feedback
-            feedback_section = ""
+
+        feedback_section = ""
+        # Keep Band 1 exploration stateless for a multi-experiment history;
+        # a single prior result remains useful compatibility context for
+        # callers that explicitly request a one-step feedback handoff.
+        if prior_experiments and len(prior_experiments) == 1:
+            feedback_section = _build_prior_feedback(
+                prior_experiments=prior_experiments,
+                policy=policy,
+                current_hypothesis=packet.hypothesis,
+                target_fields=prompt_fields,
+                theme=theme_inferred,
+                memory=memory,
+                catalog_version=getattr(self.compiler.catalog, "catalog_version", None),
+                settings=getattr(self.compiler.catalog, "settings", None),
+                regime=regime,
+            )
+            if feedback_section:
+                feedback_section = (
+                    "Prior Simulation Results & Metric Feedback:\n" + feedback_section
+                )
 
         corr_data = known_correlations
         if corr_data is None and memory is not None:
@@ -2287,6 +2324,19 @@ class AlphaGenerator:
         if is_supported is not None:
             usage_data["is_supported"] = 1.0 if is_supported else 0.0
 
+        expression_coverage: ExpressionCoverage | None = None
+        card = kwargs.get("canonical_hypothesis_card")
+        if isinstance(card, CanonicalHypothesisCard) and candidates:
+            gate_mode = str(kwargs.get("pipeline_v2_mode") or "shadow")
+            gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode).check(
+                card,
+                candidates[0].expression,
+                field_intent_map=kwargs.get("field_intent_map"),
+                packet=packet,
+                prior_experiments=prior_experiments,
+            )
+            expression_coverage = gate.coverage
+
         return GenerationResult(
             prompt_version=self.prompt_version,
             prompt_hash=prompt_hash,
@@ -2298,6 +2348,7 @@ class AlphaGenerator:
             selected_prompt_fields=list(prompt_fields),
             compatibility_score=compat_score,
             is_supported=is_supported,
+            expression_coverage=expression_coverage,
         )
 
 

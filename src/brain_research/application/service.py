@@ -429,6 +429,7 @@ class AutonomousRunService:
                             ),
                         }
                     ),
+                    pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
                 )
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")

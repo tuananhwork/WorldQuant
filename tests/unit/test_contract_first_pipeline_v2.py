@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import pytest
+
+from brain_research.application.experiment_controller import ExperimentController
+from brain_research.application.pipeline_contracts import (
+    ExpressionFeasibilityGate,
+    FieldIntentMapper,
+    ResearchSourceGate,
+    validate_card_parity,
+)
+from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.models import (
+    CanonicalHypothesisCard,
+    ExpectedDirection,
+    HypothesisFormulation,
+    PipelineV2Mode,
+    ResearchClaim,
+    ResearchPacket,
+    TransferabilityStatus,
+    utc_now,
+)
+from brain_research.graph.state import (
+    GraphStateModel,
+    make_terminal_summary,
+    pipeline_mode_for_run,
+)
+
+
+def _catalog() -> BrainCatalog:
+    fields = [
+        CatalogField(
+            name="sentiment_score",
+            category="NEWS_SENTIMENT",
+            data_type="matrix",
+            unit="dimensionless",
+            is_event=False,
+            supported_horizons=[1, 20],
+            delay=1,
+            coverage=0.95,
+            scope=["USA:TOP3000"],
+        ),
+        CatalogField(
+            name="bid_ask_spread",
+            category="MICROSTRUCTURE_SHORT",
+            data_type="event",
+            unit="price",
+            is_event=True,
+            supported_horizons=[1],
+            delay=1,
+            coverage=0.90,
+            scope=["USA:TOP3000"],
+        ),
+        CatalogField(
+            name="subindustry",
+            category="CLASSIFICATION",
+            data_type="group",
+            unit="Group",
+            is_event=False,
+            supported_horizons=[1],
+            delay=1,
+            coverage=1.0,
+            scope=["USA:TOP3000"],
+        ),
+    ]
+    operators = [
+        CatalogOperator(
+            name="multiply",
+            category="Arithmetic",
+            min_args=2,
+            max_args=2,
+            signature="multiply(x, y)",
+        ),
+        CatalogOperator(
+            name="ts_rank",
+            category="Time Series",
+            min_args=2,
+            max_args=2,
+            signature="ts_rank(x, d)",
+        ),
+        CatalogOperator(
+            name="rank",
+            category="Cross Sectional",
+            min_args=1,
+            max_args=1,
+            signature="rank(x)",
+        ),
+    ]
+    return BrainCatalog(catalog_version="v2-test", fields=fields, operators=operators)
+
+
+def _card() -> CanonicalHypothesisCard:
+    return CanonicalHypothesisCard(
+        hypothesis_id="hyp-v2",
+        goal_id="goal-v2",
+        lineage_id="lineage-v2",
+        statement="Sentiment and spread predict cross-sectional returns",
+        economic_mechanism="sentiment and liquidity information",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["sentiment_score", "bid_ask_spread"],
+        target_region="USA",
+        target_universe="TOP3000",
+        transferability_status=TransferabilityStatus.DIRECT,
+        supporting_claim_ids=["claim-1"],
+    )
+
+
+def test_canonical_card_is_immutable_and_parity_is_strict() -> None:
+    card = _card()
+    assert len(card.card_hash) == 64
+    with pytest.raises(Exception):
+        card.statement = "changed"  # type: ignore[misc]
+    formulation = HypothesisFormulation(
+        title="same",
+        statement=card.statement,
+        rationale=card.economic_mechanism,
+        expected_direction="positive",
+        holding_horizon_days=20,
+        supporting_claim_ids=["claim-1"],
+    )
+    assert validate_card_parity(card, structured_hypothesis=formulation).passed
+    formulation = formulation.model_copy(update={"statement": "different mechanism"})
+    assert not validate_card_parity(card, structured_hypothesis=formulation).passed
+
+
+def test_source_gate_blocks_unresolved_claim_and_macro_only_evidence() -> None:
+    card = _card()
+    packet = ResearchPacket(
+        packet_id="packet-v2",
+        source_manifest=["source-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="sentiment information predicts equity returns",
+                source_ids=["fred-1"],
+                source_tier="official-macro",
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis=card.statement,
+        created_at=utc_now(),
+    )
+    result = ResearchSourceGate().evaluate(card, packet)
+    assert result.status is TransferabilityStatus.NOT_TRANSFERABLE
+    blocked = ResearchSourceGate().evaluate(card.model_copy(update={"supporting_claim_ids": ["missing"]}), packet)
+    assert blocked.status is TransferabilityStatus.BLOCKED
+
+
+def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
+    catalog = _catalog()
+    card = _card()
+    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(card)
+    assert intent_map.status.value == "SUPPORTED"
+    gate = ExpressionFeasibilityGate(catalog, mode=PipelineV2Mode.ENFORCED.value)
+    event_result = gate.check(
+        card,
+        "multiply(sentiment_score,bid_ask_spread)",
+        field_intent_map=intent_map,
+    )
+    assert not event_result.simulation_allowed
+    assert event_result.blocking_gate == "OPERATOR_OR_AST_CONTRACT"
+    assert "EVENT" in " ".join(event_result.reasons)
+    missing = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
+    assert not missing.simulation_allowed
+    assert any("MISSING_INTENT" in reason for reason in missing.reasons)
+
+
+def test_controller_denominator_branches_and_low_metric_pivot() -> None:
+    controller = ExperimentController()
+    denominator = controller.decide(
+        root_cause_code="DENOMINATOR_INSTABILITY",
+        current_expression="divide(rank(sentiment_score),volatility)",
+    )
+    assert len(denominator.branches) == 3
+    low = controller.decide(
+        root_cause_code="LOW_SHARPE",
+        history=[{"failure_context": {"failure_code": "LOW_SHARPE"}}, {"failure_context": {"failure_code": "LOW_SHARPE"}}],
+        metrics={"sharpe": 0.1, "fitness": 0.1},
+    )
+    assert low.decision == "EXPLORATION_JUMP"
+    assert "ts_zscore" in " ".join(low.recommended_next_actions)
+    assert low.simulate is False
+
+
+def test_unknown_catalog_metadata_is_fail_closed_outside_shadow() -> None:
+    unknown_catalog = BrainCatalog(
+        catalog_version="unknown-metadata",
+        fields=[CatalogField(name="sentiment_score", category="sentiment")],
+        operators=[
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+            )
+        ],
+    )
+    card_data = _card().model_dump(mode="json", exclude={"card_hash"})
+    card_data.update(required_intents=["sentiment_score"], supporting_claim_ids=[])
+    card = CanonicalHypothesisCard.model_validate(card_data)
+
+    enforced_map = FieldIntentMapper(unknown_catalog, mode="enforced").map(card)
+    assert enforced_map.status.value == "UNSUPPORTED_METADATA"
+    enforced = ExpressionFeasibilityGate(unknown_catalog, mode="enforced").check(
+        card, "rank(sentiment_score)", field_intent_map=enforced_map
+    )
+    shadow = ExpressionFeasibilityGate(unknown_catalog, mode="shadow").check(
+        card, "rank(sentiment_score)", field_intent_map=enforced_map
+    )
+    assert not enforced.simulation_allowed
+    assert shadow.simulation_allowed and shadow.shadow_only
+
+
+def test_legacy_state_defaults_and_terminal_summary_preserve_lineage() -> None:
+    legacy = GraphStateModel.from_state({"run_id": "legacy-run"})
+    assert legacy.pipeline_v2_mode is PipelineV2Mode.SHADOW
+    state = legacy.model_copy(update={"hypothesis_card": _card()})
+    summary = make_terminal_summary(
+        state,
+        terminal_gate="expression_agent",
+        terminal_reason="catalog metadata unknown",
+        simulation_attempted=False,
+        candidate_disposition="BLOCKED",
+    )
+    assert summary.card_hash == state.hypothesis_card.card_hash
+    assert summary.hypothesis_id == state.hypothesis_card.hypothesis_id
+
+
+def test_rollout_mode_is_explicit_and_canary_is_deterministic() -> None:
+    assert pipeline_mode_for_run("run-enforced", "enforced") is PipelineV2Mode.ENFORCED
+    first = pipeline_mode_for_run("run-canary", "canary")
+    second = pipeline_mode_for_run("run-canary", "canary")
+    assert first is second

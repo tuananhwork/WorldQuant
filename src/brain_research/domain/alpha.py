@@ -26,9 +26,11 @@ class CatalogField(StrictModel):
     # Optional rich metadata supplied by live catalogs. Legacy/custom catalogs may omit it.
     field_role: str | None = None
     supported_horizons: list[int] = Field(default_factory=list)
+    horizons: list[int] = Field(default_factory=list)
     min_delay: int | None = Field(default=None, ge=0)
     max_delay: int | None = Field(default=None, ge=0)
     is_event: bool | None = None
+    event_status: str | None = None
     denominator_safe: bool | None = None
     field_name: str | None = None
     unit: str | None = None
@@ -40,13 +42,34 @@ class CatalogField(StrictModel):
     delay: int | None = Field(default=None, ge=0)
     coverage: float | None = Field(default=None, ge=0.0, le=1.0)
     date_coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    scope: list[str] = Field(default_factory=list)
+    metadata_status: str = "unknown"
     is_licensed: bool = True
 
     @model_validator(mode="after")
     def _sync_field_name(self) -> Self:
         if not self.field_name:
             self.field_name = self.name
+        if not self.supported_horizons and self.horizons:
+            self.supported_horizons = list(self.horizons)
+        if self.is_event is None and self.event_status is not None:
+            self.is_event = str(self.event_status).lower() in {
+                "event",
+                "event_type",
+                "event-type",
+                "true",
+            }
         return self
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_scope(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("scope"), str):
+            data = dict(data)
+            data["scope"] = [
+                item.strip() for item in data["scope"].split(",") if item.strip()
+            ]
+        return data
 
 
 class CatalogOperator(StrictModel):
@@ -66,6 +89,12 @@ class CatalogOperator(StrictModel):
     output_unit: str | None = None
     signature: str | None = None
     example: str | None = None
+    supports_event_inputs: bool | None = None
+    supports_events: bool | None = None
+    supported_horizons: list[int] = Field(default_factory=list)
+    lookback_min: int | None = Field(default=None, ge=1)
+    lookback_max: int | None = Field(default=None, ge=1)
+    metadata_status: str = "authoritative"
 
     @model_validator(mode="before")
     @classmethod
@@ -93,6 +122,8 @@ class CatalogOperator(StrictModel):
                 data["definition"] = sig
             elif defn and not sig:
                 data["signature"] = defn
+            if data.get("supports_event_inputs") is None and data.get("supports_events") is not None:
+                data["supports_event_inputs"] = data["supports_events"]
         return data
 
 

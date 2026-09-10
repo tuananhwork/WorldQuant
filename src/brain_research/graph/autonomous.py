@@ -29,6 +29,7 @@ from brain_research.application.contracts import (
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
+from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
@@ -46,6 +47,14 @@ from brain_research.application.orchestration_guards import (
     ActivityPreflight,
     FailureController,
 )
+from brain_research.application.pipeline_contracts import (
+    ExpressionFeasibilityGate,
+    FieldIntentMapper,
+    ResearchSourceGate,
+    semantic_signature,
+    set_card_transferability,
+    validate_card_parity,
+)
 from brain_research.application.planner import (
     ExperimentPlanner,
     ResearchPlanner,
@@ -59,7 +68,7 @@ from brain_research.application.theme_diversification import (
     ThemeBanditEngine,
     check_in_memory_decorrelation,
 )
-from brain_research.application.tracing import traced_graph_node
+from brain_research.application.tracing import LangfuseTracer, traced_graph_node
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -89,6 +98,7 @@ from brain_research.domain.models import (
     AuditEvent,
     CandidateExperiment,
     CandidateStatus,
+    CanonicalHypothesisCard,
     EvaluationDecision,
     ExecutionMode,
     ExpectedDirection,
@@ -101,6 +111,7 @@ from brain_research.domain.models import (
     HorizonUnit,
     HypothesisFormulation,
     HypothesisStatus,
+    PipelineV2Mode,
     ResearchDecision,
     ResearchFinding,
     ResearchGoal,
@@ -125,6 +136,7 @@ from brain_research.graph.state import (
     GraphStateModel,
     bound_errors,
     make_failure_context,
+    pipeline_mode_for_run,
 )
 from brain_research.graph.workflow import (
     _load_policy,
@@ -1186,6 +1198,33 @@ def _hypothesis_agent(
         hyp,
     ]
 
+    # v2 canonicalization is additive: legacy packet/hypothesis fields remain
+    # persisted, while every downstream node can now bind to one immutable
+    # card hash.  Source transferability is evaluated here so macro context or
+    # unresolved claims cannot silently become stock-level evidence.
+    card = CanonicalHypothesisCard.from_hypothesis(
+        hyp,
+        packet=updated_packet,
+        goal=goal,
+        target_region=target_reg,
+        target_universe=target_univ,
+        target_delay=current.simulation_settings.get("delay", "1"),
+    )
+    source_result = ResearchSourceGate().evaluate(
+        card,
+        updated_packet,
+        target_universe=target_univ,
+    )
+    card = set_card_transferability(card, source_result)
+    parity = validate_card_parity(card, structured_hypothesis=hyp, packet=updated_packet)
+    updated_packet = updated_packet.model_copy(update={"card_hash": card.card_hash})
+    hyp = hyp.model_copy(update={"card_hash": card.card_hash})
+    existing_hyps = [
+        *[h for h in existing_hyps if h.hypothesis_id != hyp.hypothesis_id],
+        hyp,
+    ]
+    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+
     res_mem = dict(current.research_memory or {})
     res_mem["theme_bandit_state"] = bandit.to_dict()
 
@@ -1198,6 +1237,10 @@ def _hypothesis_agent(
         hypothesis_status=hyp.status.value,
         contract_complete=hyp.has_falsifiable_contract,
         evidence_eligible=(hyp.status == HypothesisStatus.ACTIVE and hyp.has_falsifiable_contract),
+        card_hash=card.card_hash,
+        transferability_status=card.transferability_status.value,
+        card_parity=parity.passed,
+        pipeline_v2_mode=effective_mode.value,
         **({"reason": (
             "INCOMPLETE_FALSIFIABLE_CONTRACT"
             if not hyp.has_falsifiable_contract
@@ -1208,6 +1251,8 @@ def _hypothesis_agent(
         {
             "research_packet": updated_packet.model_dump(mode="json"),
             "current_hypothesis": hyp.model_dump(mode="json"),
+            "hypothesis_card": card.model_dump(mode="json"),
+            "pipeline_v2_mode": effective_mode.value,
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
             "research_decision": cast(Any, None),
             "research_memory": res_mem,
@@ -1229,6 +1274,20 @@ def _planner_agent(
         active_planner = planner or ExperimentPlanner(
             catalog=current.catalog or default_catalog()
         )
+        effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+        intent_map = current.field_intent_map
+        if current.hypothesis_card is not None:
+            intent_map = FieldIntentMapper(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            ).map(current.hypothesis_card)
+        latest_finding = current.findings[-1] if current.findings else None
+        controller = ExperimentController()
+        directive = controller.decide(
+            finding=latest_finding,
+            history=current.experiments,
+            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+            current_expression=current.current_experiment.expression if current.current_experiment else current.candidate.expression,
+        ) if latest_finding is not None else None
         hyp_exps = [
             e
             for e in current.experiments
@@ -1245,6 +1304,13 @@ def _planner_agent(
             ),
             base_expression=(current.candidate.expression if hyp_exps else None),
             matrix_profile=current.simulation_settings,
+            canonical_hypothesis_card=current.hypothesis_card,
+            field_intent_map=intent_map,
+            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+            prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+            prior_findings=current.findings,
+            active_failure_context=current.failure_context,
+            branch_directives=(directive.recommended_next_actions if directive else []),
         )
         output = _with_event(
             current,
@@ -1253,8 +1319,14 @@ def _planner_agent(
             plan_id=plan.plan_id,
             experiment_type=plan.experiment_type.value,
             objective=plan.objective,
+            card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
+            field_gate_status=intent_map.status.value if intent_map else None,
         )
         output["experiment_plan"] = plan.model_dump(mode="json")
+        if intent_map is not None:
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
+        if directive is not None:
+            output["experiment_directive"] = directive.model_dump(mode="json")
         if getattr(plan, "settings", None):
             output["simulation_settings"] = plan.settings
         return output
@@ -1268,6 +1340,12 @@ def _expression_agent(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+        active_intent_map = current.field_intent_map
+        if current.hypothesis_card is not None:
+            active_intent_map = FieldIntentMapper(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            ).map(current.hypothesis_card)
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
@@ -1406,6 +1484,8 @@ def _expression_agent(
                             target_categories=target_cats,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
+                            canonical_hypothesis_card=current.hypothesis_card,
+                            field_intent_map=active_intent_map,
                         )
                     else:
                         assert generator is not None
@@ -1425,6 +1505,8 @@ def _expression_agent(
                             target_categories=target_cats,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
+                            canonical_hypothesis_card=current.hypothesis_card,
+                            field_intent_map=active_intent_map,
                         )
                 except TypeError:
                     try:
@@ -1615,7 +1697,51 @@ def _expression_agent(
             rejected_count=len(rejected),
             prompt_hash=prompt_hash,
             prompt_model_version=prompt_model,
+            card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
+            field_gate_status=active_intent_map.status.value if active_intent_map else None,
         )
+        if current.hypothesis_card is not None:
+            gate = ExpressionFeasibilityGate(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            )
+            coverage_result = gate.check(
+                current.hypothesis_card,
+                candidates[0].expression,
+                field_intent_map=active_intent_map,
+                structured_hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
+                prior_experiments=current.experiments,
+                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+            )
+            candidates[0] = candidates[0].model_copy(
+                update={
+                    "card_hash": current.hypothesis_card.card_hash,
+                    "semantic_signature": coverage_result.semantic_signature,
+                    "field_intents": coverage_result.coverage.covered_intents,
+                }
+            )
+            output["expression_coverage"] = coverage_result.coverage.model_dump(mode="json")
+            if not coverage_result.simulation_allowed:
+                blocked = _with_event(
+                    current,
+                    "expression_agent",
+                    "EXPRESSION_GATE_BLOCKED",
+                    gate=coverage_result.blocking_gate,
+                    reasons=coverage_result.reasons,
+                    card_hash=current.hypothesis_card.card_hash,
+                )
+                blocked.update(
+                    {
+                        "expression_coverage": coverage_result.coverage.model_dump(mode="json"),
+                        "status": RunStatus.BLOCKED.value,
+                        "candidate": candidates[0].model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json"),
+                        "candidate_batch": [],
+                        "errors": bound_errors([*current.errors, *coverage_result.reasons]),
+                    }
+                )
+                if active_intent_map is not None:
+                    blocked["field_intent_map"] = active_intent_map.model_dump(mode="json")
+                return blocked
         # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
         is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)
         queue_payload = (
@@ -1638,6 +1764,8 @@ def _expression_agent(
                 "prompt_hash": prompt_hash,
             }
         )
+        if active_intent_map is not None:
+            output["field_intent_map"] = active_intent_map.model_dump(mode="json")
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
@@ -1646,6 +1774,35 @@ def _expression_agent(
                 output["selected_prompt_fields"] = getattr(generated, "selected_prompt_fields", [])
             if "generated" in locals() and getattr(generated, "hypothesis", None):
                 gen_hyp = str(getattr(generated, "hypothesis", "")).strip()
+                if (
+                    gen_hyp
+                    and current.hypothesis_card is not None
+                    and gen_hyp != current.hypothesis_card.statement.strip()
+                ):
+                    blocked = _with_event(
+                        current,
+                        "expression_agent",
+                        "CARD_PARITY_BLOCKED",
+                        reason="generated structured hypothesis differs from canonical card",
+                        card_hash=current.hypothesis_card.card_hash,
+                    )
+                    blocked.update(
+                        {
+                            "status": RunStatus.BLOCKED.value,
+                            "candidate": candidates[0]
+                            .model_copy(update={"status": CandidateStatus.BLOCKED})
+                            .model_dump(mode="json"),
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "errors": bound_errors(
+                                [
+                                    *current.errors,
+                                    "LINEAGE_MISMATCH: generated hypothesis differs from canonical card",
+                                ]
+                            ),
+                        }
+                    )
+                    return blocked
                 if gen_hyp and current.current_hypothesis is not None:
                     updated_hyp = current.current_hypothesis.model_copy(
                         update={"statement": gen_hyp}
@@ -1666,6 +1823,33 @@ def _static_validate(state: GraphState) -> GraphState:
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)
 
+    def validate_candidate(candidate: AlphaCandidate) -> Any:
+        with LangfuseTracer.trace_span(
+            "fastexpr:ast_validation",
+            input_data={
+                "candidate_id": candidate.candidate_id,
+                "expression": candidate.expression,
+            },
+            metadata={
+                "run_id": current.run_id,
+                "iteration_id": current.iteration_id,
+            },
+        ) as obs:
+            validation = compiler.validate(candidate.expression)
+            if obs is not None and hasattr(obs, "update"):
+                try:
+                    obs.update(
+                        output={
+                            "candidate_id": candidate.candidate_id,
+                            "is_valid": bool(validation.valid),
+                            "errors": list(validation.errors)[:10],
+                            "normalized_expression": validation.normalized_expression,
+                        }
+                    )
+                except Exception:
+                    pass
+            return validation
+
     has_active_batch = (
         bool(current.candidate_batch)
         and any(c.candidate_id == current.candidate.candidate_id for c in current.candidate_batch)
@@ -1674,7 +1858,7 @@ def _static_validate(state: GraphState) -> GraphState:
         valid_batch: list[AlphaCandidate] = []
         all_errors: list[str] = []
         for cand in current.candidate_batch:
-            val = compiler.validate(cand.expression)
+            val = validate_candidate(cand)
             if val.valid:
                 valid_cand = cand.model_copy(
                     update={
@@ -1715,7 +1899,7 @@ def _static_validate(state: GraphState) -> GraphState:
         output["next_candidate_queued"] = False
         return output
 
-    validation = compiler.validate(current.candidate.expression)
+    validation = validate_candidate(current.candidate)
     if not validation.valid:
         output = _with_event(
             current,
@@ -1794,6 +1978,32 @@ def _dedupe(
                 except TypeError:
                     return duplicate_check(current.run_id, cand.fingerprint)
 
+        def _semantic_duplicate(cand: AlphaCandidate) -> bool:
+            """Detect AST/field/operator duplicates before external simulation."""
+            if current.hypothesis_card is None:
+                return False
+            mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+            if mode is PipelineV2Mode.SHADOW:
+                return False
+            signature = cand.semantic_signature or semantic_signature(
+                cand.expression,
+                card=current.hypothesis_card,
+                catalog=current.catalog or default_catalog(),
+                settings=current.simulation_settings,
+            )
+            for experiment in current.experiments:
+                prior_signature = experiment.semantic_signature
+                if not prior_signature:
+                    prior_signature = semantic_signature(
+                        experiment.expression,
+                        card=current.hypothesis_card,
+                        catalog=current.catalog or default_catalog(),
+                        settings=current.simulation_settings,
+                    )
+                if signature == prior_signature:
+                    return True
+            return False
+
         def _is_duplicate(cand: AlphaCandidate) -> bool:
             if (
                 current.research_decision in {
@@ -1814,8 +2024,41 @@ def _dedupe(
                     for exp in current.experiments
                 )
                 or _is_in_audit(cand.fingerprint)
+                or _semantic_duplicate(cand)
                 or _check_external_duplicate(cand)
             )
+
+        def _traced_duplicate_check(
+            cand: AlphaCandidate,
+            *,
+            duplicate_in_batch: bool = False,
+        ) -> bool:
+            with LangfuseTracer.trace_span(
+                "dedupe:check",
+                input_data={
+                    "candidate_id": cand.candidate_id,
+                    "fingerprint": cand.fingerprint,
+                    "expression": cand.expression,
+                    "duplicate_in_batch": duplicate_in_batch,
+                },
+                metadata={
+                    "run_id": current.run_id,
+                    "iteration_id": current.iteration_id,
+                },
+            ) as obs:
+                duplicate = duplicate_in_batch or _is_duplicate(cand)
+                if obs is not None and hasattr(obs, "update"):
+                    try:
+                        obs.update(
+                            output={
+                                "candidate_id": cand.candidate_id,
+                                "fingerprint": cand.fingerprint,
+                                "is_duplicate": duplicate,
+                            }
+                        )
+                    except Exception:
+                        pass
+                return duplicate
 
         has_active_batch = (
             bool(current.candidate_batch)
@@ -1826,7 +2069,10 @@ def _dedupe(
             duplicate_fps: list[str] = []
             batch_fps: set[str] = set()
             for cand in current.candidate_batch:
-                if cand.fingerprint in batch_fps or _is_duplicate(cand):
+                if _traced_duplicate_check(
+                    cand,
+                    duplicate_in_batch=cand.fingerprint in batch_fps,
+                ):
                     duplicate_fps.append(cand.fingerprint)
                 else:
                     batch_fps.add(cand.fingerprint)
@@ -1880,7 +2126,7 @@ def _dedupe(
 
         temp_scale = [0.60, 0.75, 0.85, 0.95]
         key = (current.run_id, current.candidate.fingerprint)
-        duplicate = _is_duplicate(current.candidate)
+        duplicate = _traced_duplicate_check(current.candidate)
         if duplicate:
             new_excluded = list(current.excluded_expressions)
             if current.candidate.expression and current.candidate.expression not in new_excluded:
@@ -1929,10 +2175,36 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
     validator = StrictAstPreflightValidator(current.catalog or default_catalog())
     candidates = list(current.candidate_batch) if current.candidate_batch else [current.candidate]
     errors: list[str] = []
+    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+    intent_map = current.field_intent_map
+    if current.hypothesis_card is not None:
+        intent_map = FieldIntentMapper(
+            current.catalog or default_catalog(), mode=effective_mode.value
+        ).map(current.hypothesis_card)
     for candidate in candidates:
         is_valid, errs = validator.validate_expression(candidate.expression)
         if not is_valid:
             errors.extend(errs)
+        if current.hypothesis_card is not None:
+            gate = ExpressionFeasibilityGate(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            ).check(
+                current.hypothesis_card,
+                candidate.expression,
+                field_intent_map=intent_map,
+                structured_hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
+                prior_experiments=current.experiments,
+                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                settings=current.simulation_settings,
+            )
+            if not gate.simulation_allowed:
+                errors.extend(
+                    [
+                        f"EXPRESSION_GATE:{gate.blocking_gate or 'BLOCKED'}",
+                        *gate.reasons,
+                    ]
+                )
     return errors
 
 
@@ -2771,6 +3043,10 @@ def _analyze(
             experiments=current.experiments,
             prior_findings=findings,
             policy=active_policy,
+            trace_metadata={
+                "run_id": current.run_id,
+                "iteration_id": current.iteration_id,
+            },
         )
         if new_finding:
             existing_idx = next(
@@ -2833,6 +3109,9 @@ def _analyze(
         *[e.model_dump(mode="json") for e in current.experiments[:-1]],
         updated_exp.model_dump(mode="json"),
     ]
+    output["candidate"] = current.candidate.model_dump(mode="json")
+    if current.evaluation is not None:
+        output["evaluation"] = current.evaluation.model_dump(mode="json")
     output["current_experiment"] = updated_exp.model_dump(mode="json")
     output["findings"] = [f.model_dump(mode="json") for f in findings]
     if analysis_res.diagnostic_report is not None:
@@ -4577,7 +4856,32 @@ def _persist_memory(
         if persist is not None:
             persisted_state = current.to_state()
             persisted_state.update(output)
-            persist(GraphStateModel.from_state(persisted_state))
+            with LangfuseTracer.trace_span(
+                "db:checkpoint_save",
+                input_data={
+                    "run_id": current.run_id,
+                    "iteration_id": current.iteration_id,
+                    "status": status.value,
+                    "experiment_count": len(current.experiments),
+                    "finding_count": len(current.findings),
+                },
+                metadata={
+                    "run_id": current.run_id,
+                    "iteration_id": current.iteration_id,
+                },
+            ) as checkpoint_obs:
+                persist(GraphStateModel.from_state(persisted_state))
+                if checkpoint_obs is not None and hasattr(checkpoint_obs, "update"):
+                    try:
+                        checkpoint_obs.update(
+                            output={
+                                "persisted": True,
+                                "status": status.value,
+                                "experiment_count": len(current.experiments),
+                            }
+                        )
+                    except Exception:
+                        pass
         return output
 
     return node

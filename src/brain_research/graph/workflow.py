@@ -16,6 +16,10 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
+from brain_research.application.pipeline_contracts import (
+    ExpressionFeasibilityGate,
+    FieldIntentMapper,
+)
 from brain_research.application.submission import SubmissionService
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import (
@@ -25,6 +29,7 @@ from brain_research.domain.evaluation import (
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AuditEvent,
+    CandidateStatus,
     ExecutionMode,
     ExternalOperation,
     ExternalOperationStatus,
@@ -44,6 +49,8 @@ from brain_research.graph.state import (
     bound_list,
     bound_payload,
     make_failure_context,
+    make_terminal_summary,
+    pipeline_mode_for_run,
 )
 
 
@@ -116,6 +123,15 @@ def _with_event(
         if isinstance(previous_payload, dict):
             previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
     bounded_pl = bound_payload(payload)
+    # Every node event carries the immutable hypothesis identity when present;
+    # this prevents lineage from disappearing between planner/generator and
+    # external-operation spans.
+    if state.current_hypothesis is not None:
+        bounded_pl.setdefault("hypothesis_id", state.current_hypothesis.hypothesis_id)
+    if state.hypothesis_card is not None:
+        bounded_pl.setdefault("card_hash", state.hypothesis_card.card_hash)
+    if state.pipeline_v2_mode is not None:
+        bounded_pl.setdefault("pipeline_v2_mode", str(state.pipeline_v2_mode.value if hasattr(state.pipeline_v2_mode, "value") else state.pipeline_v2_mode))
     event = _event(state, node, event_type, **bounded_pl)
     hash_input = {
         "event_id": event["event_id"],
@@ -170,6 +186,36 @@ def _with_event(
         "audit_events": events,
         "simulation_count": state.simulation_count,
     }
+    trace_context = dict(state.trace_context or {})
+    if state.current_hypothesis is not None:
+        trace_context["hypothesis_id"] = state.current_hypothesis.hypothesis_id
+    if state.hypothesis_card is not None:
+        trace_context["card_hash"] = state.hypothesis_card.card_hash
+    result["trace_context"] = trace_context
+    terminal_event = (
+        event_type.endswith("_BLOCKED")
+        or event_type.endswith("_FAILED")
+        or event_type in {
+            "FAIL_FAST",
+            "BUDGET_EXCEEDED",
+            "EXTERNAL_RESULT_UNKNOWN",
+            "SUBMISSION_RECORDED",
+            "RUN_COMPLETED",
+            "TERMINAL_SUMMARY",
+        }
+    )
+    if terminal_event:
+        result["terminal_summary"] = make_terminal_summary(
+            state,
+            terminal_gate=node,
+            terminal_reason=str(bounded_pl.get("reason") or event_type),
+            candidate_disposition=bounded_pl.get("disposition"),
+            decision=bounded_pl.get("decision"),
+            field_gate_status=bounded_pl.get("field_gate_status"),
+            simulation_status=bounded_pl.get("simulation_status"),
+            evaluation_status=bounded_pl.get("evaluation_status"),
+            submission_status=bounded_pl.get("submission_status"),
+        ).model_dump(mode="json")
     if node == "research_decision":
         # The event payload is durable, but Langfuse node summaries read the
         # partial state returned by the node. Mirror the decision provenance
@@ -229,6 +275,42 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 MAX_STATE_ERRORS,
             )
             return output
+        if current.hypothesis_card is not None:
+            mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+            intent_map = current.field_intent_map or FieldIntentMapper(
+                current.catalog or default_catalog(), mode=mode.value
+            ).map(current.hypothesis_card)
+            gate = ExpressionFeasibilityGate(
+                current.catalog or default_catalog(), mode=mode.value
+            ).check(
+                current.hypothesis_card,
+                current.candidate.expression,
+                field_intent_map=intent_map,
+                structured_hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
+                prior_experiments=current.experiments,
+                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                settings=current.simulation_settings,
+            )
+            if not gate.simulation_allowed:
+                output = _with_event(
+                    current,
+                    "browser_simulate",
+                    "EXPRESSION_GATE_BLOCKED",
+                    gate=gate.blocking_gate,
+                    reasons=gate.reasons,
+                    field_gate_status=intent_map.status.value,
+                )
+                output.update(
+                    {
+                        "status": RunStatus.BLOCKED.value,
+                        "field_intent_map": intent_map.model_dump(mode="json"),
+                        "expression_coverage": gate.coverage.model_dump(mode="json"),
+                        "candidate": current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json"),
+                        "errors": bound_list([*current.errors, *gate.reasons], MAX_STATE_ERRORS),
+                    }
+                )
+                return output
         semantic_errors = candidate_validation_errors(
             current.candidate.expression, current.catalog or default_catalog()
         )

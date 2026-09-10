@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     research_worker_max_failures: int = Field(default=3, ge=1, le=10)
     research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)
     research_cache_enabled: bool = True
+    # Additive contract-first rollout.  ``shadow`` preserves legacy decisions,
+    # ``canary`` enforces for a deterministic 10% of autonomous runs, and
+    # ``enforced`` makes v2 the sole admission decision.
+    wqb_alpha_pipeline_v2_mode: Literal["shadow", "canary", "enforced"] = "shadow"
     research_allowed_hosts: list[str] = Field(
         default_factory=lambda: [
             "platform.worldquantbrain.com",

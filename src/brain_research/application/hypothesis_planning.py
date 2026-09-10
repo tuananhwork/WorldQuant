@@ -8,6 +8,14 @@ import unicodedata
 from datetime import datetime
 from typing import Any
 
+from brain_research.application.pipeline_contracts import (  # noqa: F401
+    CardParityResult,
+    ClaimResolutionResult,
+    ResearchSourceGate,
+    card_from_inputs,
+    set_card_transferability,
+    validate_card_parity,
+)
 from brain_research.domain.models import (
     EvidenceQuality,
     ExpectedDirection,
@@ -61,7 +69,7 @@ def _english_context(text: object) -> str:
     if not value:
         return ""
     # Preserve a small punctuation set, but fail closed for non-English source text.
-    value = value.translate(str.maketrans({
+    punctuation_translations: dict[str, str | int | None] = {
         "\u2018": "'",
         "\u2019": "'",
         "\u201c": '"',
@@ -70,7 +78,8 @@ def _english_context(text: object) -> str:
         "\u2014": "-",
         "\u2026": "...",
         "\u00a0": " ",
-    }))
+    }
+    value = value.translate(str.maketrans(punctuation_translations))
     if any(ord(char) > 127 for char in value):
         return ""
     return unicodedata.normalize("NFKD", value)
@@ -206,3 +215,8 @@ def normalize_hypothesis_formulation(
             "target_proxies": target_proxies[:32],
         }
     )
+
+
+# Public names kept close to the existing evidence/hypothesis seam for callers
+# migrating from the legacy packet -> hypothesis flow.
+build_canonical_hypothesis_card = card_from_inputs

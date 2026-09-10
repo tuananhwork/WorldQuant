@@ -24,12 +24,15 @@ from brain_research.domain.memory import (
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateGenerationRequest,
+    CanonicalHypothesisCard,
     ExpectedDirection,
     Experiment,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
+    FailureContext,
     FalsificationCriterion,
+    FieldIntentMap,
     Horizon,
     HorizonUnit,
     HypothesisContract,
@@ -495,8 +498,23 @@ class ExperimentPlanner:
         remediation_candidates: list[str] | None = None,
         reflection_directives: list[str] | None = None,
         diagnostic_culprits: list[str] | None = None,
+        canonical_hypothesis_card: CanonicalHypothesisCard | None = None,
+        field_intent_map: FieldIntentMap | None = None,
+        prior_experiment_ids: list[str] | None = None,
+        prior_fingerprints: list[str] | None = None,
+        prior_findings: list[ResearchFinding] | None = None,
+        active_failure_context: FailureContext | None = None,
+        branch_directives: list[str] | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
+        if canonical_hypothesis_card is not None:
+            if canonical_hypothesis_card.hypothesis_id != hypothesis.hypothesis_id:
+                raise ValueError("canonical hypothesis card does not match planner hypothesis")
+            if canonical_hypothesis_card.statement.strip() != hypothesis.statement.strip():
+                raise ValueError("planner hypothesis statement diverges from canonical card")
+        prior_experiment_ids = prior_experiment_ids or [e.experiment_id for e in prior_experiments]
+        prior_fingerprints = prior_fingerprints or [e.candidate.fingerprint for e in prior_experiments]
+        prior_findings = prior_findings or findings or []
         cfg = planner_config or self.config
         if target_region is None or target_universe is None:
             dyn_reg, dyn_univ = cfg.select_region_universe(
@@ -526,10 +544,30 @@ class ExperimentPlanner:
                 "universe": univ,
             }
             object.__setattr__(p, "settings", merged)
+            if canonical_hypothesis_card is not None:
+                object.__setattr__(p, "card_hash", canonical_hypothesis_card.card_hash)
+                object.__setattr__(p, "required_intents", list(canonical_hypothesis_card.required_intents))
             if isinstance(p.parameters, dict):
                 p.parameters["target_region"] = reg
                 p.parameters["target_universe"] = univ
                 p.parameters["settings"] = merged
+                if canonical_hypothesis_card is not None:
+                    p.parameters.update(
+                        {
+                            "hypothesis_id": canonical_hypothesis_card.hypothesis_id,
+                            "card_hash": canonical_hypothesis_card.card_hash,
+                            "required_intents": list(canonical_hypothesis_card.required_intents),
+                            "field_intent_map_status": field_intent_map.status.value if field_intent_map else None,
+                            "prior_experiment_ids": list(prior_experiment_ids),
+                            "prior_fingerprints": list(prior_fingerprints),
+                            "prior_findings": [
+                                item.finding_id if isinstance(item, ResearchFinding) else str(item)
+                                for item in prior_findings
+                            ],
+                            "active_failure_code": active_failure_context.failure_code if active_failure_context else None,
+                            "branch_directives": list(branch_directives or []),
+                        }
+                    )
             return p
 
         hyp_exps = [

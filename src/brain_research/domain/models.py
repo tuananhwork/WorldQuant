@@ -8,6 +8,7 @@ represented as a normal failure that is safe to retry.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -82,6 +83,7 @@ class RunStatus(StrEnum):
     UNKNOWN_EXTERNAL_RESULT = "UNKNOWN_EXTERNAL_RESULT"
     RATE_LIMITED = "RATE_LIMITED"
     AUTH_REQUIRED = "AUTH_REQUIRED"
+    COMPLETED_WITHOUT_SUBMISSION = "COMPLETED_WITHOUT_SUBMISSION"
 
 
 class ExecutionMode(StrEnum):
@@ -209,6 +211,7 @@ class FalsificationMetricThreshold(StrictModel):
     operator: str  # "<", ">", "<=", ">="
     threshold: float
     rationale: str = ""
+    window: str | None = None
 
 
 class HypothesisFormulation(StrictModel):
@@ -392,6 +395,7 @@ class ResearchPacket(StrictModel):
     claim_source_map: dict[str, list[str]] = Field(default_factory=dict)
     call_id: str | None = Field(default=None, max_length=128)
     iteration_id: str | None = Field(default=None, max_length=128)
+    card_hash: str | None = Field(default=None, max_length=64)
 
     @property
     def has_falsifiable_contract(self) -> bool:
@@ -423,6 +427,291 @@ class ResearchPacket(StrictModel):
         return value
 
 
+class TransferabilityStatus(StrEnum):
+    """Whether research evidence can support the active equity hypothesis."""
+
+    DIRECT = "DIRECT"
+    TRANSFERABLE_WITH_JUSTIFICATION = "TRANSFERABLE_WITH_JUSTIFICATION"
+    NOT_TRANSFERABLE = "NOT_TRANSFERABLE"
+    UNVERIFIED = "UNVERIFIED"
+    BLOCKED = "BLOCKED"
+
+
+class MappingKind(StrEnum):
+    """How an economic intent is represented by a catalog field."""
+
+    DIRECT = "DIRECT"
+    APPROVED_PROXY = "APPROVED_PROXY"
+    UNSUPPORTED = "UNSUPPORTED"
+
+
+class IntentMapStatus(StrEnum):
+    SUPPORTED = "SUPPORTED"
+    PARTIAL = "PARTIAL"
+    UNSUPPORTED = "UNSUPPORTED"
+    UNSUPPORTED_METADATA = "UNSUPPORTED_METADATA"
+
+
+class ExpressionCoverageStatus(StrEnum):
+    SUPPORTED = "SUPPORTED"
+    PARTIAL = "PARTIAL"
+    UNSUPPORTED = "UNSUPPORTED"
+    UNSUPPORTED_METADATA = "UNSUPPORTED_METADATA"
+    INVALID = "INVALID"
+    DUPLICATE = "DUPLICATE"
+
+
+class PipelineV2Mode(StrEnum):
+    """Rollout phase for the additive contract-first pipeline."""
+
+    SHADOW = "shadow"
+    CANARY = "canary"
+    ENFORCED = "enforced"
+
+
+class CanonicalHypothesisCard(StrictModel):
+    """Immutable source of truth shared by research, planning, and generation.
+
+    ``ResearchPacket`` and ``ResearchHypothesis`` remain in the model for
+    checkpoint compatibility, but a new run should carry this card whenever it
+    crosses a graph-node boundary.  The hash is derived from every field other
+    than ``card_hash`` and therefore detects accidental re-formulation between
+    nodes.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, validate_assignment=False)
+
+    hypothesis_id: str = Field(min_length=1, max_length=128)
+    card_version: str = Field(default="1", min_length=1, max_length=32)
+    card_hash: str = Field(default="", min_length=0, max_length=64)
+    goal_id: str = Field(default="goal-legacy", min_length=1, max_length=128)
+    lineage_id: str = Field(min_length=1, max_length=128)
+    statement: str = Field(min_length=1, max_length=8_192)
+    economic_mechanism: str = Field(default="", max_length=8_192)
+    expected_direction: ExpectedDirection | str = ExpectedDirection.NULL
+    holding_horizon_days: int = Field(default=20, ge=1, le=10_000)
+    target_region: str = Field(default="USA", min_length=1, max_length=64)
+    target_universe: str = Field(default="TOP3000", min_length=1, max_length=128)
+    target_delay: str = Field(default="1", min_length=1, max_length=16)
+    required_intents: list[str] = Field(default_factory=list, max_length=32)
+    allowed_proxy_intents: list[str] = Field(default_factory=list, max_length=32)
+    target_categories: list[str] = Field(default_factory=list, max_length=32)
+    supporting_claim_ids: list[str] = Field(default_factory=list, max_length=32)
+    provenance_refs: list[str] = Field(default_factory=list, max_length=128)
+    source_universe: str = Field(default="", max_length=256)
+    transferability_status: TransferabilityStatus = TransferabilityStatus.UNVERIFIED
+    transferability_reason: str = Field(default="", max_length=2_048)
+    falsification_criteria: list[str] = Field(default_factory=list, max_length=32)
+    falsification_thresholds: list[FalsificationMetricThreshold] = Field(
+        default_factory=list, max_length=32
+    )
+    assumptions: list[str] = Field(default_factory=list, max_length=32)
+
+    @field_validator("target_delay", mode="before")
+    @classmethod
+    def _normalize_delay(cls, value: object) -> str:
+        return str(value if value is not None else "1")
+
+    @field_validator("expected_direction", mode="before")
+    @classmethod
+    def _normalize_direction(cls, value: object) -> str:
+        return str(value or ExpectedDirection.NULL.value).strip().lower()
+
+    @model_validator(mode="after")
+    def _derive_hash(self) -> Self:
+        payload = self.model_dump(mode="json", exclude={"card_hash"})
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+        digest = hashlib.sha256(encoded).hexdigest()
+        if self.card_hash and self.card_hash != digest:
+            raise ValueError("card_hash does not match canonical hypothesis card")
+        object.__setattr__(self, "card_hash", digest)
+        return self
+
+    @classmethod
+    def from_hypothesis(
+        cls,
+        hypothesis: "ResearchHypothesis | HypothesisFormulation | dict[str, Any]",
+        *,
+        packet: ResearchPacket | None = None,
+        goal: ResearchGoal | None = None,
+        target_region: str | None = None,
+        target_universe: str | None = None,
+        target_delay: str | int | None = None,
+        transferability_status: TransferabilityStatus | str | None = None,
+        transferability_reason: str = "",
+    ) -> "CanonicalHypothesisCard":
+        """Project legacy structured inputs into one immutable card."""
+
+        raw = (
+            hypothesis.model_dump(mode="json")
+            if isinstance(hypothesis, BaseModel)
+            else dict(hypothesis)
+        )
+        packet_data = packet.model_dump(mode="json") if packet is not None else {}
+        goal_data = goal.model_dump(mode="json") if goal is not None else {}
+        criteria = list(raw.get("falsification_criteria") or packet_data.get("falsification_criteria") or [])
+        criteria_text: list[str] = []
+        thresholds: list[FalsificationMetricThreshold] = []
+        for item in criteria:
+            if isinstance(item, dict):
+                thresholds.append(
+                    FalsificationMetricThreshold(
+                        metric=str(item.get("metric", "unknown")),
+                        operator=str(item.get("operator", "")),
+                        threshold=float(item.get("threshold", 0.0)),
+                        rationale=str(item.get("rationale", "")),
+                    )
+                )
+                criteria_text.append(
+                    f"{item.get('metric', '')}{item.get('operator', '')}{item.get('threshold', '')}"
+                )
+            else:
+                criteria_text.append(str(item))
+        for item in raw.get("falsification_thresholds") or []:
+            thresholds.append(FalsificationMetricThreshold.model_validate(item))
+        direction = raw.get("expected_direction") or packet_data.get("expected_direction") or ExpectedDirection.NULL
+        if isinstance(direction, dict):
+            direction = direction.get("value", ExpectedDirection.NULL.value)
+        required = list(
+            raw.get("target_intents")
+            or raw.get("required_intents")
+            or packet_data.get("target_intents")
+            or raw.get("conditioning")
+            or packet_data.get("conditioning")
+            or []
+        )
+        proxies = list(
+            raw.get("allowed_proxy_intents")
+            or raw.get("target_proxies")
+            or packet_data.get("target_field_keywords")
+            or []
+        )
+        hypothesis_id = str(raw.get("hypothesis_id") or packet_data.get("hypothesis_id") or "hypothesis-legacy")
+        lineage_id = str(raw.get("lineage_id") or packet_data.get("lineage_id") or hypothesis_id)
+        status = transferability_status or packet_data.get("transferability_status") or TransferabilityStatus.UNVERIFIED
+        if not isinstance(status, TransferabilityStatus):
+            status = TransferabilityStatus(str(status))
+        return cls(
+            hypothesis_id=hypothesis_id,
+            card_version="1",
+            goal_id=str(raw.get("goal_id") or packet_data.get("goal_id") or goal_data.get("goal_id") or "goal-legacy"),
+            lineage_id=lineage_id,
+            statement=str(raw.get("statement") or packet_data.get("hypothesis") or "").strip(),
+            economic_mechanism=str(raw.get("mechanism") or raw.get("rationale") or packet_data.get("mechanism") or "").strip(),
+            expected_direction=direction,
+            holding_horizon_days=int(
+                raw.get("holding_horizon_days")
+                or (raw.get("horizon") or {}).get("value", 20)
+                if isinstance(raw.get("horizon"), dict)
+                else raw.get("holding_horizon_days") or 20
+            ),
+            target_region=str(target_region or goal_data.get("target_region") or "USA"),
+            target_universe=str(target_universe or goal_data.get("target_universe") or "TOP3000"),
+            target_delay=str(target_delay if target_delay is not None else goal_data.get("target_delay") or "1"),
+            required_intents=[str(item) for item in required if str(item).strip()],
+            allowed_proxy_intents=[str(item) for item in proxies if str(item).strip()],
+            target_categories=list(raw.get("target_categories") or packet_data.get("target_categories") or []),
+            supporting_claim_ids=list(raw.get("supporting_claim_ids") or packet_data.get("supporting_claim_ids") or []),
+            provenance_refs=list(raw.get("provenance_refs") or packet_data.get("provenance_refs") or packet_data.get("source_manifest") or []),
+            source_universe=str(packet_data.get("source_universe") or ""),
+            transferability_status=status,
+            transferability_reason=transferability_reason or str(packet_data.get("transferability_reason") or ""),
+            falsification_criteria=criteria_text,
+            falsification_thresholds=thresholds,
+            assumptions=list(raw.get("assumptions") or packet_data.get("assumptions") or []),
+        )
+
+
+class FieldIntentBinding(StrictModel):
+    """Authoritative mapping between one economic intent and catalog fields."""
+
+    intent: str = Field(min_length=1, max_length=256)
+    selected_fields: list[str] = Field(default_factory=list, max_length=32)
+    mapping_kind: MappingKind
+    economic_equivalence_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    category: str = "unknown"
+    data_type: str = "unknown"
+    unit: str | None = None
+    is_event: bool | None = None
+    supported_horizons: list[int] = Field(default_factory=list, max_length=64)
+    delay: int | None = Field(default=None, ge=0)
+    coverage: float | None = Field(default=None, ge=0.0, le=1.0)
+    approved_operators: list[str] = Field(default_factory=list, max_length=64)
+    rationale: str = Field(default="", max_length=2_048)
+    metadata_authoritative: bool = False
+
+
+class FieldIntentMap(StrictModel):
+    """Complete mapping result for all required intents of a card."""
+
+    hypothesis_id: str
+    card_hash: str
+    bindings: list[FieldIntentBinding] = Field(default_factory=list, max_length=128)
+    required_intents: list[str] = Field(default_factory=list, max_length=64)
+    covered_intents: list[str] = Field(default_factory=list, max_length=64)
+    missing_intents: list[str] = Field(default_factory=list, max_length=64)
+    status: IntentMapStatus
+    reasons: list[str] = Field(default_factory=list, max_length=64)
+
+
+class ExpressionCoverage(StrictModel):
+    """Intent and catalog coverage computed from a parsed candidate expression."""
+
+    expression: str
+    used_fields: list[str] = Field(default_factory=list, max_length=128)
+    covered_intents: list[str] = Field(default_factory=list, max_length=64)
+    missing_intents: list[str] = Field(default_factory=list, max_length=64)
+    unsupported_fields: list[str] = Field(default_factory=list, max_length=128)
+    status: ExpressionCoverageStatus
+    reasons: list[str] = Field(default_factory=list, max_length=64)
+    semantic_signature: str = ""
+
+
+class ExperimentBranch(StrictModel):
+    """One independent remediation branch emitted by the controller."""
+
+    branch_id: str
+    strategy: str
+    rationale: str = ""
+    proposed_expression: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExperimentDirective(StrictModel):
+    """Closed-loop controller decision, including simulation disposition."""
+
+    decision: str
+    root_cause_code: str = ""
+    reason: str = ""
+    branches: list[ExperimentBranch] = Field(default_factory=list, max_length=8)
+    simulate: bool = False
+    stop: bool = False
+    pivot: bool = False
+    retry_count: int = Field(default=0, ge=0)
+    history_count: int = Field(default=0, ge=0)
+    saturation_count: int = Field(default=0, ge=0)
+    recommended_next_actions: list[str] = Field(default_factory=list, max_length=16)
+
+
+class TerminalSummary(StrictModel):
+    """Explicit terminal/iteration outcome for tracing and checkpoint replay."""
+
+    terminal_gate: str
+    terminal_reason: str
+    hypothesis_id: str | None = None
+    card_hash: str | None = None
+    field_gate_status: str | None = None
+    candidate_disposition: str | None = None
+    history_count: int = 0
+    decision: str | None = None
+    simulation_attempted: bool = False
+    simulation_status: str | None = None
+    evaluation_status: str | None = None
+    metrics_completeness: str = "unknown"
+    submission_attempted: bool = False
+    submission_status: str | None = None
+
+
 class AlphaCandidate(StrictModel):
     """Candidate expression and its lineage/fingerprint."""
 
@@ -437,6 +726,9 @@ class AlphaCandidate(StrictModel):
     plan_id: str | None = Field(default=None, max_length=128)
     failure_context: FailureContext | None = None
     is_orphaned: bool = False
+    card_hash: str | None = Field(default=None, max_length=64)
+    semantic_signature: str | None = Field(default=None, max_length=128)
+    field_intents: list[str] = Field(default_factory=list, max_length=64)
 
 
 class SimulationRequest(StrictModel):
@@ -862,6 +1154,7 @@ class ResearchHypothesis(StrictModel):
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
+    card_hash: str | None = Field(default=None, max_length=64)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -932,6 +1225,8 @@ class ExperimentPlan(StrictModel):
     target_region: str = "USA"
     target_universe: str = "TOP3000"
     settings: dict[str, str] = Field(default_factory=dict)
+    card_hash: str | None = Field(default=None, max_length=64)
+    required_intents: list[str] = Field(default_factory=list, max_length=64)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -969,6 +1264,14 @@ class ResearchFinding(StrictModel):
     theme: str | None = None
     failure_mode: str | None = None
     target_fields: list[str] = Field(default_factory=list)
+    # Additive closed-loop fields.  Defaults keep legacy finding fixtures and
+    # checkpoints readable while making every new finding actionable.
+    parent_experiment_id: str | None = None
+    root_cause_code: str | None = None
+    evidence_experiment_ids: list[str] = Field(default_factory=list)
+    branch_directives: list[Any] = Field(default_factory=list, max_length=8)
+    stop_rule: str | dict[str, Any] | None = None
+    history_count: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -1011,6 +1314,9 @@ class CandidateExperiment(StrictModel):
     decision: ExperimentDecision | None = None
     passed: bool | None = Field(default=None)
     lineage: list[str] = Field(default_factory=list)
+    semantic_signature: str | None = Field(default=None, max_length=128)
+    root_cause_code: str | None = None
+    candidate_disposition: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
     def model_post_init(self, __context: Any) -> None:
