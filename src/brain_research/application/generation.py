@@ -2347,6 +2347,42 @@ class AlphaGenerator:
 
         selected_exprs = _select_diverse_expressions(hygienic_valid_exprs, self.max_candidates)
 
+        # In real rollout modes, semantic admission is evaluated across the
+        # whole LLM batch before the first candidate is exposed downstream.
+        # This prevents a syntactically valid but partial first expression
+        # from hiding a later compliant expression, and gives the fallback a
+        # chance to preserve every mapped intent when the provider batch is
+        # entirely partial.
+        canonical_card = kwargs.get("canonical_hypothesis_card")
+        gate_mode = str(kwargs.get("pipeline_v2_mode") or "shadow").lower()
+        intent_map = kwargs.get("field_intent_map")
+        if (
+            isinstance(canonical_card, CanonicalHypothesisCard)
+            and gate_mode in {"canary", "enforced"}
+            and required_intent_fields
+            and intent_map is not None
+        ):
+            gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode)
+            semantically_admitted: list[str] = []
+            for expression in selected_exprs:
+                result = gate.check(
+                    canonical_card,
+                    expression,
+                    field_intent_map=intent_map,
+                    packet=packet,
+                    prior_experiments=prior_experiments,
+                )
+                if result.passed:
+                    semantically_admitted.append(expression)
+            if semantically_admitted:
+                selected_exprs = semantically_admitted
+            else:
+                selected_exprs = _catalog_fallback_expressions(
+                    self.compiler.catalog,
+                    self.max_candidates,
+                    required_fields=required_intent_fields,
+                )
+
         for index, expression in enumerate(selected_exprs):
             entropy = uuid.uuid4().hex[:6]
             clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:24]

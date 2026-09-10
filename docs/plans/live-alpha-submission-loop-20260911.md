@@ -106,6 +106,15 @@ alias đã được resolve về UUID packet ở bước builder. Vòng kế ti�
 dossier có cả claim học thuật và macro, rồi chạy lại enforced với candidate
 phủ đủ intent trước khi external simulation.
 
+2026-09-11 — vòng `loop-20260911-15` đã xác nhận source transferability
+`DIRECT` và map authoritative đủ bốn intent (`sentiment_score`, `returns`,
+`momentum`, `volatility`). LLM trả bốn expression hợp lệ về cú pháp nhưng
+đều không phủ đủ intent; candidate đầu tiên chỉ có sentiment và returns, nên
+enforced gate dừng trước external simulation. Đây không còn là lỗi catalog hay
+evidence: admission đang chỉ xét candidate đầu tiên của batch. Sửa tiếp theo
+sẽ đánh giá toàn bộ batch, chọn candidate semantic-complete nếu có, hoặc dùng
+fallback được dựng từ toàn bộ field mapping.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
