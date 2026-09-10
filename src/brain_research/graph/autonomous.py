@@ -1602,21 +1602,22 @@ def _expression_agent(
                     and (current.experiment_plan is None or current.experiment_plan.experiment_type == ExperimentType.INITIAL_ALPHA)
                 ):
                     compiler = ExpressionCompiler(current.catalog or default_catalog())
-                    valid_cand_idx = None
-                    for idx, qc in enumerate(current.candidate_queue):
+                    valid_queue: list[AlphaCandidate] = []
+                    for qc in current.candidate_queue:
                         cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
                         if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
                             continue
                         v = compiler.validate(cand_obj.expression)
-                        if v.valid:
-                            valid_cand_idx = idx
-                            break
-                    if valid_cand_idx is not None:
-                        cand_to_use = current.candidate_queue[valid_cand_idx]
-                        cand_obj = AlphaCandidate.model_validate(cand_to_use) if isinstance(cand_to_use, dict) else cand_to_use
-                        remaining_queue = [
-                            c for i, c in enumerate(current.candidate_queue) if i != valid_cand_idx
-                        ]
+                        if not v.valid:
+                            continue
+                        bound_candidate = _bind_candidate_to_current_contract(
+                            current, cand_obj
+                        )
+                        if bound_candidate is not None:
+                            valid_queue.append(bound_candidate)
+                    if valid_queue:
+                        cand_obj = valid_queue[0]
+                        remaining_queue = valid_queue[1:]
                         output = _with_event(
                             current,
                             "expression_agent",
@@ -1629,7 +1630,7 @@ def _expression_agent(
                                 "candidate": cand_obj.model_dump(mode="json"),
                                 "candidate_id": cand_obj.candidate_id,
                                 "candidate_queue": [
-                                    c.model_dump(mode="json") if isinstance(c, AlphaCandidate) else dict(c)
+                                    c.model_dump(mode="json")
                                     for c in remaining_queue
                                 ],
                                 "candidate_batch": [],
@@ -2381,6 +2382,54 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                     ]
                 )
     return errors
+
+
+def _bind_candidate_to_current_contract(
+    current: GraphStateModel,
+    candidate: AlphaCandidate,
+) -> AlphaCandidate | None:
+    """Keep queued/mutated candidates attached to the active semantic contract."""
+    card = current.hypothesis_card
+    hypothesis_id = (
+        card.hypothesis_id
+        if card is not None
+        else (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis is not None
+            else candidate.hypothesis_id
+        )
+    )
+    if card is None:
+        return candidate.model_copy(update={"hypothesis_id": hypothesis_id})
+
+    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+    catalog = current.catalog or default_catalog()
+    intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(card)
+    gate = ExpressionFeasibilityGate(catalog, mode=effective_mode.value).check(
+        card,
+        candidate.expression,
+        field_intent_map=intent_map,
+        structured_hypothesis=current.current_hypothesis,
+        packet=current.research_packet,
+        prior_experiments=current.experiments,
+        prior_fingerprints=[
+            experiment.candidate.fingerprint for experiment in current.experiments
+        ],
+        settings=current.simulation_settings,
+    )
+    if (
+        effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
+        and not gate.passed
+    ):
+        return None
+    return candidate.model_copy(
+        update={
+            "hypothesis_id": card.hypothesis_id,
+            "card_hash": card.card_hash,
+            "semantic_signature": gate.semantic_signature,
+            "field_intents": gate.coverage.covered_intents,
+        }
+    )
 
 
 def _screening_simulate(
@@ -3860,6 +3909,21 @@ def _research_decision(
             current.candidate,
             rejection_reasons=reasons,
         )
+        contract_mutations: list[AlphaCandidate] = []
+        rejected_mutations: list[dict[str, Any]] = []
+        for mutation in mutations:
+            bound_mutation = _bind_candidate_to_current_contract(current, mutation)
+            if bound_mutation is None:
+                rejected_mutations.append(
+                    {
+                        "candidate_id": mutation.candidate_id,
+                        "expression": mutation.expression,
+                        "reason": "SEMANTIC_CONTRACT_REJECTED",
+                    }
+                )
+                continue
+            contract_mutations.append(bound_mutation)
+        mutations = contract_mutations
         if mutations:
             next_candidate = mutations[0]
             reason_str = "CANDIDATE_MUTATIONS_QUEUED"
@@ -3874,6 +3938,7 @@ def _research_decision(
                 candidate_count=len(mutations),
                 rejection_reasons=reasons,
                 reflection_feedback=reflection_feedback,
+                rejected_mutation_count=len(rejected_mutations),
             )
             output.update(
                 {

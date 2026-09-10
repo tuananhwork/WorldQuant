@@ -9,6 +9,7 @@ from brain_research.application.ast_validator import (
 from brain_research.application.tracing import (
     _extract_node_output_summary,
 )
+from brain_research.domain.alpha import CatalogField, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -54,6 +55,29 @@ def test_ac1_group_operator_invalid_grouping_field_blocked_locally():
     is_valid_ok, errors_ok = validator.validate_expression(valid_group_expr)
     assert is_valid_ok is True
     assert len(errors_ok) == 0
+
+
+def test_ac1_group_field_cannot_be_used_as_numeric_or_logical_input():
+    """Live catalogs may omit unit strings, but data_type=group remains strict."""
+    catalog = default_catalog().model_copy(deep=True)
+    catalog.fields.append(
+        CatalogField(
+            name="snt_social_value_fast_d1",
+            category="Social Media",
+            data_type="matrix",
+            unit=None,
+        )
+    )
+    validator = StrictAstPreflightValidator(catalog)
+
+    for invalid_expr in (
+        "and(add(snt_social_value_fast_d1,volume),subindustry)",
+        "bucket(add(snt_social_value_fast_d1,volume),subindustry)",
+    ):
+        is_valid, errors = validator.validate_expression(invalid_expr)
+
+        assert is_valid is False
+        assert any("Group input" in error for error in errors)
 
 
 def test_ac2_simulation_semantic_errors_blocks_graph_dispatch():

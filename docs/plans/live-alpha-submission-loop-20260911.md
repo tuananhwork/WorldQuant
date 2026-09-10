@@ -157,6 +157,18 @@ field/missing intents. Sửa tiếp theo chỉ ưu tiên News khi field là matr
 regular (`is_event=False`); nếu không, giữ regular proxy hiện có và test rõ
 quy tắc này.
 
+2026-09-11 — vòng `loop-20260911-21` đã gọi 5 mô phỏng WQ thật và reconcile
+được 5 alpha, nhưng mọi candidate đều dưới policy: Sharpe `-0.22–0.70`,
+fitness `-0.06–0.66`; candidate tốt nhất vẫn fail `LOW_SHARPE`, `LOW_FITNESS`
+và/hoặc `CONCENTRATED_WEIGHT`. Sau đó stagnation jump chuyển sang mutation,
+nhưng mutation queue làm mất `hypothesis_id`/`card_hash` và tạo
+`and(...,subindustry)` rồi `bucket(...,subindustry)`. Một request WQ đã thất
+bại với `SIMULATION_ERROR: Incompatible unit ... expected Unit[], found
+Unit[Group:1]`; run còn `RUNNING` tại `persist_memory` sau 5 experiment, chưa
+có submission. Fix tiếp theo sẽ suy ra Group unit từ `data_type=group` dù
+catalog không có chuỗi unit, cấm Group ở numeric/logical argument position,
+lọc mutation/queue qua semantic gate, và bind lại toàn bộ lineage vào card.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.

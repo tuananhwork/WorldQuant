@@ -280,6 +280,15 @@ GROUP_OPERATORS: frozenset[str] = frozenset(
     }
 )
 
+# Live WQ field metadata identifies classifications with ``data_type=group``
+# but often omits a unit string.  Keep the positional contract explicit so a
+# Group field cannot leak into numeric or logical inputs.
+GROUP_ARGUMENT_POSITIONS: dict[str, frozenset[int]] = {
+    **{operator: frozenset({1}) for operator in GROUP_OPERATORS},
+    "densify": frozenset({0}),
+    "equal": frozenset({0, 1}),
+}
+
 
 class ExpressionValidationError(StrictModel):
     """Structured, actionable reason for rejecting an expression."""
@@ -472,6 +481,32 @@ def _validate_cached(
                         rule_code="ARITY_MISMATCH",
                         message=f"Operator '{token.value}' expects {min_args}..{max_args} arguments, but received {count}.",
                         remediation=f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments.",
+                    )
+
+                group_positions = {
+                    index for index, argument in enumerate(arguments)
+                    if argument.unit == "Group"
+                }
+                invalid_group_positions = group_positions - GROUP_ARGUMENT_POSITIONS.get(
+                    token.value, frozenset()
+                )
+                if invalid_group_positions:
+                    position_label = ", ".join(
+                        str(index + 1) for index in sorted(invalid_group_positions)
+                    )
+                    raise _semantic_failure(
+                        operator=token.value,
+                        rule_code="SEMANTIC_GROUP_UNIT_INCOMPATIBLE",
+                        message=(
+                            f"Operator '{token.value}' cannot use a Group input "
+                            f"at argument position {position_label}; Group fields "
+                            "are only valid in an operator's grouping slot."
+                        ),
+                        remediation=(
+                            "Use a matrix field for numeric/logical inputs, or pass "
+                            "the Group field only as the grouping argument of a "
+                            "group operator."
+                        ),
                     )
 
                 # A scalar floor/ceiling applied to a normalized signal is
@@ -818,7 +853,13 @@ def _validate_cached(
                     remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
                 )
             fields.append(token.value)
-            return _Parsed(token.value, field_meta[6] or None, is_event=is_event)
+            field_unit = field_meta[6] or (
+                "Group"
+                if field_type in {"group", "classification"}
+                or token.value in GROUP_FIELDS_ALLOWLIST
+                else None
+            )
+            return _Parsed(token.value, field_unit, is_event=is_event)
 
         def parse_value(depth: int = 0, inside_ts: bool = False) -> _Parsed:
             nonlocal position
