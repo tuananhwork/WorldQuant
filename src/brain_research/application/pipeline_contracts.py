@@ -357,6 +357,24 @@ class FieldIntentMapper:
         reasons: list[str] = []
         for intent in required:
             candidates = self._candidates(intent)
+            if _norm(intent) == "sentiment_score":
+                target_categories = {
+                    _norm(category) for category in (card.target_categories or [])
+                }
+                if "news" in target_categories:
+                    # Financial-news evidence should not silently resolve to a
+                    # social-media proxy when an authoritative News matrix is
+                    # available in the active catalog.
+                    candidates = sorted(
+                        candidates,
+                        key=lambda item: (
+                            _norm(item[0].category) != "news",
+                            str(item[0].data_type or "").lower() != "matrix",
+                            item[0].is_event is not True,
+                            -float(item[0].coverage or 0.0),
+                            item[0].name,
+                        ),
+                    )
             if not candidates:
                 missing.append(intent)
                 bindings.append(

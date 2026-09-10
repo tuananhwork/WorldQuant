@@ -3485,12 +3485,22 @@ def _research_decision(
             title="Exploration Jump",
             statement="Exploration jump to escape stagnation",
         )
+        jump_intent_map = current.field_intent_map
+        if current.hypothesis_card is not None:
+            jump_intent_map = FieldIntentMapper(
+                current.catalog or default_catalog(),
+                mode=pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode).value,
+            ).map(current.hypothesis_card)
         jump_plan = active_planner.plan_next_experiment(
             hypothesis=hyp,
             prior_experiments=current.experiments,
             findings=current.findings,
             decision=ExperimentDecision.EXPLORATION_JUMP,
             base_expression=current.candidate.expression if current.candidate else None,
+            canonical_hypothesis_card=current.hypothesis_card,
+            field_intent_map=jump_intent_map,
+            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+            prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
         )
         if jump_plan.proposed_expression:
             compiler = ExpressionCompiler(current.catalog or default_catalog())

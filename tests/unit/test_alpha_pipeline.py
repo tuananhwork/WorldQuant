@@ -591,6 +591,15 @@ def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
         for expression in fallbacks
     )
 
+    next_fallbacks = _catalog_fallback_expressions(
+        catalog,
+        limit=1,
+        required_fields=["sentiment_score", "momentum", "returns"],
+        excluded_expressions=fallbacks,
+    )
+    assert next_fallbacks
+    assert all(field in next_fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
+
 
 def test_enforced_generation_replaces_partial_batch_with_semantic_fallback(monkeypatch):
     from brain_research.application.pipeline_contracts import FieldIntentMapper

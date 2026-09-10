@@ -608,6 +608,21 @@ def _catalog_fallback_expressions(
         raw_fields = _fold("multiply", required_matrix_fields)
         if raw_fields:
             add(raw_fields)
+        raw_sum = _fold("add", required_matrix_fields)
+        if raw_sum:
+            add(raw_sum)
+            if group_field and "group_neutralize" in operators:
+                add(f"group_neutralize({raw_sum},{group_field})")
+            if group_field and "group_zscore" in operators:
+                add(f"group_zscore({raw_sum},{group_field})")
+
+        for operator_name in ("ts_zscore", "ts_rank"):
+            operator = operators.get(operator_name)
+            if operator is None or not (operator.min_args <= 2 <= operator.max_args):
+                continue
+            windowed = [f"{operator_name}({name},5)" for name in required_matrix_fields]
+            if "add" in operators:
+                add(_fold("add", windowed) or "")
 
     windows = (5, 20, 60)
     generators = []
@@ -1922,6 +1937,9 @@ class AlphaGenerator:
                 "Every required economic intent must be represented by at least one of its mapped fields below. "
                 "Use only these mapped fields for the corresponding intent; do not substitute an event/vector field "
                 "for a regular matrix field when applying time-series operators.\n"
+                "This is a hard per-expression rule: an expression that omits any one contract line is invalid and "
+                "must not be returned. Do not treat a field as merely a target or label; include at least one mapped "
+                "field from every line in every expression.\n"
                 + "\n".join(intent_contract_lines)
             )
         theme_inferred = topic

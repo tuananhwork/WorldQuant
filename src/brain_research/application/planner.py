@@ -769,7 +769,18 @@ class ExperimentPlanner:
 
             if decision == ExperimentDecision.EXPLORATION_JUMP:
                 return _finalize(
-                    self._plan_exploration_jump(plan_id, hypothesis, latest_exp, target_expr)
+                    self._plan_exploration_jump(
+                        plan_id,
+                        hypothesis,
+                        latest_exp,
+                        target_expr,
+                        required_fields=[
+                            field_name
+                            for binding in (field_intent_map.bindings if field_intent_map else [])
+                            for field_name in binding.selected_fields
+                        ],
+                        excluded_expressions=[e.expression for e in prior_experiments],
+                    )
                 )
 
         # Portfolio redundancy & factor theme saturation feedback loop
@@ -1265,8 +1276,20 @@ class ExperimentPlanner:
         hypothesis: ResearchHypothesis,
         latest_exp: Experiment | None,
         target_expr: str,
+        *,
+        required_fields: list[str] | None = None,
+        excluded_expressions: list[str] | None = None,
     ) -> ExperimentPlan:
         jump_expr = exploration_jump(target_expr, catalog=self.catalog)
+        if required_fields:
+            semantic_fallbacks = _catalog_fallback_expressions(
+                self.catalog,
+                limit=1,
+                required_fields=required_fields,
+                excluded_expressions=excluded_expressions,
+            )
+            if semantic_fallbacks:
+                jump_expr = semantic_fallbacks[0]
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,

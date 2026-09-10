@@ -136,6 +136,17 @@ fallback batch sinh nhiều topology nhưng mỗi topology vẫn phủ toàn b�
 fields và loại expression đã có trong history, để pipeline tiếp tục thử nghiệm
 thật thay vì lặp cùng một alpha.
 
+2026-09-11 — vòng `loop-20260911-19` đã chạy bốn candidate
+`semantic-complete` trên WQ thật. Mỗi request trả simulation hoàn tất và có
+alpha ID, nhưng tất cả bị reject bởi Sharpe `0.17–0.30`, fitness `0.05–0.12`
+và `CONCENTRATED_WEIGHT`. Sau batch, planner tạo exploration jump có field
+`accrued_liabilities_total` ngoài field map của hypothesis; enforced semantic
+gate đã chặn trước simulation. Bằng chứng này cho thấy fallback contract đã
+đúng nhưng signal family hiện tại không hiệu quả, đồng thời exploration jump
+chưa giữ card semantic contract. Vòng fix tiếp theo sẽ ưu tiên field News cho
+evidence financial-news, yêu cầu per-expression intent coverage trong prompt,
+và làm jump card-aware bằng các topology fallback còn mới.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
