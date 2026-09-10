@@ -242,6 +242,48 @@ def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
     assert "sales" in updated_pkt.target_field_keywords
 
 
+def test_hypothesis_builder_resolves_dossier_claim_alias_to_packet_claim_id() -> None:
+    """LLM-facing claim-1 aliases must become durable packet claim IDs."""
+    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+
+    now = datetime.now(timezone.utc)
+    packet = ResearchPacket(
+        packet_id="pkt-claim-alias",
+        source_manifest=["src-1"],
+        created_at=now,
+        hypothesis="News sentiment predicts equity returns.",
+        claims=[
+            ResearchClaim(
+                claim_id="claim-uuid-1",
+                source_ids=["src-1"],
+                text="News sentiment predicts cross-sectional equity returns.",
+                as_of=now,
+                leakage_checked=True,
+            )
+        ],
+    )
+    formulation = HypothesisFormulation(
+        title="Sentiment drift",
+        statement=packet.hypothesis,
+        rationale="Information diffusion creates delayed price discovery.",
+        expected_direction="positive",
+        holding_horizon_days=20,
+        target_intents=["sentiment_score", "returns"],
+        supporting_claim_ids=["claim-1"],
+        falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
+    )
+
+    hypothesis, updated_packet = _build_hypothesis_from_formulation(
+        formulation,
+        goal_id="goal-claim-alias",
+        packet=packet,
+        tags=["test"],
+    )
+
+    assert hypothesis.supporting_claim_ids == ["claim-uuid-1"]
+    assert updated_packet.supporting_claim_ids == ["claim-uuid-1"]
+
+
 def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> None:
     """Unsupported research intents must be explicitly generalized before card creation."""
     now = datetime.now(timezone.utc)

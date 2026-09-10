@@ -11,7 +11,13 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
 from brain_research.config import Settings
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+    ExpressionCompiler,
+    default_catalog,
+)
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
@@ -415,6 +421,143 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     assert len(result.prompt_hash) == 64
     assert result.rejected_expressions == ["rank(close)", "rank(secret_field)"]
     client.close()
+
+
+def test_generation_context_includes_fields_bound_to_required_intents(monkeypatch):
+    """The expression LLM must receive the authoritative fields selected by the card."""
+    from brain_research.application.pipeline_contracts import FieldIntentMapper
+    from brain_research.domain.models import (
+        CanonicalHypothesisCard,
+        ExpectedDirection,
+    )
+
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+    captured_user_prompt: list[str] = []
+
+    def fake_complete_json(*, user: str, **_: object) -> GeneratedAlphaBatch:
+        captured_user_prompt.append(user)
+        return GeneratedAlphaBatch(
+            hypothesis="Required mapped fields",
+            expressions=["multiply(snt_social_value,analyst_revision_rank_derivative)"],
+        )
+
+    monkeypatch.setattr(client, "complete_json", fake_complete_json)
+    catalog = BrainCatalog(
+        catalog_version="intent-fields",
+        fields=[
+            CatalogField(
+                name="snt_social_value",
+                category="Social Media",
+                description="Regular matrix sentiment score.",
+                data_type="matrix",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="analyst_revision_rank_derivative",
+                category="Model",
+                description="Regular matrix momentum score.",
+                data_type="matrix",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+        ],
+        operators=[
+            CatalogOperator(
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
+            )
+        ],
+    )
+    packet = ResearchPacket(
+        packet_id="packet-intent-fields",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Sentiment and momentum predict returns.",
+                source_ids=["source-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Sentiment and momentum predict returns",
+        created_at=datetime.now(timezone.utc),
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-intent-fields",
+        goal_id="goal-intent-fields",
+        lineage_id="lineage-intent-fields",
+        statement=packet.hypothesis,
+        economic_mechanism="sentiment and momentum information",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["sentiment_score", "momentum"],
+        target_region="USA",
+        target_universe="TOP3000",
+        supporting_claim_ids=[],
+    )
+    intent_map = FieldIntentMapper(catalog, mode="shadow").map(card)
+
+    result = AlphaGenerator(client=client, catalog=catalog).generate(
+        packet,
+        region="USA",
+        delay=1,
+        universe="TOP3000",
+        target_keywords=["sentiment_score", "momentum"],
+        target_categories=["News", "Model"],
+        canonical_hypothesis_card=card,
+        field_intent_map=intent_map,
+        pipeline_v2_mode="shadow",
+    )
+
+    assert result.candidates
+    assert "snt_social_value" in captured_user_prompt[0]
+    assert "analyst_revision_rank_derivative" in captured_user_prompt[0]
+    client.close()
+
+
+def test_catalog_fallback_preserves_all_required_intent_fields():
+    from brain_research.application.generation import _catalog_fallback_expressions
+
+    catalog = BrainCatalog(
+        catalog_version="intent-fallback",
+        fields=[
+            CatalogField(name="sentiment_score", category="News", data_type="matrix"),
+            CatalogField(name="momentum", category="Model", data_type="matrix"),
+            CatalogField(name="returns", category="Price Volume", data_type="matrix"),
+        ],
+        operators=[
+            CatalogOperator(
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
+            )
+        ],
+    )
+
+    fallbacks = _catalog_fallback_expressions(
+        catalog,
+        limit=1,
+        required_fields=["sentiment_score", "momentum", "returns"],
+    )
+
+    assert fallbacks
+    assert all(field in fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
 
 
 def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypatch):

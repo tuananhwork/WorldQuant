@@ -496,7 +496,12 @@ CORE_PROMPT_FIELDS: tuple[str, ...] = (
 )
 
 
-def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str]:
+def _catalog_fallback_expressions(
+    catalog: BrainCatalog,
+    limit: int,
+    *,
+    required_fields: list[str] | None = None,
+) -> list[str]:
     """Build conservative fallbacks from the active catalog, never a fixed alpha list."""
     compiler = ExpressionCompiler(catalog)
     fields = sorted(catalog.field_names)
@@ -506,7 +511,12 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
     matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
     # Prefer semantically safe smoothed candidates, while keeping the helper
     # usable with small/custom catalogs that expose only scalar fields.
-    preferred_fields = matrix_fields or fields
+    required_matrix_fields = [
+        name
+        for name in (required_fields or [])
+        if name in field_types and field_types[name] == "matrix"
+    ]
+    preferred_fields = list(dict.fromkeys(required_matrix_fields + (matrix_fields or fields)))
     fundamental_markers = ("pb", "pe", "roic", "roe", "ebitda", "eps", "sales", "assets")
     preferred_fields = sorted(
         preferred_fields,
@@ -548,6 +558,16 @@ def _catalog_fallback_expressions(catalog: BrainCatalog, limit: int) -> list[str
 
     group_candidates = [g for g in ("subindustry", "sector", "industry", "market") if g in fields]
     group_field = group_candidates[0] if group_candidates else None
+
+    # If the LLM response is unusable, preserve the card's semantic contract
+    # in the deterministic fallback.  A generic catalog-valid field would
+    # otherwise make the candidate look executable while dropping required
+    # economic drivers.
+    if required_matrix_fields and len(required_matrix_fields) > 1 and "multiply" in operators:
+        combined = required_matrix_fields[0]
+        for field_name in required_matrix_fields[1:]:
+            combined = f"multiply({combined},{field_name})"
+        add(combined)
 
     windows = (5, 20, 60)
     generators = []
@@ -1818,6 +1838,52 @@ class AlphaGenerator:
             expected_lineage_id=getattr(packet, "lineage_id", None),
             expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
         )
+        field_intent_map = kwargs.get("field_intent_map")
+        required_intent_fields: list[str] = []
+        if field_intent_map is not None:
+            bindings = getattr(field_intent_map, "bindings", None)
+            if bindings is None and isinstance(field_intent_map, dict):
+                bindings = field_intent_map.get("bindings", [])
+            for binding in bindings or []:
+                selected = getattr(binding, "selected_fields", None)
+                if selected is None and isinstance(binding, dict):
+                    selected = binding.get("selected_fields", [])
+                required_intent_fields.extend(str(name) for name in (selected or []))
+        required_intent_fields = list(
+            dict.fromkeys(
+                name
+                for name in required_intent_fields
+                if name in self.compiler.catalog.field_names
+            )
+        )
+        if required_intent_fields:
+            compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
+            prompt_fields = CompatibleFieldList(
+                list(dict.fromkeys([*required_intent_fields, *prompt_fields])),
+                compatibility=compatibility,
+            )
+        intent_contract_lines: list[str] = []
+        if field_intent_map is not None:
+            bindings = getattr(field_intent_map, "bindings", None)
+            if bindings is None and isinstance(field_intent_map, dict):
+                bindings = field_intent_map.get("bindings", [])
+            for binding in bindings or []:
+                intent = getattr(binding, "intent", None)
+                selected = getattr(binding, "selected_fields", None)
+                if isinstance(binding, dict):
+                    intent = binding.get("intent")
+                    selected = binding.get("selected_fields", [])
+                if intent and selected:
+                    intent_contract_lines.append(f"- {intent}: {', '.join(str(name) for name in selected)}")
+        intent_contract_section = ""
+        if intent_contract_lines:
+            intent_contract_section = (
+                "SEMANTIC INTENT CONTRACT:\n"
+                "Every required economic intent must be represented by at least one of its mapped fields below. "
+                "Use only these mapped fields for the corresponding intent; do not substitute an event/vector field "
+                "for a regular matrix field when applying time-series operators.\n"
+                + "\n".join(intent_contract_lines)
+            )
         theme_inferred = topic
         if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
             theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
@@ -1981,6 +2047,7 @@ class AlphaGenerator:
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
+            + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
         )
 
         horizon_guidance = (
@@ -2000,6 +2067,8 @@ class AlphaGenerator:
             dynamic_exploration_section,
             horizon_guidance,
         ]
+        if intent_contract_section:
+            user_prompt_parts.append(intent_contract_section)
         remediation_section = build_remediation_feedback(
             reflection_directives=reflection_directives,
             diagnostic_culprits=diagnostic_culprits,
@@ -2295,7 +2364,9 @@ class AlphaGenerator:
 
         if not candidates:
             fallbacks = _catalog_fallback_expressions(
-                self.compiler.catalog, self.max_candidates
+                self.compiler.catalog,
+                self.max_candidates,
+                required_fields=required_intent_fields,
             )
 
             for fb_idx, expression in enumerate(fallbacks):

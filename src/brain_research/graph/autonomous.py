@@ -692,6 +692,47 @@ def _build_hypothesis_from_formulation(
         if not any(u in str(kw).lower() for u in unsupported_markers)
     ]
 
+    # The evidence dossier deliberately exposes stable LLM-facing aliases
+    # (claim-1, claim-2, ...).  Persist the packet's durable claim IDs after
+    # the provider response so source transferability can resolve the claim
+    # on the next node and after checkpoint reloads.
+    dossier = build_evidence_dossier(packet)
+    packet_claims_by_hash = {
+        claim.content_hash: claim
+        for claim in packet.claims
+        if claim.content_hash
+    }
+    packet_claims_by_source: dict[str, list[Any]] = {}
+    for claim in packet.claims:
+        for source_id in claim.source_ids:
+            packet_claims_by_source.setdefault(source_id, []).append(claim)
+    alias_to_packet_id: dict[str, str] = {}
+    used_claim_ids: set[str] = set()
+    for dossier_claim in dossier.claims:
+        matched = (
+            packet_claims_by_hash.get(dossier_claim.content_hash)
+            if dossier_claim.content_hash
+            else None
+        )
+        if matched is None:
+            matched = next(
+                (
+                    claim
+                    for claim in packet_claims_by_source.get(dossier_claim.source_id, [])
+                    if claim.claim_id not in used_claim_ids
+                ),
+                None,
+            )
+        if matched is not None:
+            alias_to_packet_id[dossier_claim.claim_id] = matched.claim_id
+            used_claim_ids.add(matched.claim_id)
+    supporting_claim_ids = list(
+        dict.fromkeys(
+            alias_to_packet_id.get(claim_id, claim_id)
+            for claim_id in formulation.supporting_claim_ids
+        )
+    )
+
     updated_packet = packet.model_copy(
         update={
             "hypothesis": statement[:8192],
@@ -705,7 +746,7 @@ def _build_hypothesis_from_formulation(
             "context_snapshot_hash": context_snapshot_hash,
             "target_categories": target_cats[:16],
             "target_field_keywords": target_kws[:32],
-            "supporting_claim_ids": list(formulation.supporting_claim_ids),
+            "supporting_claim_ids": supporting_claim_ids,
             "target_intents": list(formulation.target_intents)[:8],
             "assumptions": list(formulation.assumptions)[:8],
         }
@@ -740,7 +781,7 @@ def _build_hypothesis_from_formulation(
         provenance_refs=list(packet.provenance_refs),
         target_categories=target_cats,
         target_field_keywords=target_kws,
-        supporting_claim_ids=list(formulation.supporting_claim_ids),
+        supporting_claim_ids=supporting_claim_ids,
         target_intents=list(formulation.target_intents)[:8],
         assumptions=list(formulation.assumptions)[:8],
         tags=tags,

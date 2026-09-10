@@ -83,6 +83,18 @@ nhau hợp lệ, không phải catalog thiếu field. Selector sẽ coi `TOPN` l
 hoặc bằng target `TOPN` là scope bao phủ, đồng thời vẫn loại field hẹp hơn;
 scope region/delay/license và mọi gate semantic khác không đổi.
 
+2026-09-11 — vòng `loop-20260911-13` đã vượt qua catalog, hypothesis, planner,
+expression generation, static validation và dedupe, rồi gọi mô phỏng WQ thật
+trên browser/API adapter. Candidate thực tế là
+`ts_decay_linear(anl4_capex_std,5)`, trong khi card yêu cầu
+`sentiment_score`, `momentum`, `returns`; expression coverage ghi thiếu cả ba
+intent, field `anl4_capex_std` không có metadata hỗ trợ và source transferability
+`BLOCKED`. Vì run đang dùng mặc định `pipeline_v2_mode=shadow`, gate cho phép
+simulation tiếp tục và operation kết thúc `UNKNOWN_EXTERNAL_RESULT` sau
+`BROWSER_TIMEOUT`; không có alpha id, evaluation hay submission. Fix tiếp theo
+phải truyền các field đã map từ card vào context generation và dùng enforced
+mode cho live run để candidate không semantic mismatch bị submit hoặc simulate.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
