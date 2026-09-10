@@ -68,7 +68,11 @@ def _english_context(text: object) -> str:
     value = str(text or "").strip()
     if not value:
         return ""
-    # Preserve a small punctuation set, but fail closed for non-English source text.
+    # Preserve a small punctuation set.  A mostly-English source may contain
+    # a limited Latin diacritic (for example, ``Naïve``); normalize that
+    # harmless spelling variation instead of discarding the whole evidence
+    # claim.  Larger or non-Latin fragments still fail closed at this seam so
+    # prompts remain technical English.
     punctuation_translations: dict[str, str | int | None] = {
         "\u2018": "'",
         "\u2019": "'",
@@ -80,9 +84,12 @@ def _english_context(text: object) -> str:
         "\u00a0": " ",
     }
     value = value.translate(str.maketrans(punctuation_translations))
-    if any(ord(char) > 127 for char in value):
+    non_ascii = [char for char in value if ord(char) > 127]
+    if len(non_ascii) > 2 or any(
+        not unicodedata.name(char, "").startswith("LATIN") for char in non_ascii
+    ):
         return ""
-    return unicodedata.normalize("NFKD", value)
+    return unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
 
 
 def sanitize_english_context(text: object, *, fallback: str = "") -> str:

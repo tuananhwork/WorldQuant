@@ -74,6 +74,24 @@ def test_dossier_redacts_formula_patterns_and_rejects_non_english_claim_text():
     assert build_evidence_dossier(non_english).claims == []
 
 
+def test_dossier_keeps_english_claim_with_limited_latin_diacritic() -> None:
+    packet = _packet()
+    english_with_diacritic = packet.model_copy(
+        update={
+            "claims": [
+                packet.claims[0].model_copy(
+                    update={"text": "Naïve sentiment baseline predicts equity returns."}
+                )
+            ]
+        }
+    )
+
+    dossier = build_evidence_dossier(english_with_diacritic)
+
+    assert dossier.claims
+    assert "Naive" in dossier.claims[0].evidence
+
+
 def test_normalizer_requires_a_cited_dossier_claim():
     formulation = HypothesisFormulation(
         title="Momentum",

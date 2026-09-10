@@ -95,6 +95,17 @@ simulation tiếp tục và operation kết thúc `UNKNOWN_EXTERNAL_RESULT` sau
 phải truyền các field đã map từ card vào context generation và dùng enforced
 mode cho live run để candidate không semantic mismatch bị submit hoặc simulate.
 
+2026-09-11 — vòng `loop-20260911-14` chạy với `pipeline_v2_mode=enforced` và
+đã dừng trước mô phỏng vì expression đầu tiên chỉ phủ `sentiment_score`, còn
+card yêu cầu thêm `returns` và `volume`; đây là chặn semantic hợp lệ. Đồng
+thời kiểm tra state cho thấy claim học thuật bị loại khỏi dossier vì một từ
+tiếng Anh có diacritic (`Naïve`) bị coi là non-English, khiến alias `claim-1`
+trỏ nhầm sang claim macro và source transferability thành `NOT_TRANSFERABLE`.
+Bổ sung chuẩn hóa Latin diacritic giới hạn trong evidence projection; claim
+alias đã được resolve về UUID packet ở bước builder. Vòng kế tiếp cần xác nhận
+dossier có cả claim học thuật và macro, rồi chạy lại enforced với candidate
+phủ đủ intent trước khi external simulation.
+
 ## Phạm vi
 
 - Điều tra và sửa tối thiểu các lỗi chặn `uv run python main.py run`.
