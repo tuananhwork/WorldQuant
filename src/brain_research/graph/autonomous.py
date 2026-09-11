@@ -4241,6 +4241,24 @@ def _research_decision(
             )
             return output
 
+    # 1.5 Near-Pass High-Sharpe Alpha -> prioritize optimization over unexamined queue candidates
+    eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+    eval_fitness = float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0) if current.evaluation else 0.0
+    if eval_sharpe >= 0.70 and current.candidate:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.PROMOTE.value,
+            reason="NEAR_PASS_HIGH_SHARPE_OPTIMIZE_PRIORITY",
+            sharpe=eval_sharpe,
+            fitness=eval_fitness,
+        )
+        output["research_decision"] = ExperimentDecision.PROMOTE.value
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
     # 2. Evaluation failed -> if there are remaining exploration candidates
     # in the queue for the current hypothesis, let them run before mutating.
 
