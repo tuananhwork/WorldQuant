@@ -488,6 +488,13 @@ turnover `0.2094`, long/short `236/269`, nhưng vẫn fail
 `LOW_SUB_UNIVERSE_SHARPE` (`0.07`). Các candidate còn lại có Sharpe âm hoặc
 thấp hơn; analyst theme không tái hiện kết quả loop46.
 
+2026-09-11 — vòng `loop-20260911-58` không tạo simulation request: process
+đi qua `persist_memory` sau khi LLM hypothesis diverged, checkpoint giữ một
+candidate `STATIC_VALID` nhưng `simulation_count=0`, không có Alpha ID và
+không có submission attempt. Đây là một run no-op của orchestration, không
+được coi là WQ success/failure; vòng kế tiếp retry cùng profile
+`TOP3000/SUBINDUSTRY` với volume theme.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
