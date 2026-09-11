@@ -410,6 +410,17 @@ long/short `1426/1473` và không còn concentration failure. TOP3000 + INDUSTRY
 giải quyết diversification nhưng chưa tạo signal đủ mạnh; tiếp tục giữ
 policy gate và đổi topology/neutralization có kiểm soát.
 
+2026-09-11 — vòng `loop-20260911-50` giữ `USA/TOP3000`, truncation `0.01`,
+`maxTrade=ON`, `maxPosition=ON` và thử `neutralization=SUBINDUSTRY` với
+`--theme volume_liquidity`. Có 5 attempts, 4 simulation WQ thật
+`SUCCEEDED`, 0/4 qua policy và không có submission. Best candidate
+`cand-plan-e3b6e5e7`, alpha `npKvEppa`, đạt Sharpe `0.85`, fitness `0.31`,
+turnover `0.1973`, long/short `1411/1421`, nhưng fail `LOW_SHARPE` và
+`LOW_FITNESS`; candidate kế tiếp `om6EdvNb` đạt `0.72/0.22`. Một variant
+khác fail `CONCENTRATED_WEIGHT`, còn một expression bị WQ từ chối vì arity.
+Diversification đã ổn trên TOP3000/SUBINDUSTRY, nhưng volume family vẫn chưa
+đạt signal threshold; vòng sau đổi sang price/momentum/reversal.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
