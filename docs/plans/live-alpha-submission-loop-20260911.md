@@ -526,6 +526,12 @@ fitness `4.70`, long/short `31/38`, turnover `0.5262`; lần này
 Đã thêm fix `3280e02` để queue rank stabilization cho mọi concentration
 near-pass sau simulation, không hạ threshold; regression test và ruff pass.
 
+2026-09-11 — vòng `loop-20260911-62` chưa exercise được rank fix: candidate
+duy nhất bị WQ từ chối trước khi có metrics vì `lookback=0`, run kết thúc
+`BLOCKED` với 0 simulation success và 0 submission. Đây là lỗi expression
+generation/runtime validation riêng, không phải evidence thay đổi policy;
+vòng kế tiếp retry cùng profile để thu được near-pass sau evaluation.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
