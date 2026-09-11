@@ -4179,8 +4179,7 @@ def _research_decision(
             output.update(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "candidate": cast(Any, None),
-                    "candidate_id": cast(Any, None),
+
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -4200,8 +4199,7 @@ def _research_decision(
             output.update(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "candidate": cast(Any, None),
-                    "candidate_id": cast(Any, None),
+
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -4721,8 +4719,7 @@ def _research_decision(
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
                 "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
-                "candidate": cast(Any, None),
-                "candidate_id": cast(Any, None),
+
                 "hypothesis_card": cast(Any, None),
                 "field_intent_map": cast(Any, None),
                 "candidate_batch": [],
