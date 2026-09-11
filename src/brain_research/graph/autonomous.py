@@ -581,15 +581,11 @@ def _align_hypothesis_to_allocation(
     """Make allocation-derived contract fields authoritative downstream."""
 
     categories, keywords, intents = _allocation_contract_targets(theme, catalog)
-    existing_keywords = list(getattr(hypothesis, "target_field_keywords", []) or [])
-    existing_intents = list(getattr(hypothesis, "target_intents", []) or [])
-    merged_keywords = list(dict.fromkeys([*keywords, *existing_keywords]))[:32]
-    merged_intents = list(dict.fromkeys([*intents, *existing_intents]))[:8]
     return hypothesis.model_copy(
         update={
             "target_categories": categories[:16],
-            "target_field_keywords": merged_keywords,
-            "target_intents": merged_intents,
+            "target_field_keywords": keywords,
+            "target_intents": intents,
             "tags": list(dict.fromkeys([*hypothesis.tags, theme.value])),
         }
     )

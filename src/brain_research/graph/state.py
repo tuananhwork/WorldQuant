@@ -25,6 +25,7 @@ from brain_research.domain.models import (
     ExperimentPlan,
     ExpressionCoverage,
     ExternalOperation,
+    ExternalOperationStatus,
     FailureContext,
     FieldIntentMap,
     PipelineV2Mode,
@@ -172,6 +173,55 @@ def make_terminal_summary(
 
     simulation = state.simulation
     submission = state.submission
+    latest_experiment = state.experiments[-1] if state.experiments else None
+    experiment_simulations = [
+        experiment.simulation
+        for experiment in state.experiments
+        if experiment.simulation is not None
+    ]
+    experiment_evaluations = [
+        experiment.evaluation
+        for experiment in state.experiments
+        if experiment.evaluation is not None
+    ]
+    aggregate_simulation = simulation or (
+        latest_experiment.simulation if latest_experiment is not None else None
+    )
+    aggregate_evaluation = state.evaluation or (
+        latest_experiment.evaluation if latest_experiment is not None else None
+    )
+    if simulation_attempted is None:
+        simulation_attempted = bool(simulation or experiment_simulations)
+    if simulation_status is None and aggregate_simulation is not None:
+        simulation_status = getattr(
+            aggregate_simulation.status, "value", aggregate_simulation.status
+        )
+    if simulation_status is None and experiment_simulations:
+        simulation_status = getattr(
+            experiment_simulations[-1].status,
+            "value",
+            experiment_simulations[-1].status,
+        )
+    if evaluation_status is None:
+        evaluation_status = state.evaluation_status
+    if evaluation_status is None and aggregate_evaluation is not None:
+        evaluation_status = "PASSED" if aggregate_evaluation.passed else "FAILED"
+    if evaluation_status is None and experiment_evaluations:
+        evaluation_status = (
+            "PASSED" if experiment_evaluations[-1].passed else "FAILED"
+        )
+    if metrics_completeness == "unknown" and experiment_simulations:
+        has_metrics = all(
+            bool(item.metrics) and bool(item.metric_sets)
+            for item in experiment_simulations
+            if item.status == ExternalOperationStatus.SUCCEEDED
+        )
+        if has_metrics:
+            metrics_completeness = (
+                "AUTHORITATIVE_HOLDOUT_DERIVED"
+                if any(item.holdout_is_derived for item in experiment_simulations)
+                else "COMPLETE"
+            )
     raw_decision: Any = state.research_decision
     decision_value = (
         getattr(raw_decision, "value", raw_decision)
@@ -181,15 +231,30 @@ def make_terminal_summary(
     return TerminalSummary(
         terminal_gate=terminal_gate,
         terminal_reason=terminal_reason,
-        hypothesis_id=state.hypothesis_card.hypothesis_id if state.hypothesis_card else (state.current_hypothesis.hypothesis_id if state.current_hypothesis else None),
-        card_hash=state.hypothesis_card.card_hash if state.hypothesis_card else None,
+        hypothesis_id=(
+            latest_experiment.hypothesis_id
+            if latest_experiment is not None and latest_experiment.hypothesis_id
+            else (
+                state.hypothesis_card.hypothesis_id
+                if state.hypothesis_card
+                else (state.current_hypothesis.hypothesis_id if state.current_hypothesis else None)
+            )
+        ),
+        card_hash=(
+            latest_experiment.candidate.card_hash
+            if latest_experiment is not None and latest_experiment.candidate.card_hash
+            else (state.hypothesis_card.card_hash if state.hypothesis_card else None)
+        ),
         field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
-        candidate_disposition=candidate_disposition or state.candidate.status.value,
+        candidate_disposition=(
+            candidate_disposition
+            or (latest_experiment.candidate.status.value if latest_experiment is not None else state.candidate.status.value)
+        ),
         history_count=len(state.experiments),
         decision=decision or decision_value,
-        simulation_attempted=simulation_attempted if simulation_attempted is not None else simulation is not None,
-        simulation_status=simulation_status or (simulation.status.value if simulation else None),
-        evaluation_status=evaluation_status or state.evaluation_status,
+        simulation_attempted=simulation_attempted,
+        simulation_status=simulation_status,
+        evaluation_status=evaluation_status,
         metrics_completeness=metrics_completeness,
         submission_attempted=submission_attempted if submission_attempted is not None else submission is not None,
         submission_status=submission_status or (submission.status.value if submission else None),
