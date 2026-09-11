@@ -298,6 +298,15 @@ với 1 expression runtime failure. Best candidate đạt Sharpe `0.76`, fitness
 Các profile setting đơn lẻ chưa tạo được candidate pass, nên vòng kế tiếp
 thử một topology rank được kiểm tra bằng catalog và giữ nguyên contract.
 
+2026-09-11 — vòng `loop-20260911-39` chạy với `USA/TOP500`,
+`neutralization=SECTOR`, `truncation=0.01` và đã hoàn tất 19/19 simulation
+WQ thật `SUCCEEDED`. Rank wrapper được queue và mô phỏng thật cùng các
+topology group/normalize, nhưng không candidate nào pass; best Sharpe chỉ
+`0.48`, fitness `0.26`, turnover `0.0581` và vẫn fail
+`CONCENTRATED_WEIGHT`, `LOW_SHARPE`/`LOW_FITNESS`. Không có submission.
+Vòng kế tiếp kiểm tra max-position/max-trade setting chính thức của WQ,
+không hạ các policy gate.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
