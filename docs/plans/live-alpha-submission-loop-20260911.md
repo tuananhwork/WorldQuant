@@ -469,6 +469,16 @@ Sharpe `0.52`, fitness `0.19`, nhưng chỉ có `36/37` long/short và
 `LOW_SUB_UNIVERSE_SHARPE`; `YP5adepM` còn yếu hơn. Vòng sau giữ TOP500,
 đổi neutralization sang INDUSTRY.
 
+2026-09-11 — vòng `loop-20260911-56` giữ `volume_liquidity`, profile
+`USA/TOP500`, `INDUSTRY`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`. Có 4/4 simulation WQ thật `SUCCEEDED`, 0/4 qua policy và
+không có submission; một candidate trước đó bị loại vì lookback `0`. Best
+alpha `ZY0aZVZQ` đạt Sharpe `0.25`, fitness `0.12`, turnover `0.144`,
+long/short `219/278`, nhưng fail concentration; mutation `ZY0akW21` gần như
+tương đương. Candidate `wpYowKJd` đạt `-0.20/-0.05` và fail cả
+`LOW_SUB_UNIVERSE_SHARPE`; INDUSTRY không cải thiện signal, vòng sau đổi
+theme analyst sentiment trên TOP500/SECTOR.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
