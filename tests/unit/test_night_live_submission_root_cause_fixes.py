@@ -8,6 +8,7 @@ from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
     _bind_candidate_to_current_contract,
     _route_after_research_decision,
+    _scope_hypothesis_to_run,
 )
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.graph.workflow import _with_event
@@ -106,3 +107,19 @@ def test_new_hypothesis_does_not_route_through_persist_memory() -> None:
     state["research_decision"] = "NEW_HYPOTHESIS"
 
     assert _route_after_research_decision(state) == "hypothesis_agent"
+
+
+def test_hypothesis_identity_is_scoped_to_run() -> None:
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-from-previous-run",
+        statement="A durable cross-sectional valuation mechanism.",
+    )
+
+    scoped = _scope_hypothesis_to_run(
+        hypothesis,
+        run_id="night-20260911-14",
+        iteration_id="iteration-1",
+    )
+
+    assert scoped.hypothesis_id != hypothesis.hypothesis_id
+    assert scoped.hypothesis_id == scoped.lineage_id

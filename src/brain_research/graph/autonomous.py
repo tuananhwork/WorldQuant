@@ -591,6 +591,22 @@ def _align_hypothesis_to_allocation(
     )
 
 
+def _scope_hypothesis_to_run(
+    hypothesis: ResearchHypothesis,
+    *,
+    run_id: str,
+    iteration_id: str,
+) -> ResearchHypothesis:
+    """Prevent a seed/legacy hypothesis ID from crossing run boundaries."""
+
+    scoped_id = f"hyp-{hashlib.sha256(f'{run_id}:{iteration_id}:{hypothesis.hypothesis_id}'.encode()).hexdigest()[:24]}"
+    if hypothesis.hypothesis_id == scoped_id and hypothesis.lineage_id == scoped_id:
+        return hypothesis
+    return hypothesis.model_copy(
+        update={"hypothesis_id": scoped_id, "lineage_id": scoped_id}
+    )
+
+
 _CATALOG_INTENT_FALLBACKS = (
     "sentiment_score",
     "volume",
@@ -1639,6 +1655,12 @@ def _hypothesis_agent(
                 )
             current_packet = updated_packet
             current = current.model_copy(update={"research_packet": updated_packet})
+
+    hyp = _scope_hypothesis_to_run(
+        hyp,
+        run_id=current.run_id,
+        iteration_id=current.iteration_id,
+    )
 
     # The packet is the durable evidence envelope for the active hypothesis.
     # Keep its identity synchronized after fallback/opportunity pivots so the
