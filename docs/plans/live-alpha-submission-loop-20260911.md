@@ -290,6 +290,14 @@ alpha ID `78ZLq0jv`, Sharpe `0.73`, fitness `0.16`, concentration pass,
 nhưng fail `LOW_SHARPE`, `LOW_FITNESS` và `LOW_SUB_UNIVERSE_SHARPE`
 (`-0.26 < 0.32`). Không có submission attempt.
 
+2026-09-11 — vòng `loop-20260911-38` dùng `USA/TOP500`,
+`neutralization=INDUSTRY`, `truncation=0.01`; 4/5 simulation WQ hoàn tất
+với 1 expression runtime failure. Best candidate đạt Sharpe `0.76`, fitness
+`0.26`, turnover `0.3548`, nhưng fail `CONCENTRATED_WEIGHT`,
+`LOW_SUB_UNIVERSE_SHARPE`, `LOW_SHARPE` và `LOW_FITNESS`; chưa có submission.
+Các profile setting đơn lẻ chưa tạo được candidate pass, nên vòng kế tiếp
+thử một topology rank được kiểm tra bằng catalog và giữ nguyên contract.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
