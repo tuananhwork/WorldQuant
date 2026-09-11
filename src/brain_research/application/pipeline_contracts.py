@@ -566,7 +566,11 @@ class ExpressionFeasibilityGate:
         if not parity.passed:
             blocking_gate = "CARD_PARITY"
             reasons.extend(["CARD_PARITY:" + reason for reason in parity.reasons])
-        if card.transferability_status is not TransferabilityStatus.DIRECT:
+        is_transferable = card.transferability_status in {
+            TransferabilityStatus.DIRECT,
+            TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
+        }
+        if not is_transferable:
             if self.mode in {"canary", "enforced"}:
                 blocking_gate = blocking_gate or "SOURCE_TRANSFERABILITY"
             reasons.append(
