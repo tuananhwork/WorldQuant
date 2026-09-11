@@ -535,9 +535,24 @@ def _allocation_contract_targets(
 
     guidance = ThemeBanditEngine().get_theme_guidance(theme)
     valid_categories = _extract_available_catalog_categories(catalog)
-    categories = _retain_supported_target_categories(
-        list(guidance.get("target_categories", []) or []), valid_categories
-    )
+    requested_categories = list(guidance.get("target_categories", []) or [])
+    valid_by_key = {
+        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_"): category
+        for category in valid_categories
+    }
+    categories = [
+        valid_by_key[
+            re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+        ]
+        for category in requested_categories
+        if re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+        in valid_by_key
+    ]
+    if not categories:
+        # Preserve the allocation intent when the live catalog cannot resolve
+        # its abstract category. The active field gate must then fail closed;
+        # never substitute unrelated categories from catalog ordering.
+        categories = requested_categories
     keywords = [
         str(keyword).strip()
         for keyword in (guidance.get("target_keywords", []) or [])
@@ -1538,6 +1553,19 @@ def _hypothesis_agent(
                     valid_categories=valid_catalog_categories,
                     allow_active=current_packet.sufficient_for_promotion,
                 )
+                if allocated_theme is not None:
+                    hyp = _align_hypothesis_to_allocation(
+                        hyp,
+                        theme=allocated_theme,
+                        catalog=current.catalog,
+                    )
+                    updated_packet = updated_packet.model_copy(
+                        update={
+                            "target_categories": list(hyp.target_categories)[:16],
+                            "target_field_keywords": list(hyp.target_field_keywords)[:32],
+                            "target_intents": list(hyp.target_intents)[:8],
+                        }
+                    )
                 llm_formulation_succeeded = True
                 bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
