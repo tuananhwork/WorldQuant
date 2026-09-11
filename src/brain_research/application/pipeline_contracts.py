@@ -357,7 +357,7 @@ class FieldIntentMapper:
                     candidate
                     for candidate in candidates
                     if str(candidate[0].data_type or "").lower() == "matrix"
-                    and candidate[0].is_event is False
+                    and candidate[0].is_event is not True
                 ]
             if require_authoritative:
                 candidates = [
@@ -384,7 +384,7 @@ class FieldIntentMapper:
                 has_regular_news_matrix = any(
                     _norm(item[0].category) == "news"
                     and str(item[0].data_type or "").lower() == "matrix"
-                    and item[0].is_event is False
+                    and item[0].is_event is not True
                     for item in candidates
                 )
                 if "news" in target_categories and has_regular_news_matrix:

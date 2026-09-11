@@ -143,7 +143,25 @@ def _normalize_settings(
         merged["region"] = str(settings["region"])
     if "universe" in settings and settings["universe"] is not None:
         merged["universe"] = str(settings["universe"])
-    return merged
+
+    allowed_wqb_keys = {
+        "instrumentType",
+        "region",
+        "universe",
+        "delay",
+        "decay",
+        "neutralization",
+        "truncation",
+        "pasteurization",
+        "unitHandling",
+        "nanHandling",
+        "maxTrade",
+        "maxPosition",
+        "language",
+        "visualization",
+    }
+    clean_merged = {k: v for k, v in merged.items() if k in allowed_wqb_keys}
+    return clean_merged
 
 
 def _finite_metrics(value: object) -> dict[str, float]:

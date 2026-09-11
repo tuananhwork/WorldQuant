@@ -564,7 +564,6 @@ class AutonomousRunService:
                         ),
                     }
                 )
-                runtime_simulation_settings["adapter_mode"] = self.settings.wqb_adapter_mode
                 state = initial_state(
                     run_id=run_id,
                     iteration_id=iteration_id,
