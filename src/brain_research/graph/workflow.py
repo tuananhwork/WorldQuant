@@ -206,15 +206,33 @@ def _with_event(
         }
     )
     if terminal_event:
+        candidate_gate_without_simulation = (
+            node == "expression_agent"
+            and event_type in {
+                "GENERATION_BLOCKED",
+                "EXPRESSION_GATE_BLOCKED",
+                "CARD_PARITY_BLOCKED",
+            }
+        )
         result["terminal_summary"] = make_terminal_summary(
             state,
             terminal_gate=node,
             terminal_reason=str(bounded_pl.get("reason") or event_type),
-            candidate_disposition=bounded_pl.get("disposition"),
+            candidate_disposition=(
+                bounded_pl.get("disposition")
+                or ("BLOCKED" if candidate_gate_without_simulation else None)
+            ),
             decision=bounded_pl.get("decision"),
+            simulation_attempted=(
+                False if candidate_gate_without_simulation else bounded_pl.get("simulation_attempted")
+            ),
             field_gate_status=bounded_pl.get("field_gate_status"),
             simulation_status=bounded_pl.get("simulation_status"),
-            evaluation_status=bounded_pl.get("evaluation_status"),
+            evaluation_status=(
+                "NOT_ATTEMPTED"
+                if candidate_gate_without_simulation
+                else bounded_pl.get("evaluation_status")
+            ),
             submission_status=bounded_pl.get("submission_status"),
         ).model_dump(mode="json")
     if node == "research_decision":

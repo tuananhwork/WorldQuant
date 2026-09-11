@@ -729,14 +729,14 @@ def _build_reflection_prompt(
     system_prompt = (
         "You are an expert quantitative researcher analyzing alpha experiment results. "
         "Synthesize findings by reflecting on why the hypothesis succeeded or failed, "
-        "identifying root cause economic rationale and market mechanisms, and recommending concrete next actions. "
+        "identifying evidence-grounded economic rationale, market mechanisms, and open research questions. "
         "Respond with structured JSON adhering to the schema:\n"
         "{\n"
-        '  "conclusion": "Concise summary validating or rejecting hypothesis with economic rationale",\n'
-            '  "confidence": 0.85,\n'
-            '  "evidence_summary": "Detailed breakdown of supporting and contradicting evidence",\n'
-        '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
-        '  "next_actions": ["concrete step 1", "concrete step 2"]  // at least 1 actionable step\n'
+        '  "conclusion": "Evidence-grounded conclusion about the hypothesis",\n'
+        '  "confidence": "Number between zero and one",\n'
+        '  "evidence_summary": "Observed supporting and contradicting evidence",\n'
+        '  "tags": ["concise semantic tag"],  // Concise lowercase semantic tags.\n'
+        '  "next_actions": ["Evidence-grounded follow-up question or observation"]\n'
         "}"
     )
 
@@ -752,10 +752,10 @@ def _build_reflection_prompt(
     lines.append(f"Failure Reasons: {', '.join(failure_reasons) or 'None'}")
 
     if diag_report:
-        if diag_report.fault_culprit:
-            lines.append(f"Diagnostic Culprit: {diag_report.fault_culprit}")
+        if diag_report.fault_reason:
+            lines.append(f"Diagnostic Fault Reason: {diag_report.fault_reason}")
         if diag_report.root_cause_attribution:
-            lines.append(f"Root Cause: {diag_report.root_cause_attribution}")
+            lines.append("Root Cause Attribution: Structural details withheld; use the observed metrics and fault reason.")
         if diag_report.stability_flag:
             lines.append(
                 f"Stability Flag: {diag_report.stability_flag} ({diag_report.stability_summary})"
@@ -766,7 +766,7 @@ def _build_reflection_prompt(
         exp_passed = exp.evaluation.passed if exp.evaluation else False
         status_str = "PASSED" if exp_passed else "REJECTED"
         lines.append(
-            f"- '{exp.expression}': Sharpe={exp.metrics.get('sharpe', 0.0):.2f}, "
+            f"- Experiment {exp.experiment_id}: Sharpe={exp.metrics.get('sharpe', 0.0):.2f}, "
             f"Turnover={exp.metrics.get('turnover', 0.0):.2f}, "
             f"Fitness={exp.metrics.get('fitness', 0.0):.2f}, "
             f"Status={status_str}, "

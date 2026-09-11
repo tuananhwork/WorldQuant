@@ -115,6 +115,7 @@ from brain_research.domain.models import (
     HorizonUnit,
     HypothesisFormulation,
     HypothesisStatus,
+    IntentMapStatus,
     PipelineV2Mode,
     ResearchDecision,
     ResearchFinding,
@@ -349,6 +350,7 @@ def _research_manager(
             action=alloc.action.value,
             priority=alloc.priority,
             objective=alloc.objective,
+            selected_theme=alloc.selected_theme,
             hypothesis_id=alloc.selected_hypothesis_id,
             branch_id=alloc.selected_branch_id,
         )
@@ -905,6 +907,24 @@ def _hypothesis_agent(
         for category in valid_catalog_categories
         if sanitize_english_context(category)
     ]
+    allocation = current.research_allocation
+    allocation_theme = sanitize_english_context(
+        getattr(allocation, "selected_theme", None), fallback="UNSPECIFIED_THEME"
+    )
+    allocation_objective = sanitize_english_context(
+        getattr(allocation, "objective", None), fallback="UNSPECIFIED_OBJECTIVE"
+    )
+    evaluation_policy = current.evaluation_policy
+    policy_context = (
+        f"Active evaluation policy: version={evaluation_policy.version}, "
+        f"min_sharpe={evaluation_policy.min_sharpe}, "
+        f"min_fitness={evaluation_policy.min_fitness}, "
+        f"max_turnover={evaluation_policy.max_turnover}."
+    )
+    allocation_context = (
+        f"Research allocation theme: {allocation_theme}\n"
+        f"Research allocation objective: {allocation_objective}\n"
+    )
 
     goal = current.research_goal or ResearchGoal(
         goal_id=f"goal-{current.run_id}",
@@ -935,6 +955,16 @@ def _hypothesis_agent(
         bandit = ThemeBanditEngine.from_dict(bandit_state)
     else:
         bandit = ThemeBanditEngine()
+
+    allocated_theme: FactorTheme | None = None
+    if allocation and allocation.selected_theme:
+        try:
+            allocated_theme = bandit.normalize_theme(allocation.selected_theme)
+        except ValueError:
+            logger.warning(
+                "Ignoring unrecognized research allocation theme: %s",
+                allocation.selected_theme,
+            )
 
     recent_theme_tags: list[str] = []
     for h in current.hypotheses:
@@ -978,7 +1008,7 @@ def _hypothesis_agent(
     if is_pivot:
         next_hyp = None
         if client is not None and hasattr(client, "complete_json"):
-            active_theme = bandit.select_next_theme(recent_theme_tags)
+            active_theme = allocated_theme or bandit.select_next_theme(recent_theme_tags)
             theme_guidance = bandit.get_theme_guidance(active_theme)
 
             # Prior falsified hypothesis details
@@ -1004,8 +1034,8 @@ def _hypothesis_agent(
                 if prev_criteria_list
                 else (
                     "No prior falsification criteria available; active policy thresholds are "
-                    f"min_sharpe={getattr(current.policy, 'min_sharpe', None)}, "
-                    f"max_turnover={getattr(current.policy, 'max_turnover', None)}."
+                    f"min_sharpe={evaluation_policy.min_sharpe}, "
+                    f"max_turnover={evaluation_policy.max_turnover}."
                 )
             )
             pivot_catalog_intents = _catalog_backed_intents(
@@ -1042,6 +1072,8 @@ def _hypothesis_agent(
             )
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
+                f"{allocation_context}"
+                f"{policy_context}\n"
                 f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
@@ -1268,7 +1300,10 @@ def _hypothesis_agent(
             current = current.model_copy(update={"research_packet": updated_packet})
         else:
             formulation: HypothesisFormulation | None = None
-            if current_packet and current_packet.theme:
+            if allocated_theme is not None:
+                active_theme = allocated_theme
+                theme_guidance = bandit.get_theme_guidance(active_theme)
+            elif current_packet and current_packet.theme:
                 try:
                     active_theme = bandit.normalize_theme(current_packet.theme)
                 except Exception:
@@ -1336,10 +1371,10 @@ def _hypothesis_agent(
                 )
                 user_prompt = (
                     f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
+                    f"{allocation_context}"
                     f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n"
                     f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
-                    f"Policy thresholds: min_sharpe={getattr(current.policy, 'min_sharpe', None)}, "
-                    f"min_fitness={getattr(current.policy, 'min_fitness', None)}, max_turnover={getattr(current.policy, 'max_turnover', None)}\n"
+                    f"{policy_context}\n"
                     f"{prior_hyp_context}"
                     "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
                 )
@@ -1699,6 +1734,40 @@ def _expression_agent(
                     mode = "exploitation"
                 else:
                     mode = "exploration"
+
+                if (
+                    current.workflow_mode == "autonomous"
+                    and current.simulation_settings.get("adapter_mode") == "direct_api"
+                    and active_intent_map is not None
+                    and active_intent_map.status is not IntentMapStatus.SUPPORTED
+                ):
+                    blocked = _with_event(
+                        current,
+                        "expression_agent",
+                        "EXPRESSION_GATE_BLOCKED",
+                        gate="REQUIRED_INTENT_COVERAGE",
+                        field_gate_status=active_intent_map.status.value,
+                        reasons=list(active_intent_map.reasons)
+                        or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"],
+                    )
+                    blocked.update(
+                        {
+                            "status": RunStatus.BLOCKED.value,
+                            "candidate": current.candidate.model_copy(
+                                update={"status": CandidateStatus.BLOCKED}
+                            ).model_dump(mode="json"),
+                            "candidate_batch": [],
+                            "errors": bound_errors(
+                                [
+                                    *current.errors,
+                                    *active_intent_map.reasons,
+                                    "ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED",
+                                ]
+                            ),
+                            "field_intent_map": active_intent_map.model_dump(mode="json"),
+                        }
+                    )
+                    return blocked
 
                 parent_candidate = (
                     current.current_experiment if mode == "exploitation" else None
@@ -2601,7 +2670,12 @@ def _bind_candidate_to_current_contract(
         )
     )
     if card is None:
-        return candidate.model_copy(update={"hypothesis_id": hypothesis_id})
+        return candidate.model_copy(
+            update={
+                "hypothesis_id": hypothesis_id,
+                "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
+            }
+        )
 
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     catalog = current.catalog or default_catalog()
@@ -2626,6 +2700,7 @@ def _bind_candidate_to_current_contract(
     return candidate.model_copy(
         update={
             "hypothesis_id": card.hypothesis_id,
+            "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
             "card_hash": card.card_hash,
             "semantic_signature": gate.semantic_signature,
             "field_intents": gate.coverage.covered_intents,
