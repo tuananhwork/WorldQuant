@@ -1852,7 +1852,7 @@ class AlphaGenerator:
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). For ts_regression(y, x, d, lag, rettype), the lag parameter must be a strictly positive integer (>= 1, e.g. 1 or 5), never 0.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -2134,7 +2134,7 @@ class AlphaGenerator:
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). For ts_regression(y, x, d, lag, rettype), the lag parameter must be a strictly positive integer (>= 1, e.g. 1 or 5), never 0.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
             + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
         )

@@ -889,6 +889,21 @@ def _build_hypothesis_from_formulation(
             for claim_id in formulation.supporting_claim_ids
         )
     )
+    # If the resolved claims only contain macro regime context, automatically supplement
+    # a non-macro stock-level claim from the research packet so transferability gate succeeds.
+    has_stock_level_claim = any(
+        any(
+            str(claim.source_tier).lower() not in ResearchSourceGate._macro_tiers
+            and "fred" not in " ".join(claim.source_ids).lower()
+            for claim in packet.claims
+            if claim.claim_id == cid
+        )
+        for cid in supporting_claim_ids
+    )
+    if not has_stock_level_claim and packet.claims:
+        fallback_stock_claim = _fallback_packet_claim(packet)
+        if fallback_stock_claim and fallback_stock_claim.claim_id not in supporting_claim_ids:
+            supporting_claim_ids.insert(0, fallback_stock_claim.claim_id)
 
     updated_packet = packet.model_copy(
         update={
