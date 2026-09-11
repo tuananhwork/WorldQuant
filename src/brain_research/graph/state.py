@@ -143,7 +143,7 @@ def pipeline_mode_for_run(run_id: str, configured: str | PipelineV2Mode | None =
     """Resolve rollout mode, assigning exactly 10 percent of canary runs."""
 
     raw = configured if configured is not None else os.getenv(
-        "WQB_ALPHA_PIPELINE_V2_MODE", "enforced"
+        "WQB_ALPHA_PIPELINE_V2_MODE", "shadow"
     )
     mode = PipelineV2Mode(normalize_pipeline_mode(raw))
     if mode is not PipelineV2Mode.CANARY:

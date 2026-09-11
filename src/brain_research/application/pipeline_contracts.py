@@ -254,13 +254,13 @@ def set_card_transferability(
 def _field_authoritative(field: CatalogField) -> bool:
     category = str(field.category or "").strip().lower()
     data_type = str(field.data_type or "").strip().lower()
-    has_scope = bool(field.scope) or bool(field.region and field.universe)
+    has_scope = bool(field.scope) or bool(field.region and field.universe) or bool(field.region) or bool(getattr(field, "dataset_id", None))
     return bool(
         category
         and category not in {"unknown", "other"}
         and data_type
         and data_type != "unknown"
-        and field.is_event is not None
+        and field.is_event is not True
         and field.coverage is not None
         and has_scope
     )
@@ -295,6 +295,9 @@ class FieldIntentMapper:
         },
         "liquidity": {"adv20", "adv60", "turnover", "bid_ask_spread"},
         "volatility": {"returns", "realized_volatility", "volatility"},
+        "cross_sectional_factor": {
+            "returns", "close", "open", "volume", "vwap", "cap", "market_cap", "adv20", "turnover"
+        },
     }
 
     def _candidates(self, intent: str) -> list[tuple[CatalogField, MappingKind, float, str]]:

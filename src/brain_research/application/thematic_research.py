@@ -639,7 +639,7 @@ def extract_economic_hypothesis(
             if kw in lower and proxy not in proxies:
                 proxies.append(proxy)
         if not proxies:
-            proxies = ["cross_sectional_factor"]
+            proxies = ["volatility", "liquidity", "returns", "volume"]
 
         citation = f"arXiv: {title} ({pub[:10] if pub else 'n.d.'})"
 
