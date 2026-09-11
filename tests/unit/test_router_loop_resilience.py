@@ -276,6 +276,53 @@ def test_research_decision_priority_consumes_queue() -> None:
     assert out["candidate_queue"][0]["candidate_id"] == "c3"
 
 
+def test_research_decision_drops_stale_batch_after_metrics_are_recorded() -> None:
+    """A post-evaluation decision must regenerate with metrics, not consume stale batch items."""
+    c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1")
+    c2 = AlphaCandidate(candidate_id="c2", expression="rank(open)", fingerprint="fp2")
+    c3 = AlphaCandidate(candidate_id="c3", expression="rank(volume)", fingerprint="fp3")
+    sim = SimulationResult(
+        operation_key="sim-1",
+        candidate_id="c1",
+        execution_mode=ExecutionMode.SIMULATED,
+        expression=c1.expression,
+        status=ExternalOperationStatus.SUCCEEDED,
+        metrics={"sharpe": 0.12, "turnover": 0.81, "fitness": 0.03},
+    )
+    evaluation = EvaluationDecision(
+        candidate_id="c1",
+        policy_version="p1",
+        passed=False,
+        rejection_reasons=["THRESHOLD_FAILED:sharpe", "HIGH_TURNOVER"],
+    )
+    experiment = CandidateExperiment(
+        experiment_id="exp-1",
+        candidate=c1,
+        simulation=sim,
+        evaluation=evaluation,
+        rejection_reasons=evaluation.rejection_reasons,
+    )
+    state = GraphStateModel(
+        run_id="run-feedback-loop",
+        candidate=c1,
+        candidate_queue=[c2],
+        experiments=[experiment],
+        current_experiment=experiment,
+        simulation=sim,
+        evaluation=evaluation,
+        status=RunStatus.RUNNING,
+    )
+    alpha_agent = MagicMock()
+    alpha_agent.mutate.return_value = [c3]
+
+    out = _research_decision(state.to_state(), alpha_agent=alpha_agent)
+
+    assert alpha_agent.mutate.called
+    assert out["candidate"]["candidate_id"] == "c3"
+    assert out["candidate_queue"] == []
+    assert out["next_candidate_queued"] is True
+
+
 def test_research_decision_stagnation_jump_circuit_breaker() -> None:
     """When consecutive_jump_failures >= 3, stagnation jump activates circuit breaker."""
     compiler = ExpressionCompiler(default_catalog())

@@ -3691,7 +3691,15 @@ def _research_decision(
         output["consecutive_jump_failures"] = 0
         return output
 
-    # 2. Evaluation failed -> check existing candidate queue
+    # 2. Evaluation failed -> do not reuse a stale pre-evaluation batch.
+    # The queue was generated before the just-completed simulation and its
+    # members cannot reflect the new metrics.  Clear it so expression_agent
+    # calls the LLM again with current.experiments and reflection feedback.
+    # Preserve the old queue-first behavior only for legacy states that have
+    # no recorded experiment yet.
+    if current.candidate_queue and current.experiments:
+        current = current.model_copy(update={"candidate_queue": []})
+
     if current.candidate_queue:
         compiler = ExpressionCompiler(current.catalog or default_catalog())
         valid_queue: list[AlphaCandidate] = []

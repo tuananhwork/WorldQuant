@@ -13,6 +13,7 @@ from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
+from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -27,6 +28,38 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import _expression_agent
 from brain_research.graph.state import initial_state
+
+
+def test_current_run_metrics_take_precedence_over_persisted_memory() -> None:
+    """A stale memory hit must not replace the metrics from the active run."""
+    from brain_research.application.generation import _build_prior_feedback
+
+    current = _sample_experiment(
+        exp_id="current",
+        sharpe=-0.05,
+        turnover=0.88,
+        fitness=-0.01,
+        passed=False,
+        reasons=["HIGH_TURNOVER"],
+    )
+    stale = RelevantMemoryItem(
+        item_id="stale-memory",
+        expression="rank(old_field)",
+        sharpe=9.99,
+        turnover=0.01,
+        fitness=9.99,
+        rejection_reasons=[],
+        is_positive=True,
+    )
+
+    feedback = _build_prior_feedback(
+        prior_experiments=[current],
+        relevant_items=[stale],
+    )
+
+    assert "-0.05" in feedback
+    assert "-0.01" in feedback
+    assert "9.99" not in feedback
 
 
 def _sample_packet(packet_id: str = "pkt-test-1", hypothesis: str = "Momentum with liquidity filter") -> ResearchPacket:
@@ -97,8 +130,8 @@ def _sample_experiment(
     )
 
 
-def test_band1_exploration_mode_produces_clean_prompt_and_stateless_context() -> None:
-    """Band 1 Exploration mode suppresses prior failed experiments and focuses 100% on hypothesis/catalog."""
+def test_band1_exploration_mode_includes_compact_metric_feedback() -> None:
+    """Exploration must expose prior outcomes so the next alpha can improve."""
     catalog = default_catalog()
     client = OpenAICompatibleClient(Settings())
     generator = AlphaGenerator(client=client, catalog=catalog)
@@ -144,11 +177,14 @@ def test_band1_exploration_mode_produces_clean_prompt_and_stateless_context() ->
     user_prompt = captured_prompts.get("user", "")
     temp = captured_prompts.get("temperature")
 
-    # 1. Verify 0 prior failed expressions or directives leaked into user prompt
+    # Prior formulas stay masked, but the metric/rejection signal must reach the
+    # next generation call so exploration is still feedback-driven.
     assert "rank(returns / ts_mean(volume, 5))" not in user_prompt
     assert "ts_delta(pe, 10)" not in user_prompt
-    assert "Prior Simulation Telemetry" not in user_prompt
-    assert "Relevant Historical Experiments" not in user_prompt
+    assert "Prior Simulation Results & Metric Feedback:" in user_prompt
+    assert "Prior Simulation Telemetry" in user_prompt
+    assert "HIGH_TURNOVER" in user_prompt
+    assert "0.45" in user_prompt
 
     # 2. Verify clean research context is present
     assert "Research hypothesis: Pure factor space exploration" in user_prompt

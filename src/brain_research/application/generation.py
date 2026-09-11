@@ -1568,7 +1568,13 @@ def _build_prior_feedback(
 
     items_to_format: list[RelevantMemoryItem] = []
 
-    if relevant_items is not None and len(relevant_items) > 0:
+    # Current-run experiments are authoritative.  Do not let a semantically
+    # similar item from persisted memory hide the metrics produced by the
+    # simulation that just completed.  Memory remains the fallback for a new
+    # run with no local experiment history.
+    if prior_experiments:
+        items_to_format = []
+    elif relevant_items is not None and len(relevant_items) > 0:
         items_to_format = list(relevant_items)
     elif memory is not None and hasattr(memory, "query_relevant_feedback"):
         try:
@@ -2005,10 +2011,12 @@ class AlphaGenerator:
             parent_telemetry_section = "\n".join(parent_telemetry_lines)
 
         feedback_section = ""
-        # Keep Band 1 exploration stateless for a multi-experiment history;
-        # a single prior result remains useful compatibility context for
-        # callers that explicitly request a one-step feedback handoff.
-        if prior_experiments and len(prior_experiments) == 1:
+        # Every post-simulation generation must see compact outcome telemetry.
+        # Keep the payload bounded through _build_prior_feedback (top 2 items)
+        # instead of dropping feedback once the history grows beyond one
+        # experiment.  Without this, Band 1 can keep emitting fresh formulas
+        # while being blind to the failures it is supposed to improve on.
+        if prior_experiments:
             feedback_section = _build_prior_feedback(
                 prior_experiments=prior_experiments,
                 policy=policy,
