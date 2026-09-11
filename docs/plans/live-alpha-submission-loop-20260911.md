@@ -399,6 +399,17 @@ khác bị WQ từ chối vì lookback `0`. Vòng kế tiếp cần giữ lợi 
 diversification của TOP3000 nhưng tìm field/topology có signal mạnh hơn,
 không hạ policy gate.
 
+2026-09-11 — vòng `loop-20260911-49` giữ `--theme volume_liquidity`,
+`USA/TOP3000`, truncation `0.01`, max settings `ON` và thử
+`neutralization=INDUSTRY`. Run tạo 4 simulation WQ thật `SUCCEEDED` và 2
+expression bị WQ từ chối vì lookback `0`; 0/4 qua policy, không có submission.
+Các Alpha thật gồm `xAYrpVPN` với Sharpe `-0.55`, fitness `-0.20` và
+`78ZLPnnZ` với Sharpe `-0.07`, fitness `-0.02`; candidate tốt nhất
+`9qVx538d` chỉ đạt Sharpe `0.44`, fitness `0.12`, turnover `0.2758`, dù
+long/short `1426/1473` và không còn concentration failure. TOP3000 + INDUSTRY
+giải quyết diversification nhưng chưa tạo signal đủ mạnh; tiếp tục giữ
+policy gate và đổi topology/neutralization có kiểm soát.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
