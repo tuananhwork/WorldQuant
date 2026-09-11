@@ -63,7 +63,7 @@ LLM adapter hiện đã triển khai qua OpenAI-compatible client. Contract vậ
 - **Local-First Runtime:** `read_catalog()` luôn ưu tiên nạp từ cache cục bộ `.local/artifacts/catalog_snapshot.json` khi cache này chứa metadata đầy đủ (`_is_rich_catalog() == True`), loại bỏ hoàn toàn các lời gọi API phân trang trong lúc chạy workflow.
 - **Baseline Enrichment:** Khi chỉ có danh sách ID thô từ live API (ví dụ `/data-fields/summary`), adapter tự động hợp nhất các thuộc tính ngữ nghĩa (`category`, `data_type`, `description`, `recommended_operators`) từ từ điển nền tảng `BRAIN_FIELDS_CATALOG` cho các core field.
 - **Manual Sync Engine (`catalog_sync.py`):**
-  - Đồng bộ có kiểm soát tốc độ (`delay_seconds=0.6s`) qua `GET /data-fields` (trang 50 fields).
+  - Đồng bộ có kiểm soát tốc độ (`delay_seconds=2.1s`) qua `GET /data-fields` (trang 50 fields).
   - Tự động backoff (5s, 10s, 20s) khi gặp HTTP 429 và ghi đè an toàn (atomic file replace).
   - Tự động phát hiện thay đổi (Delta Detection) thông qua phép trừ tập hợp giữa `/data-fields/summary` và snapshot cục bộ.
 

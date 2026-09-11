@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
@@ -412,6 +413,47 @@ def _is_rich_catalog(catalog: BrainCatalog) -> bool:
         and not (op.min_args == 0 and op.max_args == 16)
     )
     return (rich_operators_count / len(catalog.operators)) >= 0.8
+
+
+def _normalize_catalog_snapshot_payload(payload: Any) -> Any:
+    """Upgrade legacy rich snapshots that predate ``metadata_status``.
+
+    Rich snapshots created before the authoritative-metadata marker was added
+    contain the same semantic field payload but omit the marker entirely.  A
+    missing marker is safe to upgrade only for snapshots explicitly produced
+    by the rich synchronizer and whose fields already satisfy the other rich
+    metadata requirements.  Explicitly unknown markers are left untouched so
+    weak or ambiguous catalogs still fail closed.
+    """
+    if not isinstance(payload, dict):
+        return payload
+    version = str(payload.get("catalog_version", "")).strip().lower()
+    fields = payload.get("fields")
+    if not version.startswith("live-rich-") or not isinstance(fields, list) or not fields:
+        return payload
+    if any(not isinstance(field, dict) for field in fields):
+        return payload
+    if any("metadata_status" in field for field in fields):
+        return payload
+
+    def is_rich_field(field: dict[str, Any]) -> bool:
+        category = str(field.get("category", "")).strip().lower()
+        description = str(field.get("description", "")).strip()
+        data_type = str(field.get("data_type", "")).strip().lower()
+        return (
+            category not in {"", "unknown", "account"}
+            and bool(description)
+            and data_type not in {"", "unknown"}
+        )
+
+    if not all(is_rich_field(field) for field in fields):
+        return payload
+
+    normalized = dict(payload)
+    normalized["fields"] = [
+        {**field, "metadata_status": "authoritative"} for field in fields
+    ]
+    return normalized
 
 
 def _parse_signature_arity(op_name: str, definition: str | None) -> tuple[int, int] | None:
@@ -1989,9 +2031,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 "live catalog unavailable and no safe cache exists"
             )
         try:
-            return BrainCatalog.model_validate_json(
-                self.catalog_cache_path.read_text(encoding="utf-8")
-            )
+            payload = json.loads(self.catalog_cache_path.read_text(encoding="utf-8"))
+            normalized = _normalize_catalog_snapshot_payload(payload)
+            return BrainCatalog.model_validate(normalized)
         except (OSError, ValueError) as exc:
             raise BrowserContractError("catalog cache is invalid") from exc
 

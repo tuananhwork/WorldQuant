@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
@@ -326,6 +327,49 @@ def test_direct_api_prefers_local_rich_catalog(tmp_path: Path):
     assert len(cat.fields) == 1
     assert cat.fields[0].category == "Fundamental"
     assert cat.fields[0].description == "Total company sales revenue"
+
+
+def test_direct_api_accepts_legacy_rich_catalog_without_metadata_status(tmp_path: Path):
+    settings = _mock_settings(tmp_path)
+    field = CatalogField(
+        name="sales",
+        category="Fundamental",
+        description="Total company sales revenue",
+        data_type="matrix",
+    ).model_dump()
+    field.pop("metadata_status")
+    operator = CatalogOperator(
+        name="rank",
+        min_args=1,
+        max_args=1,
+        category="Cross Sectional",
+        description="Ranks values cross-sectionally.",
+    ).model_dump()
+    snapshot = {
+        "catalog_version": "live-rich-legacy",
+        "fields": [field],
+        "operators": [operator],
+        "settings": {"language": "FASTEXPR"},
+    }
+    cache_path = settings.artifact_root / "catalog_snapshot.json"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(json.dumps(snapshot), encoding="utf-8")
+
+    api_called = False
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal api_called
+        api_called = True
+        return httpx.Response(500)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    catalog = adapter.read_catalog()
+
+    assert api_called is False
+    assert catalog.catalog_version == "live-rich-legacy"
+    assert catalog.fields[0].metadata_status == "authoritative"
 
 
 def test_direct_api_refreshes_weak_cache_from_rich_catalog(tmp_path: Path):

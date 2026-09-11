@@ -127,7 +127,7 @@ uv run python main.py approve-submit <alpha-id>
 uv run python main.py catalog check --check-operators
 
 # Đồng bộ snapshot metadata giàu thông tin cho trường dữ liệu và toán tử
-uv run python main.py catalog sync --delay 0.6
+uv run python main.py catalog sync --delay 2.1
 # Chỉ đồng bộ 66 toán tử không cần quét data fields
 uv run python main.py catalog sync --operators-only
 # Ép buộc làm mới danh mục toán tử từ API /operators

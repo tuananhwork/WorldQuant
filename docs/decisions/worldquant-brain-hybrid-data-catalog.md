@@ -40,8 +40,8 @@
    - Thời gian nạp giảm xuống dưới 50ms, tuyệt đối không gọi network I/O trong chu kỳ chạy tự động.
 2. **Baseline Enrichment Fallback:**
    - Nếu snapshot cục bộ chưa được sync, khi nạp từ API tóm tắt (`/data-fields/summary`), hệ thống tự động bù metadata từ từ điển nền tảng `BRAIN_FIELDS_CATALOG` (`catalog_data.py`) cho các trường cốt lõi (`close`, `open`, `volume`, `assets`, `cap`, `capex`, `cash`, `cashflow_op`, `sales`, ...).
-3. **Manual Sync CLI (`python main.py catalog sync [--delay 0.6]`):**
-   - Cung cấp công cụ phân trang có bảo vệ tốc độ (mặc định nghỉ 0.6s giữa các trang) và cơ chế tự động tạm dừng lũy tiến (exponential backoff 5s, 10s, 20s) khi gặp `HTTP 429`.
+3. **Manual Sync CLI (`python main.py catalog sync [--delay 2.1]`):**
+   - Cung cấp công cụ phân trang có bảo vệ tốc độ (mặc định nghỉ 2.1s giữa các trang, vượt giới hạn 1 request/giây của WQ) và cơ chế tự động tạm dừng lũy tiến khi gặp `HTTP 429`.
    - Ghi đè an toàn thông qua file tạm `.tmp` (atomic replacement).
 4. **Lightweight Delta Detection (`python main.py catalog check`):**
    - Chỉ tốn đúng **1 HTTP request** tới `/data-fields/summary` để so sánh tập hợp: `set(API_IDs) - set(Local_IDs)`. Báo ngay cho người dùng nếu phát hiện có field mới mà không tốn quota.

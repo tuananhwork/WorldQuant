@@ -61,7 +61,7 @@ uv run python main.py catalog check
 uv run python main.py catalog check --check-operators
 
 # Đồng bộ thủ công dữ liệu trường và toán tử (local-first, TTL 7 ngày, có backoff chống 429)
-uv run python main.py catalog sync --delay 0.6
+uv run python main.py catalog sync --delay 2.1
 # Chỉ cập nhật riêng snapshot 66 toán tử không cần phân trang data-fields
 uv run python main.py catalog sync --operators-only
 # Ép buộc tải lại toán tử từ /operators bất kể cache local còn hiệu lực

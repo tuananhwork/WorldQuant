@@ -72,7 +72,7 @@ uv run python main.py check-submit <alpha-id>
 # Contract probes & catalog synchronization
 uv run python main.py probe --live
 uv run python main.py catalog check --check-operators
-uv run python main.py catalog sync --delay 0.6
+uv run python main.py catalog sync --delay 2.1
 uv run python main.py catalog sync --operators-only
 uv run python main.py catalog sync --force-operators
 

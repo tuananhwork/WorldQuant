@@ -128,8 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
     catalog_sync_parser.add_argument(
         "--delay",
         type=float,
-        default=0.6,
-        help="seconds to pause between pagination requests (default: 0.6)",
+        default=2.1,
+        help="seconds to pause between pagination requests (default: 2.1)",
     )
     catalog_sync_parser.add_argument(
         "--force-operators",
@@ -224,9 +224,16 @@ def _doctor(_: argparse.Namespace) -> int:
     cat_path = settings.artifact_root / "catalog_snapshot.json"
     if cat_path.is_file():
         try:
+            from brain_research.adapters.direct_api import (
+                _is_rich_catalog,
+                _normalize_catalog_snapshot_payload,
+            )
             from brain_research.domain.alpha import BrainCatalog
 
-            cat = BrainCatalog.model_validate_json(cat_path.read_text(encoding="utf-8"))
+            raw_catalog = json.loads(cat_path.read_text(encoding="utf-8"))
+            cat = BrainCatalog.model_validate(
+                _normalize_catalog_snapshot_payload(raw_catalog)
+            )
             rich_count = sum(
                 1
                 for f in cat.fields
@@ -238,6 +245,7 @@ def _doctor(_: argparse.Namespace) -> int:
                 "total_fields": len(cat.fields),
                 "rich_metadata_fields": rich_count,
                 "operators_count": len(cat.operators),
+                "runtime_usable": _is_rich_catalog(cat),
             }
         except Exception as exc:
             info["catalog_status"] = {"snapshot_exists": True, "error": str(exc)}
