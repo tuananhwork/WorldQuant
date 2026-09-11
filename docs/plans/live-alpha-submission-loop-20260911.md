@@ -318,6 +318,17 @@ planner chứ chưa phải bằng chứng profile max-position/max-trade. Đã t
 để giữ nguyên matrix profile qua planner và regression test; vòng kế tiếp sẽ
 chạy lại với cùng profile để xác nhận payload WQ thực tế.
 
+2026-09-11 — vòng `loop-20260911-41` kết thúc exit code `0`, trạng thái
+`BLOCKED`, với 20/20 simulation WQ thật `SUCCEEDED` và profile request đã
+được giữ đúng `USA/TOP500`, `SECTOR`, truncation `0.01`,
+`maxTrade=ON`, `maxPosition=ON`. Best candidate `candidate8c-jump-ee1eaa31-mut-2-2`
+với alpha ID `A10VkrlW`, Sharpe `0.93`, fitness `0.69`, turnover `0.2141`
+vẫn fail `LOW_SHARPE`, `LOW_FITNESS` và authoritative
+`CONCENTRATED_WEIGHT` (`0.269105`); các candidate có turnover tốt hơn cũng
+không qua Sharpe/fitness hoặc concentration. Không có submission attempt.
+Vòng tiếp theo chuyển universe sang `TOP3000` nhưng giữ sector, truncation
+thấp và hai max setting để kiểm tra concentration theo universe.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
