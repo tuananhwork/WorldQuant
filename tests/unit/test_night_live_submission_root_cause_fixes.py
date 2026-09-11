@@ -102,6 +102,36 @@ def test_allocation_contract_replaces_stale_theme_targets() -> None:
     assert "fundamental_quality" in aligned.tags
 
 
+def test_opportunity_contract_overrides_theme_alias_targets() -> None:
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-stale-opportunity",
+        statement="Signal correlation",
+        target_categories=["Price Volume"],
+        target_field_keywords=["spread", "volatility"],
+        target_intents=["liquidity"],
+    )
+
+    aligned = _align_hypothesis_to_allocation(
+        hypothesis,
+        theme=InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+        catalog={"categories": ["Fundamental", "Cash Flow", "Financial Ratios"]},
+        allocation={
+            "metadata": {
+                "target_categories": ["Fundamental", "Cash Flow", "Financial Ratios"],
+                "target_keywords": ["enterprise_value", "cash_flow", "fcf", "multiple"],
+            }
+        },
+    )
+
+    assert aligned.target_categories == ["Fundamental", "Cash Flow", "Financial Ratios"]
+    assert aligned.target_field_keywords == [
+        "enterprise_value",
+        "cash_flow",
+        "fcf",
+        "multiple",
+    ]
+
+
 def test_new_hypothesis_does_not_route_through_persist_memory() -> None:
     state = initial_state(run_id="new-hypothesis-route")
     state["research_decision"] = "NEW_HYPOTHESIS"

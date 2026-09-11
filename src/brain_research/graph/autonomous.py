@@ -530,12 +530,35 @@ def _retain_supported_target_categories(
 def _allocation_contract_targets(
     theme: InvestmentThemeEnum,
     catalog: BrainCatalog | dict[str, Any] | None,
+    allocation: Any | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Resolve dynamic category/keyword/intent targets for an allocated theme."""
+    """Resolve exact opportunity targets, falling back to theme guidance."""
 
     guidance = ThemeBanditEngine().get_theme_guidance(theme)
     valid_categories = _extract_available_catalog_categories(catalog)
-    requested_categories = list(guidance.get("target_categories", []) or [])
+    metadata = (
+        allocation.get("metadata", {})
+        if isinstance(allocation, dict)
+        else getattr(allocation, "metadata", {})
+    )
+    metadata = metadata if isinstance(metadata, dict) else {}
+    opportunity_categories = [
+        str(value).strip()
+        for value in (metadata.get("target_categories", []) or [])
+        if str(value).strip()
+    ]
+    opportunity_keywords = [
+        str(value).strip()
+        for value in (
+            metadata.get("target_keywords", [])
+            or metadata.get("candidate_fields", [])
+            or []
+        )
+        if str(value).strip()
+    ]
+    requested_categories = opportunity_categories or list(
+        guidance.get("target_categories", []) or []
+    )
     valid_by_key = {
         re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_"): category
         for category in valid_categories
@@ -553,11 +576,7 @@ def _allocation_contract_targets(
         # its abstract category. The active field gate must then fail closed;
         # never substitute unrelated categories from catalog ordering.
         categories = requested_categories
-    keywords = [
-        str(keyword).strip()
-        for keyword in (guidance.get("target_keywords", []) or [])
-        if str(keyword).strip()
-    ][:32]
+    keywords = (opportunity_keywords or list(guidance.get("target_keywords", []) or []))[:32]
     intent_seeds = {
         InvestmentThemeEnum.ANALYST_CONSENSUS: ["analyst_estimates"],
         InvestmentThemeEnum.SHORT_INTEREST: ["liquidity"],
@@ -568,7 +587,10 @@ def _allocation_contract_targets(
         InvestmentThemeEnum.FUNDAMENTAL_QUALITY: ["earnings", "profitability"],
         InvestmentThemeEnum.PRICE_VOLUME_REVERSION: ["volume", "returns"],
     }
-    intents = _catalog_backed_intents(catalog, intent_seeds.get(theme, []))[:8]
+    intents = _catalog_backed_intents(
+        catalog,
+        [*keywords, *intent_seeds.get(theme, [])],
+    )[:8]
     return categories, keywords, intents
 
 
@@ -577,10 +599,15 @@ def _align_hypothesis_to_allocation(
     *,
     theme: InvestmentThemeEnum,
     catalog: BrainCatalog | dict[str, Any] | None,
+    allocation: Any | None = None,
 ) -> ResearchHypothesis:
     """Make allocation-derived contract fields authoritative downstream."""
 
-    categories, keywords, intents = _allocation_contract_targets(theme, catalog)
+    categories, keywords, intents = _allocation_contract_targets(
+        theme,
+        catalog,
+        allocation,
+    )
     return hypothesis.model_copy(
         update={
             "target_categories": categories[:16],
@@ -1100,7 +1127,9 @@ def _hypothesis_agent(
             & {
                 re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
                 for category in _allocation_contract_targets(
-                    allocated_theme, current.catalog
+                    allocated_theme,
+                    current.catalog,
+                    current.research_allocation,
                 )[0]
             }
         )
@@ -1398,6 +1427,7 @@ def _hypothesis_agent(
                     next_hyp,
                     theme=allocated_theme,
                     catalog=current.catalog,
+                    allocation=current.research_allocation,
                 )
             hyp = next_hyp
             active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
@@ -1428,6 +1458,7 @@ def _hypothesis_agent(
                     hyp,
                     theme=allocated_theme,
                     catalog=current.catalog,
+                    allocation=current.research_allocation,
                 )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
@@ -1585,6 +1616,7 @@ def _hypothesis_agent(
                         hyp,
                         theme=allocated_theme,
                         catalog=current.catalog,
+                        allocation=current.research_allocation,
                     )
                     updated_packet = updated_packet.model_copy(
                         update={
@@ -1655,6 +1687,7 @@ def _hypothesis_agent(
                         hyp,
                         theme=allocated_theme,
                         catalog=current.catalog,
+                        allocation=current.research_allocation,
                     )
                     target_cats = list(hyp.target_categories)
                     target_kws = list(hyp.target_field_keywords)
@@ -1699,12 +1732,20 @@ def _hypothesis_agent(
                 if hyp.target_intents
                 else list(updated_packet.target_intents)
             ),
+            "target_categories": list(hyp.target_categories)[:16],
+            "target_field_keywords": list(hyp.target_field_keywords)[:32],
             **({"theme": allocated_theme.value} if allocated_theme is not None else {}),
         }
     )
 
     if not packet_contract_complete or not current_packet.sufficient_for_promotion:
         hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
+
+    # A run-scoped hypothesis/card is a new immutable contract. Do not let a
+    # legacy card hash from a prior hypothesis make the freshly built card
+    # appear divergent during parity validation.
+    updated_packet = updated_packet.model_copy(update={"card_hash": None})
+    hyp = hyp.model_copy(update={"card_hash": None})
 
     existing_hyps = [
         *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
