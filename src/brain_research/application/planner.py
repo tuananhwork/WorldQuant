@@ -860,7 +860,13 @@ class ExperimentPlanner:
             )
 
         # 3. Targeted adjustments for specific failure modes
-        if "HIGH_TURNOVER" in combined_failure_str or ("TURNOVER" in combined_failure_str and "LOW_TURNOVER" not in combined_failure_str):
+        actual_turnover = float(latest_exp.metrics.get("turnover", 0.0)) if latest_exp and latest_exp.metrics else 0.0
+        has_high_turnover_failure = (
+            any("HIGH_TURNOVER" in r or "TURNOVER_EXCEEDS" in r for r in failures)
+            or actual_turnover > self.max_turnover
+            or "HIGH_TURNOVER" in failure_str
+        )
+        if has_high_turnover_failure:
             decay_window = _select_decay_window(
                 hypothesis=hypothesis,
                 target_expr=target_expr,

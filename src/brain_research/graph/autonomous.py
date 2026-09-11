@@ -3992,14 +3992,8 @@ def _research_decision(
             )
             return output
 
-    # 2. Evaluation failed -> do not reuse a stale pre-evaluation batch.
-    # The queue was generated before the just-completed simulation and its
-    # members cannot reflect the new metrics.  Clear it so expression_agent
-    # calls the LLM again with current.experiments and reflection feedback.
-    # Preserve the old queue-first behavior only for legacy states that have
-    # no recorded experiment yet.
-    if current.candidate_queue and current.experiments:
-        current = current.model_copy(update={"candidate_queue": []})
+    # 2. Evaluation failed -> if there are remaining exploration candidates
+    # in the queue for the current hypothesis, let them run before mutating.
 
     if current.candidate_queue:
         compiler = ExpressionCompiler(current.catalog or default_catalog())
@@ -4203,7 +4197,7 @@ def _research_decision(
         current.evaluation.rejection_reasons if current.evaluation else []
     )
 
-    is_promising = (sharpe >= 1.25 and fitness < 1.00 and turnover <= 0.70) or (
+    is_promising = (sharpe >= 0.65 and turnover <= 0.70) or (
         sharpe >= 1.00 and fitness >= 0.70
     )
     max_exps = (
@@ -4684,10 +4678,12 @@ def _optimize_agent(
         remaining_budget = max(0, configured_budget - current.simulation_count)
         if remaining_budget <= 0:
             return state
+        eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+        is_candidate_viable = bool(current.evaluation and (current.evaluation.passed or eval_sharpe >= 0.65))
         if (
             current.candidate is None
             or current.evaluation is None
-            or not current.evaluation.passed
+            or not is_candidate_viable
             or current.simulation is None
         ):
             return state
@@ -5403,8 +5399,9 @@ def _route_after_research_decision(
         return "hypothesis_agent"
     if current.next_candidate_queued:
         return "persist_memory"
+    eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
     if current.research_decision == ExperimentDecision.PROMOTE or (
-        current.evaluation is not None and current.evaluation.passed
+        current.evaluation is not None and (current.evaluation.passed or eval_sharpe >= 0.65)
     ):
         return "optimize_agent"
     return "persist_memory"
@@ -5900,17 +5897,6 @@ def build_autonomous_workflow(
             Any,
             traced_graph_node("research_decision", "agent")(
                 lambda state: _research_decision(
-                    state, alpha_agent=alpha_agent, planner=active_exp_planner
-                )
-            ),
-        ),
-    )
-    builder.add_node(
-        "improve_or_queue",
-        cast(
-            Any,
-            traced_graph_node("improve_or_queue", "agent")(
-                lambda state: _improve_or_queue(
                     state, alpha_agent=alpha_agent, planner=active_exp_planner
                 )
             ),
