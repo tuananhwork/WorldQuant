@@ -12,7 +12,21 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS, ResearchHypothesis
+from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
+    EvaluationDecision,
+    ExecutionMode,
+    ExternalOperationStatus,
+    ResearchHypothesis,
+    SimulationResult,
+)
+from brain_research.graph.autonomous import (
+    _rank_candidate_variant,
+    _rank_stabilization_is_warranted,
+)
+from brain_research.graph.state import GraphStateModel
 
 
 def test_default_simulation_settings_contains_neutralization_and_truncation():
@@ -76,6 +90,84 @@ def test_planner_preserves_selected_live_simulation_profile():
     assert plan.settings.get("truncation") == "0.01"
     assert plan.settings.get("maxTrade") == "ON"
     assert plan.settings.get("maxPosition") == "ON"
+
+
+def test_concentration_near_pass_requests_rank_stabilization():
+    """A strong real signal should get one rank variant before abandonment."""
+    candidate = AlphaCandidate(
+        candidate_id="candidate-concentration-near-pass",
+        expression="group_neutralize(close,industry)",
+        fingerprint="candidate-concentration-near-pass-fingerprint",
+    )
+    simulation = SimulationResult(
+        operation_key="run:simulation:concentration-near-pass",
+        candidate_id=candidate.candidate_id,
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 6.77, "fitness": 4.70},
+        checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}],
+    )
+    state = GraphStateModel(
+        run_id="run-concentration-near-pass",
+        candidate=candidate,
+        simulation=simulation,
+        evaluation=EvaluationDecision(
+            candidate_id=candidate.candidate_id,
+            policy_version="evaluation-test",
+            passed=False,
+            rejection_reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT"],
+        ),
+        evaluation_policy=EvaluationPolicy(
+            version="evaluation-test",
+            min_sharpe=1.25,
+            min_fitness=0.70,
+        ),
+    )
+
+    assert _rank_stabilization_is_warranted(state)
+    ranked = _rank_candidate_variant(
+        state, candidate, ExpressionCompiler(default_catalog())
+    )
+    assert ranked is not None
+    assert ranked.expression == "rank(group_neutralize(close,industry))"
+
+
+def test_concentration_stabilization_does_not_mask_low_core_metrics():
+    """Rank must not be used to bypass failed Sharpe or fitness thresholds."""
+    candidate = AlphaCandidate(
+        candidate_id="candidate-low-core-metrics",
+        expression="group_neutralize(close,industry)",
+        fingerprint="candidate-low-core-metrics-fingerprint",
+    )
+    state = GraphStateModel(
+        run_id="run-low-core-metrics",
+        candidate=candidate,
+        simulation=SimulationResult(
+            operation_key="run:simulation:low-core-metrics",
+            candidate_id=candidate.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            metrics={"sharpe": 0.4, "fitness": 0.2},
+            checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}],
+        ),
+        evaluation=EvaluationDecision(
+            candidate_id=candidate.candidate_id,
+            policy_version="evaluation-test",
+            passed=False,
+            rejection_reasons=[
+                "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+                "THRESHOLD_FAILED:SHARPE",
+                "THRESHOLD_FAILED:FITNESS",
+            ],
+        ),
+        evaluation_policy=EvaluationPolicy(
+            version="evaluation-test",
+            min_sharpe=1.25,
+            min_fitness=0.70,
+        ),
+    )
+
+    assert not _rank_stabilization_is_warranted(state)
 
 
 def test_catalog_operator_normalizes_standard_output_unit():

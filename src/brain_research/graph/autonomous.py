@@ -2651,6 +2651,43 @@ def _rank_candidate_variant(
     return _bind_candidate_to_current_contract(current, ranked)
 
 
+def _rank_stabilization_is_warranted(current: GraphStateModel) -> bool:
+    """Detect a near-pass whose only actionable WQ failure is concentration."""
+    evaluation = current.evaluation
+    simulation = current.simulation
+    if evaluation is None or evaluation.passed or simulation is None:
+        return False
+    if simulation.status is not ExternalOperationStatus.SUCCEEDED:
+        return False
+
+    failed_checks = {
+        str(check.get("name", "")).upper()
+        for check in simulation.checks
+        if check.get("result") == "FAIL"
+    }
+    reasons = {str(reason).upper() for reason in evaluation.rejection_reasons}
+    concentration_failed = (
+        "CONCENTRATED_WEIGHT" in failed_checks
+        or "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT" in reasons
+    )
+    if not concentration_failed:
+        return False
+
+    # Do not spend another remote simulation on a candidate that still fails
+    # the core policy metrics; rank is intended only to reshape a near-pass.
+    policy = current.evaluation_policy
+    metrics = simulation.metrics
+    if policy.min_sharpe is not None and (
+        metrics.get("sharpe") is None or metrics["sharpe"] < policy.min_sharpe
+    ):
+        return False
+    if policy.min_fitness is not None and (
+        metrics.get("fitness") is None or metrics["fitness"] < policy.min_fitness
+    ):
+        return False
+    return True
+
+
 def _screening_simulate(
     browser: BrowserAdapter,
 ) -> Callable[[GraphState], GraphState]:
@@ -3698,6 +3735,39 @@ def _research_decision(
         output["status"] = RunStatus.RUNNING.value
         output["consecutive_jump_failures"] = 0
         return output
+
+    # A strong signal can fail only WQ's concentration check because its raw
+    # distribution is sparse.  Stabilize that exact candidate before asking
+    # the LLM to explore a different hypothesis; this keeps the observed
+    # signal while giving the cross-sectional weights a broader surface.
+    if _rank_stabilization_is_warranted(current):
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        ranked_variant = _rank_candidate_variant(current, current.candidate, compiler)
+        if ranked_variant is not None:
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                reason="CONCENTRATION_NEAR_PASS_RANK_STABILIZATION",
+                source_candidate_id=current.candidate.candidate_id,
+                ranked_candidate_id=ranked_variant.candidate_id,
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    "candidate": ranked_variant.model_dump(mode="json"),
+                    "candidate_id": ranked_variant.candidate_id,
+                    "candidate_batch": [],
+                    "candidate_queue": [],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return output
 
     # 2. Evaluation failed -> do not reuse a stale pre-evaluation batch.
     # The queue was generated before the just-completed simulation and its
