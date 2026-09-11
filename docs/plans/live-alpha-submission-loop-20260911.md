@@ -479,6 +479,15 @@ tương đương. Candidate `wpYowKJd` đạt `-0.20/-0.05` và fail cả
 `LOW_SUB_UNIVERSE_SHARPE`; INDUSTRY không cải thiện signal, vòng sau đổi
 theme analyst sentiment trên TOP500/SECTOR.
 
+2026-09-11 — vòng `loop-20260911-57` thử `analyst_sentiment` với
+`USA/TOP500`, `SECTOR`, truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`.
+Có 5/5 simulation WQ thật `SUCCEEDED`, 0/5 qua policy và không có
+submission. Best mutation `RRVeYE6z` chỉ đạt Sharpe `0.23`, fitness `0.10`,
+turnover `0.2094`, long/short `236/269`, nhưng vẫn fail
+`CONCENTRATED_WEIGHT`, `LOW_SHARPE`, `LOW_FITNESS` và
+`LOW_SUB_UNIVERSE_SHARPE` (`0.07`). Các candidate còn lại có Sharpe âm hoặc
+thấp hơn; analyst theme không tái hiện kết quả loop46.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
