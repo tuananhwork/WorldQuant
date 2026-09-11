@@ -1455,37 +1455,37 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 },
             ) as submit_obs:
                 resp = self._api_post(client_ctx, "/simulations", payload)
-            sim_id: str | None = None
-            if "Location" in resp.headers:
-                loc = resp.headers["Location"].rstrip("/").split("/")[-1]
-                if loc:
-                    sim_id = loc
+                sim_id: str | None = None
+                if "Location" in resp.headers:
+                    loc = resp.headers["Location"].rstrip("/").split("/")[-1]
+                    if loc:
+                        sim_id = loc
 
-            if not sim_id:
-                try:
-                    resp_json = resp.json()
-                    if isinstance(resp_json, dict):
-                        sim_id = resp_json.get("id") or resp_json.get("simulation_id")
-                except Exception:
-                    pass
+                if not sim_id:
+                    try:
+                        resp_json = resp.json()
+                        if isinstance(resp_json, dict):
+                            sim_id = resp_json.get("id") or resp_json.get("simulation_id")
+                    except Exception:
+                        pass
 
-            if not sim_id:
-                raise BrowserContractError(
-                    "Simulation submission succeeded but no simulation ID was returned"
-                )
-            if submit_obs is not None and hasattr(submit_obs, "update"):
-                try:
-                    submit_obs.update(
-                        output={
-                            "operation_key": request.operation_key,
-                            "simulation_id": sim_id,
-                            "status_code": resp.status_code,
-                            "response_headers": sorted(str(key) for key in resp.headers.keys()),
-                            "status": "SUBMITTED",
-                        }
+                if not sim_id:
+                    raise BrowserContractError(
+                        "Simulation submission succeeded but no simulation ID was returned"
                     )
-                except Exception:
-                    pass
+                if submit_obs is not None and hasattr(submit_obs, "update"):
+                    try:
+                        submit_obs.update(
+                            output={
+                                "operation_key": request.operation_key,
+                                "simulation_id": sim_id,
+                                "status_code": resp.status_code,
+                                "response_headers": sorted(str(key) for key in resp.headers.keys()),
+                                "status": "SUBMITTED",
+                            }
+                        )
+                    except Exception:
+                        pass
 
             # Exponential Backoff Async Polling Loop
             poll_interval = getattr(

@@ -176,6 +176,7 @@ def test_traced_graph_node_summarizes_merged_delta_state() -> None:
     assert output["status"] == "RUNNING"
     assert output["simulation_status"] == "SUCCEEDED"
     assert output["external_id"] == "sim-1"
+    assert output["metrics"] == {"fitness": 1.25, "sharpe": 1.4}
     assert output["metrics_summary"]["fitness"] == 1.25
 
 

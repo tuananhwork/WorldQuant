@@ -565,6 +565,14 @@ def test_telemetry_matrix_nodes() -> None:
         "metrics_source": None,
         "provenance": None,
         "fitness_mode": None,
+        "metrics": {
+            "sharpe": 1.6,
+            "fitness": 1.1,
+            "turnover": 0.2,
+            "returns": 0.15,
+            "margin": 0.002,
+            "draw_down": 0.08,
+        },
         "metric_sets": {
             "names": [],
             "has_train": False,

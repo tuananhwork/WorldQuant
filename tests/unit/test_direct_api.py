@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from brain_research.application.contracts import (
     BrowserContractError,
     BrowserOperationTimeoutError,
 )
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.models import (
     ExecutionMode,
@@ -170,6 +172,72 @@ def test_direct_api_simulate_success_with_polling(tmp_path: Path):
     assert result.metric_sets["test"]["sharpe"] == 1.50
     assert result.quality_grade == "EXCELLENT"
     assert len(result.checks) == 1
+
+
+def test_direct_api_submit_span_updates_before_context_exit(tmp_path: Path):
+    """The submit span must retain its result after Langfuse closes the span."""
+    events: list[tuple[str, str]] = []
+
+    class TrackingObservation:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def update(self, **kwargs: object) -> None:
+            if "output" in kwargs:
+                events.append(("update", self.name))
+
+    class TrackingContext:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.observation = TrackingObservation(name)
+
+        def __enter__(self) -> TrackingObservation:
+            events.append(("enter", self.name))
+            return self.observation
+
+        def __exit__(self, *_args: object) -> None:
+            events.append(("exit", self.name))
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-span"})
+        if request.method == "GET" and request.url.path.endswith("/simulations/sim-span"):
+            return httpx.Response(
+                200,
+                json={"id": "sim-span", "status": "ERROR", "message": "invalid expression"},
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+    mock_langfuse = MagicMock()
+    mock_langfuse.get_current_trace_id.return_value = "trace-submit-span"
+    mock_langfuse.start_as_current_observation.side_effect = lambda **kwargs: TrackingContext(
+        str(kwargs["name"])
+    )
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_langfuse):
+        result = adapter.simulate(
+            SimulationRequest(
+                operation_key="op-span",
+                candidate_id="cand-span",
+                expression="bad_syntax()",
+                settings={"region": "USA", "universe": "TOP3000"},
+            )
+        )
+
+    assert result.status == ExternalOperationStatus.FAILED
+    submit_events = [event[0] for event in events if event[1] == "brain_api:submit_simulation"]
+    assert submit_events == ["enter", "update", "exit"]
 
 
 def test_direct_api_simulate_failed_status(tmp_path: Path):

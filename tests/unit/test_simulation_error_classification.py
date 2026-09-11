@@ -294,3 +294,42 @@ def test_browser_simulate_server_error_marks_candidate_rejected_early_and_keeps_
     merged_state = {**state_dict, **output_state}
     route = _route_after_simulation(merged_state)
     assert route == "persist_memory"
+
+
+def test_browser_simulate_fail_fast_keeps_failed_simulation_details():
+    """Fail-fast must not discard the failed external result from graph state."""
+    mock_browser = MagicMock()
+
+    def _failed(req: SimulationRequest) -> SimulationResult:
+        return SimulationResult(
+            operation_key=req.operation_key,
+            candidate_id=req.candidate_id,
+            status=ExternalOperationStatus.FAILED,
+            execution_mode=ExecutionMode.REAL,
+            external_id=f"sim-{req.candidate_id}",
+            error_code="SIMULATION_ERROR: invalid event input",
+        )
+
+    mock_browser.simulate_batch.side_effect = lambda reqs: [_failed(req) for req in reqs]
+    candidate = AlphaCandidate(
+        candidate_id="cand-fail-fast",
+        expression="rank(close)",
+        fingerprint="fp-fail-fast",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    state = GraphStateModel(
+        run_id="run-fail-fast",
+        iteration_id="iter-1",
+        candidate=candidate,
+    ).to_state()
+    node = _browser_simulate(mock_browser)
+
+    node(state)
+    node(state)
+    output = node(state)
+
+    assert output["status"] == RunStatus.BLOCKED.value
+    assert output["simulation_status"] == ExternalOperationStatus.FAILED.value
+    assert output["simulation"]["external_id"] == "sim-cand-fail-fast"
+    assert output["simulation"]["error_code"] == "SIMULATION_ERROR: invalid event input"
+    assert output["extraction_status"] == "FAILED"

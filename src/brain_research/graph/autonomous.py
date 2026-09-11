@@ -3019,13 +3019,14 @@ def _browser_simulate(
             output["status"] = RunStatus.BLOCKED.value
             return output
 
+        fail_fast_observation = None
         if sim_results and all(result.status == ExternalOperationStatus.FAILED for result in sim_results):
             observation = failure_controller.observe("SIMULATION_FAILED")
             if observation.fail_fast:
-                output = _with_event(current, "browser_simulate", "FAIL_FAST", failure_class=observation.failure_class, count=observation.count)
-                output["status"] = RunStatus.BLOCKED.value
-                output["errors"] = bound_errors([*current.errors, "SIMULATION_FAILED_FAIL_FAST"])
-                return output
+                # Preserve the external result below. Returning here used to
+                # discard simulation/error details and made telemetry report
+                # null metrics for the candidate that triggered fail-fast.
+                fail_fast_observation = observation
         if not sim_results:
             output = _with_event(
                 current,
@@ -3088,13 +3089,24 @@ def _browser_simulate(
             evidence_refs=primary_sim.evidence_refs,
             completed_at=primary_sim.observed_at,
         )
+        event_type = "FAIL_FAST" if fail_fast_observation is not None else "EXTERNAL_RESULT_RECONCILED"
+        event_payload: dict[str, Any] = {
+            "status": primary_sim.status.value,
+            "batch_count": len(sim_results),
+            "succeeded_count": len(succeeded_sims),
+        }
+        if fail_fast_observation is not None:
+            event_payload.update(
+                {
+                    "failure_class": fail_fast_observation.failure_class,
+                    "count": fail_fast_observation.count,
+                }
+            )
         output = _with_event(
             current,
             "browser_simulate",
-            "EXTERNAL_RESULT_RECONCILED",
-            status=primary_sim.status.value,
-            batch_count=len(sim_results),
-            succeeded_count=len(succeeded_sims),
+            event_type,
+            **event_payload,
         )
         if current.research_budget:
             updated_budget = current.research_budget.model_copy(
@@ -3121,6 +3133,12 @@ def _browser_simulate(
         )
         if primary_sim.status == ExternalOperationStatus.FAILED:
             output["failure_context"] = (primary_sim.failure_context or make_failure_context(current, primary_sim.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
+        if fail_fast_observation is not None:
+            output["graph_status"] = RunStatus.BLOCKED.value
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors(
+                [*current.errors, "SIMULATION_FAILED_FAIL_FAST"]
+            )
         return output
 
     return node

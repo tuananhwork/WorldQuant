@@ -1196,6 +1196,10 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["quality_grade"] = sim.get("quality_grade")
             output["checks_count"] = len(sim.get("checks") or [])
             output["error_code"] = sim.get("error_code")
+            # Keep the complete numeric payload available to consumers. The
+            # compact summary remains for dashboards, while callers reading
+            # ``output.metrics`` must not lose successful simulation data.
+            output["metrics"] = dict(sim_metrics)
             output["metrics_summary"] = metrics_summary
             if "graph_status" in result:
                 output["graph_status"] = result.get("graph_status")
