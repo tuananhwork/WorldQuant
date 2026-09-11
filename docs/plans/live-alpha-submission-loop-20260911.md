@@ -262,6 +262,17 @@ có submission. Đây là vòng không hợp lệ để đánh giá chất lư�
 tiếp sẽ tiếp tục từ branch hiện tại với log stdout/stderr được lưu riêng để
 giữ lại lỗi process nếu runtime bị ngắt.
 
+2026-09-11 — vòng `loop-20260911-35` kết thúc exit code `0` với trạng thái
+`BLOCKED` sau 20/20 simulation WQ thật `SUCCEEDED`; không có semantic,
+unit hoặc transport error. Best candidate
+`candidate-51c53299-edf2-4a9d-85f3--3-dcbc7f-mut-1-1` có alpha ID
+`JjxeL6Y2`, expression `and(winsorize(snt_social_value_fast_d1),reverse(rank(adv20)))`,
+Sharpe `1.44`, fitness `2.53`, turnover `0.0591`, nhưng WQ authoritative
+checks fail `CONCENTRATED_WEIGHT` (`0.449228 > 0.1`) và
+`LOW_SUB_UNIVERSE_SHARPE` (`-0.05 < 0.68`). Run có 0 submission attempt.
+Vòng kế tiếp sẽ kiểm tra một profile hợp lệ với truncation thấp hơn và
+sector neutralization để phân biệt lỗi signal với lỗi cấu hình danh mục.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
