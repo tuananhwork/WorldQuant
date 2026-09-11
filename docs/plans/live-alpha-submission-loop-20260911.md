@@ -338,6 +338,16 @@ candidate có alpha ID `Vk6xpVlY`, Sharpe `0.10`, fitness `0.03`, turnover
 Universe TOP3000 không cải thiện signal/concentration trong mẫu này; vòng
 kế tiếp sẽ thử neutralization `INDUSTRY` với TOP500 và vẫn giữ max settings.
 
+2026-09-11 — vòng `loop-20260911-43` chạy đúng profile
+`USA/TOP500`, `INDUSTRY`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`; có 19/20 simulation WQ usable và 1 runtime failure do
+expression `bucket(...)` thiếu `buckets/range`. Không candidate nào pass;
+best `candidatefb-rank-98ddf08f-mut-1-1` có alpha ID `mLgogeo2`, Sharpe
+`0.80`, fitness `0.56`, turnover `0.0699`, nhưng fail `LOW_SHARPE`,
+`LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Vì profile SUBINDUSTRY ở loop 40 là
+mẫu gần đây duy nhất có concentration pass, vòng tiếp theo sẽ giữ TOP500,
+đổi neutralization sang `SUBINDUSTRY`, truncation thấp và giữ hai max setting.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
