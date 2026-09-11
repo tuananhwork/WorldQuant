@@ -421,6 +421,16 @@ khác fail `CONCENTRATED_WEIGHT`, còn một expression bị WQ từ chối vì 
 Diversification đã ổn trên TOP3000/SUBINDUSTRY, nhưng volume family vẫn chưa
 đạt signal threshold; vòng sau đổi sang price/momentum/reversal.
 
+2026-09-11 — vòng `loop-20260911-51` đổi theme sang
+`price_momentum_reversal` nhưng giữ `USA/TOP3000`, `SUBINDUSTRY`, truncation
+`0.01`, `maxTrade=ON`, `maxPosition=ON`. Cả 4/4 simulation WQ thật
+`SUCCEEDED`, run kết thúc `BLOCKED`, 0/4 qua policy và không có submission.
+Best alpha `xAYvKY2g` đạt Sharpe `0.51`, fitness `0.17`, turnover `0.1534`,
+long/short `1421/1410`; hai candidate đầu còn fail concentration, và một
+candidate fail `LOW_SUB_UNIVERSE_SHARPE` (`0.17`). Price/momentum không vượt
+được volume family; vòng tiếp theo chuyển sang quality/profitability để đổi
+field family.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
