@@ -2077,6 +2077,15 @@ def _expression_agent(
             )
             return blocked
 
+        # Keep one distribution-stabilizing topology in the queue.  This is
+        # intentionally limited to the primary generated candidate so that a
+        # batch does not double its remote simulation budget.
+        ranked_variant = _rank_candidate_variant(current, candidates[0], compiler)
+        if ranked_variant is not None and ranked_variant.fingerprint not in {
+            candidate.fingerprint for candidate in candidates
+        }:
+            candidates.append(ranked_variant)
+
         # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
         is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)
         queue_payload = (
@@ -2589,6 +2598,49 @@ def _bind_candidate_to_current_contract(
             "field_intents": gate.coverage.covered_intents,
         }
     )
+
+
+def _rank_candidate_variant(
+    current: GraphStateModel,
+    candidate: AlphaCandidate,
+    compiler: ExpressionCompiler,
+) -> AlphaCandidate | None:
+    """Create one catalog-validated rank wrapper for portfolio stabilization.
+
+    A valid signal can still fail WQ's concentrated-weight check when its raw
+    distribution is sparse.  Ranking the complete expression preserves its
+    referenced fields and ordering while giving the platform a broader
+    cross-sectional weight surface.  The wrapper is admitted through the
+    same compiler and active hypothesis-card gate as every other candidate.
+    """
+    if "rank" not in compiler.catalog.operator_map:
+        return None
+    root_operator = candidate.expression.split("(", 1)[0].strip().lower()
+    if root_operator in {
+        "rank",
+        "zscore",
+        "scale",
+        "normalize",
+        "group_rank",
+        "group_zscore",
+        "group_scale",
+    }:
+        return None
+    validation = compiler.validate(f"rank({candidate.expression})")
+    if not validation.valid:
+        return None
+    ranked = compiler.compile(
+        candidate_id=safe_candidate_id(
+            candidate.candidate_id,
+            action="rank",
+            extra=validation.normalized_expression,
+        ),
+        expression=validation.normalized_expression,
+        lineage=[*candidate.lineage, "rank_variant"],
+        hypothesis_id=candidate.hypothesis_id,
+        version=candidate.version,
+    )
+    return _bind_candidate_to_current_contract(current, ranked)
 
 
 def _screening_simulate(
