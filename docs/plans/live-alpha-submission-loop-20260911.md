@@ -513,6 +513,19 @@ có submission; một expression bị WQ từ chối vì lookback `0`. Alpha
 TOP3000/SECTOR lần này không tạo signal đủ mạnh; vòng sau đánh giá chung hai
 profile TOP500/SECTOR và TOP3000/SUBINDUSTRY.
 
+2026-09-11 — vòng `loop-20260911-61` thử đồng thời matrix profiles nhưng
+planner giữ profile active `USA/TOP500`, `SECTOR`, truncation `0.01`,
+`maxTrade=ON`, `maxPosition=ON`. Có 3 simulation attempts, 2/3
+`SUCCEEDED`, 0/3 qua policy và chưa submission. Vòng này tạo signal mạnh
+nhất từ đầu: alpha `om6aYO8E` có Sharpe `11.89`, fitness `9.62`, turnover
+`0.5454`, nhưng long/short chỉ `33/36`, fail `CONCENTRATED_WEIGHT` và
+`LOW_SUB_UNIVERSE_SHARPE` (`0.47`). Mutation `LL9KRNXe` giữ Sharpe `6.77`,
+fitness `4.70`, long/short `31/38`, turnover `0.5262`; lần này
+`LOW_SUB_UNIVERSE_SHARPE` PASS nhưng vẫn fail concentration. Candidate
+`6XrMwv37` có `255/252` và concentration PASS nhưng signal chỉ `0.50/0.20`.
+Đã thêm fix `3280e02` để queue rank stabilization cho mọi concentration
+near-pass sau simulation, không hạ threshold; regression test và ruff pass.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
