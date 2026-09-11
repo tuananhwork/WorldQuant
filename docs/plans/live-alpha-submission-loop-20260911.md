@@ -431,6 +431,15 @@ candidate fail `LOW_SUB_UNIVERSE_SHARPE` (`0.17`). Price/momentum không vượt
 được volume family; vòng tiếp theo chuyển sang quality/profitability để đổi
 field family.
 
+2026-09-11 — vòng `loop-20260911-52` dùng theme `quality_profitability` với
+`USA/TOP3000`, `SUBINDUSTRY`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`. Có 2/2 simulation WQ thật `SUCCEEDED`, 0/2 qua policy và
+không có submission. Alpha `LL9KLrj2` đạt Sharpe `-0.33`, fitness `-0.10`,
+long/short `1398/1434`; `LL9KVjne` đạt `-0.03/-0.00`, long/short `926/935`.
+Cả hai fail `LOW_SHARPE`, `LOW_FITNESS` và `LOW_SUB_UNIVERSE_SHARPE`; packet
+thực tế vẫn dùng mixed volume/analyst/returns fields thay vì quality-only.
+Vòng kế tiếp đổi sang volatility/risk và profile SECTOR.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
