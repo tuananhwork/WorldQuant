@@ -293,9 +293,15 @@ def _research_manager(
             if current.research_budget
             else 0
         )
+        raw_memory = current.research_memory if isinstance(current.research_memory, dict) else {}
+        memory_counts = {
+            key: len(value) if isinstance(value, list) else 0
+            for key, value in raw_memory.items()
+            if key in {"findings", "hypotheses", "experiments", "known_correlations"}
+        }
         memory_exps_count = 0
-        if current.research_memory and isinstance(current.research_memory, dict):
-            raw_exps = current.research_memory.get("experiments", [])
+        if raw_memory:
+            raw_exps = raw_memory.get("experiments", [])
             if isinstance(raw_exps, list):
                 current_run_matches = [
                     e
@@ -353,13 +359,19 @@ def _research_manager(
             selected_theme=alloc.selected_theme,
             hypothesis_id=alloc.selected_hypothesis_id,
             branch_id=alloc.selected_branch_id,
+            memory_counts=memory_counts,
         )
+        manager_memory = active_manager.memory.model_dump(mode="json")
+        preserved_memory = dict(raw_memory)
+        for key, value in manager_memory.items():
+            if key not in preserved_memory or value:
+                preserved_memory[key] = value
         output.update(
             {
                 "research_allocation": alloc.model_dump(mode="json"),
                 "research_budget": budget.model_dump(mode="json"),
                 "research_goal": goal.model_dump(mode="json"),
-                "research_memory": active_manager.memory.model_dump(mode="json"),
+                "research_memory": preserved_memory,
             }
         )
         if alloc.action == ResearchAction.TERMINATE:
@@ -925,6 +937,13 @@ def _hypothesis_agent(
         f"Research allocation theme: {allocation_theme}\n"
         f"Research allocation objective: {allocation_objective}\n"
     )
+    historical_memory_context = (
+        "Historical research memory counts: "
+        f"findings={len(current.research_memory.get('findings', [])) if isinstance(current.research_memory, dict) else 0}, "
+        f"hypotheses={len(current.research_memory.get('hypotheses', [])) if isinstance(current.research_memory, dict) else 0}, "
+        f"experiments={len(current.research_memory.get('experiments', [])) if isinstance(current.research_memory, dict) else 0}. "
+        "Avoid repeating mechanisms already represented in this memory.\n"
+    )
 
     goal = current.research_goal or ResearchGoal(
         goal_id=f"goal-{current.run_id}",
@@ -1074,6 +1093,7 @@ def _hypothesis_agent(
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
                 f"{allocation_context}"
                 f"{policy_context}\n"
+                f"{historical_memory_context}"
                 f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
@@ -1372,6 +1392,7 @@ def _hypothesis_agent(
                 user_prompt = (
                     f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
                     f"{allocation_context}"
+                    f"{historical_memory_context}"
                     f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n"
                     f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
                     f"{policy_context}\n"
@@ -1520,6 +1541,7 @@ def _hypothesis_agent(
                 if hyp.target_intents
                 else list(updated_packet.target_intents)
             ),
+            **({"theme": allocated_theme.value} if allocated_theme is not None else {}),
         }
     )
 

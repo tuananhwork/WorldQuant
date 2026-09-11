@@ -455,15 +455,26 @@ def initial_state(
     """Create a valid graph input for local runs and tests."""
 
     batch = list(candidate_batch) if candidate_batch else []
+    effective_simulation_settings = dict(
+        simulation_settings or DEFAULT_SIMULATION_SETTINGS
+    )
     primary_candidate = candidate
     if primary_candidate is None and batch:
         primary_candidate = batch[0]
     elif primary_candidate is None:
-        primary_candidate = AlphaCandidate(
-            candidate_id="candidate-fixture",
-            expression="rank(close)",
-            fingerprint="fixture-fingerprint",
-        )
+        if workflow_mode == "autonomous" and effective_simulation_settings.get("adapter_mode") == "direct_api":
+            pending_key = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:12]
+            primary_candidate = AlphaCandidate(
+                candidate_id=f"candidate-pending-{pending_key}",
+                expression="PENDING_GENERATION",
+                fingerprint=f"pending-{pending_key}",
+            )
+        else:
+            primary_candidate = AlphaCandidate(
+                candidate_id="candidate-fixture",
+                expression="rank(close)",
+                fingerprint="fixture-fingerprint",
+            )
 
     state = GraphStateModel(
         run_id=run_id,
@@ -473,7 +484,7 @@ def initial_state(
         policy=policy or PolicySnapshot(version="policy-fixture"),
         candidate=primary_candidate,
         candidate_batch=batch,
-        simulation_settings=simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
+        simulation_settings=effective_simulation_settings,
         workflow_mode=workflow_mode,
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         research_budget=ResearchBudget(

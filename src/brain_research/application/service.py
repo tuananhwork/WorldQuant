@@ -440,6 +440,12 @@ class AutonomousRunService:
             )
 
         with OpenAICompatibleClient(self.settings) as llm_client:
+            resolved_model_name = llm_client.model_name
+            if not resolved_model_name.startswith("gpt-5.6-luna"):
+                raise BrowserContractError(
+                    "live autonomous runs require resolved LLM model gpt-5.6-luna; "
+                    f"resolved {resolved_model_name}"
+                )
             generator = AlphaGenerator(
                 client=llm_client,
                 catalog=selected_catalog,
@@ -545,29 +551,30 @@ class AutonomousRunService:
                     promotion_service=PromotionService(settings=self.settings),
                     llm_client=llm_client,
                 )
+                runtime_simulation_settings = (
+                    {**DEFAULT_SIMULATION_SETTINGS, **simulation_settings}
+                    if simulation_settings is not None
+                    else {
+                        **DEFAULT_SIMULATION_SETTINGS,
+                        **select_optimal_universe(
+                            matrix_profiles=self.settings.wqb_simulation_matrix,
+                            submitted_records=self.submission_store.list_submitted() if hasattr(self, "submission_store") and self.submission_store else [],
+                            mode=self.settings.wqb_universe_routing_mode,
+                            step_index=iter_num,
+                        ),
+                    }
+                )
+                runtime_simulation_settings["adapter_mode"] = self.settings.wqb_adapter_mode
                 state = initial_state(
                     run_id=run_id,
                     iteration_id=iteration_id,
                     policy=policy,
                     workflow_mode="autonomous",
                     started_at=started_at or datetime.now(timezone.utc),
-                    simulation_settings=(
-                        {**DEFAULT_SIMULATION_SETTINGS, **simulation_settings}
-                        if simulation_settings is not None
-                        else {
-                            **DEFAULT_SIMULATION_SETTINGS,
-                            **select_optimal_universe(
-                                matrix_profiles=self.settings.wqb_simulation_matrix,
-                                submitted_records=self.submission_store.list_submitted() if hasattr(self, "submission_store") and self.submission_store else [],
-                                mode=self.settings.wqb_universe_routing_mode,
-                                step_index=iter_num,
-                            ),
-                        }
-                    ),
+                    simulation_settings=runtime_simulation_settings,
                     pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
                 )
                 state["workflow_mode"] = "autonomous"
-                state["simulation_settings"]["adapter_mode"] = self.settings.wqb_adapter_mode
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 state["research_memory"] = memory.model_dump(mode="json")
                 if trace_context is not None:
@@ -769,13 +776,18 @@ class AutonomousRunService:
             self.repository.save_research_packet(
                 run_id=state.run_id, packet=state.research_packet
             )
-        experiments = state.experiments or [
-            CandidateExperiment(
-                candidate=state.candidate,
-                simulation=state.simulation,
-                evaluation=state.evaluation,
-            )
-        ]
+        pending_candidate = state.candidate.candidate_id.startswith("candidate-pending-")
+        experiments = state.experiments or (
+            []
+            if pending_candidate
+            else [
+                CandidateExperiment(
+                    candidate=state.candidate,
+                    simulation=state.simulation,
+                    evaluation=state.evaluation,
+                )
+            ]
+        )
         persisted_candidates: set[str] = set()
         for experiment in experiments:
             candidate = experiment.candidate
@@ -802,7 +814,7 @@ class AutonomousRunService:
                     candidate_id=candidate.candidate_id,
                     decision=experiment.evaluation,
                 )
-        if state.candidate.candidate_id not in persisted_candidates:
+        if not pending_candidate and state.candidate.candidate_id not in persisted_candidates:
             self.repository.save_candidate(
                 run_id=state.run_id,
                 iteration_id=state.iteration_id,

@@ -441,6 +441,17 @@ class DomainStateRepository:
                         status=status.value,
                         state_version=1,
                         started_at=now,
+                        completed_at=(
+                            now
+                            if status
+                            in {
+                                RunStatus.COMPLETED,
+                                RunStatus.FAILED,
+                                RunStatus.BLOCKED,
+                                RunStatus.NEEDS_REVIEW,
+                            }
+                            else None
+                        ),
                     )
                 )
             else:

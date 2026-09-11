@@ -16,6 +16,7 @@
 3. Bảo toàn `plan_id` khi expression agent tạo candidate và ghi lineage rõ ở trace.
 4. Làm terminal summary phân biệt run aggregate với terminal candidate khi candidate chưa được simulation.
 5. Loại bỏ các sample formula/operator và chỉ dẫn remediation mang tính prescriptive khỏi prompt bị audit phát hiện.
+6. Live runtime bắt buộc resolved LLM model là `gpt-5.6-luna`, bảo toàn memory counts, dùng allocation làm context authoritative, không phát sinh candidate fixture và ghi nhận thời điểm terminal.
 
 ## Acceptance criteria
 
@@ -25,6 +26,7 @@
 - Test prompt không còn exact sample alpha/formula priming hoặc remediation chỉ định operator.
 - Test terminal summary ghi `simulation_attempted=false` và `evaluation_status=NOT_ATTEMPTED` cho candidate bị chặn trước simulation, trong khi run aggregate không bị ghi đè.
 - Lệnh kiểm thử mục tiêu chạy pass; thay đổi được commit riêng trên branch `fix/live-alpha-submission-loop-20260911`.
+- Run live không được ghi nhận model khác luna, candidate fixture, hoặc iteration terminal thiếu `completed_at`.
 
 ## Rủi ro, rollback và stop condition
 

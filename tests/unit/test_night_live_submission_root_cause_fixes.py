@@ -20,6 +20,17 @@ def test_fixture_initial_state_preserves_shadow_pipeline_mode() -> None:
     assert fixture["pipeline_v2_mode"] == "shadow"
 
 
+def test_direct_autonomous_state_does_not_seed_fixture_candidate() -> None:
+    state = initial_state(
+        run_id="night-live-pending-candidate",
+        workflow_mode="autonomous",
+        simulation_settings={"adapter_mode": "direct_api"},
+    )
+
+    assert state["candidate"]["candidate_id"].startswith("candidate-pending-")
+    assert state["candidate"]["expression"] == "PENDING_GENERATION"
+
+
 def test_candidate_binding_preserves_active_experiment_plan_id() -> None:
     state = GraphStateModel.from_state(initial_state(run_id="plan-lineage-test"))
     state = state.model_copy(
