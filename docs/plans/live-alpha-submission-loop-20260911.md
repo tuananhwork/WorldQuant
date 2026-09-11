@@ -377,6 +377,16 @@ turnover `0.1844`, nhưng fail `LOW_SHARPE`, `LOW_FITNESS` và
 `BLOCKED`; không có submission attempt. Analyst theme cũng chưa tạo signal
 đủ mạnh, nên vòng tiếp theo kiểm tra volume/liquidity family.
 
+2026-09-11 — vòng `loop-20260911-47` với `--theme volume_liquidity` đã
+thực sự tạo được một signal mạnh: candidate
+`candidate-54c2ca7d-0e75-4f3f-84d1--1-69db48`, alpha ID `QP3vOYVp`, đạt Sharpe
+`4.97`, fitness `3.14`, turnover `0.4993`, và các threshold Sharpe/fitness
+đều PASS. Tuy nhiên WQ authoritative metrics chỉ có `37` long và `38`
+short, nên fail `CONCENTRATED_WEIGHT` và `LOW_SUB_UNIVERSE_SHARPE` (`-0.83`);
+không có submission. Một candidate khác có concentration PASS nhưng signal
+yếu. Vòng tiếp theo giữ volume/liquidity theme và thử TOP3000 để kiểm tra
+liệu universe rộng hơn có duy trì signal đồng thời vượt diversification gate.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
