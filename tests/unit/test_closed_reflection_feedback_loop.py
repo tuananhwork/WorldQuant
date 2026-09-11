@@ -10,6 +10,7 @@ from brain_research.application.generation import (
     build_remediation_feedback,
 )
 from brain_research.domain.alpha import default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -97,11 +98,11 @@ def test_build_remediation_feedback_formatting() -> None:
     expected = (
         "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:\n"
         "- Remediation Directives:\n"
-        "  * signed_power with unconstrained denominator causes weight concentration\n"
-        "  * cap or winsorize unsystematic risk ratios\n"
+        "  * Observed portfolio concentration or exposure imbalance conflicts with the active policy; review field coverage and cross-sectional dispersion.\n"
+        "  * Observed remediation signal requires review against active policy metrics and catalog contracts; select any valid structure that preserves the research hypothesis.\n"
         "- Diagnostic Culprits to Avoid or Constrain:\n"
         "  * signed_power unconstrained denominator\n"
-        "Constraint: You MUST adapt your mathematical structure to address these remediation directives and avoid repeating diagnostic culprits."
+        "Use these observations as diagnostic context; select any catalog-valid structure that preserves the research hypothesis."
     )
     assert feedback == expected
 
@@ -110,14 +111,14 @@ def test_build_remediation_feedback_formatting() -> None:
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback_directives_only
     assert "- Remediation Directives:" in feedback_directives_only
     assert "- Diagnostic Culprits to Avoid or Constrain:" not in feedback_directives_only
-    assert "Constraint: You MUST adapt your mathematical structure" in feedback_directives_only
+    assert "Use these observations as diagnostic context" in feedback_directives_only
 
     # Test when only culprits provided
     feedback_culprits_only = build_remediation_feedback(diagnostic_culprits=culprits)
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback_culprits_only
     assert "- Remediation Directives:" not in feedback_culprits_only
     assert "- Diagnostic Culprits to Avoid or Constrain:" in feedback_culprits_only
-    assert "Constraint: You MUST adapt your mathematical structure" in feedback_culprits_only
+    assert "Use these observations as diagnostic context" in feedback_culprits_only
 
     # Test when neither provided
     assert build_remediation_feedback(None, None) == ""
@@ -161,11 +162,11 @@ def test_alpha_generator_injects_remediation_directives_into_prompt() -> None:
     user_prompt = client.last_user
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in user_prompt
     assert "- Remediation Directives:" in user_prompt
-    assert "* signed_power with unconstrained denominator causes weight concentration" in user_prompt
-    assert "* cap or winsorize unsystematic risk ratios" in user_prompt
+    assert "* Observed portfolio concentration or exposure imbalance conflicts with the active policy" in user_prompt
+    assert "* Observed remediation signal requires review against active policy metrics" in user_prompt
     assert "- Diagnostic Culprits to Avoid or Constrain:" in user_prompt
     assert "* signed_power with unconstrained denominator" in user_prompt
-    assert "Constraint: You MUST adapt your mathematical structure to address these remediation directives and avoid repeating diagnostic culprits." in user_prompt
+    assert "Use these observations as diagnostic context; select any catalog-valid structure" in user_prompt
 
 
 def test_remediation_directives_100_percent_english() -> None:
@@ -183,7 +184,47 @@ def test_remediation_directives_100_percent_english() -> None:
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in section
     assert "Remediation Directives:" in section
     assert "Diagnostic Culprits to Avoid or Constrain:" in section
-    assert "Constraint: You MUST adapt your mathematical structure" in section
+    assert "Use these observations as diagnostic context" in section
+
+
+def test_expression_agent_forwards_active_evaluation_policy() -> None:
+    """Generation feedback must format thresholds from the active evaluation policy."""
+    state = initial_state(run_id="run-expr-policy-test")
+    state["evaluation_policy"] = EvaluationPolicy(
+        version="evaluation-test",
+        min_sharpe=0.25,
+        min_fitness=0.10,
+        max_turnover=0.70,
+    ).model_dump(mode="json")
+    state["research_packet"] = ResearchPacket(
+        packet_id="pkt-policy-test",
+        hypothesis="Momentum reversal",
+        source_manifest=["source-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Volume shock precedes mean reversion in price.",
+                source_ids=["source-1"],
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
+        created_at=utc_now(),
+    ).model_dump(mode="json")
+
+    mock_generator = MagicMock()
+    mock_generator.generate.return_value = MagicMock(
+        batch=MagicMock(candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]),
+        prompt_hash="dummy-hash",
+        prompt_model_version="dummy-v1",
+        selected_prompt_fields=[],
+    )
+
+    _expression_agent(generator=mock_generator)(state)
+
+    forwarded_policy = mock_generator.generate.call_args.kwargs["policy"]
+    assert forwarded_policy.max_turnover == 0.70
+    assert forwarded_policy.min_sharpe == 0.25
 
 
 def test_analyze_extracts_reflection_directives_and_diagnostic_culprits() -> None:

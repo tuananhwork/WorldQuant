@@ -35,7 +35,6 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.memory import (
     AlphaPopulation,
-    MemoryRetriever,
     RelevantMemoryItem,
 )
 from brain_research.domain.models import (
@@ -1266,11 +1265,11 @@ def _build_cartography_feedback(
 
 
 LOOKBACK_POSITIVE_DIRECTIVE = (
-    "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag."
+    "Observed temporal lookback or lag constraint failure; review the active catalog signature and research-horizon contract before generating the next candidate."
 )
 
 EVENT_TYPE_BACKFILL_DIRECTIVE = (
-    "Event-type fields cannot be passed directly to time-series or cross-sectional operators. Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing."
+    "Observed event-type compatibility failure; review the active catalog field type and downstream operator contract before generating the next candidate."
 )
 
 
@@ -1301,7 +1300,7 @@ lint_prompt_text = lint_prompt_compliance
 def synthesize_remediation_directives(
     errors_or_directives: list[str] | None = None,
 ) -> list[str]:
-    """Synthesize objective English remediation directives from simulation error reasons or reflection directives."""
+    """Synthesize objective English diagnostics without prescribing operators or formulas."""
     if not errors_or_directives:
         return []
 
@@ -1342,7 +1341,26 @@ def synthesize_remediation_directives(
             matched = True
 
         if not matched:
-            _add(text)
+            if "turnover" in text_lower or "churn" in text_lower:
+                _add(
+                    "Observed turnover is a policy-relevant trade-off; evaluate temporal persistence versus responsiveness under the active policy."
+                )
+            elif any(token in text_lower for token in ("concentration", "weight", "exposure")):
+                _add(
+                    "Observed portfolio concentration or exposure imbalance conflicts with the active policy; review field coverage and cross-sectional dispersion."
+                )
+            elif "sharpe" in text_lower or "return drift" in text_lower:
+                _add(
+                    "Observed return quality is below the active objective; reassess the empirical mechanism and structural diversity."
+                )
+            elif "fitness" in text_lower:
+                _add(
+                    "Observed fitness is below the active objective; assess signal redundancy, field coverage, and structural trade-offs."
+                )
+            else:
+                _add(
+                    "Observed remediation signal requires review against active policy metrics and catalog contracts; select any valid structure that preserves the research hypothesis."
+                )
 
     return directives
 
@@ -1422,7 +1440,12 @@ def _format_compact_experiment_feedback(
     reasons_upper = [r.upper() for r in reasons]
     reasons_combined = " ".join(reasons_upper)
 
-    if sim_status == "FAILED" or error_code:
+    # Some adapters retain usable metrics while marking the transport/result
+    # envelope as failed.  Prefer metric diagnostics whenever at least one
+    # metric is present; reserve the syntax/error branch for metric-less
+    # failures so policy comparisons are not discarded.
+    has_metric_signal = any(value != 0.0 for value in (sharpe, turnover, fitness))
+    if (sim_status == "FAILED" or error_code) and not has_metric_signal:
         reason = error_code or (reasons[0] if reasons else "Simulation error on backend")
         reason_str = str(reason)
         reason_lower = reason_str.lower()
@@ -1589,19 +1612,6 @@ def _build_prior_feedback(
             )
         except Exception:
             items_to_format = []
-
-    if not items_to_format and prior_experiments:
-        if current_hypothesis or target_fields or theme or len(prior_experiments) > 4:
-            try:
-                retriever = MemoryRetriever(experiments=prior_experiments)
-                items_to_format = retriever.query_relevant_feedback(
-                    current_hypothesis=current_hypothesis or "",
-                    target_fields=target_fields or [],
-                    theme=theme or "",
-                    top_k=2,
-                )
-            except Exception:
-                items_to_format = []
 
     formatted_lines: list[str] = []
     seen_fingerprints: set[str] = set()

@@ -1703,6 +1703,10 @@ def _expression_agent(
 
                 refl_directives = list(current.reflection_directives)
                 diag_culprits = list(current.diagnostic_culprits)
+                # Generation feedback must use the metric policy, not the run
+                # execution policy.  The latter contains limits and browser
+                # permissions but no Sharpe/fitness/turnover thresholds.
+                active_evaluation_policy = current.evaluation_policy
                 if not refl_directives and current.findings:
                     latest_finding = current.findings[-1]
                     if latest_finding.recommended_next_actions:
@@ -1780,6 +1784,7 @@ def _expression_agent(
                             target_categories=target_cats,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
+                            policy=active_evaluation_policy,
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
@@ -1802,6 +1807,7 @@ def _expression_agent(
                             target_categories=target_cats,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
+                            policy=active_evaluation_policy,
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
@@ -1818,6 +1824,7 @@ def _expression_agent(
                                 memory=memory_obj,
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
+                                policy=active_evaluation_policy,
                             )
                         else:
                             assert generator is not None
@@ -1830,6 +1837,7 @@ def _expression_agent(
                                 memory=memory_obj,
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
+                                policy=active_evaluation_policy,
                             )
                     except TypeError:
                         try:

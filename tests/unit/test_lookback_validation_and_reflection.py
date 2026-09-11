@@ -86,8 +86,8 @@ def test_synthesize_remediation_directives_lookback_and_event() -> None:
     ]
     directives = synthesize_remediation_directives(raw_errors)
     assert len(directives) == 2
-    assert "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag." in directives
-    assert "Event-type fields cannot be passed directly to time-series or cross-sectional operators. Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing." in directives
+    assert any("Observed temporal lookback or lag constraint failure" in item for item in directives)
+    assert any("Observed event-type compatibility failure" in item for item in directives)
 
 
 def test_build_remediation_feedback_with_lookback_reflection() -> None:
@@ -95,7 +95,9 @@ def test_build_remediation_feedback_with_lookback_reflection() -> None:
         reflection_directives=['Got invalid value "0" for attribute "lookback", should be a positive integer']
     )
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback
-    assert "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag." in feedback
+    assert "Observed temporal lookback or lag constraint failure" in feedback
+    assert "ts_regression" not in feedback
+    assert "ts_mean" not in feedback
 
 
 def test_build_remediation_feedback_with_event_reflection() -> None:
@@ -103,7 +105,8 @@ def test_build_remediation_feedback_with_event_reflection() -> None:
         reflection_directives=["does not support event inputs"]
     )
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback
-    assert "Event-type fields cannot be passed directly to time-series or cross-sectional operators. Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing." in feedback
+    assert "Observed event-type compatibility failure" in feedback
+    assert "ts_backfill" not in feedback
 
 
 def test_build_remediation_feedback_with_raw_simulation_errors() -> None:
@@ -113,8 +116,8 @@ def test_build_remediation_feedback_with_raw_simulation_errors() -> None:
             "does not support event inputs",
         ]
     )
-    assert "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag." in feedback
-    assert "Event-type fields cannot be passed directly to time-series or cross-sectional operators. Wrap event fields with 'ts_backfill(field, lookback)' before downstream processing." in feedback
+    assert "Observed temporal lookback or lag constraint failure" in feedback
+    assert "Observed event-type compatibility failure" in feedback
 
 
 def test_alpha_agent_generate_synthesizes_reflection_directives() -> None:
@@ -143,4 +146,4 @@ def test_alpha_agent_generate_synthesizes_reflection_directives() -> None:
     mock_generator.generate.assert_called_once()
     called_directives = mock_generator.generate.call_args.kwargs.get("reflection_directives")
     assert called_directives is not None
-    assert "All lookback, window, and lag parameters (e.g., in 'ts_regression', 'ts_mean') must be positive integers (>= 1). Never pass 0 as lookback or lag." in called_directives
+    assert any("Observed temporal lookback or lag constraint failure" in item for item in called_directives)

@@ -9,10 +9,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.generation import AlphaGenerator
+from brain_research.application.generation import AlphaGenerator, lint_prompt_compliance
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -172,6 +173,12 @@ def test_band1_exploration_mode_includes_compact_metric_feedback() -> None:
         packet,
         mode="exploration",
         prior_experiments=[failed_exp1, failed_exp2],
+        policy=EvaluationPolicy(
+            version="evaluation-test",
+            min_sharpe=0.25,
+            min_fitness=0.10,
+            max_turnover=0.70,
+        ),
     )
 
     user_prompt = captured_prompts.get("user", "")
@@ -185,6 +192,9 @@ def test_band1_exploration_mode_includes_compact_metric_feedback() -> None:
     assert "Prior Simulation Telemetry" in user_prompt
     assert "HIGH_TURNOVER" in user_prompt
     assert "0.45" in user_prompt
+    assert "0.88 > 0.70" in user_prompt
+    assert "inf" not in user_prompt
+    assert lint_prompt_compliance(user_prompt) == []
 
     # 2. Verify clean research context is present
     assert "Research hypothesis: Pure factor space exploration" in user_prompt

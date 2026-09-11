@@ -435,3 +435,45 @@ Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 
 - Nếu external response không xác định sau write: không retry mù; reconcile bằng alpha id/API trước.
 - Rollback code bằng revert commit của branch này; không reset hoặc sửa `dev`/`main`.
 - Không kết luận thành công từ unit test, fixture, local simulation hoặc log không có external alpha id.
+
+## Audit tuân thủ `docs/dev_rules` — 2026-09-11
+
+### FACT
+
+Audit phạm vi feedback loop gần nhất (`12dc725..34d795b`) và trace
+`worldquant:autonomous_run:14af14af75de2d9bbff0d584675f6c001` xác nhận metrics
+đã được đưa vào các lượt sinh alpha sau khi simulation hoàn tất. Tuy nhiên,
+prompt runtime có dòng `High Turnover (0.81 > inf)`: `_expression_agent` chưa
+truyền `evaluation_policy` đang hoạt động vào `AlphaGenerator`, nên ngưỡng
+được format bằng fallback vô hạn thay vì policy thực tế.
+
+Audit prompt cũng phát hiện remediation feedback có thể đưa tên operator hoặc
+cách sửa cụ thể từ reflection/error text vào prompt. Điều này vi phạm
+`docs/dev_rules/LLM_PROMPT_RULES.md`: feedback chỉ được nêu metric, contract,
+trade-off và chẩn đoán khách quan.
+
+### SCOPE VÀ ACCEPTANCE CRITERIA
+
+- Truyền đúng `GraphStateModel.evaluation_policy` vào mọi đường gọi generation
+  chính của `expression_agent`; prompt phải hiển thị ngưỡng động của policy và
+  không hiển thị `inf` khi policy có giá trị.
+- Chuẩn hóa remediation feedback thành chẩn đoán generic, không chứa tên
+  operator/công thức sửa lỗi cụ thể; không làm mất metric, reason code hoặc
+  catalog contract cần thiết để LLM tự quyết định cấu trúc.
+- Regression tests phải kiểm tra policy forwarding và prompt compliance.
+- Không thay đổi threshold, catalog, browser adapter hoặc submission behavior.
+
+### RỦI RO VÀ ROLLBACK
+
+Rủi ro chính là prompt mất thông tin remediation hữu ích nếu sanitizer quá
+mạnh; regression test phải giữ lại reason code/metric và các contract-level
+diagnostics. Rollback bằng revert commit sửa audit này; không reset branch hoặc
+ghi đè checkpoint runtime.
+
+### PROCESS GAP
+
+Các thay đổi feedback trước audit đã được implement trước khi cập nhật plan và
+không có bước delegate/independent audit theo `docs/dev_rules/CLAUDE.md`. Đây là
+vi phạm quy trình đã xảy ra; lượt này khắc phục docs-first, thêm một lượt audit
+độc lập ở fresh review context và ghi nhận gap trung thực, không coi gap lịch sử
+là đã pass retroactively.
