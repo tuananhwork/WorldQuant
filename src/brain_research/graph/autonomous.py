@@ -4366,35 +4366,37 @@ def _research_decision(
                 )
                 compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump)
                 if compiled_jump is None:
-                    return _with_event(
+                    # If jump candidate does not satisfy active contract, pivot cleanly to NEW_HYPOTHESIS instead of terminating with BLOCKED
+                    abandoned_hyp = current.current_hypothesis.model_copy(
+                        update={"status": HypothesisStatus.ABANDONED}
+                    ) if current.current_hypothesis else None
+                    updated_hyps = [
+                        *[h for h in current.hypotheses if abandoned_hyp and h.hypothesis_id != abandoned_hyp.hypothesis_id],
+                        *([abandoned_hyp] if abandoned_hyp else []),
+                    ]
+                    output = _with_event(
                         current,
                         "research_decision",
-                        "CANDIDATE_CONTRACT_BLOCKED",
-                        decision=ExperimentDecision.EXPLORATION_JUMP.value,
-                        reason="EXPLORATION_JUMP_FAILED_ACTIVE_CONTRACT",
-                        plan_id=jump_plan.plan_id,
-                    ) | {
-                        "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
-                        "candidate": current.candidate.model_copy(
-                            update={
-                                "status": (
-                                    current.candidate.status
-                                    if current.candidate.status
-                                    not in {
-                                        CandidateStatus.STATIC_VALID,
-                                        CandidateStatus.VALIDATED,
-                                        CandidateStatus.GENERATED,
-                                    }
-                                    else CandidateStatus.BLOCKED
-                                )
-                            }
-                        ).model_dump(mode="json"),
-                        "candidate_id": current.candidate.candidate_id,
+                        "DECISION_MADE",
+                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                        reason="JUMP_CONTRACT_UNSATISFIED_PIVOT_NEW_HYPOTHESIS",
+                    )
+                    output.update({
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
+                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                        "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
+                        "candidate_id": current.candidate.candidate_id if current.candidate else None,
+                        "hypothesis_card": cast(Any, None),
+                        "field_intent_map": cast(Any, None),
                         "candidate_batch": [],
                         "candidate_queue": [],
                         "next_candidate_queued": False,
-                        "status": RunStatus.BLOCKED.value,
-                    }
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "status": RunStatus.RUNNING.value,
+                    })
+                    return output
                 output = _with_event(
                     current,
                     "research_decision",

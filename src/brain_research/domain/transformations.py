@@ -1525,6 +1525,7 @@ class ASTGeneticEngine:
         *,
         operator: str | None = None,
         window: int | None = None,
+        allowed_fields: Collection[str] | None = None,
     ) -> str:
         """Inject an orthogonal factor into expression to escape local optima stagnation."""
         val = self.compiler.validate(expr)
@@ -1550,7 +1551,10 @@ class ASTGeneticEngine:
             if not field_val.valid:
                 return clean_expr
         else:
-            available_fields = sorted(self.catalog.field_names - used_fields)
+            pool = set(allowed_fields) if allowed_fields else self.catalog.field_names
+            available_fields = sorted(pool - used_fields)
+            if not available_fields:
+                available_fields = sorted(pool)
             if not available_fields:
                 return clean_expr
             chosen_field = available_fields[0]
@@ -1858,6 +1862,7 @@ def exploration_jump(
     *,
     operator: str | None = None,
     window: int | None = None,
+    allowed_fields: Collection[str] | None = None,
 ) -> str:
     """Inject an orthogonal factor into expression to escape local optima stagnation."""
     engine = ASTGeneticEngine(catalog)
@@ -1866,6 +1871,7 @@ def exploration_jump(
         unexplored_field=unexplored_field,
         operator=operator,
         window=window,
+        allowed_fields=allowed_fields,
     )
 
 
