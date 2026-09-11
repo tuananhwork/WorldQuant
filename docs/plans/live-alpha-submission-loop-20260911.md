@@ -273,6 +273,15 @@ checks fail `CONCENTRATED_WEIGHT` (`0.449228 > 0.1`) và
 Vòng kế tiếp sẽ kiểm tra một profile hợp lệ với truncation thấp hơn và
 sector neutralization để phân biệt lỗi signal với lỗi cấu hình danh mục.
 
+2026-09-11 — vòng `loop-20260911-36` chạy với profile cố định
+`USA/TOP500`, `neutralization=SECTOR`, `truncation=0.01`; đã có 11/12
+simulation WQ `SUCCEEDED`, nhưng request cuối chuyển thành
+`UNKNOWN_EXTERNAL_RESULT` do lỗi DNS tạm thời khi poll WQ. Best candidate
+đạt Sharpe `1.08`, fitness `0.42`, turnover `0.3175` nhưng fail
+`LOW_SHARPE`/`LOW_FITNESS`; các candidate khác vẫn có một số
+`CONCENTRATED_WEIGHT`, chưa có submission. Profile mới giảm được một phần
+lỗi concentration nhưng chưa đạt policy và cần kiểm tra ở universe khác.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
