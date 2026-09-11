@@ -245,6 +245,12 @@ def _with_event(
                 )
             ),
         ).model_dump(mode="json")
+        if event_type.endswith("_BLOCKED") or event_type == "FAIL_FAST":
+            result["graph_status"] = RunStatus.BLOCKED.value
+        elif event_type.endswith("_FAILED"):
+            result["graph_status"] = RunStatus.FAILED.value
+        elif event_type == "RUN_COMPLETED":
+            result["graph_status"] = RunStatus.COMPLETED.value
     if node == "research_decision":
         # The event payload is durable, but Langfuse node summaries read the
         # partial state returned by the node. Mirror the decision provenance

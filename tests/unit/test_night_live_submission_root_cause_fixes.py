@@ -77,6 +77,7 @@ def test_expression_gate_terminal_summary_marks_candidate_not_attempted() -> Non
     assert summary["candidate_disposition"] == "BLOCKED"
     assert summary["simulation_attempted"] is False
     assert summary["evaluation_status"] == "NOT_ATTEMPTED"
+    assert result["graph_status"] == "BLOCKED"
 
 
 def test_allocation_contract_replaces_stale_theme_targets() -> None:

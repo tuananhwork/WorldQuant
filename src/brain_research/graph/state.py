@@ -250,10 +250,7 @@ def make_terminal_summary(
             )
         ),
         field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
-        candidate_disposition=(
-            candidate_disposition
-            or (latest_experiment.candidate.status.value if latest_experiment is not None else state.candidate.status.value)
-        ),
+        candidate_disposition=candidate_disposition or state.candidate.status.value,
         history_count=len(state.experiments),
         decision=decision or decision_value,
         simulation_attempted=simulation_attempted,
