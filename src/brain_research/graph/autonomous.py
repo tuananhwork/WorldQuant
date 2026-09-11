@@ -293,7 +293,12 @@ def _research_manager(
             if current.research_budget
             else 0
         )
-        raw_memory = current.research_memory if isinstance(current.research_memory, dict) else {}
+        if isinstance(current.research_memory, ResearchMemory):
+            raw_memory = current.research_memory.model_dump(mode="json")
+        elif isinstance(current.research_memory, dict):
+            raw_memory = dict(current.research_memory)
+        else:
+            raw_memory = {}
         memory_counts = {
             key: len(value) if isinstance(value, list) else 0
             for key, value in raw_memory.items()
@@ -875,6 +880,12 @@ def _hypothesis_agent(
         return output
 
     current_packet: ResearchPacket = current.research_packet
+    if isinstance(current.research_memory, ResearchMemory):
+        memory_payload = current.research_memory.model_dump(mode="json")
+    elif isinstance(current.research_memory, dict):
+        memory_payload = dict(current.research_memory)
+    else:
+        memory_payload = {}
     hypothesis_lineage_id = (
         getattr(current_packet, "lineage_id", None)
         or getattr(current_packet, "hypothesis_id", None)
@@ -939,9 +950,9 @@ def _hypothesis_agent(
     )
     historical_memory_context = (
         "Historical research memory counts: "
-        f"findings={len(current.research_memory.get('findings', [])) if isinstance(current.research_memory, dict) else 0}, "
-        f"hypotheses={len(current.research_memory.get('hypotheses', [])) if isinstance(current.research_memory, dict) else 0}, "
-        f"experiments={len(current.research_memory.get('experiments', [])) if isinstance(current.research_memory, dict) else 0}. "
+        f"findings={len(memory_payload.get('findings', []))}, "
+        f"hypotheses={len(memory_payload.get('hypotheses', []))}, "
+        f"experiments={len(memory_payload.get('experiments', []))}. "
         "Avoid repeating mechanisms already represented in this memory.\n"
     )
 
@@ -964,11 +975,8 @@ def _hypothesis_agent(
 
     # Prepare bandit from research memory if available
     bandit_state: dict[str, Any] = {}
-    if current.research_memory:
-        if isinstance(current.research_memory, dict):
-            bandit_state = current.research_memory.get("theme_bandit_state", {}) or {}
-        elif hasattr(current.research_memory, "theme_bandit_state"):
-            bandit_state = getattr(current.research_memory, "theme_bandit_state", {}) or {}
+    if memory_payload:
+        bandit_state = memory_payload.get("theme_bandit_state", {}) or {}
 
     if bandit_state:
         bandit = ThemeBanditEngine.from_dict(bandit_state)
@@ -1172,8 +1180,8 @@ def _hypothesis_agent(
                 or alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
             ):
                 memory = (
-                    ResearchMemory.model_validate(current.research_memory)
-                    if current.research_memory
+                    ResearchMemory.model_validate(memory_payload)
+                    if memory_payload
                     else ResearchMemory()
                 )
                 cartography = memory.cartography
@@ -1353,13 +1361,9 @@ def _hypothesis_agent(
                     if txt and txt not in existing_hyp_texts:
                         existing_hyp_texts.append(txt)
 
-                if current.research_memory:
+                if memory_payload:
                     try:
-                        mem = (
-                            ResearchMemory.model_validate(current.research_memory)
-                            if isinstance(current.research_memory, dict)
-                            else current.research_memory
-                        )
+                        mem = ResearchMemory.model_validate(memory_payload)
                         for h in getattr(mem, "hypotheses", []):
                             txt = f"'{h.title}': {h.statement}" if h.title else h.statement
                             if txt and txt not in existing_hyp_texts:
@@ -1580,7 +1584,7 @@ def _hypothesis_agent(
     ]
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
 
-    res_mem = dict(current.research_memory or {})
+    res_mem = dict(memory_payload)
     res_mem["theme_bandit_state"] = bandit.to_dict()
 
     output = _with_event(

@@ -494,4 +494,6 @@ def initial_state(
             per_hypothesis_budget=4,
         ),
     )
-    return state.to_state()
+    serialized = state.to_state()
+    serialized["candidate_id"] = primary_candidate.candidate_id
+    return serialized

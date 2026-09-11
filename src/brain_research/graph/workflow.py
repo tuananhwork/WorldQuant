@@ -186,6 +186,7 @@ def _with_event(
         "current_node": node,
         "audit_events": events,
         "simulation_count": state.simulation_count,
+        "candidate_id": state.candidate.candidate_id,
     }
     trace_context = dict(state.trace_context or {})
     if state.current_hypothesis is not None:
