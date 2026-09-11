@@ -451,6 +451,8 @@ class Evaluator:
             fitness_mode = sim_result.get("fitness_mode")
             train_dataset_id = sim_result.get("train_dataset_id")
             test_dataset_id = sim_result.get("test_dataset_id")
+            execution_mode = sim_result.get("execution_mode")
+            holdout_is_derived = bool(sim_result.get("holdout_is_derived", False))
         else:
             metrics = getattr(sim_result, "metrics", {}) or {}
             metric_sets = getattr(sim_result, "metric_sets", None)
@@ -461,6 +463,14 @@ class Evaluator:
             fitness_mode = getattr(sim_result, "fitness_mode", None)
             train_dataset_id = getattr(sim_result, "train_dataset_id", None)
             test_dataset_id = getattr(sim_result, "test_dataset_id", None)
+            execution_mode = getattr(sim_result, "execution_mode", None)
+            holdout_is_derived = bool(getattr(sim_result, "holdout_is_derived", False))
+
+        # Local/simulated fixtures may intentionally use the compatibility
+        # train/test view for exploration.  Enforce provenance on real results,
+        # where the view could otherwise reach independent evaluation gates.
+        execution_mode_value = getattr(execution_mode, "value", execution_mode)
+        holdout_is_derived = holdout_is_derived and execution_mode_value == "REAL"
 
         decision = evaluate_simulation(
             candidate_id=candidate_id,
@@ -475,6 +485,7 @@ class Evaluator:
             fitness_mode=fitness_mode,
             train_dataset_id=train_dataset_id,
             test_dataset_id=test_dataset_id,
+            holdout_is_derived=holdout_is_derived,
         )
 
         if risk_summary.has_risk:

@@ -47,6 +47,17 @@ def _tokens(value: object) -> set[str]:
     return {token for token in re.split(r"[^a-z0-9]+", str(value or "").lower()) if len(token) > 1}
 
 
+def normalize_pipeline_mode(mode: object | None, *, default: str = "enforced") -> str:
+    """Normalize rollout labels without allowing unknown modes to bypass gates."""
+
+    normalized = str(mode or default).strip().lower()
+    if normalized in {"live", "production", "real"}:
+        return "enforced"
+    if normalized in {"shadow", "canary", "enforced"}:
+        return normalized
+    return "enforced"
+
+
 class CardParityResult(StrictModel):
     """Result of checking that every structured view agrees with the card."""
 
@@ -270,7 +281,7 @@ class FieldIntentMapper:
 
     def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
         self.catalog = catalog or default_catalog()
-        self.mode = str(mode).lower()
+        self.mode = normalize_pipeline_mode(mode)
 
     _approved_proxy_names: dict[str, set[str]] = {
         "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover"},
@@ -541,6 +552,7 @@ class ExpressionFeasibilityGate:
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         prior_fingerprints: Iterable[str] | None = None,
         settings: dict[str, Any] | None = None,
+        external_simulation: bool = False,
     ) -> ExpressionGateResult:
         parity = validate_card_parity(card, structured_hypothesis=structured_hypothesis, packet=packet)
         intent_map = field_intent_map or FieldIntentMapper(self.catalog, mode=self.mode).map(card)
@@ -640,9 +652,14 @@ class ExpressionFeasibilityGate:
         )
         blocked = blocking_gate is not None
         shadow_only = self.mode == "shadow" and blocked
+        # A simulation settings payload is supplied at the external dispatch
+        # boundary.  Shadow remains useful for fixture/observability callers
+        # that omit that boundary context, but it must not authorize a live
+        # request when the semantic contract is blocked.
+        external_context = external_simulation or settings is not None
         return ExpressionGateResult(
             passed=not blocked,
-            simulation_allowed=not blocked or shadow_only,
+            simulation_allowed=not blocked or (shadow_only and not external_context),
             status=status,
             blocking_gate=blocking_gate,
             reasons=list(dict.fromkeys(reasons)),
@@ -664,6 +681,7 @@ __all__ = [
     "FieldIntentMapper",
     "ResearchSourceGate",
     "card_from_inputs",
+    "normalize_pipeline_mode",
     "semantic_signature",
     "set_card_transferability",
     "validate_card_parity",

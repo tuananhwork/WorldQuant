@@ -254,6 +254,7 @@ def evaluate_simulation(
     fitness_mode: FitnessMode | None = None,
     train_dataset_id: str | None = None,
     test_dataset_id: str | None = None,
+    holdout_is_derived: bool = False,
     activity_status: str | None = None,
     activity_reason: str | None = None,
     concentration: float | None = None,
@@ -270,6 +271,13 @@ def evaluate_simulation(
         and (metric_sets.get("test") or metric_sets.get("os"))
     )
     finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
+    if holdout_is_derived:
+        # Keep the in-sample compatibility view for diagnostics, but never let
+        # a mirrored partition become an eligible holdout in policy evaluation.
+        finite_metric_sets.pop("test", None)
+        finite_metric_sets.pop("os", None)
+        finite_metric_sets.pop("train_test", None)
+        explicit_holdout = False
     if not explicit_holdout and "test" not in policy.require_metric_sets:
         # normalize_metric_sets keeps legacy fixture shape for exploration-only callers.
         finite_metric_sets.pop("test", None)
@@ -285,6 +293,13 @@ def evaluate_simulation(
         external_checks=external_checks,
         explicit_holdout=explicit_holdout,
     )
+    if holdout_is_derived and (
+        "test" in policy.require_metric_sets
+        or policy.min_test_sharpe is not None
+        or policy.min_test_fitness is not None
+        or policy.max_train_test_sharpe_gap is not None
+    ):
+        orig_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
     if activity_status in {"NO_ACTIVITY", "FAILED", "UNKNOWN"}:
         orig_reasons.append(activity_status)
 
@@ -369,7 +384,15 @@ def evaluate_simulation(
             metrics_source=metrics_source,
             quality_grade=quality_grade,
             external_checks=external_checks,
+            explicit_holdout=explicit_holdout,
         )
+        if holdout_is_derived and (
+            "test" in policy.require_metric_sets
+            or policy.min_test_sharpe is not None
+            or policy.min_test_fitness is not None
+            or policy.max_train_test_sharpe_gap is not None
+        ):
+            inverted_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
 
         inv_scorecard = dict(inverted_metrics)
         inv_scorecard.update(
@@ -502,6 +525,11 @@ def evaluate_submission_qualification(
             metrics_source=getattr(simulation, "metrics_source", None),
             quality_grade=getattr(simulation, "quality_grade", None),
             checks=getattr(simulation, "checks", []),
+            provenance=getattr(simulation, "provenance", None),
+            fitness_mode=getattr(simulation, "fitness_mode", None),
+            train_dataset_id=getattr(simulation, "train_dataset_id", None),
+            test_dataset_id=getattr(simulation, "test_dataset_id", None),
+            holdout_is_derived=bool(getattr(simulation, "holdout_is_derived", False)),
         )
         if not eval_dec.passed:
             reasons.append("EVALUATION_FAILED")
@@ -520,6 +548,9 @@ def evaluate_submission_qualification(
         reasons.append(f"REJECTED_GRADE:{quality_grade}")
 
     # Strict submission mode requires explicit authoritative provenance and holdout.
+    holdout_is_derived = bool(getattr(simulation, "holdout_is_derived", False))
+    if holdout_is_derived:
+        reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
     if strict_holdout:
         if getattr(simulation, "metrics_source", None) != "worldquant_api":
             reasons.append("NON_AUTHORITATIVE_METRICS")
@@ -552,9 +583,9 @@ def evaluate_submission_qualification(
 
     # A derived compatibility view is never sufficient for submission.
     if strict_holdout:
-        if not has_distinct_test:
+        if holdout_is_derived or not has_distinct_test:
             reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
-    elif not has_distinct_test and not has_distinct_scorecard_test:
+    elif holdout_is_derived or (not has_distinct_test and not has_distinct_scorecard_test):
         reasons.append("MISSING_TEST_HOLDOUT_METRICS")
 
     return sorted(set(reasons))

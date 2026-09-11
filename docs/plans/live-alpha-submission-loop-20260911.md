@@ -16,6 +16,14 @@
 
 **Change log:** 2026-09-11 — tạo kế hoạch từ lỗi build graph đầu tiên của vòng chạy.
 
+2026-09-11 — cập nhật phạm vi từ trace
+`32800b835b2c1545c36eb68bf5e6c37b`: 19 mô phỏng authoritative đều bị loại,
+8 batch expression có field/intent không khả dụng, remediation có biến thể
+trùng request sau sanitize, holdout bị suy ra từ cùng bộ metric và run kết thúc
+ở `__end__` nhưng vẫn ghi `RUNNING`. Lượt này sửa các guardrail và thêm
+regression tests cho admission, semantic mutation, holdout provenance và
+terminal lifecycle.
+
 2026-09-11 — vòng chạy `loop-20260911-01` đã build và gọi LLM/WQ nhưng kết thúc
 `BLOCKED`; Langfuse ghi nhận một trace đầy đủ với 40 audit events, còn WQ trả
 hai lỗi `Operator group_rank/ rank does not support event inputs`. Catalog cache
@@ -576,8 +584,29 @@ tiếp theo tiếp tục tìm candidate đạt toàn bộ policy.
 - Giữ prompt tiếng Anh thuần, không thêm sample alpha, không bypass safety gate.
 - Kiểm tra runtime result, Langfuse trace/log và trạng thái WQ sau mỗi fix.
 - Chỉ commit các thay đổi cần thiết trên branch làm việc hiện tại.
+- Fail-closed semantic admission cho live pipeline; không để `shadow` cho phép
+  candidate thiếu intent/field đi vào external simulation.
+- Bảo đảm remediation sau sanitize tạo external request khác biệt; loại biến
+  thể no-op trước khi enqueue/cache.
+- Không dùng holdout suy ra để chứng minh generalization hoặc promotion.
+- Kết thúc run `ABANDON` bằng trạng thái terminal và terminal summary đầy đủ.
 
 Ngoài phạm vi là refactor kiến trúc không liên quan, thay đổi PRD, chỉnh sửa credential, bypass anti-bot hoặc coi fixture/simulation là submission thật.
+
+## Acceptance criteria bổ sung cho trace 32800
+
+- [AC-7]: Candidate có `UNSUPPORTED_METADATA`, `MISSING_INTENT` hoặc
+  `MISSING_FIELD` bị loại trước external simulation trong mode live/enforced;
+  không thay đổi chính sách ngưỡng để làm candidate pass.
+- [AC-8]: Hai candidate sau `sanitize_ast_root_wrappers` chỉ được enqueue nếu
+  expression hoặc simulation settings khác nhau; wrapper có cùng giá trị với
+  setting hiện hữu bị nhận diện là no-op.
+- [AC-9]: Evaluation/promotion đánh dấu `holdout_is_derived` là không đủ để
+  xác nhận holdout độc lập; không coi alias metric là bằng chứng OS thật.
+- [AC-10]: Decision `ABANDON` ghi trạng thái terminal tương ứng, route kết thúc
+  không để run ở `RUNNING`, và trace có `terminal_summary`.
+- [AC-11]: Prompt feedback vẫn giữ metric/reason code nhưng không chứa chỉ dẫn
+  operator/công thức sửa lỗi; prompt field/policy tiếp tục dynamic và English-only.
 
 ## Bằng chứng ban đầu
 
@@ -608,6 +637,9 @@ Lệnh `uv run python main.py run` ngày 2026-09-11 kết thúc với exit code 
 - Nếu external response không xác định sau write: không retry mù; reconcile bằng alpha id/API trước.
 - Rollback code bằng revert commit của branch này; không reset hoặc sửa `dev`/`main`.
 - Không kết luận thành công từ unit test, fixture, local simulation hoặc log không có external alpha id.
+- Nếu enforced mode làm tỷ lệ candidate bị loại trước mô phỏng tăng đột biến,
+  dừng live rerun và kiểm tra catalog/field mapping; không tự động quay lại
+  shadow để che lỗi contract.
 
 ## Audit tuân thủ `docs/dev_rules` — 2026-09-11
 

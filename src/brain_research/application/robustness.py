@@ -203,6 +203,7 @@ class RobustnessService:
             metrics_source=univ_sim.metrics_source,
             quality_grade=univ_sim.quality_grade,
             checks=univ_sim.checks,
+            holdout_is_derived=univ_sim.holdout_is_derived,
         )
 
         univ_sharpe = float(univ_sim.metrics.get("sharpe", 0.0))
@@ -337,6 +338,7 @@ class RobustnessService:
                     metrics_source=var_sim.metrics_source,
                     quality_grade=var_sim.quality_grade,
                     checks=var_sim.checks,
+                    holdout_is_derived=var_sim.holdout_is_derived,
                 )
                 var_exp = CandidateExperiment(
                     candidate=var,

@@ -26,6 +26,7 @@ from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     ExpressionGateResult,  # noqa: F401
     FieldIntentMapper,  # noqa: F401
+    normalize_pipeline_mode,
     semantic_signature,  # noqa: F401
 )
 from brain_research.domain.alpha import (
@@ -1480,7 +1481,7 @@ def _format_compact_experiment_feedback(
         reason_codes = ", ".join(reasons) if reasons else "HIGH_TURNOVER"
         return (
             f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. -> Fix: explore catalog-valid structures that reduce turnover while preserving the hypothesis."
+            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -1500,7 +1501,9 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed portfolio concentration is inconsistent with the active policy; inspect field coverage, sparsity, and cross-sectional dispersion."
+            "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
+            "The utilized dataset fields may have high sparsity across the target universe. "
+            "Observed portfolio concentration is inconsistent with the active policy; inspect field coverage, sparsity, and cross-sectional dispersion."
         )
 
     if sharpe <= -0.50:
@@ -2457,18 +2460,29 @@ class AlphaGenerator:
         # chance to preserve every mapped intent when the provider batch is
         # entirely partial.
         canonical_card = kwargs.get("canonical_hypothesis_card")
-        gate_mode = str(kwargs.get("pipeline_v2_mode") or "shadow").lower()
+        external_simulation = bool(kwargs.get("external_simulation")) or (
+            kwargs.get("simulation_settings") is not None
+        )
+        # A caller that supplies a hypothesis card but omits rollout mode is
+        # entering the live-capable generation path.  Keep explicit shadow
+        # calls available for fixture/observability tests, while making the
+        # implicit path fail closed.
+        gate_mode = normalize_pipeline_mode(
+            kwargs.get("pipeline_v2_mode"),
+            default="enforced" if canonical_card is not None else "shadow",
+        )
+        if external_simulation and gate_mode == "shadow":
+            gate_mode = "enforced"
         intent_map = kwargs.get("field_intent_map")
+        semantic_gate: ExpressionFeasibilityGate | None = None
         if (
             isinstance(canonical_card, CanonicalHypothesisCard)
             and gate_mode in {"canary", "enforced"}
-            and required_intent_fields
-            and intent_map is not None
         ):
-            gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode)
+            semantic_gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode)
             semantically_admitted: list[str] = []
             for expression in selected_exprs:
-                result = gate.check(
+                result = semantic_gate.check(
                     canonical_card,
                     expression,
                     field_intent_map=intent_map,
@@ -2480,12 +2494,23 @@ class AlphaGenerator:
             if semantically_admitted:
                 selected_exprs = semantically_admitted
             else:
-                selected_exprs = _catalog_fallback_expressions(
+                fallback_candidates = _catalog_fallback_expressions(
                     self.compiler.catalog,
                     self.max_candidates,
                     required_fields=required_intent_fields,
                     excluded_expressions=fallback_exclusions,
                 )
+                selected_exprs = [
+                    expression
+                    for expression in fallback_candidates
+                    if semantic_gate.check(
+                        canonical_card,
+                        expression,
+                        field_intent_map=intent_map,
+                        packet=packet,
+                        prior_experiments=prior_experiments,
+                    ).passed
+                ]
 
         for index, expression in enumerate(selected_exprs):
             entropy = uuid.uuid4().hex[:6]
@@ -2509,6 +2534,18 @@ class AlphaGenerator:
                 required_fields=required_intent_fields,
                 excluded_expressions=fallback_exclusions,
             )
+            if semantic_gate is not None and isinstance(canonical_card, CanonicalHypothesisCard):
+                fallbacks = [
+                    expression
+                    for expression in fallbacks
+                    if semantic_gate.check(
+                        canonical_card,
+                        expression,
+                        field_intent_map=intent_map,
+                        packet=packet,
+                        prior_experiments=prior_experiments,
+                    ).passed
+                ]
 
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:
@@ -2539,7 +2576,6 @@ class AlphaGenerator:
         expression_coverage: ExpressionCoverage | None = None
         card = kwargs.get("canonical_hypothesis_card")
         if isinstance(card, CanonicalHypothesisCard) and candidates:
-            gate_mode = str(kwargs.get("pipeline_v2_mode") or "shadow")
             gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode).check(
                 card,
                 candidates[0].expression,

@@ -133,6 +133,7 @@ from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
     has_division_operator,
+    is_noop_simulation_request,
     sanitize_ast_root_wrappers,
 )
 from brain_research.domain.unit_validation import expression_validation_errors
@@ -141,6 +142,7 @@ from brain_research.graph.state import (
     GraphStateModel,
     bound_errors,
     make_failure_context,
+    make_terminal_summary,
     pipeline_mode_for_run,
 )
 from brain_research.graph.workflow import (
@@ -3219,10 +3221,8 @@ def build_evaluation_reflection_feedback(
 ) -> str:
     """Construct actionable, educational reflection guidance for candidate evaluation failures.
 
-    When candidate evaluation fails with HIGH_TURNOVER:
-    Suggests ts_mean(x, d) or trade_when(condition, alpha, exit) for holding persistence,
-    and explicitly clarifies that clip/winsorize are cross-sectional outlier operators,
-    not temporal turnover smoothers.
+    Return objective metrics and trade-offs without copying the candidate
+    expression or prescribing operators to the LLM.
     """
     metrics = metrics or {}
     rejection_reasons = rejection_reasons or []
@@ -3234,19 +3234,19 @@ def build_evaluation_reflection_feedback(
         turnover_val = metrics.get("turnover", 0.0)
         parts.append(
             f"Candidate evaluation failed with HIGH_TURNOVER (turnover={turnover_val:.4f}). "
-            f"Alpha expression: '{candidate_expr}'. "
             "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons "
             "aligned with signal frequency, or regime-switching state persistence to improve holding persistence. "
             "Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals."
         )
     if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
         parts.append(
-            f"Candidate evaluation failed with SELF_CORRELATION. Alpha expression: '{candidate_expr}'. "
-            "Restructure underlying factor logic or swap correlated denominators/operators rather than wrapping in fixed canonical templates."
+            "Candidate evaluation failed with SELF_CORRELATION. "
+            "Reassess factor independence and denominator exposure rather than repeating a fixed canonical structure."
         )
     if not parts:
         parts.append(
-            f"Candidate evaluation failed for '{candidate_expr}' with reasons: {', '.join(rejection_reasons)}."
+            f"Candidate evaluation failed with reason codes: {', '.join(rejection_reasons)}. "
+            "Reassess the empirical mechanism and catalog contract before selecting another structure."
         )
     return " ".join(parts)
 
@@ -3316,6 +3316,7 @@ def _evaluate(
                     fitness_mode=sim_res.fitness_mode,
                     train_dataset_id=sim_res.train_dataset_id,
                     test_dataset_id=sim_res.test_dataset_id,
+                    holdout_is_derived=sim_res.holdout_is_derived,
                 )
             )
             active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
@@ -3440,6 +3441,7 @@ def _evaluate(
             fitness_mode=current.simulation.fitness_mode,
             train_dataset_id=current.simulation.train_dataset_id,
             test_dataset_id=current.simulation.test_dataset_id,
+            holdout_is_derived=current.simulation.holdout_is_derived,
         )
     )
     metric_quality_issue = _metric_quality_issue(current.simulation)
@@ -4472,7 +4474,26 @@ def _research_decision(
         )
         contract_mutations: list[AlphaCandidate] = []
         rejected_mutations: list[dict[str, Any]] = []
+        baseline_settings = (
+            dict(current.simulation.settings)
+            if current.simulation is not None and current.simulation.settings
+            else dict(current.simulation_settings or {})
+        )
         for mutation in mutations:
+            if is_noop_simulation_request(
+                current.candidate.expression,
+                baseline_settings,
+                mutation.expression,
+                baseline_settings,
+            ):
+                rejected_mutations.append(
+                    {
+                        "candidate_id": mutation.candidate_id,
+                        "expression": mutation.expression,
+                        "reason": "NOOP_SIMULATION_REQUEST",
+                    }
+                )
+                continue
             bound_mutation = _bind_candidate_to_current_contract(current, mutation)
             if bound_mutation is None:
                 rejected_mutations.append(
@@ -4592,6 +4613,17 @@ def _research_decision(
     output["candidate_batch"] = []
     output["candidate_queue"] = []
     output["next_candidate_queued"] = False
+    output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+    output["terminal_summary"] = make_terminal_summary(
+        current,
+        terminal_gate="research_decision",
+        terminal_reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
+        candidate_disposition=(
+            current.candidate.status.value if current.candidate else None
+        ),
+        decision=ExperimentDecision.ABANDON.value,
+        metrics_completeness=("complete" if current.simulation else "none"),
+    ).model_dump(mode="json")
     return output
 
 
@@ -5246,6 +5278,7 @@ def _route_after_static_validate(
         RunStatus.AUTH_REQUIRED.value,
         RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
         RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
     }
     if current.status in terminal_statuses:
         return "persist_memory"
@@ -5382,6 +5415,7 @@ def _route_after_persist(
         RunStatus.AUTH_REQUIRED.value,
         RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
         RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
     }
     if current.status in terminal_statuses:
         return END

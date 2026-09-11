@@ -489,10 +489,9 @@ def format_diagnostic_cues_for_prompt(diagnostics: list[DiagnosticFeedback]) -> 
                 lines.append(f"    * {cue.metric_name.upper()}: Observed {obs_str} vs Threshold {thresh_str} -> {cue.message}")
 
         if diag.recommended_operator_families:
-            lines.append("  Feasible Operator Families to Consider (Choose structurally appropriate operators):")
+            lines.append("  Feasible Structural Families to Consider (Choose a catalog-valid structure):")
             for rec in diag.recommended_operator_families:
-                ops = ", ".join(rec.suggested_operators)
-                lines.append(f"    * {rec.family_name} ({ops}):")
+                lines.append(f"    * {rec.family_name}:")
                 lines.append(f"      Rationale: {rec.rationale}")
                 if rec.trade_offs:
                     lines.append(f"      Trade-offs: {rec.trade_offs}")

@@ -6,6 +6,8 @@ Provides generic, samplable expression transformation strategies for local optim
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import math
 import random
 import re
@@ -1217,6 +1219,83 @@ def sanitize_ast_root_wrappers(
 
 
 sanitize_ast_wrappers = sanitize_ast_root_wrappers
+
+
+def _canonical_expression_structure(expression: str) -> str:
+    """Serialize an expression AST deterministically for request identity."""
+    try:
+        root = parse_fast_expr(expression.strip())
+    except Exception:
+        return " ".join(expression.split())
+
+    def _serialize(node: ASTNode) -> list[Any]:
+        value = node.value or node.name
+        if node.kind in ("number", "constant"):
+            try:
+                value = format(float(value), ".15g")
+            except (TypeError, ValueError):
+                pass
+        children = node.children or node.args
+        return [node.kind, value, [_serialize(child) for child in children]]
+
+    return json.dumps(_serialize(root), separators=(",", ":"), ensure_ascii=True)
+
+
+def _canonical_setting_value(key: str, value: Any) -> Any:
+    """Normalize values whose external request representation is typed."""
+    if key in {"delay", "decay"}:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return value
+    if key == "truncation":
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return value
+    if key == "visualization":
+        if isinstance(value, str):
+            return value.lower() in ("true", "1", "yes")
+        return bool(value)
+    if key == "neutralization" and value is not None:
+        return str(value).strip().upper()
+    if key in {"region", "universe"} and value is not None:
+        return str(value)
+    return value
+
+
+def _canonical_settings_structure(settings: dict[str, Any]) -> dict[str, Any]:
+    """Return a detached, JSON-stable representation of simulation settings."""
+    return {
+        str(key): _canonical_setting_value(str(key), copy.deepcopy(value))
+        for key, value in settings.items()
+    }
+
+
+def canonical_simulation_request_identity(
+    expression: str,
+    settings: dict[str, Any] | None = None,
+) -> str:
+    """Return a stable identity for the sanitized external simulation request."""
+    clean_expression, clean_settings = sanitize_ast_root_wrappers(expression, settings)
+    payload = {
+        "expression": _canonical_expression_structure(clean_expression),
+        "settings": _canonical_settings_structure(clean_settings),
+    }
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
+def is_noop_simulation_request(
+    baseline_expression: str,
+    baseline_settings: dict[str, Any] | None,
+    candidate_expression: str,
+    candidate_settings: dict[str, Any] | None,
+) -> bool:
+    """Check whether candidate sanitization leaves the external request unchanged."""
+    return canonical_simulation_request_identity(
+        baseline_expression, baseline_settings
+    ) == canonical_simulation_request_identity(candidate_expression, candidate_settings)
 
 
 class ASTGeneticEngine:

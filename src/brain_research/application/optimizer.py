@@ -272,6 +272,7 @@ class AlphaOptimizerEngine:
                     fitness_mode=sim_res.fitness_mode,
                     train_dataset_id=sim_res.train_dataset_id,
                     test_dataset_id=sim_res.test_dataset_id,
+                    holdout_is_derived=sim_res.holdout_is_derived,
                 )
 
                 var_metrics = sim_res.metrics.copy()
