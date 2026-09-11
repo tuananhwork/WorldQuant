@@ -116,6 +116,7 @@ from brain_research.domain.models import (
     HypothesisFormulation,
     HypothesisStatus,
     IntentMapStatus,
+    InvestmentThemeEnum,
     PipelineV2Mode,
     ResearchDecision,
     ResearchFinding,
@@ -524,6 +525,59 @@ def _retain_supported_target_categories(
             if raw not in retained:
                 retained.append(raw)
     return retained or list(valid_categories[:2])
+
+
+def _allocation_contract_targets(
+    theme: InvestmentThemeEnum,
+    catalog: BrainCatalog | dict[str, Any] | None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Resolve dynamic category/keyword/intent targets for an allocated theme."""
+
+    guidance = ThemeBanditEngine().get_theme_guidance(theme)
+    valid_categories = _extract_available_catalog_categories(catalog)
+    categories = _retain_supported_target_categories(
+        list(guidance.get("target_categories", []) or []), valid_categories
+    )
+    keywords = [
+        str(keyword).strip()
+        for keyword in (guidance.get("target_keywords", []) or [])
+        if str(keyword).strip()
+    ][:32]
+    intent_seeds = {
+        InvestmentThemeEnum.ANALYST_CONSENSUS: ["analyst_estimates"],
+        InvestmentThemeEnum.SHORT_INTEREST: ["liquidity"],
+        InvestmentThemeEnum.INSTITUTIONAL_FLOW: ["earnings"],
+        InvestmentThemeEnum.FOOTNOTES_CONSERVATISM: ["earnings", "profitability"],
+        InvestmentThemeEnum.MARKET_MICROSTRUCTURE: ["liquidity", "volatility"],
+        InvestmentThemeEnum.ESG_ALTERNATIVE: ["sentiment_score"],
+        InvestmentThemeEnum.FUNDAMENTAL_QUALITY: ["earnings", "profitability"],
+        InvestmentThemeEnum.PRICE_VOLUME_REVERSION: ["volume", "returns"],
+    }
+    intents = _catalog_backed_intents(catalog, intent_seeds.get(theme, []))[:8]
+    return categories, keywords, intents
+
+
+def _align_hypothesis_to_allocation(
+    hypothesis: ResearchHypothesis,
+    *,
+    theme: InvestmentThemeEnum,
+    catalog: BrainCatalog | dict[str, Any] | None,
+) -> ResearchHypothesis:
+    """Make allocation-derived contract fields authoritative downstream."""
+
+    categories, keywords, intents = _allocation_contract_targets(theme, catalog)
+    existing_keywords = list(getattr(hypothesis, "target_field_keywords", []) or [])
+    existing_intents = list(getattr(hypothesis, "target_intents", []) or [])
+    merged_keywords = list(dict.fromkeys([*keywords, *existing_keywords]))[:32]
+    merged_intents = list(dict.fromkeys([*intents, *existing_intents]))[:8]
+    return hypothesis.model_copy(
+        update={
+            "target_categories": categories[:16],
+            "target_field_keywords": merged_keywords,
+            "target_intents": merged_intents,
+            "tags": list(dict.fromkeys([*hypothesis.tags, theme.value])),
+        }
+    )
 
 
 _CATALOG_INTENT_FALLBACKS = (
@@ -983,7 +1037,7 @@ def _hypothesis_agent(
     else:
         bandit = ThemeBanditEngine()
 
-    allocated_theme: FactorTheme | None = None
+    allocated_theme: InvestmentThemeEnum | None = None
     if allocation and allocation.selected_theme:
         try:
             allocated_theme = bandit.normalize_theme(allocation.selected_theme)
@@ -992,6 +1046,23 @@ def _hypothesis_agent(
                 "Ignoring unrecognized research allocation theme: %s",
                 allocation.selected_theme,
             )
+
+    allocation_mismatch = bool(
+        allocated_theme
+        and current.current_hypothesis
+        and not (
+            {
+                re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+                for category in current.current_hypothesis.target_categories
+            }
+            & {
+                re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+                for category in _allocation_contract_targets(
+                    allocated_theme, current.catalog
+                )[0]
+            }
+        )
+    )
 
     recent_theme_tags: list[str] = []
     for h in current.hypotheses:
@@ -1031,6 +1102,7 @@ def _hypothesis_agent(
                 HypothesisStatus.ABANDONED,
             }
         )
+        or allocation_mismatch
     )
     if is_pivot:
         next_hyp = None
@@ -1279,6 +1351,12 @@ def _hypothesis_agent(
                         "target_field_keywords": hyp_kws,
                     }
                 )
+            if allocated_theme is not None:
+                next_hyp = _align_hypothesis_to_allocation(
+                    next_hyp,
+                    theme=allocated_theme,
+                    catalog=current.catalog,
+                )
             hyp = next_hyp
             active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
             active_target_kws = list(getattr(hyp, "target_field_keywords", []) or target_kws_source)
@@ -1303,6 +1381,12 @@ def _hypothesis_agent(
     else:
         if current.current_hypothesis is not None:
             hyp = current.current_hypothesis
+            if allocated_theme is not None:
+                hyp = _align_hypothesis_to_allocation(
+                    hyp,
+                    theme=allocated_theme,
+                    catalog=current.catalog,
+                )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
             if (not getattr(hyp, "target_categories", None) and target_cats) or (not getattr(hyp, "target_field_keywords", None) and target_kws):
@@ -4263,6 +4347,21 @@ def _research_decision(
                         plan_id=jump_plan.plan_id,
                     ) | {
                         "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                        "candidate": current.candidate.model_copy(
+                            update={
+                                "status": (
+                                    current.candidate.status
+                                    if current.candidate.status
+                                    not in {
+                                        CandidateStatus.STATIC_VALID,
+                                        CandidateStatus.VALIDATED,
+                                        CandidateStatus.GENERATED,
+                                    }
+                                    else CandidateStatus.BLOCKED
+                                )
+                            }
+                        ).model_dump(mode="json"),
+                        "candidate_id": current.candidate.candidate_id,
                         "candidate_batch": [],
                         "candidate_queue": [],
                         "next_candidate_queued": False,

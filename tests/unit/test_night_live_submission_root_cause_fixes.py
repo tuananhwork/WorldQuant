@@ -1,5 +1,13 @@
-from brain_research.domain.models import AlphaCandidate, ExperimentPlan
-from brain_research.graph.autonomous import _bind_candidate_to_current_contract
+from brain_research.domain.models import (
+    AlphaCandidate,
+    ExperimentPlan,
+    InvestmentThemeEnum,
+    ResearchHypothesis,
+)
+from brain_research.graph.autonomous import (
+    _align_hypothesis_to_allocation,
+    _bind_candidate_to_current_contract,
+)
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.graph.workflow import _with_event
 
@@ -68,3 +76,24 @@ def test_expression_gate_terminal_summary_marks_candidate_not_attempted() -> Non
     assert summary["candidate_disposition"] == "BLOCKED"
     assert summary["simulation_attempted"] is False
     assert summary["evaluation_status"] == "NOT_ATTEMPTED"
+
+
+def test_allocation_contract_replaces_stale_theme_targets() -> None:
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-stale-theme",
+        statement="Liquidity and volatility dispersion",
+        target_categories=["Price Volume"],
+        target_field_keywords=["spread", "volatility"],
+        target_intents=["liquidity"],
+        tags=["market_microstructure"],
+    )
+
+    aligned = _align_hypothesis_to_allocation(
+        hypothesis,
+        theme=InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+        catalog={"categories": ["Fundamental", "Price Volume"]},
+    )
+
+    assert aligned.target_categories == ["Fundamental"]
+    assert "operating_income" in aligned.target_field_keywords
+    assert "fundamental_quality" in aligned.tags

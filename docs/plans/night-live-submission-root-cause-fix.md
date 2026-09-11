@@ -2,8 +2,8 @@
 
 - **Trạng thái:** ACTIVE
 - **Ngày cập nhật:** 2026-09-12
-- **Mục tiêu:** Sửa tối thiểu các lỗi đã được audit bằng evidence thực tế trong run `run-live-alpha-05`, để lượt chạy `night-20260911-01` không mô phỏng hoặc tiến tới submit khi contract dữ liệu chưa hợp lệ và không làm mất lineage/policy context.
-- **Nguồn tham chiếu:** Audit subagent `gpt-5.6-luna`, Langfuse trace `b1226c2acb4e0b3db57d8eb0717dce2e`, `docs/dev_rules/CLAUDE.md`, `docs/dev_rules/LLM_PROMPT_RULES.md`.
+- **Mục tiêu:** Sửa tối thiểu các lỗi đã được audit bằng evidence thực tế trong các run `run-live-alpha-05` và `night-20260911-05`, để lượt chạy live không mô phỏng hoặc tiến tới submit khi contract dữ liệu chưa hợp lệ và không làm mất lineage/policy context.
+- **Nguồn tham chiếu:** Audit subagents `gpt-5.6-luna`, Langfuse traces `b1226c2acb4e0b3db57d8eb0717dce2e` và `57c5a3e670eded30358b8a60de6f26ba`, `docs/dev_rules/CLAUDE.md`, `docs/dev_rules/LLM_PROMPT_RULES.md`.
 - **Giả định:** Catalog live và credential runtime hiện tại tiếp tục khả dụng; việc sửa gate không được biến dữ liệu chưa xác minh thành dữ liệu authoritative.
 - **Câu hỏi mở:** Nếu catalog live không có mapping authoritative cho intent của hypothesis, lượt chạy phải fail closed và không được coi là submission.
 - **Người/agent tạo:** Codex
@@ -19,6 +19,8 @@
 6. Live runtime bắt buộc resolved LLM model là `gpt-5.6-luna`, bảo toàn memory counts, dùng allocation làm context authoritative, không phát sinh candidate fixture và ghi nhận thời điểm terminal.
 7. Chuẩn hóa memory ở mọi graph boundary kể cả khi runtime cung cấp `ResearchMemory` object; candidate identity top-level và nested phải đồng nhất.
 8. Ghi experiment ledger cùng transaction flow trước memory persistence; terminal summary phải phản ánh lịch sử simulation/evaluation và `NOT_SUBMITTED` rõ ràng.
+9. Không để allocation đã chọn `FUNDAMENTAL_VALUATION` tiếp tục dùng hypothesis/category của theme khác; candidate phải mang target categories/keywords của allocation trước khi lập card và gọi WQ.
+10. Persist `current_hypothesis` kể cả khi graph chưa đưa nó vào danh sách `hypotheses`; status candidate/evaluation và graph terminal state phải được phản ánh nhất quán.
 
 ## Acceptance criteria
 
@@ -29,9 +31,12 @@
 - Test terminal summary ghi `simulation_attempted=false` và `evaluation_status=NOT_ATTEMPTED` cho candidate bị chặn trước simulation, trong khi run aggregate không bị ghi đè.
 - Lệnh kiểm thử mục tiêu chạy pass; thay đổi được commit riêng trên branch `fix/live-alpha-submission-loop-20260911`.
 - Run live không được ghi nhận model khác luna, candidate fixture, hoặc iteration terminal thiếu `completed_at`.
+- Với allocation mismatch, downstream hypothesis phải được pivot sang target contract của allocation hoặc fail closed có lý do rõ; không được âm thầm simulate theme khác.
+- Mỗi hypothesis đang được downstream sử dụng phải có relational row cùng run; candidate sau evaluation không còn `STATIC_VALID`.
 
 ## Rủi ro, rollback và stop condition
 
 - **Rủi ro:** Gate chặt hơn có thể làm lượt chạy fail closed khi catalog thiếu metadata; đây là kết quả an toàn và cần evidence catalog mới trước khi nới gate.
+- **Evidence mới:** Run `night-20260911-05` tạo 4 simulation REAL nhưng cả 4 evaluation fail (Sharpe/fitness và distinct holdout); không có `submission_operations`, `submit_preflight`, `browser_submit` hay OS confirmation. Allocation `FUNDAMENTAL_VALUATION` vẫn lệch với volatility/liquidity expressions. Ledger đã có 4 rows; relational `research_hypotheses` vẫn thiếu row của hypothesis được tham chiếu.
 - **Rollback:** Revert commit fix này nếu test regression chứng minh contract fixture bị phá; không revert các commit lịch sử hoặc thay đổi không thuộc scope.
 - **Stop condition:** Nếu live WQ API/catalog/submit contract không xác minh được, dừng lượt chạy ở gate tương ứng; không dùng simulation success để kết luận REAL submission.

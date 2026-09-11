@@ -821,7 +821,13 @@ class AutonomousRunService:
                 iteration_id=state.iteration_id,
                 candidate=state.candidate,
             )
-        for hyp in state.hypotheses:
+        hypotheses_to_persist = list(state.hypotheses)
+        if state.current_hypothesis is not None and all(
+            hyp.hypothesis_id != state.current_hypothesis.hypothesis_id
+            for hyp in hypotheses_to_persist
+        ):
+            hypotheses_to_persist.append(state.current_hypothesis)
+        for hyp in hypotheses_to_persist:
             self.repository.save_hypothesis(
                 run_id=state.run_id,
                 hypothesis_id=hyp.hypothesis_id,
