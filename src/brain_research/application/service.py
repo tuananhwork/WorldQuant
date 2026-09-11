@@ -852,6 +852,24 @@ class AutonomousRunService:
                         )
                     )
                     persisted_hypothesis_ids.add(packet_hypothesis)
+        for experiment in experiments:
+            experiment_hypothesis_id = experiment.hypothesis_id
+            if (
+                not experiment_hypothesis_id
+                or experiment_hypothesis_id in persisted_hypothesis_ids
+            ):
+                continue
+            hypotheses_to_persist.append(
+                ResearchHypothesis(
+                    hypothesis_id=experiment_hypothesis_id,
+                    statement=(
+                        f"Historical experiment hypothesis lineage {experiment_hypothesis_id}."
+                    ),
+                    status="EXPLORATION_ONLY",
+                    tags=["lineage_placeholder"],
+                )
+            )
+            persisted_hypothesis_ids.add(experiment_hypothesis_id)
         for hyp in hypotheses_to_persist:
             self.repository.save_hypothesis(
                 run_id=state.run_id,

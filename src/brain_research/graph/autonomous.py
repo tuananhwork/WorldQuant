@@ -1734,6 +1734,32 @@ def _hypothesis_agent(
             "research_memory": res_mem,
         }
     )
+    if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
+        pending_key = hashlib.sha256(
+            f"{current.run_id}:{current.iteration_id}:{hyp.hypothesis_id}".encode()
+        ).hexdigest()[:12]
+        pending_candidate = AlphaCandidate(
+            candidate_id=f"candidate-pending-{pending_key}",
+            expression="PENDING_GENERATION",
+            fingerprint=f"pending-{pending_key}",
+            hypothesis_id=hyp.hypothesis_id,
+            card_hash=card.card_hash,
+            plan_id=None,
+        )
+        output.update(
+            {
+                "candidate": pending_candidate.model_dump(mode="json"),
+                "candidate_id": pending_candidate.candidate_id,
+                "candidate_queue": [],
+                "candidate_batch": [],
+                "simulation": cast(Any, None),
+                "simulation_batch": [],
+                "evaluation": cast(Any, None),
+                "submission_request": cast(Any, None),
+                "current_experiment": cast(Any, None),
+                "next_candidate_queued": False,
+            }
+        )
     return output
 
 

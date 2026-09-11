@@ -232,18 +232,22 @@ def make_terminal_summary(
         terminal_gate=terminal_gate,
         terminal_reason=terminal_reason,
         hypothesis_id=(
-            latest_experiment.hypothesis_id
-            if latest_experiment is not None and latest_experiment.hypothesis_id
+            state.current_hypothesis.hypothesis_id
+            if state.current_hypothesis is not None
             else (
-                state.hypothesis_card.hypothesis_id
-                if state.hypothesis_card
-                else (state.current_hypothesis.hypothesis_id if state.current_hypothesis else None)
+                latest_experiment.hypothesis_id
+                if latest_experiment is not None and latest_experiment.hypothesis_id
+                else (state.hypothesis_card.hypothesis_id if state.hypothesis_card else None)
             )
         ),
         card_hash=(
-            latest_experiment.candidate.card_hash
-            if latest_experiment is not None and latest_experiment.candidate.card_hash
-            else (state.hypothesis_card.card_hash if state.hypothesis_card else None)
+            state.hypothesis_card.card_hash
+            if state.hypothesis_card
+            else (
+                latest_experiment.candidate.card_hash
+                if latest_experiment is not None and latest_experiment.candidate.card_hash
+                else None
+            )
         ),
         field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
         candidate_disposition=(
