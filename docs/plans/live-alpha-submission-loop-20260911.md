@@ -532,6 +532,15 @@ duy nhất bị WQ từ chối trước khi có metrics vì `lookback=0`, run k�
 generation/runtime validation riêng, không phải evidence thay đổi policy;
 vòng kế tiếp retry cùng profile để thu được near-pass sau evaluation.
 
+2026-09-11 — vòng `loop-20260911-63` retry `volume_liquidity` với
+`USA/TOP500`, `SECTOR`, truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`.
+Có 6/6 simulation WQ thật `SUCCEEDED`, 0/6 qua policy và không có
+submission. Best `GrdmeOoZ` đạt Sharpe `0.46`, fitness `0.18`, long/short
+`248/257`, nhưng vẫn fail `LOW_SHARPE`, `LOW_FITNESS` và concentration; các
+candidate khác thấp hơn, một candidate có Sharpe `-0.70`. Rank
+stabilization không kích hoạt vì không candidate nào đạt core thresholds;
+vòng sau tiếp tục retry profile near-pass TOP500/SECTOR.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
