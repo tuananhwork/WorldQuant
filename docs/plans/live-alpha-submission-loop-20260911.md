@@ -504,6 +504,15 @@ không có submission. Alpha `1YxWn6ez` và mutation `0mRPKpK2` cùng đạt Sha
 `CONCENTRATED_WEIGHT`/`LOW_SUB_UNIVERSE_SHARPE`. Retry không tái hiện mức
 `0.85/0.31` của loop50, cần tiếp tục đa dạng hóa candidate family.
 
+2026-09-11 — vòng `loop-20260911-60` thử lại `volume_liquidity` với
+`USA/TOP3000`, `SECTOR`, truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`.
+Có 3/3 simulation WQ thật `SUCCEEDED` trong report, 0/3 qua policy và không
+có submission; một expression bị WQ từ chối vì lookback `0`. Alpha
+`d5OanmLw` đạt Sharpe `0.03`, fitness `0.00`, long/short `1251/1632`, còn
+`akLaNbeR` đạt `0.01/0.00`; candidate `0mRPzqrp` đạt `-0.19/-0.04`.
+TOP3000/SECTOR lần này không tạo signal đủ mạnh; vòng sau đánh giá chung hai
+profile TOP500/SECTOR và TOP3000/SUBINDUSTRY.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
