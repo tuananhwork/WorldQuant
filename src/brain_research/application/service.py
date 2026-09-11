@@ -825,6 +825,33 @@ class AutonomousRunService:
             for hyp in hypotheses_to_persist
         ):
             hypotheses_to_persist.append(state.current_hypothesis)
+        persisted_hypothesis_ids = {hyp.hypothesis_id for hyp in hypotheses_to_persist}
+        packet_hypothesis = (
+            state.research_packet.hypothesis_id
+            if state.research_packet is not None
+            else None
+        )
+        if packet_hypothesis:
+            for experiment in experiments:
+                if (
+                    experiment.hypothesis_id == packet_hypothesis
+                    and experiment.hypothesis_id not in persisted_hypothesis_ids
+                ):
+                    hypotheses_to_persist.append(
+                        ResearchHypothesis(
+                            hypothesis_id=packet_hypothesis,
+                            goal_id=(
+                                state.research_goal.goal_id
+                                if state.research_goal is not None
+                                else None
+                            ),
+                            title=state.research_packet.hypothesis[:256],
+                            statement=state.research_packet.hypothesis,
+                            rationale=state.research_packet.mechanism or "",
+                            tags=list(state.research_packet.target_categories),
+                        )
+                    )
+                    persisted_hypothesis_ids.add(packet_hypothesis)
         for hyp in hypotheses_to_persist:
             self.repository.save_hypothesis(
                 run_id=state.run_id,

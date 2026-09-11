@@ -486,6 +486,15 @@ class DomainStateRepository:
     ) -> bool:
         try:
             with Session(self.engine) as session, session.begin():
+                existing = session.get(CandidateRecord, candidate.candidate_id)
+                if existing is not None:
+                    existing.run_id = run_id
+                    existing.iteration_id = iteration_id
+                    existing.expression = candidate.expression
+                    existing.fingerprint = candidate.fingerprint
+                    existing.status = candidate.status.value
+                    existing.lineage = candidate.lineage
+                    return True
                 session.add(
                     CandidateRecord(
                         candidate_id=candidate.candidate_id,

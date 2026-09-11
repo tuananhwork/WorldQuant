@@ -1623,6 +1623,15 @@ def _hypothesis_agent(
                     context_snapshot_hash=hypothesis_context_hash,
                     tags=[active_theme.value, "initial_hypothesis"],
                 )
+                if allocated_theme is not None:
+                    hyp = _align_hypothesis_to_allocation(
+                        hyp,
+                        theme=allocated_theme,
+                        catalog=current.catalog,
+                    )
+                    target_cats = list(hyp.target_categories)
+                    target_kws = list(hyp.target_field_keywords)
+                    fallback_intents = list(hyp.target_intents)
                 bandit.record_result(active_theme, success=True, reward=0.5)
                 updated_packet = current_packet.model_copy(
                     update={
