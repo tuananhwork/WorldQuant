@@ -348,6 +348,16 @@ best `candidatefb-rank-98ddf08f-mut-1-1` có alpha ID `mLgogeo2`, Sharpe
 mẫu gần đây duy nhất có concentration pass, vòng tiếp theo sẽ giữ TOP500,
 đổi neutralization sang `SUBINDUSTRY`, truncation thấp và giữ hai max setting.
 
+2026-09-11 — vòng `loop-20260911-44` chạy với profile
+`USA/TOP500`, `SUBINDUSTRY`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`; 4/5 simulation WQ hoàn tất, một expression bị WQ từ chối
+do incompatible group unit. Best candidate có alpha ID `78ZLZeO8`, Sharpe
+`0.15`, fitness `0.04`, turnover `0.1829`, nhưng fail
+`LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`. Profile
+SUBINDUSTRY với truncation thấp cũng không tái hiện concentration pass của
+vòng 40; chưa có submission. Cần chuyển trọng tâm sang đa dạng hóa hypothesis
+/field family trước khi tiếp tục quét setting đơn lẻ.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
