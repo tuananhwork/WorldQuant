@@ -132,6 +132,7 @@ from brain_research.domain.readiness import CandidateReadinessService
 from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
+    has_division_operator,
     sanitize_ast_root_wrappers,
 )
 from brain_research.domain.unit_validation import expression_validation_errors
@@ -883,8 +884,8 @@ def _hypothesis_agent(
     packet_contract_complete = current_packet.has_falsifiable_contract
     target_univ = (
         (current.simulation_settings.get("universe") if current.simulation_settings else None)
-        or (current.research_goal.target_universe if current.research_goal else "TOP500")
-        or "TOP500"
+        or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+        or "TOP3000"
     )
     target_reg = (
         (current.simulation_settings.get("region") if current.simulation_settings else None)
@@ -1788,6 +1789,8 @@ def _expression_agent(
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
+                            excluded_field_names=list(current.excluded_field_names or []),
+                            negative_constraints=list(current.reflection_directives or []),
                         )
                     else:
                         assert generator is not None
@@ -1811,6 +1814,8 @@ def _expression_agent(
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
+                            excluded_field_names=list(current.excluded_field_names or []),
+                            negative_constraints=list(current.reflection_directives or []),
                         )
                 except TypeError:
                     try:
@@ -1825,6 +1830,8 @@ def _expression_agent(
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
+                                excluded_field_names=list(current.excluded_field_names or []),
+                                negative_constraints=list(current.reflection_directives or []),
                             )
                         else:
                             assert generator is not None
@@ -1838,6 +1845,8 @@ def _expression_agent(
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
+                                excluded_field_names=list(current.excluded_field_names or []),
+                                negative_constraints=list(current.reflection_directives or []),
                             )
                     except TypeError:
                         try:
@@ -2114,6 +2123,7 @@ def _expression_agent(
                 "next_candidate_queued": False,
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,
+                "excluded_field_names": list(current.excluded_field_names or []),
             }
         )
         if active_intent_map is not None:
@@ -2165,9 +2175,16 @@ def _expression_agent(
                         update={"hypothesis": gen_hyp}
                     )
                     output["research_packet"] = updated_pkt.model_dump(mode="json")
+        output["excluded_field_names"] = list(current.excluded_field_names or [])
         return output
 
-    return node
+    def wrapped_node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        res = node(state)
+        res["excluded_field_names"] = list(current.excluded_field_names or [])
+        return res
+
+    return wrapped_node
 
 
 def _static_validate(state: GraphState) -> GraphState:
@@ -3567,6 +3584,33 @@ def _analyze(
     extracted_directives: list[str] = []
     if synthesizer is not None and synthesizer.last_reflection is not None:
         extracted_directives = list(synthesizer.last_reflection.next_actions)
+        fallback_actions = {
+            "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator.",
+            "Do not select candidates with incomplete or suspect metrics for further mutation.",
+            "Change the signal family and verify cross-sectional dispersion before another simulation.",
+            "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family.",
+            "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology.",
+            "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
+            "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
+        }
+        is_empty_or_fallback = (not extracted_directives) or set(extracted_directives).issubset(fallback_actions)
+        if is_empty_or_fallback:
+            conclusion_directives: list[str] = []
+            for text_source in (
+                synthesizer.last_reflection.conclusion,
+                synthesizer.last_reflection.evidence_summary,
+            ):
+                if not text_source:
+                    continue
+                sentences = re.split(r"(?<=[.!?])\s+|\n+", str(text_source).strip())
+                for s in sentences:
+                    clean = s.strip("- *•\t\r\n")
+                    if len(clean) > 10 and clean not in conclusion_directives:
+                        conclusion_directives.append(clean)
+            if conclusion_directives:
+                extracted_directives = conclusion_directives
+            elif not extracted_directives and new_finding is not None and new_finding.recommended_next_actions:
+                extracted_directives = list(new_finding.recommended_next_actions)
     elif new_finding is not None and new_finding.recommended_next_actions:
         extracted_directives = list(new_finding.recommended_next_actions)
 
@@ -3589,6 +3633,156 @@ def _analyze(
         c_clean = str(extracted_culprit).strip()
         if c_clean and c_clean not in updated_culprits:
             updated_culprits.append(c_clean)
+
+    # Evaluation failure and offending unnormalized fields identification
+    eval_passed: bool = True
+    if current.evaluation is not None:
+        eval_passed = bool(current.evaluation.passed)
+    elif latest_exp.passed is not None:
+        eval_passed = bool(latest_exp.passed)
+    elif analysis_res.passed is not None:
+        eval_passed = bool(analysis_res.passed)
+
+    failure_indicators: list[str] = []
+    if current.evaluation and current.evaluation.rejection_reasons:
+        failure_indicators.extend(current.evaluation.rejection_reasons)
+    if latest_exp.rejection_reasons:
+        failure_indicators.extend(latest_exp.rejection_reasons)
+    if analysis_res.failure_modes:
+        failure_indicators.extend(analysis_res.failure_modes)
+    if analysis_res.diagnostic_report is not None:
+        if analysis_res.diagnostic_report.stability_flag:
+            failure_indicators.append(analysis_res.diagnostic_report.stability_flag)
+        if analysis_res.diagnostic_report.root_cause_attribution:
+            failure_indicators.append(analysis_res.diagnostic_report.root_cause_attribution)
+
+    has_concentrated_weight = any(
+        "CONCENTRATED_WEIGHT" in str(r).upper() for r in failure_indicators
+    )
+
+    eval_metrics: dict[str, float] = {}
+    if latest_exp.metrics:
+        eval_metrics.update(latest_exp.metrics)
+    elif analysis_res.metrics:
+        eval_metrics.update(analysis_res.metrics)
+    if current.simulation and current.simulation.metrics:
+        eval_metrics.update(current.simulation.metrics)
+    if current.evaluation and getattr(current.evaluation, "scorecard", None):
+        eval_metrics.update(current.evaluation.scorecard)
+
+    sharpe_metric = eval_metrics.get(
+        "sharpe",
+        eval_metrics.get("test_sharpe", eval_metrics.get("train_sharpe")),
+    )
+    has_severe_negative = False
+    if sharpe_metric is not None:
+        try:
+            has_severe_negative = float(sharpe_metric) <= -0.50
+        except (TypeError, ValueError):
+            pass
+
+    evaluation_failed = (not eval_passed) or has_concentrated_weight or has_severe_negative
+
+    updated_excluded_fields = list(getattr(current, "excluded_field_names", []) or [])
+
+    if evaluation_failed:
+        active_catalog = current.catalog or default_catalog()
+        catalog_field_names_lower = (
+            {f.name.lower(): f.name for f in active_catalog.fields}
+            if active_catalog
+            else {}
+        )
+        unnormalized_accounting_fields = {
+            "ebit",
+            "sales",
+            "debt",
+            "assets",
+            "cashflow",
+            "cashflow_op",
+            "net_income",
+            "capex",
+            "revenue",
+            "operating_income",
+            "gross_profit",
+            "inventory",
+            "liabilities",
+            "retained_earnings",
+            "total_debt",
+            "enterprise_value",
+            "market_cap",
+            "free_cash_flow",
+            "fcf",
+            "ebitda",
+            "book_value",
+            "working_capital",
+        }
+        all_target_field_names = (
+            set(catalog_field_names_lower.keys()) | unnormalized_accounting_fields
+        )
+
+        offending_fields: list[str] = []
+
+        # 1. From synthesizer.last_reflection.tags
+        if synthesizer is not None and synthesizer.last_reflection is not None:
+            for tag in synthesizer.last_reflection.tags:
+                tag_clean = str(tag).strip().lower()
+                if tag_clean in all_target_field_names:
+                    canonical_name = catalog_field_names_lower.get(tag_clean, tag_clean)
+                    if canonical_name not in offending_fields:
+                        offending_fields.append(canonical_name)
+
+        # 2. From analysis_res.diagnostic_report.fault_culprit
+        fault_culprit = (
+            analysis_res.diagnostic_report.fault_culprit
+            if analysis_res.diagnostic_report
+            else (
+                synthesizer.last_diagnostic_report.fault_culprit
+                if synthesizer and synthesizer.last_diagnostic_report
+                else None
+            )
+        )
+        if fault_culprit:
+            culprit_str = str(fault_culprit).strip()
+            culprit_lower = culprit_str.lower()
+            if culprit_lower in all_target_field_names:
+                canonical_name = catalog_field_names_lower.get(culprit_lower, culprit_lower)
+                if canonical_name not in offending_fields:
+                    offending_fields.append(canonical_name)
+            else:
+                culprit_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", culprit_str)
+                for tok in culprit_tokens:
+                    tok_lower = tok.lower()
+                    if tok_lower in all_target_field_names:
+                        canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
+                        if canonical_name not in offending_fields:
+                            offending_fields.append(canonical_name)
+
+        # 3. From current candidate expression tokens if expression contains raw unnormalized fields
+        cand_expr = (
+            current.candidate.expression
+            if current.candidate and current.candidate.expression
+            else (latest_exp.candidate.expression if latest_exp.candidate else "")
+        )
+        if cand_expr and (has_concentrated_weight or has_severe_negative):
+            is_scale_normalized = has_division_operator(cand_expr)
+            tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", cand_expr)
+            for tok in tokens:
+                tok_lower = tok.lower()
+                if tok_lower in unnormalized_accounting_fields or (
+                    not is_scale_normalized
+                    and tok_lower in all_target_field_names
+                    and tok_lower not in {"close", "open", "high", "low", "volume", "vwap", "returns"}
+                ):
+                    canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
+                    if canonical_name not in offending_fields:
+                        offending_fields.append(canonical_name)
+
+        for f in offending_fields:
+            f_clean = str(f).strip()
+            if f_clean and f_clean not in updated_excluded_fields:
+                updated_excluded_fields.append(f_clean)
+            if f_clean and f_clean not in updated_culprits:
+                updated_culprits.append(f_clean)
 
     output = _with_event(
         current,
@@ -3616,6 +3810,7 @@ def _analyze(
         output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
     output["reflection_directives"] = updated_directives
     output["diagnostic_culprits"] = updated_culprits
+    output["excluded_field_names"] = updated_excluded_fields
     return output
 
 

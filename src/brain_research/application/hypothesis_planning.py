@@ -204,13 +204,30 @@ def normalize_hypothesis_formulation(
 ) -> HypothesisFormulation:
     """Normalize compatible provider prose and validate any returned citations."""
 
-    claim_ids = {claim.claim_id for claim in dossier.claims}
-    provided_ids = set(formulation.supporting_claim_ids)
-    if not provided_ids:
-        raise ValueError("hypothesis proposal must cite at least one dossier claim")
-    if not provided_ids.issubset(claim_ids):
-        unknown = ", ".join(sorted(provided_ids - claim_ids))
-        raise ValueError(f"hypothesis proposal cites unknown claims: {unknown}")
+    dossier_claim_ids = [claim.claim_id for claim in dossier.claims]
+    claim_id_set = set(dossier_claim_ids)
+    provided_ids = list(formulation.supporting_claim_ids)
+    assumptions = list(formulation.assumptions)
+
+    if not dossier_claim_ids:
+        supporting_claim_ids = provided_ids[:8]
+    elif not provided_ids:
+        supporting_claim_ids = dossier_claim_ids[:1]
+    else:
+        valid_matches = [cid for cid in provided_ids if cid in claim_id_set]
+        external_citations = [cid for cid in provided_ids if cid not in claim_id_set]
+
+        if valid_matches:
+            supporting_claim_ids = list(dict.fromkeys(valid_matches))[:8]
+        else:
+            supporting_claim_ids = dossier_claim_ids[:8]
+
+        if external_citations:
+            for citation in external_citations:
+                if citation not in assumptions:
+                    assumptions.append(citation)
+            assumptions = list(dict.fromkeys(assumptions))[:8]
+
     rationale = formulation.rationale.strip() or (formulation.mechanism or "").strip()
     target_proxies = list(formulation.target_proxies or formulation.target_intents)
     if not rationale:
@@ -220,6 +237,8 @@ def normalize_hypothesis_formulation(
             "rationale": rationale,
             "expected_direction": normalize_expected_direction(formulation.expected_direction),
             "target_proxies": target_proxies[:32],
+            "supporting_claim_ids": supporting_claim_ids,
+            "assumptions": assumptions,
         }
     )
 

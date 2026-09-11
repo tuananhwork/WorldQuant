@@ -671,6 +671,8 @@ class ExperimentPlanner:
                     chosen_op = ordered_smooth[0]
                     prop = None
                     for op in ordered_smooth:
+                        if op.startswith("group_"):
+                            continue
                         cand = f"{op}({target_expr}, 5)"
                         val = self.compiler.validate(cand)
                         if val.valid:
@@ -678,7 +680,10 @@ class ExperimentPlanner:
                             prop = val.normalized_expression
                             break
                     if prop is None:
-                        chosen_op = ordered_smooth[0]
+                        chosen_op = next(
+                            (op for op in ordered_smooth if op.startswith("ts_")),
+                            "ts_decay_linear",
+                        )
                         prop = f"{chosen_op}({target_expr}, 5)"
 
                     return _finalize(
@@ -873,23 +878,35 @@ class ExperimentPlanner:
             start_idx = h_seed % len(smooth_pool)
             ordered_smooth = smooth_pool[start_idx:] + smooth_pool[:start_idx]
 
-            chosen_smooth = ordered_smooth[0]
+            chosen_smooth = next(
+                (op for op in ordered_smooth if op.startswith("ts_")),
+                ordered_smooth[0],
+            )
             prop = None
             for op in ordered_smooth:
-                val = self.compiler.validate(f"{op}({target_expr}, {decay_window})")
+                if op.startswith("group_"):
+                    continue
+                cand_expr = f"{op}({target_expr}, {decay_window})"
+                val = self.compiler.validate(cand_expr)
                 if val.valid:
                     chosen_smooth = op
                     prop = val.normalized_expression
                     break
             if prop is None:
                 for op in ordered_smooth:
-                    val = self.compiler.validate(f"{op}(rank({target_expr}), {decay_window})")
+                    if op.startswith("group_"):
+                        continue
+                    cand_expr = f"{op}(rank({target_expr}), {decay_window})"
+                    val = self.compiler.validate(cand_expr)
                     if val.valid:
                         chosen_smooth = op
                         prop = val.normalized_expression
                         break
             if prop is None:
-                chosen_smooth = ordered_smooth[0]
+                chosen_smooth = next(
+                    (op for op in ordered_smooth if op.startswith("ts_")),
+                    "ts_decay_linear",
+                )
                 prop = f"{chosen_smooth}({target_expr}, {decay_window})"
 
             p_turnover = latest_exp.metrics.get("turnover", 0.0) if latest_exp else 0.0
@@ -1116,11 +1133,27 @@ class ExperimentPlanner:
         for op_name, op in sorted(self.catalog.operator_map.items()):
             if op.min_args > 2 or op.max_args < 2:
                 continue
-            text = f"{op_name} {op.category or ''} {op.description or ''}".lower()
-            if "time series" in text and op.min_args <= 2 <= op.max_args:
-                if any(term in text for term in ("moving average", "weighted average", "exponential average")):
+            cat_clean = str(op.category or "").lower().replace("_", " ")
+            text = f"{op_name} {cat_clean} {op.description or ''}".lower()
+            if ("time series" in cat_clean or op_name.lower().startswith("ts_")) and op.min_args <= 2 <= op.max_args:
+                if any(
+                    term in text
+                    for term in (
+                        "moving average",
+                        "weighted average",
+                        "exponential average",
+                        "rolling arithmetic average",
+                        "rolling average",
+                        "decay",
+                        "mean",
+                    )
+                ):
                     candidates.append(op_name)
-        return candidates or sorted(self.catalog.operator_map)
+        if not candidates:
+            for op_name, op in sorted(self.catalog.operator_map.items()):
+                if op.min_args <= 2 <= op.max_args and op_name.lower().startswith("ts_"):
+                    candidates.append(op_name)
+        return candidates or ["ts_decay_linear", "ts_mean"]
 
     def _get_catalog_orthogonal_candidates(
         self, base_exp: str

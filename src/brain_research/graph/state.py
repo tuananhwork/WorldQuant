@@ -118,6 +118,7 @@ class GraphState(TypedDict, total=False):
     reflection_directives: list[str]
     diagnostic_culprits: list[str]
     selected_prompt_fields: list[str]
+    excluded_field_names: list[str]
     failure_context: dict[str, Any]
     # Additive v2 contract state. Legacy checkpoints simply omit these keys.
     hypothesis_card: dict[str, Any]
@@ -305,6 +306,12 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
         bounded["diagnostic_culprits"] = bound_list(
             _dedupe_list(bounded["diagnostic_culprits"]), MAX_PAYLOAD_LIST_ITEMS
         )
+    if "excluded_field_names" in bounded and isinstance(
+        bounded["excluded_field_names"], list
+    ):
+        bounded["excluded_field_names"] = bound_list(
+            _dedupe_list(bounded["excluded_field_names"]), MAX_PAYLOAD_LIST_ITEMS
+        )
     return bounded
 
 
@@ -411,6 +418,7 @@ class GraphStateModel(StrictModel):
     reflection_directives: list[str] = Field(default_factory=list)
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)
+    excluded_field_names: list[str] = Field(default_factory=list)
     failure_context: FailureContext | None = None
     hypothesis_card: CanonicalHypothesisCard | None = None
     field_intent_map: FieldIntentMap | None = None

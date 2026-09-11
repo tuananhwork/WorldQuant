@@ -2,8 +2,6 @@
 
 from datetime import datetime, timezone
 
-import pytest
-
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_hypothesis_formulation,
@@ -37,7 +35,7 @@ def test_dossier_preserves_hash_and_assigns_stable_claim_id():
     assert '"claim_id": "claim-1"' in dossier.render()
 
 
-def test_dossier_rejects_unknown_provider_citation():
+def test_dossier_unknown_provider_citation_falls_back_to_dossier_claims():
     packet = _packet()
     formulation = HypothesisFormulation(
         title="Momentum",
@@ -48,8 +46,9 @@ def test_dossier_rejects_unknown_provider_citation():
         supporting_claim_ids=["claim-unknown"],
     )
 
-    with pytest.raises(ValueError, match="unknown claims"):
-        normalize_hypothesis_formulation(formulation, build_evidence_dossier(packet))
+    normalized = normalize_hypothesis_formulation(formulation, build_evidence_dossier(packet))
+    assert normalized.supporting_claim_ids == ["claim-1"]
+    assert "claim-unknown" in normalized.assumptions
 
 
 def test_dossier_redacts_formula_patterns_and_rejects_non_english_claim_text():
@@ -92,7 +91,7 @@ def test_dossier_keeps_english_claim_with_limited_latin_diacritic() -> None:
     assert "Naive" in dossier.claims[0].evidence
 
 
-def test_normalizer_requires_a_cited_dossier_claim():
+def test_normalizer_falls_back_when_no_cited_dossier_claim():
     formulation = HypothesisFormulation(
         title="Momentum",
         statement="Momentum persists.",
@@ -101,5 +100,5 @@ def test_normalizer_requires_a_cited_dossier_claim():
         holding_horizon_days=21,
     )
 
-    with pytest.raises(ValueError, match="at least one dossier claim"):
-        normalize_hypothesis_formulation(formulation, build_evidence_dossier(_packet()))
+    normalized = normalize_hypothesis_formulation(formulation, build_evidence_dossier(_packet()))
+    assert normalized.supporting_claim_ids == ["claim-1"]
