@@ -2210,6 +2210,7 @@ def _expression_agent(
             rejected = []
 
         if not candidates:
+            # When candidate generation produces no valid candidates, cleanly mark candidate as BLOCKED
             output = _with_event(
                 current,
                 "expression_agent",
@@ -2217,6 +2218,10 @@ def _expression_agent(
                 rejected_count=len(rejected),
             )
             output["status"] = RunStatus.BLOCKED.value
+            if current.candidate:
+                blocked_cand = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED})
+                output["candidate"] = blocked_cand.model_dump(mode="json")
+                output["candidate_id"] = blocked_cand.candidate_id
             output["errors"] = bound_errors(
                 [*current.errors, "no valid candidate generated"]
             )
@@ -5644,7 +5649,7 @@ def _route_after_research_decision(
 ]:
     current = GraphStateModel.from_state(state)
     if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
-        return "hypothesis_agent"
+        return "persist_memory"
     if current.next_candidate_queued:
         return "persist_memory"
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
