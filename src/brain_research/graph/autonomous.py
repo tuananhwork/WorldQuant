@@ -5644,8 +5644,13 @@ def _route_after_research_decision(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
-    if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
-        return "persist_memory"
+    decision_value = (
+        current.research_decision.value
+        if isinstance(current.research_decision, ExperimentDecision)
+        else current.research_decision
+    )
+    if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
+        return "hypothesis_agent"
     if current.next_candidate_queued:
         return "persist_memory"
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0

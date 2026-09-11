@@ -7,6 +7,7 @@ from brain_research.domain.models import (
 from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
     _bind_candidate_to_current_contract,
+    _route_after_research_decision,
 )
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.graph.workflow import _with_event
@@ -97,3 +98,10 @@ def test_allocation_contract_replaces_stale_theme_targets() -> None:
     assert aligned.target_categories == ["Fundamental"]
     assert "operating_income" in aligned.target_field_keywords
     assert "fundamental_quality" in aligned.tags
+
+
+def test_new_hypothesis_does_not_route_through_persist_memory() -> None:
+    state = initial_state(run_id="new-hypothesis-route")
+    state["research_decision"] = "NEW_HYPOTHESIS"
+
+    assert _route_after_research_decision(state) == "hypothesis_agent"
