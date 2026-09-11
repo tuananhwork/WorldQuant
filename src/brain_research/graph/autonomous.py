@@ -6411,6 +6411,7 @@ def build_autonomous_workflow(
         {
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
+            "research_agent": "research_agent",
             "expression_agent": "expression_agent",
             "research_decision": "research_decision",
             END: END,
