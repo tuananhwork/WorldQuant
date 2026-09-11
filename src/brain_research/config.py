@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     wqb_cookie_file: Path | None = None
     wqb_browser_automation_enabled: bool = False
     wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
-    wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
+    wqb_simulation_poll_timeout_seconds: float = Field(default=600.0, gt=0, le=1800)
     wqb_default_decay: int = Field(default=6, ge=0, le=20)
     wqb_default_truncation: float = Field(default=0.08, ge=0.0, le=1.0)
     wqb_default_pasteurization: str = Field(default="ON")

@@ -1499,16 +1499,19 @@ class ASTGeneticEngine:
                 ]
                 factors = [f"{op}({chosen_field}, {window})" for op in ts_window_ops]
             else:
+                discrete_step_ops = {"days_from_last_change"}
                 ts_unary_ops = [
                     op_name
                     for op_name, op in sorted(self.catalog.operator_map.items())
                     if op.min_args <= 1 <= op.max_args
+                    and op_name not in discrete_step_ops
                     and ("time series" in f"{op_name} {op.category or ''}".lower() or op_name.startswith("ts_"))
                 ]
                 other_unary_ops = [
                     op_name
                     for op_name, op in sorted(self.catalog.operator_map.items())
                     if op.min_args <= 1 <= op.max_args
+                    and op_name not in discrete_step_ops
                     and op_name not in ts_unary_ops
                 ]
                 factors = [f"{op}({chosen_field})" for op in ts_unary_ops + other_unary_ops]
