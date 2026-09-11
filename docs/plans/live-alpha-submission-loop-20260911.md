@@ -495,6 +495,15 @@ không có submission attempt. Đây là một run no-op của orchestration, kh
 được coi là WQ success/failure; vòng kế tiếp retry cùng profile
 `TOP3000/SUBINDUSTRY` với volume theme.
 
+2026-09-11 — vòng `loop-20260911-59` retry theme `volume_liquidity` với
+`USA/TOP3000`, `SUBINDUSTRY`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`. Có 3/3 simulation WQ thật `SUCCEEDED`, 0/3 qua policy và
+không có submission. Alpha `1YxWn6ez` và mutation `0mRPKpK2` cùng đạt Sharpe
+`0.07`, fitness `0.02`, long/short `1522/1310`, turnover `0.1156`; candidate
+`1YxWa9kM` chỉ có `10/9`, Sharpe `-0.07`, fitness `-0.01` và fail
+`CONCENTRATED_WEIGHT`/`LOW_SUB_UNIVERSE_SHARPE`. Retry không tái hiện mức
+`0.85/0.31` của loop50, cần tiếp tục đa dạng hóa candidate family.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
