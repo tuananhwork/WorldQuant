@@ -282,6 +282,14 @@ simulation WQ `SUCCEEDED`, nhưng request cuối chuyển thành
 `CONCENTRATED_WEIGHT`, chưa có submission. Profile mới giảm được một phần
 lỗi concentration nhưng chưa đạt policy và cần kiểm tra ở universe khác.
 
+2026-09-11 — vòng `loop-20260911-37` dùng `USA/TOP3000`,
+`neutralization=SECTOR`, `truncation=0.01` và kết thúc `BLOCKED` sau 1/3
+simulation thành công. Hai expression bị WQ từ chối với lỗi
+`Invalid number of inputs: 2, should be exactly 1`; candidate còn lại có
+alpha ID `78ZLq0jv`, Sharpe `0.73`, fitness `0.16`, concentration pass,
+nhưng fail `LOW_SHARPE`, `LOW_FITNESS` và `LOW_SUB_UNIVERSE_SHARPE`
+(`-0.26 < 0.32`). Không có submission attempt.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
