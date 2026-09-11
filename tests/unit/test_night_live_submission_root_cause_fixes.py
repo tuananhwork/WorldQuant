@@ -24,7 +24,7 @@ def test_direct_autonomous_state_does_not_seed_fixture_candidate() -> None:
     state = initial_state(
         run_id="night-live-pending-candidate",
         workflow_mode="autonomous",
-        simulation_settings={"adapter_mode": "direct_api"},
+        adapter_mode="direct_api",
     )
 
     assert state["candidate"]["candidate_id"].startswith("candidate-pending-")

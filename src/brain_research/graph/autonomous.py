@@ -1763,7 +1763,7 @@ def _expression_agent(
 
                 if (
                     current.workflow_mode == "autonomous"
-                    and current.simulation_settings.get("adapter_mode") == "direct_api"
+                    and current.adapter_mode == "direct_api"
                     and active_intent_map is not None
                     and active_intent_map.status is not IntentMapStatus.SUPPORTED
                 ):

@@ -70,6 +70,7 @@ class GraphState(TypedDict, total=False):
     candidate_batch: list[dict[str, Any]]
     experiments: list[dict[str, Any]]
     simulation_settings: dict[str, str]
+    adapter_mode: str
     catalog: dict[str, Any]
     evaluation_policy: dict[str, Any]
     workflow_mode: str
@@ -367,6 +368,7 @@ class GraphStateModel(StrictModel):
     simulation_settings: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_SIMULATION_SETTINGS)
     )
+    adapter_mode: str = "fixture"
     catalog: BrainCatalog | None = None
     evaluation_policy: EvaluationPolicy = Field(
         default_factory=lambda: EvaluationPolicy(version="evaluation-fixture")
@@ -451,6 +453,7 @@ def initial_state(
     random_seed: int = 0,
     started_at: datetime | None = None,
     pipeline_v2_mode: str | PipelineV2Mode | None = None,
+    adapter_mode: str = "fixture",
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -462,7 +465,7 @@ def initial_state(
     if primary_candidate is None and batch:
         primary_candidate = batch[0]
     elif primary_candidate is None:
-        if workflow_mode == "autonomous" and effective_simulation_settings.get("adapter_mode") == "direct_api":
+        if workflow_mode == "autonomous" and adapter_mode == "direct_api":
             pending_key = hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:12]
             primary_candidate = AlphaCandidate(
                 candidate_id=f"candidate-pending-{pending_key}",
@@ -485,6 +488,7 @@ def initial_state(
         candidate=primary_candidate,
         candidate_batch=batch,
         simulation_settings=effective_simulation_settings,
+        adapter_mode=adapter_mode,
         workflow_mode=workflow_mode,
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         research_budget=ResearchBudget(
