@@ -1354,10 +1354,16 @@ class ASTGeneticEngine:
 
             # Subtree mutation does not invent domain fields, groups, or windows.
             # Compatible alternatives are derived from the active catalog below.
+            known_groups = {
+                f.name.lower()
+                for f in self.catalog.fields
+                if str(getattr(f, "data_type", "")).lower() in {"group", "classification"}
+            } | {"market", "subindustry", "sector", "industry"}
             if sub.children:
-                replacement_candidates.extend(
-                    child.to_expr() for child in sub.children
-                )
+                for child in sub.children:
+                    c_expr = child.to_expr().strip()
+                    if c_expr.lower() not in known_groups:
+                        replacement_candidates.append(c_expr)
 
             for rep_str in replacement_candidates:
                 try:
@@ -1366,7 +1372,11 @@ class ASTGeneticEngine:
                     if self.replace_node(cloned_root, sub_str, rep_ast):
                         cand_expr = cloned_root.to_expr()
                         c_val = self.compiler.validate(cand_expr)
-                        if c_val.valid and c_val.normalized_expression not in seen:
+                        if (
+                            c_val.valid
+                            and bool(c_val.referenced_operators)
+                            and c_val.normalized_expression not in seen
+                        ):
                             seen.add(c_val.normalized_expression)
                             variants.append(c_val.normalized_expression)
                             if len(variants) >= max_variants:

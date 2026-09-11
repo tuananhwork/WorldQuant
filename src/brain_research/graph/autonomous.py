@@ -2338,14 +2338,20 @@ def _dedupe(
                     p for p in params
                     if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
                 ]
+                kw: dict[str, Any] = {}
+                if "exclude_candidate_id" in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params):
+                    kw["exclude_candidate_id"] = cand.candidate_id
                 if has_varargs or len(pos_params) >= 3:
-                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
-                return duplicate_check(current.run_id, cand.fingerprint)
+                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression, **kw)
+                return duplicate_check(current.run_id, cand.fingerprint, **kw)
             except (ValueError, TypeError):
                 try:
-                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
+                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression, exclude_candidate_id=cand.candidate_id)
                 except TypeError:
-                    return duplicate_check(current.run_id, cand.fingerprint)
+                    try:
+                        return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
+                    except TypeError:
+                        return duplicate_check(current.run_id, cand.fingerprint)
 
         def _semantic_duplicate(cand: AlphaCandidate) -> bool:
             """Detect AST/field/operator duplicates before external simulation."""

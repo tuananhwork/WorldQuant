@@ -108,7 +108,7 @@ class Settings(BaseSettings):
         ]
     )
     wqb_universe_routing_mode: Literal["least_crowded", "round_robin", "fixed"] = Field(
-        default="least_crowded",
+        default="round_robin",
         description="Routing strategy across wqb_simulation_matrix profiles",
     )
     research_loop_enabled: bool = False

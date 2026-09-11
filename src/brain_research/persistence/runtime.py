@@ -500,6 +500,7 @@ class DomainStateRepository:
         *,
         cross_run: bool = True,
         cross_run_dedupe: bool | None = None,
+        exclude_candidate_id: str | None = None,
     ) -> bool:
         """Return whether candidate fingerprint or expression exists in prior candidates or submissions.
 
@@ -548,6 +549,8 @@ class DomainStateRepository:
                 stmt_cand = select(CandidateRecord.candidate_id)
                 if not use_cross_run and run_id:
                     stmt_cand = stmt_cand.where(CandidateRecord.run_id == run_id)
+                if exclude_candidate_id:
+                    stmt_cand = stmt_cand.where(CandidateRecord.candidate_id != exclude_candidate_id)
                 stmt_cand = stmt_cand.where(or_(*cand_conditions)).limit(1)
                 if session.execute(stmt_cand).first() is not None:
                     return True
