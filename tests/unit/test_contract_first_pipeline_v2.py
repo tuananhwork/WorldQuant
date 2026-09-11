@@ -335,7 +335,7 @@ def test_news_event_matrix_does_not_displace_regular_sentiment_proxy() -> None:
 
 def test_legacy_state_defaults_and_terminal_summary_preserve_lineage() -> None:
     legacy = GraphStateModel.from_state({"run_id": "legacy-run"})
-    assert legacy.pipeline_v2_mode is PipelineV2Mode.SHADOW
+    assert legacy.pipeline_v2_mode is PipelineV2Mode.ENFORCED
     state = legacy.model_copy(update={"hypothesis_card": _card()})
     summary = make_terminal_summary(
         state,

@@ -73,6 +73,29 @@ def test_derived_holdout_does_not_pass_evaluation_through_application_boundary()
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in decision.rejection_reasons
 
 
+def test_derived_holdout_without_execution_mode_is_still_rejected() -> None:
+    decision = Evaluator(policy=_policy()).evaluate_alpha(
+        sim_result={
+            "candidate_id": "candidate-missing-execution-mode",
+            "metrics": {"sharpe": 1.5, "fitness": 1.2},
+            "metric_sets": {
+                "train": {"sharpe": 1.5, "fitness": 1.2},
+                "test": {"sharpe": 1.2, "fitness": 0.9},
+            },
+            "metrics_source": "worldquant_api",
+            "provenance": "AUTHORITATIVE",
+            "fitness_mode": "EMPIRICAL",
+            "train_dataset_id": "train-derived",
+            "test_dataset_id": "test-derived",
+            "holdout_is_derived": True,
+        },
+        candidate_id="candidate-missing-execution-mode",
+    )
+
+    assert decision.passed is False
+    assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in decision.rejection_reasons
+
+
 def test_derived_holdout_does_not_pass_domain_evaluation() -> None:
     decision = evaluate_simulation(
         candidate_id="candidate-derived-domain",

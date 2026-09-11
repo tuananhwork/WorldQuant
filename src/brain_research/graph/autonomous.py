@@ -2633,6 +2633,26 @@ def _bind_candidate_to_current_contract(
     )
 
 
+def _candidate_is_noop_for_current_request(
+    current: GraphStateModel,
+    candidate: AlphaCandidate,
+) -> bool:
+    """Reject variants that sanitize to the already executed request."""
+    if current.simulation is None:
+        return False
+    baseline_settings = (
+        dict(current.simulation.settings)
+        if current.simulation.settings
+        else dict(current.simulation_settings or {})
+    )
+    return is_noop_simulation_request(
+        current.candidate.expression,
+        baseline_settings,
+        candidate.expression,
+        baseline_settings,
+    )
+
+
 def _rank_candidate_variant(
     current: GraphStateModel,
     candidate: AlphaCandidate,
@@ -3999,6 +4019,8 @@ def _research_decision(
                 continue
             if not compiler.validate(queued_candidate.expression).valid:
                 continue
+            if _candidate_is_noop_for_current_request(current, queued_candidate):
+                continue
             bound_candidate = _bind_candidate_to_current_contract(
                 current, queued_candidate
             )
@@ -4418,6 +4440,21 @@ def _research_decision(
                     )
             if mod_compiled is not None:
                 mod_compiled = _bind_candidate_to_current_contract(current, mod_compiled)
+            if mod_compiled is not None and _candidate_is_noop_for_current_request(
+                current, mod_compiled
+            ):
+                noop_event = _with_event(
+                    current,
+                    "research_decision",
+                    "CANDIDATE_REJECTED",
+                    decision=ExperimentDecision.MODIFY_HYPOTHESIS.value,
+                    reason="NOOP_SIMULATION_REQUEST",
+                    plan_id=plan.plan_id,
+                )
+                current = GraphStateModel.from_state(
+                    cast(GraphState, {**state, **noop_event})
+                )
+                mod_compiled = None
 
             if (
                 mod_compiled is not None
@@ -4474,18 +4511,8 @@ def _research_decision(
         )
         contract_mutations: list[AlphaCandidate] = []
         rejected_mutations: list[dict[str, Any]] = []
-        baseline_settings = (
-            dict(current.simulation.settings)
-            if current.simulation is not None and current.simulation.settings
-            else dict(current.simulation_settings or {})
-        )
         for mutation in mutations:
-            if is_noop_simulation_request(
-                current.candidate.expression,
-                baseline_settings,
-                mutation.expression,
-                baseline_settings,
-            ):
+            if _candidate_is_noop_for_current_request(current, mutation):
                 rejected_mutations.append(
                     {
                         "candidate_id": mutation.candidate_id,

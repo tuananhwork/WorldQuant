@@ -466,11 +466,12 @@ class Evaluator:
             execution_mode = getattr(sim_result, "execution_mode", None)
             holdout_is_derived = bool(getattr(sim_result, "holdout_is_derived", False))
 
-        # Local/simulated fixtures may intentionally use the compatibility
-        # train/test view for exploration.  Enforce provenance on real results,
-        # where the view could otherwise reach independent evaluation gates.
+        # Explicitly simulated fixtures may use the compatibility view for
+        # exploration. Missing, unfamiliar, or external execution provenance
+        # remains fail-closed and cannot reach an independent evidence gate.
         execution_mode_value = getattr(execution_mode, "value", execution_mode)
-        holdout_is_derived = holdout_is_derived and execution_mode_value == "REAL"
+        if execution_mode_value == "SIMULATED":
+            holdout_is_derived = False
 
         decision = evaluate_simulation(
             candidate_id=candidate_id,

@@ -9,6 +9,7 @@ from typing import Any, TypedDict
 
 from pydantic import Field
 
+from brain_research.application.pipeline_contracts import normalize_pipeline_mode
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
@@ -141,11 +142,10 @@ MAX_PAYLOAD_LIST_ITEMS: int = 20
 def pipeline_mode_for_run(run_id: str, configured: str | PipelineV2Mode | None = None) -> PipelineV2Mode:
     """Resolve rollout mode, assigning exactly 10 percent of canary runs."""
 
-    raw = str(configured or os.getenv("WQB_ALPHA_PIPELINE_V2_MODE", "shadow")).lower()
-    try:
-        mode = PipelineV2Mode(raw)
-    except ValueError:
-        mode = PipelineV2Mode.SHADOW
+    raw = configured if configured is not None else os.getenv(
+        "WQB_ALPHA_PIPELINE_V2_MODE", "enforced"
+    )
+    mode = PipelineV2Mode(normalize_pipeline_mode(raw))
     if mode is not PipelineV2Mode.CANARY:
         return mode
     bucket = int(hashlib.sha256(run_id.encode("utf-8")).hexdigest()[:8], 16) % 100
@@ -320,7 +320,7 @@ def adapt_legacy_checkpoint(state: GraphState | dict[str, Any]) -> dict[str, Any
 
     adapted = dict(state)
     if not adapted.get("pipeline_v2_mode"):
-        adapted["pipeline_v2_mode"] = PipelineV2Mode.SHADOW.value
+        adapted["pipeline_v2_mode"] = PipelineV2Mode.ENFORCED.value
     if not adapted.get("hypothesis_card"):
         raw_hypothesis = adapted.get("current_hypothesis")
         if isinstance(raw_hypothesis, dict) and raw_hypothesis.get("statement"):
@@ -425,7 +425,7 @@ class GraphStateModel(StrictModel):
     expression_coverage: ExpressionCoverage | None = None
     experiment_directive: ExperimentDirective | None = None
     terminal_summary: TerminalSummary | None = None
-    pipeline_v2_mode: PipelineV2Mode = PipelineV2Mode.SHADOW
+    pipeline_v2_mode: PipelineV2Mode = PipelineV2Mode.ENFORCED
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

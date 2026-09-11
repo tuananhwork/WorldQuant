@@ -8,7 +8,9 @@ from brain_research.domain.models import (
     EvaluationDecision,
     ExecutionMode,
     ExperimentDecision,
+    ExperimentPlan,
     ExternalOperationStatus,
+    ResearchHypothesis,
     RunStatus,
     SimulationResult,
 )
@@ -93,3 +95,55 @@ def test_noop_sanitized_mutation_is_not_queued_for_simulation() -> None:
     assert output["research_decision"] == ExperimentDecision.ABANDON.value
     assert output["candidate_queue"] == []
     assert output["next_candidate_queued"] is False
+
+
+def test_noop_sanitized_planner_variant_is_not_queued_for_simulation() -> None:
+    baseline = AlphaCandidate(
+        candidate_id="cand-planner-noop-baseline",
+        expression="rank(close)",
+        fingerprint="fp-planner-noop-baseline",
+        status=CandidateStatus.EVALUATED,
+    )
+    simulation = SimulationResult(
+        operation_key="op-planner-noop-baseline",
+        candidate_id=baseline.candidate_id,
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        settings={"decay": 10, "neutralization": "SUBINDUSTRY"},
+        metrics={"sharpe": 0.1, "fitness": 0.1},
+    )
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-planner-noop",
+        goal_id="goal-planner-noop",
+        title="Planner no-op guard",
+        statement="A planner wrapper must produce a distinct external request.",
+    )
+    plan = ExperimentPlan(
+        plan_id="plan-planner-noop",
+        hypothesis_id=hypothesis.hypothesis_id,
+        objective="Check planner request identity",
+        proposed_expression="ts_decay_linear(rank(close), 10)",
+        settings={"decay": "10"},
+    )
+
+    class StubPlanner:
+        def plan_next_experiment(self, **_kwargs: object) -> ExperimentPlan:
+            return plan
+
+    state = GraphStateModel(
+        run_id="run-planner-noop",
+        candidate=baseline,
+        simulation=simulation,
+        current_hypothesis=hypothesis,
+        pipeline_v2_mode="shadow",
+    )
+
+    output = _research_decision(state.to_state(), planner=StubPlanner())
+
+    assert output["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
+    assert output["candidate_queue"] == []
+    assert output["next_candidate_queued"] is False
+    assert any(
+        event.get("payload", {}).get("reason") == "NOOP_SIMULATION_REQUEST"
+        for event in output["audit_events"]
+    )

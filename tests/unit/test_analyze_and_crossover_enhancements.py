@@ -190,6 +190,7 @@ class TestCrossoverPromisingAlphasFallback:
         )
 
         state = initial_state()
+        state["pipeline_v2_mode"] = "shadow"
         state["candidate"] = cand.model_dump(mode="json")
         state["candidate_id"] = cand.candidate_id
         state["simulation"] = sim.model_dump(mode="json")
@@ -240,6 +241,7 @@ class TestCrossoverPromisingAlphasFallback:
         )
 
         state = initial_state()
+        state["pipeline_v2_mode"] = "shadow"
         state["candidate"] = cand.model_dump(mode="json")
         state["candidate_id"] = cand.candidate_id
         state["simulation"] = sim.model_dump(mode="json")
@@ -319,6 +321,7 @@ class TestCrossoverPromisingAlphasFallback:
         )
 
         state = initial_state()
+        state["pipeline_v2_mode"] = "shadow"
         state["candidate"] = cand.model_dump(mode="json")
         state["candidate_id"] = cand.candidate_id
         state["simulation"] = sim.model_dump(mode="json")
@@ -402,6 +405,7 @@ class TestCrossoverPromisingAlphasFallback:
         )
 
         state = initial_state()
+        state["pipeline_v2_mode"] = "shadow"
         state["candidate"] = cand.model_dump(mode="json")
         state["candidate_id"] = cand.candidate_id
         state["simulation"] = sim.model_dump(mode="json")
