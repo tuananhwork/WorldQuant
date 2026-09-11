@@ -216,15 +216,30 @@ def _with_event(
             }
             and not (state.experiments or state.simulation or state.evaluation)
         )
+        terminal_decision = bounded_pl.get("decision")
+        if terminal_decision is None and state.research_decision is not None:
+            terminal_decision = getattr(
+                state.research_decision,
+                "value",
+                state.research_decision,
+            )
+        if terminal_decision is None:
+            for previous_event in reversed(existing_events):
+                if previous_event.get("event_type") != "DECISION_MADE":
+                    continue
+                previous_payload = previous_event.get("payload", {})
+                if isinstance(previous_payload, dict) and previous_payload.get("decision"):
+                    terminal_decision = previous_payload["decision"]
+                    break
         result["terminal_summary"] = make_terminal_summary(
             state,
             terminal_gate=node,
             terminal_reason=str(bounded_pl.get("reason") or event_type),
             candidate_disposition=(
                 bounded_pl.get("disposition")
-                or ("BLOCKED" if candidate_gate_without_simulation else None)
+                or ("BLOCKED" if event_type.endswith("_BLOCKED") else None)
             ),
-            decision=bounded_pl.get("decision"),
+            decision=terminal_decision,
             simulation_attempted=(
                 False if candidate_gate_without_simulation else bounded_pl.get("simulation_attempted")
             ),
