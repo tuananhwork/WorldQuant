@@ -1795,25 +1795,47 @@ def _planner_agent(
             for e in current.experiments
             if e.hypothesis_id == current.current_hypothesis.hypothesis_id
         ]
-        plan = active_planner.plan_next_experiment(
-            hypothesis=current.current_hypothesis,
-            prior_experiments=current.experiments,
-            findings=current.findings,
-            decision=(
-                current.research_decision
-                if isinstance(current.research_decision, ExperimentDecision)
-                else ExperimentDecision.CONTINUE_HYPOTHESIS
-            ),
-            base_expression=(current.candidate.expression if hyp_exps else None),
-            matrix_profile=current.simulation_settings,
-            canonical_hypothesis_card=current.hypothesis_card,
-            field_intent_map=intent_map,
-            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
-            prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
-            prior_findings=current.findings,
-            active_failure_context=current.failure_context,
-            branch_directives=(directive.recommended_next_actions if directive else []),
-        )
+        try:
+            plan = active_planner.plan_next_experiment(
+                hypothesis=current.current_hypothesis,
+                prior_experiments=current.experiments,
+                findings=current.findings,
+                decision=(
+                    current.research_decision
+                    if isinstance(current.research_decision, ExperimentDecision)
+                    else ExperimentDecision.CONTINUE_HYPOTHESIS
+                ),
+                base_expression=(current.candidate.expression if hyp_exps else None),
+                matrix_profile=current.simulation_settings,
+                canonical_hypothesis_card=current.hypothesis_card,
+                field_intent_map=intent_map,
+                prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                prior_findings=current.findings,
+                active_failure_context=current.failure_context,
+                branch_directives=(directive.recommended_next_actions if directive else []),
+            )
+        except ValueError as exc:
+            output = _with_event(
+                current,
+                "planner_agent",
+                "PLANNER_BLOCKED",
+                reason="NO_CATALOG_VALID_INTERVENTION",
+                detail=str(exc),
+            )
+            output.update(
+                {
+                    "status": RunStatus.BLOCKED.value,
+                    "candidate": current.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json"),
+                    "candidate_id": current.candidate.candidate_id,
+                    "errors": bound_errors(
+                        [*current.errors, "no catalog-valid planner intervention available"]
+                    ),
+                }
+            )
+            return output
         output = _with_event(
             current,
             "planner_agent",
