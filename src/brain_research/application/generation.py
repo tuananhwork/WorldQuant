@@ -2154,9 +2154,9 @@ class AlphaGenerator:
         if intent_contract_section:
             user_prompt_parts.append(intent_contract_section)
         contract_fields = [
-            binding.primary_field
+            field_name
             for binding in (field_intent_map.bindings if field_intent_map else [])
-            if binding.primary_field
+            for field_name in (binding.selected_fields or [])
         ]
         remediation_section = build_remediation_feedback(
             reflection_directives=reflection_directives,
