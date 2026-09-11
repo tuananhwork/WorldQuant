@@ -449,6 +449,16 @@ turnover `0.1448`, long/short `1457/1443`; mutation `wpYoqYj2` đạt
 long/short `232/222`. Theme volatility không tạo signal hữu ích; threshold
 runtime vẫn giữ nguyên Sharpe `1.25` và fitness `0.70`, không được hạ.
 
+2026-09-11 — vòng `loop-20260911-54` giữ theme `volume_liquidity` nhưng thử
+universe trung gian `USA/TOP1000`, `SECTOR`, truncation `0.01`,
+`maxTrade=ON`, `maxPosition=ON`. Có 5 attempts, 4 simulation WQ thật
+`SUCCEEDED`, 0/4 qua policy và không có submission; một expression bị WQ từ
+chối do arity. Best alpha `1YxWQOVK` chỉ đạt Sharpe `0.21`, fitness `0.07`,
+long/short `488/521`, và fail concentration; các candidate khác đạt tối đa
+Sharpe `0.17`, fitness `0.04`. TOP1000 không đạt cân bằng giữa signal và
+diversification, nên vòng sau quay lại TOP500/SECTOR để tái kiểm tra signal
+family đã từng đạt Sharpe cao hơn.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
