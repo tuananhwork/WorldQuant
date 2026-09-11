@@ -4300,10 +4300,17 @@ def _research_decision(
             )
             return output
 
-    # 1.5 Near-Pass High-Sharpe Alpha -> prioritize optimization over unexamined queue candidates
+    # 1.5 Near-Pass High-Sharpe Alpha -> prioritize optimization, or crossover if already optimized
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
     eval_fitness = float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0) if current.evaluation else 0.0
-    if eval_sharpe >= 0.70 and current.candidate:
+    has_tried_opt = bool(
+        current.candidate
+        and any(
+            isinstance(item, str) and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
+            for item in getattr(current.candidate, "lineage", [])
+        )
+    )
+    if eval_sharpe >= 0.70 and current.candidate and not has_tried_opt:
         output = _with_event(
             current,
             "research_decision",
@@ -6078,6 +6085,17 @@ def _persist_memory(
                     "submission_request": cast(Any, None),
                 }
             )
+        elif is_cand_done and not current.candidate_queue and not current.next_candidate_queued and current.research_decision in {
+            ExperimentDecision.PROMOTE,
+            ExperimentDecision.PORTFOLIO_TEST,
+            ExperimentDecision.ABANDON,
+            ExperimentDecision.PROMOTE.value,
+            ExperimentDecision.PORTFOLIO_TEST.value,
+            ExperimentDecision.ABANDON.value,
+        }:
+            if current.submission is None or current.submission.status != SubmissionStatus.SUCCEEDED:
+                status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+                output["status"] = status.value
 
         if persist is not None:
             persisted_state = current.to_state()
