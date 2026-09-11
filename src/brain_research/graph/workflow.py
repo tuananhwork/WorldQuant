@@ -214,6 +214,7 @@ def _with_event(
                 "EXPRESSION_GATE_BLOCKED",
                 "CARD_PARITY_BLOCKED",
             }
+            and not (state.experiments or state.simulation or state.evaluation)
         )
         result["terminal_summary"] = make_terminal_summary(
             state,
@@ -234,7 +235,15 @@ def _with_event(
                 if candidate_gate_without_simulation
                 else bounded_pl.get("evaluation_status")
             ),
-            submission_status=bounded_pl.get("submission_status"),
+            submission_status=(
+                bounded_pl.get("submission_status")
+                or (
+                    "NOT_SUBMITTED"
+                    if not state.submission
+                    and (state.experiments or state.simulation or state.evaluation)
+                    else None
+                )
+            ),
         ).model_dump(mode="json")
     if node == "research_decision":
         # The event payload is durable, but Langfuse node summaries read the

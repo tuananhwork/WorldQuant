@@ -39,6 +39,7 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.cartography import FactorCartography, FactorTheme
 from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.ledger import LedgerEntry, LedgerEventType
 from brain_research.domain.memory import ContextualPattern, ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -860,6 +861,7 @@ class AutonomousRunService:
                 failure_mode=f_failure_mode,
                 target_fields=f_target_fields,
             )
+        ledger_entries: list[LedgerEntry] = []
         for exp in experiments:
             e_theme: str | None = None
             raw_e_theme = getattr(exp, "theme", None)
@@ -883,6 +885,52 @@ class AutonomousRunService:
                 analysis=exp.analysis,
                 theme=e_theme,
             )
+            simulation_succeeded = bool(
+                exp.simulation is not None
+                and str(exp.simulation.status) in {"SUCCEEDED", "ExternalOperationStatus.SUCCEEDED"}
+            )
+            simulation_settings = (
+                exp.simulation.settings if exp.simulation is not None else state.simulation_settings
+            )
+            ledger_entries.append(
+                LedgerEntry(
+                    entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[:128],
+                    run_id=state.run_id,
+                    event_type=(
+                        LedgerEventType.SIMULATION_COMPLETED
+                        if simulation_succeeded
+                        else LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION
+                    ),
+                    hypothesis_id=exp.hypothesis_id,
+                    candidate_id=exp.candidate.candidate_id,
+                    parent_candidate_id=None,
+                    expression=exp.candidate.expression,
+                    fingerprint=exp.candidate.fingerprint,
+                    factor_family=e_theme,
+                    universe=str(simulation_settings.get("universe", "TOP3000")),
+                    region=str(simulation_settings.get("region", "USA")),
+                    delay=str(simulation_settings.get("delay", "1")),
+                    status=exp.candidate.status.value,
+                    parameters=dict(getattr(exp, "experiment_config", {}) or {}),
+                    metrics={
+                        str(key): float(value)
+                        for key, value in exp.metrics.items()
+                        if isinstance(value, (int, float)) and not isinstance(value, bool)
+                    },
+                    rejection_reasons=list(exp.rejection_reasons),
+                    lineage=list(exp.lineage),
+                    metadata={
+                        "iteration_id": state.iteration_id,
+                        "simulation_id": (
+                            exp.simulation.external_id
+                            if exp.simulation is not None
+                            else None
+                        ),
+                    },
+                )
+            )
+        if ledger_entries:
+            self.repository.save_ledger_entries(ledger_entries)
 
         if isinstance(state.research_memory, dict):
             corrs = state.research_memory.get("known_correlations", [])

@@ -18,6 +18,7 @@
 5. Loại bỏ các sample formula/operator và chỉ dẫn remediation mang tính prescriptive khỏi prompt bị audit phát hiện.
 6. Live runtime bắt buộc resolved LLM model là `gpt-5.6-luna`, bảo toàn memory counts, dùng allocation làm context authoritative, không phát sinh candidate fixture và ghi nhận thời điểm terminal.
 7. Chuẩn hóa memory ở mọi graph boundary kể cả khi runtime cung cấp `ResearchMemory` object; candidate identity top-level và nested phải đồng nhất.
+8. Ghi experiment ledger cùng transaction flow trước memory persistence; terminal summary phải phản ánh lịch sử simulation/evaluation và `NOT_SUBMITTED` rõ ràng.
 
 ## Acceptance criteria
 
