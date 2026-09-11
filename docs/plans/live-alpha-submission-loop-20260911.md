@@ -682,3 +682,21 @@ không có bước delegate/independent audit theo `docs/dev_rules/CLAUDE.md`. �
 vi phạm quy trình đã xảy ra; lượt này khắc phục docs-first, thêm một lượt audit
 độc lập ở fresh review context và ghi nhận gap trung thực, không coi gap lịch sử
 là đã pass retroactively.
+
+## IMPLEMENTATION EVIDENCE — 2026-09-11
+
+- Commit chính: `3c11f21`; audit follow-up: `94d50fb`.
+- Đã delegate ba scope disjoint cho semantic admission, holdout provenance và
+  request identity; sau đó audit độc lập fresh context trên commit chính.
+- Audit độc lập phát hiện ba điểm cần bổ sung và cả ba đã được disposition trong
+  `94d50fb`: holdout derived không còn phụ thuộc execution mode; planner variant
+  được chặn nếu sanitize thành request đã chạy; graph state và legacy checkpoint
+  mặc định `enforced`.
+- Regression/targeted suite: `86 passed`; `ruff check src tests main.py` pass;
+  `compileall` pass; mypy các module mới/chạm trọng tâm pass trước follow-up.
+- Full unit suite không được tuyên bố pass: đã chạy đến `286 passed` trước khi
+  dừng tại hai test baseline ngoài scope (`context_compiler` ordering và prompt
+  legacy chứa ví dụ field). Full mypy vẫn còn các lỗi baseline ở những vùng khác;
+  không dùng các kết quả này làm bằng chứng live WQ submission.
+- Không chạy lại REAL WQ submission sau fix để tránh quota/external side effect;
+  acceptance về alpha id trên WQ vẫn là điều kiện chưa được xác nhận.
