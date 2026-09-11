@@ -387,6 +387,18 @@ không có submission. Một candidate khác có concentration PASS nhưng signa
 yếu. Vòng tiếp theo giữ volume/liquidity theme và thử TOP3000 để kiểm tra
 liệu universe rộng hơn có duy trì signal đồng thời vượt diversification gate.
 
+2026-09-11 — vòng `loop-20260911-48` giữ `--theme volume_liquidity` và đổi
+profile sang `USA/TOP3000`, `SECTOR`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`. Có 7/7 simulation WQ thật `SUCCEEDED`, nhưng 0/7 qua
+policy và không có submission attempt. TOP3000 giúp phần lớn candidate có
+long/short count khoảng `1400` và concentration PASS, nhưng signal yếu; best
+candidate đạt Sharpe `0.19`, fitness `0.07`, turnover `0.0383`, vẫn fail
+`LOW_SHARPE` và `LOW_FITNESS`. Một candidate có Sharpe `-0.44` và một
+candidate chỉ có `7/7` vị thế tiếp tục fail concentration; một expression
+khác bị WQ từ chối vì lookback `0`. Vòng kế tiếp cần giữ lợi ích
+diversification của TOP3000 nhưng tìm field/topology có signal mạnh hơn,
+không hạ policy gate.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
