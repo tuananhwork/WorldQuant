@@ -440,6 +440,15 @@ Cả hai fail `LOW_SHARPE`, `LOW_FITNESS` và `LOW_SUB_UNIVERSE_SHARPE`; packet
 thực tế vẫn dùng mixed volume/analyst/returns fields thay vì quality-only.
 Vòng kế tiếp đổi sang volatility/risk và profile SECTOR.
 
+2026-09-11 — vòng `loop-20260911-53` dùng theme `volatility_risk` với
+`USA/TOP3000`, `SECTOR`, truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`.
+Có 3/3 simulation WQ thật `SUCCEEDED`, 0/3 qua policy và không có
+submission. Best alpha `Vk6NVKYJ` chỉ đạt Sharpe `-0.06`, fitness `-0.01`,
+turnover `0.1448`, long/short `1457/1443`; mutation `wpYoqYj2` đạt
+`-0.13/-0.02`; candidate còn lại `LL9KjWN9` fail concentration với
+long/short `232/222`. Theme volatility không tạo signal hữu ích; threshold
+runtime vẫn giữ nguyên Sharpe `1.25` và fitness `0.70`, không được hạ.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
