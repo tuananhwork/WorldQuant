@@ -459,6 +459,16 @@ Sharpe `0.17`, fitness `0.04`. TOP1000 không đạt cân bằng giữa signal v
 diversification, nên vòng sau quay lại TOP500/SECTOR để tái kiểm tra signal
 family đã từng đạt Sharpe cao hơn.
 
+2026-09-11 — vòng `loop-20260911-55` quay lại `volume_liquidity` với
+`USA/TOP500`, `SECTOR`, truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`.
+Có 5 attempts, 4 simulation WQ thật `SUCCEEDED`, 0/4 qua policy và không có
+submission; một expression bị WQ từ chối do arity. Alpha `P0Z59pvM` đạt
+Sharpe `0.52`, fitness `0.19`, nhưng chỉ có `36/37` long/short và
+`CONCENTRATED_WEIGHT=0.5`. Variant `P0Z5Er8p` cải thiện diversification lên
+`250/250`, nhưng chỉ Sharpe `0.44`, fitness `0.18` và fail
+`LOW_SUB_UNIVERSE_SHARPE`; `YP5adepM` còn yếu hơn. Vòng sau giữ TOP500,
+đổi neutralization sang INDUSTRY.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
