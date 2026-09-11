@@ -1380,15 +1380,19 @@ def build_remediation_feedback(
     reflection_directives: list[str] | None = None,
     diagnostic_culprits: list[str] | None = None,
     simulation_errors: list[str] | None = None,
+    contract_fields: list[str] | set[str] | None = None,
 ) -> str:
     """Format structural remediation directives and diagnostic culprits into prompt guidance."""
     raw_directives = list(reflection_directives or [])
     if simulation_errors:
         raw_directives.extend(simulation_errors)
 
+    contract_set = {str(f).strip() for f in (contract_fields or []) if str(f).strip()}
     clean_directives = synthesize_remediation_directives(raw_directives)
     clean_culprits = [
-        str(c).strip() for c in (diagnostic_culprits or []) if str(c).strip()
+        str(c).strip()
+        for c in (diagnostic_culprits or [])
+        if str(c).strip() and str(c).strip() not in contract_set
     ]
     if not clean_directives and not clean_culprits:
         return ""
@@ -1839,6 +1843,7 @@ class AlphaGenerator:
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
+            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions (e.g. division by volatility, dispersion, or risk), always bound the resulting values using cross-sectional ranking (e.g. rank(...) or group_rank(...)) or normalization to prevent extreme single-stock weight spikes that violate platform concentration limits.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
@@ -2119,6 +2124,7 @@ class AlphaGenerator:
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
+            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions (e.g. division by volatility, dispersion, or risk), always bound the resulting values using cross-sectional ranking (e.g. rank(...) or group_rank(...)) or normalization to prevent extreme single-stock weight spikes that violate platform concentration limits.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
@@ -2147,9 +2153,15 @@ class AlphaGenerator:
         ]
         if intent_contract_section:
             user_prompt_parts.append(intent_contract_section)
+        contract_fields = [
+            binding.primary_field
+            for binding in (field_intent_map.bindings if field_intent_map else [])
+            if binding.primary_field
+        ]
         remediation_section = build_remediation_feedback(
             reflection_directives=reflection_directives,
             diagnostic_culprits=diagnostic_culprits,
+            contract_fields=contract_fields,
         )
         if parent_telemetry_section:
             user_prompt_parts.append(parent_telemetry_section)

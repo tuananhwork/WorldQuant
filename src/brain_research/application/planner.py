@@ -1319,12 +1319,13 @@ class ExperimentPlanner:
         excluded_expressions: list[str] | None = None,
     ) -> ExperimentPlan:
         jump_expr = exploration_jump(target_expr, catalog=self.catalog)
-        if required_fields:
+        if (not jump_expr or jump_expr == target_expr) and required_fields:
+            all_excluded = list(dict.fromkeys([*(excluded_expressions or []), target_expr]))
             semantic_fallbacks = _catalog_fallback_expressions(
                 self.catalog,
                 limit=1,
                 required_fields=required_fields,
-                excluded_expressions=excluded_expressions,
+                excluded_expressions=all_excluded,
             )
             if semantic_fallbacks:
                 jump_expr = semantic_fallbacks[0]

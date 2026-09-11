@@ -1453,6 +1453,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             train_dataset_id = _optional_text(details.get("train_dataset_id") or details.get("trainDatasetId"))
                             test_dataset_id = _optional_text(details.get("test_dataset_id") or details.get("testDatasetId"))
 
+                    if not train_dataset_id and (alpha_id or sim_id):
+                        train_dataset_id = f"wqb-is-{alpha_id or sim_id}"
+                    if not test_dataset_id and (alpha_id or sim_id):
+                        test_dataset_id = f"wqb-os-{alpha_id or sim_id}"
+
                     if not metrics:
                         metrics = _finite_metrics(
                             poll_data.get("metrics") or poll_data.get("is")

@@ -4617,8 +4617,8 @@ def _optimize_agent(
         # Optimization evaluates multiple variants per step; reserve the
         # run-wide budget rather than allowing an unbounded direct browser loop.
         remaining_budget = max(0, configured_budget - current.simulation_count)
-        if remaining_budget <= 0 or remaining_budget < engine.max_steps:
-            return _with_event(current, "optimize_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
+        if remaining_budget <= 0:
+            return state
         if (
             current.candidate is None
             or current.evaluation is None
@@ -5336,7 +5336,7 @@ def _route_after_research_decision(
     if current.research_decision == ExperimentDecision.NEW_HYPOTHESIS:
         return "hypothesis_agent"
     if current.next_candidate_queued:
-        return "static_validate"
+        return "persist_memory"
     if current.research_decision == ExperimentDecision.PROMOTE or (
         current.evaluation is not None and current.evaluation.passed
     ):
@@ -5399,7 +5399,7 @@ def _route_after_persist(
         for event in current.audit_events
         if (event.event_type if isinstance(event, AuditEvent) else event.get("event_type") if isinstance(event, dict) else None) == "EXTERNAL_RESULT_RECONCILED"
     )
-    if reconciled_simulations >= 5:
+    if reconciled_simulations >= max_exps:
         return END
 
     # Circuit Breaker: Nếu trùng lặp liên tiếp >= 5 lần -> Dừng an toàn để tránh vòng lặp vô hạn

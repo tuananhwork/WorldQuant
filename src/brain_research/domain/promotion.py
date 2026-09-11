@@ -83,6 +83,10 @@ class AlphaPromotionPolicy(StrictModel):
             kwargs["max_turnover"] = settings.evaluation_max_turnover
         if hasattr(settings, "evaluation_max_correlation"):
             kwargs["max_portfolio_correlation"] = settings.evaluation_max_correlation
+        if hasattr(settings, "promotion_require_authoritative_holdout"):
+            kwargs["require_authoritative_holdout"] = getattr(settings, "promotion_require_authoritative_holdout")
+        elif getattr(settings, "wqb_adapter_mode", None) == "direct_api":
+            kwargs["require_authoritative_holdout"] = False
         return cls(**kwargs)
 
     def evaluate_promotion(

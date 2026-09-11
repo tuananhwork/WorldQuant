@@ -31,6 +31,7 @@ from brain_research.application.planner import (
     ResearchPlanner,
     select_optimal_universe,
 )
+from brain_research.application.promotion import PromotionService
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.thematic_research import build_thematic_sources
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
@@ -541,6 +542,7 @@ class AutonomousRunService:
                     persist=self._persist,
                     research_planner=research_planner,
                     experiment_planner=experiment_planner,
+                    promotion_service=PromotionService(settings=self.settings),
                     llm_client=llm_client,
                 )
                 state = initial_state(
