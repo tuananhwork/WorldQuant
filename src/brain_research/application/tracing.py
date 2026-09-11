@@ -1338,14 +1338,36 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["block_reason"] = _last_event_payload(result).get("reason")
         elif name == "browser_submit":
             sub = _safe_dict(result, "submission")
+            checks = sub.get("checks") or []
+            failed_checks = [
+                check.get("name", "UNKNOWN")
+                for check in checks
+                if isinstance(check, dict)
+                and str(check.get("result", check.get("status", ""))).upper()
+                in {"FAIL", "FAILED"}
+            ]
+            pending_checks = [
+                check.get("name", "UNKNOWN")
+                for check in checks
+                if isinstance(check, dict)
+                and str(check.get("result", check.get("status", ""))).upper()
+                == "PENDING"
+            ]
             output["submission_status"] = sub.get("status")
             output["alpha_id"] = sub.get("alpha_id")
             output["operation_key"] = sub.get("operation_key")
             output["external_id"] = sub.get("external_id")
             output["stage"] = sub.get("stage")
             output["date_submitted"] = sub.get("date_submitted")
-            output["checks_count"] = len(sub.get("checks") or [])
+            output["checks_count"] = len(checks)
+            output["failed_checks"] = failed_checks[:16]
+            output["pending_checks"] = pending_checks[:16]
             output["self_correlation"] = sub.get("self_correlation")
+            output["sharpe"] = sub.get("sharpe")
+            output["fitness"] = sub.get("fitness")
+            output["turnover"] = sub.get("turnover")
+            output["returns"] = sub.get("returns")
+            output["evidence_ref_count"] = len(sub.get("evidence_refs") or [])
             output["error_code"] = _safe_get(_safe_get(result, "last_external_operation"), "status")
         elif name == "persist_memory":
             output["persisted"] = True

@@ -418,37 +418,17 @@ class AutonomousRunService:
         selected_catalog: BrainCatalog
         is_synthetic = self.settings.wqb_adapter_mode == "fixture"
         if hasattr(browser, "read_catalog"):
-            with LangfuseTracer.trace_span(
-                "brain_api:load_catalog",
-                input_data={"adapter_mode": self.settings.wqb_adapter_mode},
-                metadata={"run_id": run_id, "iteration_id": iteration_id},
-                trace_context=trace_context,
-            ) as catalog_obs:
-                try:
-                    selected_catalog = browser.read_catalog()
-                    catalog_source = "adapter"
-                except Exception as cat_exc:
-                    if not is_synthetic:
-                        raise BrowserContractError(
-                            f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
-                        ) from cat_exc
-                    selected_catalog = default_catalog()
-                    selected_catalog = selected_catalog.model_copy(
-                        update={"catalog_version": "synthetic-default-v1"}
-                    )
-                    catalog_source = "synthetic_fallback"
-                if catalog_obs is not None and hasattr(catalog_obs, "update"):
-                    try:
-                        catalog_obs.update(
-                            output={
-                                "catalog_version": selected_catalog.catalog_version,
-                                "field_count": len(selected_catalog.fields),
-                                "operator_count": len(selected_catalog.operators),
-                                "source": catalog_source,
-                            }
-                        )
-                    except Exception:
-                        pass
+            try:
+                selected_catalog = browser.read_catalog()
+            except Exception as cat_exc:
+                if not is_synthetic:
+                    raise BrowserContractError(
+                        f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
+                    ) from cat_exc
+                selected_catalog = default_catalog()
+                selected_catalog = selected_catalog.model_copy(
+                    update={"catalog_version": "synthetic-default-v1"}
+                )
         else:
             if not is_synthetic:
                 raise BrowserContractError(

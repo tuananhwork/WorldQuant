@@ -717,3 +717,32 @@ def test_research_summary_uses_canonical_source_urls() -> None:
 
     assert out["source_count"] == 1
     assert out["source_uris"] == ["https://arxiv.org/abs/1234.5678"]
+
+
+def test_browser_submit_summary_keeps_submission_decision_evidence() -> None:
+    summary = _extract_node_output_summary(
+        "browser_submit",
+        {
+            "status": "RUNNING",
+            "submission": {
+                "status": "FAILED",
+                "alpha_id": "alpha-1",
+                "operation_key": "op-1",
+                "checks": [
+                    {"name": "SELF_CORRELATION", "result": "FAIL"},
+                    {"name": "LOW_SHARPE", "result": "PENDING"},
+                ],
+                "sharpe": 0.4,
+                "fitness": 0.2,
+                "turnover": 0.5,
+                "returns": -0.1,
+                "evidence_refs": ["artifact://submission-1"],
+            },
+        },  # type: ignore[arg-type]
+    )
+
+    assert summary["submission_status"] == "FAILED"
+    assert summary["failed_checks"] == ["SELF_CORRELATION"]
+    assert summary["pending_checks"] == ["LOW_SHARPE"]
+    assert summary["sharpe"] == 0.4
+    assert summary["evidence_ref_count"] == 1

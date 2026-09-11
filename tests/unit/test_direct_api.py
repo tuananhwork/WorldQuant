@@ -174,8 +174,8 @@ def test_direct_api_simulate_success_with_polling(tmp_path: Path):
     assert len(result.checks) == 1
 
 
-def test_direct_api_submit_span_updates_before_context_exit(tmp_path: Path):
-    """The submit span must retain its result after Langfuse closes the span."""
+def test_direct_api_simulation_does_not_emit_low_level_adapter_spans(tmp_path: Path):
+    """Simulation details belong on the graph node, not one span per HTTP/poll step."""
     events: list[tuple[str, str]] = []
 
     class TrackingObservation:
@@ -236,8 +236,11 @@ def test_direct_api_submit_span_updates_before_context_exit(tmp_path: Path):
         )
 
     assert result.status == ExternalOperationStatus.FAILED
-    submit_events = [event[0] for event in events if event[1] == "brain_api:submit_simulation"]
-    assert submit_events == ["enter", "update", "exit"]
+    low_level_events = [
+        event for event in events if event[1].startswith("brain_api:")
+    ]
+    assert low_level_events == []
+    mock_langfuse.start_as_current_observation.assert_not_called()
 
 
 def test_direct_api_simulate_failed_status(tmp_path: Path):
