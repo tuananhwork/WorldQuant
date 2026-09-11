@@ -358,6 +358,16 @@ SUBINDUSTRY với truncation thấp cũng không tái hiện concentration pass 
 vòng 40; chưa có submission. Cần chuyển trọng tâm sang đa dạng hóa hypothesis
 /field family trước khi tiếp tục quét setting đơn lẻ.
 
+2026-09-11 — vòng `loop-20260911-45` chạy bằng CLI với `--theme
+fundamental_valuation`; packet thực tế đã chọn nhóm field earnings/analyst
+estimates cùng price-volume, profile vẫn đúng `USA/TOP500`, `SECTOR`,
+truncation `0.01`, `maxTrade=ON`, `maxPosition=ON`. Có 8/8 simulation WQ
+thật `SUCCEEDED`, nhưng best candidate `candidate-73e7eb25-e761-4683-8cdf--1-a29511`
+(alpha ID `0mRYYjwr`) chỉ đạt Sharpe `0.40`, fitness `0.18`, turnover
+`0.0557`, fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`; không
+có submission attempt. Field-family diversification đã hoạt động nhưng
+signal này chưa đủ mạnh; vòng kế tiếp thử theme `analyst_sentiment`.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
