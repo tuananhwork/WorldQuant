@@ -385,7 +385,8 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
 def adapt_legacy_checkpoint(state: GraphState | dict[str, Any]) -> dict[str, Any]:
     """Add v2 defaults to a legacy checkpoint without rewriting its history."""
 
-    adapted = dict(state)
+    # Drop dynamic channels like branch:to:* before Pydantic model validation
+    adapted = {k: v for k, v in state.items() if not str(k).startswith("branch:")}
     if not adapted.get("pipeline_v2_mode"):
         adapted["pipeline_v2_mode"] = PipelineV2Mode.ENFORCED.value
     if not adapted.get("hypothesis_card"):

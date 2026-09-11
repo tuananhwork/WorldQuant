@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from datetime import timedelta
 from typing import Any, Callable, Literal, cast
 
@@ -95,9 +96,11 @@ def _event(
     """Create a redactable audit event for a node transition."""
 
     bounded_pl = bound_payload(payload)
+    event_now = utc_now().isoformat()
+    entropy = uuid.uuid4().hex[:8]
     event_identity = (
         f"{state.run_id}|{state.iteration_id}|{len(state.audit_events) + 1}|"
-        f"{node}|{event_type}"
+        f"{node}|{event_type}|{event_now}|{entropy}"
     )
     return {
         "event_id": hashlib.sha256(event_identity.encode()).hexdigest(),
@@ -105,7 +108,7 @@ def _event(
         "node": node,
         "event_type": event_type,
         "payload": bounded_pl,
-        "occurred_at": utc_now().isoformat(),
+        "occurred_at": event_now,
     }
 
 
