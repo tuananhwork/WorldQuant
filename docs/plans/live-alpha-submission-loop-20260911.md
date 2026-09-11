@@ -368,6 +368,15 @@ thật `SUCCEEDED`, nhưng best candidate `candidate-73e7eb25-e761-4683-8cdf--1-
 có submission attempt. Field-family diversification đã hoạt động nhưng
 signal này chưa đủ mạnh; vòng kế tiếp thử theme `analyst_sentiment`.
 
+2026-09-11 — vòng `loop-20260911-46` chạy với `--theme analyst_sentiment`
+và profile `USA/TOP500`, `SECTOR`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`. Hai simulation WQ thật `SUCCEEDED`; best candidate
+`cand-plan-1b7c90ad` có alpha ID `akLKRer5`, Sharpe `0.47`, fitness `0.19`,
+turnover `0.1844`, nhưng fail `LOW_SHARPE`, `LOW_FITNESS` và
+`CONCENTRATED_WEIGHT`. LLM formulation fallback đã làm run kết thúc
+`BLOCKED`; không có submission attempt. Analyst theme cũng chưa tạo signal
+đủ mạnh, nên vòng tiếp theo kiểm tra volume/liquidity family.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
