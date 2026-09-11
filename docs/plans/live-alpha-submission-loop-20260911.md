@@ -329,6 +329,15 @@ không qua Sharpe/fitness hoặc concentration. Không có submission attempt.
 Vòng tiếp theo chuyển universe sang `TOP3000` nhưng giữ sector, truncation
 thấp và hai max setting để kiểm tra concentration theo universe.
 
+2026-09-11 — vòng `loop-20260911-42` giữ đúng profile request
+`USA/TOP3000`, `SECTOR`, truncation `0.01`, `maxTrade=ON`,
+`maxPosition=ON`; 3/4 simulation WQ hoàn tất và request thứ tư hết timeout
+900 giây, nên run kết thúc `NEEDS_REVIEW` với 0 submission. Best completed
+candidate có alpha ID `Vk6xpVlY`, Sharpe `0.10`, fitness `0.03`, turnover
+`0.2105`, fail `LOW_SHARPE`, `LOW_FITNESS` và `CONCENTRATED_WEIGHT`.
+Universe TOP3000 không cải thiện signal/concentration trong mẫu này; vòng
+kế tiếp sẽ thử neutralization `INDUSTRY` với TOP500 và vẫn giữ max settings.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,
