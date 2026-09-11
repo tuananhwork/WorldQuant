@@ -753,6 +753,15 @@ def _validate_cached(
 
                 # Lookback / window / lag parameter validation:
                 # Rolling windows and horizons must be strictly positive integers (> 0).
+                if token.value == "ts_regression" and len(arguments) >= 4:
+                    lag_num = _numeric_literal(arguments[3].text)
+                    if lag_num is not None and lag_num <= 0:
+                        raise _semantic_failure(
+                            operator="ts_regression",
+                            rule_code="SEMANTIC_TS_REGRESSION_INVALID_LAG",
+                            message=f"ts_regression lag parameter must be a positive integer (> 0); got {arguments[3].text}.",
+                            remediation="Set ts_regression lag parameter to a positive integer (e.g. 1 or 5), or omit lag to use default.",
+                        )
                 lookback_arg_indices: list[int] = []
                 if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:
                     lookback_arg_indices = [2]

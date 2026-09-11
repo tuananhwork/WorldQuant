@@ -5693,7 +5693,7 @@ def _route_after_persist(
     )
 
     if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
-        return "hypothesis_agent"
+        return "research_agent"
 
     if decision_val in {
         ExperimentDecision.PROMOTE.value,

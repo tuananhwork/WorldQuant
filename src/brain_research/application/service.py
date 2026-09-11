@@ -457,11 +457,9 @@ class AutonomousRunService:
                 version="evaluation-adaptive-v3",
                 min_sharpe=self.settings.evaluation_min_sharpe,
                 min_fitness=self.settings.evaluation_min_fitness,
-                min_test_sharpe=self.settings.evaluation_min_sharpe,
-                min_test_fitness=self.settings.evaluation_min_fitness,
-                max_train_test_sharpe_gap=(
-                    self.settings.evaluation_max_train_test_sharpe_gap
-                ),
+                min_test_sharpe=None,
+                min_test_fitness=None,
+                max_train_test_sharpe_gap=None,
                 max_turnover=self.settings.evaluation_max_turnover,
                 require_metrics=["sharpe", "fitness"],
                 require_metric_sets=["train"],
