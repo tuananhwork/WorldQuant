@@ -528,8 +528,13 @@ class ExperimentPlanner:
             reg = target_region
             univ = target_universe
 
+        # Keep the selected live simulation profile intact through planning.
+        # The planner may still override the target region/universe explicitly,
+        # but it must not silently replace profile fields such as neutralization,
+        # truncation, or maxPosition/maxTrade with local defaults.
         sim_settings = {
             **DEFAULT_SIMULATION_SETTINGS,
+            **(matrix_profile or {}),
             "region": reg,
             "universe": univ,
         }
@@ -1432,6 +1437,7 @@ def create_research_plan(
         plan_id = f"plan-{uuid.uuid4().hex[:8]}"
         sim_settings = {
             **DEFAULT_SIMULATION_SETTINGS,
+            **(matrix_profile or {}),
             "region": resolved_region,
             "universe": resolved_universe,
         }
@@ -1456,6 +1462,7 @@ def create_research_plan(
     object.__setattr__(plan, "target_universe", resolved_universe)
     sim_settings = {
         **DEFAULT_SIMULATION_SETTINGS,
+        **(matrix_profile or {}),
         **getattr(plan, "settings", {}),
         "region": resolved_region,
         "universe": resolved_universe,

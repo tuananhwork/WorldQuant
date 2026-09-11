@@ -307,6 +307,17 @@ topology group/normalize, nhưng không candidate nào pass; best Sharpe chỉ
 Vòng kế tiếp kiểm tra max-position/max-trade setting chính thức của WQ,
 không hạ các policy gate.
 
+2026-09-11 — vòng `loop-20260911-40` đã chạy 8 simulation WQ thật,
+trong đó 7 `SUCCEEDED` và 1 expression bị WQ từ chối do arity; không có
+submission attempt. Best candidate có alpha ID `pwPd1NVq`, Sharpe `0.52`,
+fitness `0.21`, turnover `0.2271`, fail `LOW_SHARPE` và `LOW_FITNESS`.
+Kiểm tra request cho thấy planner đã ghi đè profile runtime được chọn
+`USA/TOP500`, `SECTOR`, truncation `0.01`, max-position/max-trade `ON` thành
+`SUBINDUSTRY`, `0.08` và thiếu hai setting max; đây là lỗi cấu hình xuyên
+planner chứ chưa phải bằng chứng profile max-position/max-trade. Đã thêm fix
+để giữ nguyên matrix profile qua planner và regression test; vòng kế tiếp sẽ
+chạy lại với cùng profile để xác nhận payload WQ thực tế.
+
 2026-09-11 — vòng `loop-20260911-32` kết thúc `RUNNING` sau 11/11
 simulations WQ thật `SUCCEEDED`, không có semantic/unit/lineage error. Best
 candidate `candidatef4-jump-8957bbf1` đạt Sharpe `0.55`, fitness `0.31`,

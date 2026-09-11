@@ -43,6 +43,41 @@ def test_planner_produces_non_null_neutralization_and_truncation():
     assert plan.settings.get("delay") is not None
 
 
+def test_planner_preserves_selected_live_simulation_profile():
+    """Planner must not replace live profile controls with local defaults."""
+    planner = ExperimentPlanner(catalog=default_catalog())
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-profile-1",
+        goal_id="goal-1",
+        title="Profile preservation",
+        statement="Test hypothesis statement",
+    )
+    profile = {
+        "region": "USA",
+        "universe": "TOP500",
+        "delay": "1",
+        "decay": "10",
+        "instrumentType": "EQUITY",
+        "neutralization": "SECTOR",
+        "truncation": "0.01",
+        "maxTrade": "ON",
+        "maxPosition": "ON",
+    }
+
+    plan = planner.plan_next_experiment(
+        hypothesis=hyp,
+        prior_experiments=[],
+        matrix_profile=profile,
+    )
+
+    assert plan.settings.get("region") == "USA"
+    assert plan.settings.get("universe") == "TOP500"
+    assert plan.settings.get("neutralization") == "SECTOR"
+    assert plan.settings.get("truncation") == "0.01"
+    assert plan.settings.get("maxTrade") == "ON"
+    assert plan.settings.get("maxPosition") == "ON"
+
+
 def test_catalog_operator_normalizes_standard_output_unit():
     """enrich_catalog_operator should populate standard output units when None."""
     from brain_research.adapters.direct_api import enrich_catalog_operator
