@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pickle
 import sqlite3
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -10,7 +11,30 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+
+
+class PickleCheckpointSerializer:
+    """Use stdlib pickle for new local checkpoints.
+
+    LangGraph's default serializer invokes the native ``ormsgpack`` extension,
+    which has segfaulted on this project's CPython 3.14 runtime under the
+    thread-pool checkpoint workload.  Existing msgpack rows remain readable
+    through JsonPlusSerializer; all new writes avoid the native extension.
+    """
+
+    def __init__(self) -> None:
+        self._legacy = JsonPlusSerializer(pickle_fallback=True)
+
+    def dumps_typed(self, obj: Any) -> tuple[str, bytes]:
+        return "pickle", pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+
+    def loads_typed(self, data: tuple[str, bytes]) -> Any:
+        blob_type, blob = data
+        if blob_type == "pickle":
+            return pickle.loads(blob)
+        return self._legacy.loads_typed(data)
 
 
 @dataclass
@@ -43,7 +67,8 @@ class PruneResult:
 def sqlite_checkpointer(path: str) -> Iterator[SqliteSaver]:
     """Open and initialize a durable local checkpointer."""
 
-    with SqliteSaver.from_conn_string(path) as saver:
+    with sqlite3.connect(path, check_same_thread=False) as conn:
+        saver = SqliteSaver(conn, serde=PickleCheckpointSerializer())
         saver.setup()
         yield saver
 
@@ -143,7 +168,7 @@ def prune_sqlite_checkpoints(
         total_cp_before = conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0]
         total_w_before = conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0]
 
-        saver = SqliteSaver(conn)
+        saver = SqliteSaver(conn, serde=PickleCheckpointSerializer())
         all_threads = [
             r[0] for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
         ]
