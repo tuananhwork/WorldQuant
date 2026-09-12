@@ -765,7 +765,7 @@ def _validate_cached(
                 lookback_arg_indices: list[int] = []
                 if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:
                     lookback_arg_indices = [2]
-                elif token.value in {"ts_backfill", "delay", "delta", "decay_linear", "jump_decay"}:
+                elif token.value in {"ts_backfill", "delay", "delta", "decay_linear", "jump_decay", "last_diff_value", "hump"}:
                     lookback_arg_indices = [1]
                 elif token.value == "group_backfill":
                     lookback_arg_indices = [2]
@@ -775,7 +775,19 @@ def _validate_cached(
                 for lb_idx in lookback_arg_indices:
                     if lb_idx < len(arguments):
                         num_val = _numeric_literal(arguments[lb_idx].text)
-                        if num_val is not None and num_val <= 0:
+                        if num_val is None:
+                            raise _semantic_failure(
+                                operator=token.value,
+                                rule_code="LOOKBACK_MUST_BE_CONSTANT_SCALAR",
+                                message=(
+                                    f"Operator '{token.value}' requires a constant scalar integer/numeric argument "
+                                    f"for lookback/threshold at argument {lb_idx + 1}, but received non-constant expression '{arguments[lb_idx].text}'."
+                                ),
+                                remediation=(
+                                    f"Pass a constant numeric literal (e.g. 10, 20, 60) as argument {lb_idx + 1} to '{token.value}'."
+                                ),
+                            )
+                        if num_val <= 0:
                             val_display = int(num_val) if num_val.is_integer() else num_val
                             raise _semantic_failure(
                                 operator=token.value,

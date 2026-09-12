@@ -1490,6 +1490,14 @@ class ASTGeneticEngine:
             arity = len(node.children)
             orig_op_obj = next((op for op in self.catalog.operators if op.name == original_op), None)
             orig_cat = getattr(orig_op_obj, "category", None) if orig_op_obj else None
+            has_non_scalar_second_arg = False
+            if len(node.children) >= 2:
+                arg2_str = node.children[1].to_expr().strip()
+                try:
+                    float(arg2_str)
+                except ValueError:
+                    has_non_scalar_second_arg = True
+
             op_substitutions[original_op] = sorted(
                 op.name
                 for op in self.catalog.operators
@@ -1498,6 +1506,10 @@ class ASTGeneticEngine:
                 and (
                     (orig_cat == "Logical" and getattr(op, "category", None) == "Logical")
                     or (orig_cat != "Logical" and getattr(op, "category", None) not in ("Logical", "Transformational"))
+                )
+                and not (
+                    has_non_scalar_second_arg
+                    and op.name in {"last_diff_value", "hump", "ts_rank", "ts_mean", "ts_sum", "ts_std_dev", "ts_delta", "ts_delay", "ts_min", "ts_max", "ts_decay_linear", "ts_zscore", "ts_kurtosis", "ts_skewness"}
                 )
             )
         if not any(op_substitutions.values()):
