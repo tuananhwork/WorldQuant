@@ -238,20 +238,32 @@ class OpenAICompatibleClient:
         """Retry only transient provider failures with a bounded backoff."""
 
         attempts = self.settings.llm_max_retries + 1
+        last_failure = "unknown transient provider failure"
         for attempt in range(attempts):
             try:
                 response = self._client.post("/chat/completions", json=body)
             except httpx.HTTPError as exc:
+                last_failure = f"{type(exc).__name__}: {exc}"
                 if attempt == attempts - 1:
-                    raise LLMContractError("LLM provider request failed") from exc
+                    raise LLMContractError(
+                        f"LLM provider request failed ({last_failure})"
+                    ) from exc
                 _bounded_backoff(attempt)
                 continue
             if response.status_code not in {429, *range(500, 600)}:
                 return response
+            body_preview = response.text.strip().replace("\n", " ")[:256]
+            last_failure = f"HTTP {response.status_code}"
+            if body_preview:
+                last_failure += f": {body_preview}"
             if attempt == attempts - 1:
-                raise LLMContractError("LLM provider remained unavailable")
+                raise LLMContractError(
+                    f"LLM provider remained unavailable ({last_failure})"
+                )
             _bounded_backoff(attempt)
-        raise LLMContractError("LLM provider request did not complete")
+        raise LLMContractError(
+            f"LLM provider request did not complete ({last_failure})"
+        )
 
     def _record_usage(self, payload: object) -> None:
         if not isinstance(payload, dict) or not isinstance(payload.get("usage"), dict):

@@ -2396,7 +2396,7 @@ def _expression_agent(
                             else:
                                 assert generator is not None
                                 generated = generator.generate(packet_to_use)
-            except LLMContractError, ValueError, RuntimeError:
+            except (LLMContractError, ValueError, RuntimeError) as exc:
                 output = _with_event(
                     current,
                     "expression_agent",
@@ -2410,7 +2410,7 @@ def _expression_agent(
                 output["errors"] = bound_errors(
                     [
                         *current.errors,
-                        "structured generation did not complete",
+                        f"structured generation did not complete: {exc}",
                     ]
                 )
                 return output

@@ -1,6 +1,11 @@
 from unittest.mock import MagicMock
 
+import httpx
+import pytest
+
+from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
 from brain_research.application.service import AutonomousRunService
+from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -274,3 +279,19 @@ def test_exploration_jump_propagates_allocation_contract_and_plan_lineage() -> N
     assert result_plan["plan_id"] == "plan-jump"
     assert result_plan["parameters"]["allocation_contract"] == contract
     assert result["candidate"]["plan_id"] == "plan-jump"
+
+
+def test_llm_provider_failure_preserves_http_diagnostic() -> None:
+    client = OpenAICompatibleClient(Settings(_env_file=None, llm_max_retries=0))
+    client._client.post = MagicMock(
+        return_value=httpx.Response(
+            503,
+            request=httpx.Request("POST", "http://llm.test/chat/completions"),
+            text="upstream overloaded",
+        )
+    )
+
+    with pytest.raises(LLMContractError, match=r"HTTP 503.*upstream overloaded"):
+        client._post_with_retries({"model": "test"})
+
+    client.close()
