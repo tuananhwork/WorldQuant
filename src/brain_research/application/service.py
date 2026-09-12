@@ -55,6 +55,7 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import GraphStateModel, initial_state
+from brain_research.graph.workflow import _with_event
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 from brain_research.persistence.postgres_checkpoint import postgres_checkpointer
 from brain_research.persistence.runtime import (
@@ -578,11 +579,106 @@ class AutonomousRunService:
                 state["research_memory"] = memory.model_dump(mode="json")
                 if trace_context is not None:
                     state["trace_context"] = trace_context
-                result = graph.invoke(
-                    state,
-                    {"configurable": {"thread_id": f"{run_id}:{iteration_id}"}},
-                )
+                graph_config = {
+                    "configurable": {"thread_id": f"{run_id}:{iteration_id}"}
+                }
+                try:
+                    result = graph.invoke(state, graph_config)
+                except (Exception, KeyboardInterrupt) as exc:
+                    latest = state
+                    try:
+                        checkpoint = graph.get_state(graph_config)
+                        checkpoint_values = getattr(checkpoint, "values", None)
+                        if checkpoint_values:
+                            latest = checkpoint_values
+                    except Exception as checkpoint_exc:
+                        logger.warning(
+                            "Could not load latest checkpoint for interrupted run %s: %s",
+                            run_id,
+                            checkpoint_exc,
+                        )
+                    return self._finalize_incomplete_graph(
+                        GraphStateModel.from_state(latest),
+                        reason="RUN_BOUNDARY_INTERRUPTED",
+                        error=exc,
+                    )
+                result_model = GraphStateModel.from_state(result)
+                if result_model.status == RunStatus.RUNNING:
+                    return self._finalize_incomplete_graph(
+                        result_model,
+                        reason="GRAPH_RETURNED_NON_TERMINAL",
+                    )
         return GraphStateModel.from_state(result)
+
+    def _finalize_incomplete_graph(
+        self,
+        state: GraphStateModel,
+        *,
+        reason: str,
+        error: BaseException | None = None,
+    ) -> GraphStateModel:
+        """Reconcile the latest checkpoint before closing an incomplete run."""
+
+        experiments = list(state.experiments)
+        experiment_ids = {experiment.experiment_id for experiment in experiments}
+        current_experiment = state.current_experiment
+        if current_experiment is not None:
+            if state.simulation is not None and current_experiment.simulation is None:
+                current_experiment = current_experiment.model_copy(
+                    update={"simulation": state.simulation}
+                )
+            if state.evaluation is not None and current_experiment.evaluation is None:
+                current_experiment = current_experiment.model_copy(
+                    update={"evaluation": state.evaluation}
+                )
+            if current_experiment.experiment_id not in experiment_ids:
+                experiments.append(current_experiment)
+        elif state.simulation is not None or state.evaluation is not None:
+            experiments.append(
+                CandidateExperiment(
+                    candidate=state.candidate,
+                    simulation=state.simulation,
+                    evaluation=state.evaluation,
+                    run_id=state.run_id,
+                    hypothesis_id=(
+                        state.current_hypothesis.hypothesis_id
+                        if state.current_hypothesis is not None
+                        else "default-hypothesis"
+                    ),
+                )
+            )
+
+        error_code = f"{reason}:{type(error).__name__}" if error else reason
+        base = state.model_copy(
+            update={
+                "experiments": experiments,
+                "status": RunStatus.FAILED,
+                "graph_status": RunStatus.FAILED.value,
+                "current_node": "run_boundary",
+                "errors": [*state.errors, error_code],
+            }
+        )
+        event_result = _with_event(
+            base,
+            "run_boundary",
+            "RUN_FAILED",
+            reason=reason,
+            error_type=type(error).__name__ if error else None,
+            experiment_count=len(experiments),
+            simulation_attempted=bool(
+                base.simulation or any(experiment.simulation for experiment in experiments)
+            ),
+            evaluation_status=(
+                base.evaluation_status
+                or ("FAILED" if base.evaluation is not None else "NOT_ATTEMPTED")
+            ),
+            submission_status="NOT_SUBMITTED" if base.submission is None else None,
+        )
+        merged = base.to_state()
+        merged.update(event_result)
+        final = GraphStateModel.from_state(merged)
+        self._persist(final)
+        return final
 
     def _create_browser_adapter(
         self,

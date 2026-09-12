@@ -105,6 +105,7 @@ class GraphState(TypedDict, total=False):
     research_decision: str | None
     research_decision_reason: str | None
     research_allocation: dict[str, Any]
+    allocation_contract: dict[str, Any]
     research_budget: dict[str, Any]
     optimization_report: dict[str, Any]
     robustness_report: dict[str, Any]
@@ -471,6 +472,7 @@ class GraphStateModel(StrictModel):
     research_decision: ExperimentDecision | ResearchDecision | str | None = None
     research_decision_reason: str | None = None
     research_allocation: ResearchAllocation | None = None
+    allocation_contract: dict[str, Any] = Field(default_factory=dict)
     research_budget: ResearchBudget | None = None
     optimization_report: dict[str, Any] | None = None
     robustness_report: RobustnessReport | None = None

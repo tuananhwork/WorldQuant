@@ -1,3 +1,4 @@
+from brain_research.application.service import AutonomousRunService
 from brain_research.domain.models import (
     AlphaCandidate,
     ExperimentPlan,
@@ -6,6 +7,7 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
+    _allocation_contract_mismatches,
     _bind_candidate_to_current_contract,
     _route_after_research_decision,
     _scope_hypothesis_to_run,
@@ -153,3 +155,42 @@ def test_hypothesis_identity_is_scoped_to_run() -> None:
 
     assert scoped.hypothesis_id != hypothesis.hypothesis_id
     assert scoped.hypothesis_id == scoped.lineage_id
+
+
+def test_allocation_contract_mismatch_is_fail_closed() -> None:
+    state = GraphStateModel.from_state(initial_state(run_id="contract-gate-test"))
+    state = state.model_copy(
+        update={
+            "allocation_contract": {
+                "selected_theme": "FUNDAMENTAL_VALUATION",
+                "target_categories": ["Fundamental", "Cash Flow"],
+                "target_keywords": ["enterprise_value", "fcf"],
+            }
+        }
+    )
+
+    mismatches = _allocation_contract_mismatches(state)
+
+    assert "ALLOCATION_CONTRACT_HYPOTHESIS_CARD_MISSING" in mismatches
+    assert "ALLOCATION_CONTRACT_PACKET_MISSING" in mismatches
+
+
+def test_incomplete_graph_finalizer_persists_terminal_failure() -> None:
+    service = object.__new__(AutonomousRunService)
+    persisted: list[GraphStateModel] = []
+    service._persist = lambda state: persisted.append(state)
+    state = GraphStateModel.from_state(
+        initial_state(run_id="boundary-finalizer-test")
+    )
+
+    final = service._finalize_incomplete_graph(
+        state,
+        reason="RUN_BOUNDARY_INTERRUPTED",
+        error=RuntimeError("interrupted"),
+    )
+
+    assert final.status.value == "FAILED"
+    assert final.current_node == "run_boundary"
+    assert final.terminal_summary is not None
+    assert final.terminal_summary.submission_status == "NOT_SUBMITTED"
+    assert persisted and persisted[0].status.value == "FAILED"

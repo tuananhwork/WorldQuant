@@ -355,6 +355,7 @@ def _research_manager(
             latest_robustness=current.robustness_report,
             latest_portfolio=current.portfolio_assessment,
         )
+        allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc)
         output = _with_event(
             current,
             "research_manager",
@@ -365,6 +366,7 @@ def _research_manager(
             selected_theme=alloc.selected_theme,
             hypothesis_id=alloc.selected_hypothesis_id,
             branch_id=alloc.selected_branch_id,
+            allocation_contract=allocation_contract,
             memory_counts=memory_counts,
         )
         manager_memory = active_manager.memory.model_dump(mode="json")
@@ -375,6 +377,7 @@ def _research_manager(
         output.update(
             {
                 "research_allocation": alloc.model_dump(mode="json"),
+                "allocation_contract": allocation_contract,
                 "research_budget": budget.model_dump(mode="json"),
                 "research_goal": goal.model_dump(mode="json"),
                 "research_memory": preserved_memory,
@@ -542,6 +545,11 @@ def _allocation_contract_targets(
         else getattr(allocation, "metadata", {})
     )
     metadata = metadata if isinstance(metadata, dict) else {}
+    if isinstance(allocation, dict) and not any(
+        metadata.get(key)
+        for key in ("target_categories", "target_keywords", "candidate_fields")
+    ):
+        metadata = allocation
     opportunity_categories = [
         str(value).strip()
         for value in (metadata.get("target_categories", []) or [])
@@ -592,6 +600,90 @@ def _allocation_contract_targets(
         [*keywords, *intent_seeds.get(theme, [])],
     )[:8]
     return categories, keywords, intents
+
+
+def _materialize_allocation_contract(allocation: Any) -> dict[str, Any]:
+    """Freeze the selected opportunity contract for the lifetime of a run."""
+
+    raw = allocation.model_dump(mode="json") if hasattr(allocation, "model_dump") else dict(allocation or {})
+    metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+    return {
+        "allocation_id": raw.get("allocation_id"),
+        "opportunity_id": raw.get("selected_opportunity_id") or metadata.get("opportunity_id"),
+        "selected_theme": raw.get("selected_theme") or metadata.get("theme"),
+        "objective": raw.get("objective", ""),
+        "target_categories": list(metadata.get("target_categories", []) or []),
+        "target_keywords": list(
+            metadata.get("target_keywords", [])
+            or metadata.get("candidate_fields", [])
+            or []
+        ),
+        "candidate_fields": list(metadata.get("candidate_fields", []) or []),
+        "target_horizon_days": metadata.get("target_horizon_days"),
+    }
+
+
+def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
+    """Return contract violations that must block an external simulation."""
+
+    contract = current.allocation_contract
+    if not contract:
+        return []
+    raw_theme = contract.get("selected_theme") or contract.get("theme")
+    if not raw_theme:
+        return ["ALLOCATION_CONTRACT_THEME_MISSING"]
+    try:
+        theme = ThemeBanditEngine().normalize_theme(raw_theme)
+    except ValueError:
+        return ["ALLOCATION_CONTRACT_THEME_INVALID"]
+    expected_categories, expected_keywords, _ = _allocation_contract_targets(
+        theme,
+        current.catalog,
+        contract,
+    )
+
+    def normalized(values: Any) -> set[str]:
+        return {
+            re.sub(r"[^a-z0-9]+", "_", str(value).lower()).strip("_")
+            for value in (values or [])
+            if str(value).strip()
+        }
+
+    expected_category_keys = normalized(expected_categories)
+    expected_keyword_keys = normalized(expected_keywords)
+    mismatches: list[str] = []
+    hypothesis = current.current_hypothesis
+    packet = current.research_packet
+    card = current.hypothesis_card
+    if hypothesis is None or card is None:
+        mismatches.append("ALLOCATION_CONTRACT_HYPOTHESIS_CARD_MISSING")
+    else:
+        missing_categories = expected_category_keys - normalized(card.target_categories)
+        missing_hypothesis_keywords = expected_keyword_keys - normalized(
+            hypothesis.target_field_keywords
+        )
+        if missing_categories:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_CARD_CATEGORIES_MISSING:"
+                + ",".join(sorted(missing_categories))
+            )
+        if missing_hypothesis_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_HYPOTHESIS_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_hypothesis_keywords))
+            )
+    if packet is None:
+        mismatches.append("ALLOCATION_CONTRACT_PACKET_MISSING")
+    else:
+        missing_packet_keywords = expected_keyword_keys - normalized(
+            packet.target_field_keywords
+        )
+        if missing_packet_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PACKET_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_packet_keywords))
+            )
+    return mismatches
 
 
 def _align_hypothesis_to_allocation(
@@ -1054,11 +1146,26 @@ def _hypothesis_agent(
         if sanitize_english_context(category)
     ]
     allocation = current.research_allocation
+    allocation_contract = current.allocation_contract or (
+        _materialize_allocation_contract(allocation) if allocation is not None else {}
+    )
+    contract_theme = (
+        allocation_contract.get("selected_theme")
+        if isinstance(allocation_contract, dict)
+        else None
+    )
+    contract_objective = (
+        allocation_contract.get("objective")
+        if isinstance(allocation_contract, dict)
+        else None
+    )
     allocation_theme = sanitize_english_context(
-        getattr(allocation, "selected_theme", None), fallback="UNSPECIFIED_THEME"
+        contract_theme or getattr(allocation, "selected_theme", None),
+        fallback="UNSPECIFIED_THEME",
     )
     allocation_objective = sanitize_english_context(
-        getattr(allocation, "objective", None), fallback="UNSPECIFIED_OBJECTIVE"
+        contract_objective or getattr(allocation, "objective", None),
+        fallback="UNSPECIFIED_OBJECTIVE",
     )
     evaluation_policy = current.evaluation_policy
     policy_context = (
@@ -1070,6 +1177,8 @@ def _hypothesis_agent(
     allocation_context = (
         f"Research allocation theme: {allocation_theme}\n"
         f"Research allocation objective: {allocation_objective}\n"
+        f"Required opportunity categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
+        f"Required opportunity keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
     )
     historical_memory_context = (
         "Historical research memory counts: "
@@ -1107,13 +1216,17 @@ def _hypothesis_agent(
         bandit = ThemeBanditEngine()
 
     allocated_theme: InvestmentThemeEnum | None = None
-    if allocation and allocation.selected_theme:
+    allocated_theme_raw = (
+        allocation_contract.get("selected_theme")
+        or (allocation.selected_theme if allocation is not None else None)
+    )
+    if allocated_theme_raw:
         try:
-            allocated_theme = bandit.normalize_theme(allocation.selected_theme)
+            allocated_theme = bandit.normalize_theme(allocated_theme_raw)
         except ValueError:
             logger.warning(
                 "Ignoring unrecognized research allocation theme: %s",
-                allocation.selected_theme,
+                allocated_theme_raw,
             )
 
     allocation_mismatch = bool(
@@ -1129,7 +1242,7 @@ def _hypothesis_agent(
                 for category in _allocation_contract_targets(
                     allocated_theme,
                     current.catalog,
-                    current.research_allocation,
+                    allocation_contract,
                 )[0]
             }
         )
@@ -1427,7 +1540,7 @@ def _hypothesis_agent(
                     next_hyp,
                     theme=allocated_theme,
                     catalog=current.catalog,
-                    allocation=current.research_allocation,
+                    allocation=allocation_contract,
                 )
             hyp = next_hyp
             active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
@@ -1458,7 +1571,7 @@ def _hypothesis_agent(
                     hyp,
                     theme=allocated_theme,
                     catalog=current.catalog,
-                    allocation=current.research_allocation,
+                    allocation=allocation_contract,
                 )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
@@ -1616,7 +1729,7 @@ def _hypothesis_agent(
                         hyp,
                         theme=allocated_theme,
                         catalog=current.catalog,
-                        allocation=current.research_allocation,
+                        allocation=allocation_contract,
                     )
                     updated_packet = updated_packet.model_copy(
                         update={
@@ -1687,7 +1800,7 @@ def _hypothesis_agent(
                         hyp,
                         theme=allocated_theme,
                         catalog=current.catalog,
-                        allocation=current.research_allocation,
+                        allocation=allocation_contract,
                     )
                     target_cats = list(hyp.target_categories)
                     target_kws = list(hyp.target_field_keywords)
@@ -3327,6 +3440,27 @@ def _browser_simulate(
             output["status"] = RunStatus.PAUSED.value if preflight.blocked_gate == "PAUSED" else RunStatus.BLOCKED.value
             output["errors"] = bound_errors([*current.errors, *preflight.reasons])
             return output
+        allocation_mismatches = _allocation_contract_mismatches(current)
+        if allocation_mismatches:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "ALLOCATION_CONTRACT_BLOCKED",
+                reasons=allocation_mismatches,
+            )
+            output.update(
+                {
+                    "status": RunStatus.BLOCKED.value,
+                    "candidate": current.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json"),
+                    "candidate_batch": [],
+                    "errors": bound_errors(
+                        [*current.errors, *allocation_mismatches]
+                    ),
+                }
+            )
+            return output
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
             output = _with_event(
@@ -3911,6 +4045,18 @@ def _analyze(
     state: GraphState, generator: AlphaGenerator | None = None
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
+    if _run_budget_expired(current):
+        output = _with_event(
+            current,
+            "analyze",
+            "BUDGET_EXCEEDED",
+            budget="duration",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        output["errors"] = bound_errors(
+            [*current.errors, "run duration budget exceeded during analysis"]
+        )
+        return output
     if not current.experiments:
         return _with_event(
             current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
@@ -4204,6 +4350,18 @@ def _research_decision(
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
+    if _run_budget_expired(current):
+        output = _with_event(
+            current,
+            "research_decision",
+            "BUDGET_EXCEEDED",
+            budget="duration",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        output["errors"] = bound_errors(
+            [*current.errors, "run duration budget exceeded before decision"]
+        )
+        return output
     active_planner = planner or ExperimentPlanner(
         catalog=current.catalog or default_catalog()
     )
@@ -5780,8 +5938,20 @@ def _route_after_evaluation(
 
 def _route_after_analyze(
     state: GraphState,
-) -> Literal["research_decision"]:
-    return "research_decision"
+) -> Literal["research_decision", "persist_memory"]:
+    current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
+    return "persist_memory" if current.status.value in terminal_statuses else "research_decision"
 
 
 def _route_after_research_decision(
@@ -5795,6 +5965,19 @@ def _route_after_research_decision(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
+    if current.status.value in terminal_statuses:
+        return "persist_memory"
     decision_value = (
         current.research_decision.value
         if isinstance(current.research_decision, ExperimentDecision)
@@ -6453,6 +6636,7 @@ def build_autonomous_workflow(
         traced_graph_route("after_analyze", _route_after_analyze),
         {
             "research_decision": "research_decision",
+            "persist_memory": "persist_memory",
         },
     )
     builder.add_conditional_edges(
