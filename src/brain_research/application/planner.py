@@ -505,6 +505,7 @@ class ExperimentPlanner:
         prior_findings: list[ResearchFinding] | None = None,
         active_failure_context: FailureContext | None = None,
         branch_directives: list[str] | None = None,
+        allocation_contract: dict[str, Any] | None = None,
     ) -> ExperimentPlan:
         """Plan the next concrete experiment for the active hypothesis."""
         if canonical_hypothesis_card is not None:

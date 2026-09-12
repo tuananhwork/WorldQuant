@@ -2258,6 +2258,7 @@ def _planner_agent(
                 hypothesis=current.current_hypothesis,
                 prior_experiments=current.experiments,
                 findings=current.findings,
+                allocation_contract=current.allocation_contract,
                 decision=(
                     current.research_decision
                     if isinstance(current.research_decision, ExperimentDecision)
@@ -2313,6 +2314,15 @@ def _planner_agent(
             card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
             field_gate_status=intent_map.status.value if intent_map else None,
         )
+        if current.allocation_contract:
+            plan = plan.model_copy(
+                update={
+                    "parameters": {
+                        **(plan.parameters or {}),
+                        "allocation_contract": current.allocation_contract,
+                    }
+                }
+            )
         output["experiment_plan"] = plan.model_dump(mode="json")
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
