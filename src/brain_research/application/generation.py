@@ -973,7 +973,7 @@ def _select_prompt_fields(
 def _format_arity_signature(name: str, arity: int) -> str:
     if arity == 0:
         return name + "()"
-    placeholders = ["x"] if arity == 1 else ["arg1", "arg2", "arg3", "arg4"]
+    placeholders = ["x"] if arity == 1 else (["x", "y"] if arity == 2 else ["arg1", "arg2", "arg3", "arg4"])
     args = ", ".join(placeholders[i] if i < len(placeholders) else "arg" + str(i + 1) for i in range(arity))
     return name + "(" + args + ")"
 
