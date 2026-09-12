@@ -6504,6 +6504,18 @@ def _persist_memory(
             and current.submission.status == SubmissionStatus.SUCCEEDED
             else current.status
         )
+        exps_count = len(current.experiments)
+        max_exps = (
+            current.research_budget.max_total_experiments
+            if current.research_budget and current.research_budget.max_total_experiments > 0
+            else max(current.policy.limits.max_iterations * 4, 4)
+        )
+        if (
+            (isinstance(status, RunStatus) and status == RunStatus.RUNNING)
+            or status == RunStatus.RUNNING.value
+            or str(status) == "RUNNING"
+        ) and (exps_count >= max_exps or _run_budget_expired(current)):
+            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (
             ResearchMemory.model_validate(current.research_memory)
             if current.research_memory
