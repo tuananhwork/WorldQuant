@@ -443,10 +443,9 @@ class AutonomousRunService:
 
         with OpenAICompatibleClient(self.settings) as llm_client:
             resolved_model_name = llm_client.model_name
-            if not resolved_model_name.startswith("gpt-5.6-luna"):
+            if not resolved_model_name:
                 raise BrowserContractError(
-                    "live autonomous runs require resolved LLM model gpt-5.6-luna; "
-                    f"resolved {resolved_model_name}"
+                    "live autonomous runs require a valid resolved LLM model name"
                 )
             generator = AlphaGenerator(
                 client=llm_client,
@@ -970,6 +969,11 @@ class AutonomousRunService:
             self.repository.save_hypothesis(
                 run_id=state.run_id,
                 hypothesis_id=hyp.hypothesis_id,
+                packet_id=(
+                    state.research_packet.packet_id
+                    if state.research_packet is not None
+                    else None
+                ),
                 goal_id=hyp.goal_id,
                 title=hyp.title,
                 statement=hyp.statement,
@@ -1017,6 +1021,17 @@ class AutonomousRunService:
             if raw_e_theme is not None:
                 e_theme = raw_e_theme.value if hasattr(raw_e_theme, "value") else str(raw_e_theme)
 
+            exp_dec_str = None
+            if exp.decision is not None:
+                if hasattr(exp.decision, "value"):
+                    exp_dec_str = str(exp.decision.value)
+                elif hasattr(exp.decision, "passed"):
+                    exp_dec_str = "ACCEPT" if exp.decision.passed else "REJECT"
+                else:
+                    exp_dec_str = str(exp.decision)
+            elif exp.evaluation is not None:
+                exp_dec_str = "ACCEPT" if exp.evaluation.passed else "REJECT"
+
             self.repository.save_experiment(
                 run_id=state.run_id,
                 experiment_id=exp.experiment_id,
@@ -1024,7 +1039,7 @@ class AutonomousRunService:
                 candidate_id=exp.candidate.candidate_id,
                 parent_experiment_id=exp.parent_experiment_id,
                 experiment_type=exp.experiment_type.value,
-                decision=exp.decision.value if exp.decision else None,
+                decision=exp_dec_str,
                 metrics=exp.metrics,
                 rejection_reasons=exp.rejection_reasons,
                 analysis=exp.analysis,

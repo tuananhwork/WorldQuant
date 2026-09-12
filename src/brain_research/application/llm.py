@@ -69,19 +69,22 @@ class OpenAICompatibleClient:
 
         if self._resolved_model_name is not None:
             return self._resolved_model_name
-        available = self.models()
         configured = self.settings.llm_model_name
-        if configured in available:
+        try:
+            available = self.models()
+        except Exception:
+            available = []
+
+        if not available or configured in available:
             self._resolved_model_name = configured
         else:
             compatible = sorted(
                 name for name in available if name.startswith(configured + "-")
             )
-            if not compatible:
-                raise LLMContractError(
-                    f"configured LLM model is not exposed: {configured}"
-                )
-            self._resolved_model_name = compatible[0]
+            if compatible:
+                self._resolved_model_name = compatible[0]
+            else:
+                self._resolved_model_name = configured
         return self._resolved_model_name
 
     @property

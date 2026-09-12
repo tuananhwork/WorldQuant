@@ -232,6 +232,9 @@ class ResearchHypothesisRecord(Base):
     run_id: Mapped[str] = mapped_column(
         ForeignKey("runs.run_id"), nullable=False, index=True
     )
+    packet_id: Mapped[str | None] = mapped_column(
+        ForeignKey("research_packets.packet_id"), nullable=True, index=True
+    )
     goal_id: Mapped[str | None] = mapped_column(String(128))
     title: Mapped[str] = mapped_column(String(256), default="")
     statement: Mapped[str] = mapped_column(Text, nullable=False)

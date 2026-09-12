@@ -193,11 +193,103 @@ def safe_candidate_id(
     return candidate_id
 
 
+def _ensure_research_memory_loaded(current: GraphStateModel) -> dict[str, Any]:
+    """Retrieve past research findings, toxic operators, and candidate lessons from SQLite DB / ledger if missing."""
+    existing_mem = current.research_memory or {}
+    if isinstance(existing_mem, dict) and (
+        existing_mem.get("findings")
+        or existing_mem.get("experiments")
+        or existing_mem.get("known_correlations")
+    ):
+        return existing_mem
+
+    try:
+        from brain_research.config import load_settings
+        from brain_research.persistence.runtime import (
+            DomainStateRepository,
+            create_runtime_engine,
+        )
+
+        settings = load_settings()
+        engine = create_runtime_engine(settings)
+        repo = DomainStateRepository(engine)
+        loaded = repo.load_research_memory(limit=50)
+        if isinstance(loaded, dict) and loaded:
+            if isinstance(existing_mem, dict):
+                return {**loaded, **existing_mem}
+            return loaded
+    except Exception as exc:
+        logger.debug("Could not load research memory from DB repository: %s", exc)
+
+    return existing_mem if isinstance(existing_mem, dict) else {}
+
+
+def _inject_memory_lessons_into_packet(
+    packet: ResearchPacket, mem_dict: dict[str, Any]
+) -> ResearchPacket:
+    """Inject past research findings, toxic operators, and candidate lessons into research packet context."""
+    if not mem_dict:
+        return packet
+
+    toxic_ops: set[str] = set()
+    toxic_denoms: set[str] = set()
+
+    known_corrs = mem_dict.get("known_correlations") or []
+    for kc in known_corrs:
+        if isinstance(kc, dict):
+            for op in kc.get("toxic_operators") or []:
+                toxic_ops.add(str(op))
+            for denom in kc.get("toxic_denominators") or []:
+                toxic_denoms.add(str(denom))
+
+    lessons: list[str] = []
+    exps = mem_dict.get("experiments") or []
+    failure_counts: dict[str, int] = {}
+    for exp in exps:
+        if isinstance(exp, dict):
+            reasons = exp.get("rejection_reasons") or []
+            eval_dict = exp.get("evaluation") or {}
+            if isinstance(eval_dict, dict) and not reasons:
+                reasons = eval_dict.get("rejection_reasons") or []
+            for r in reasons:
+                r_str = str(r)
+                failure_counts[r_str] = failure_counts.get(r_str, 0) + 1
+
+    for r_code, count in failure_counts.items():
+        lessons.append(f"Past Failure Pattern: {r_code} (count={count})")
+
+    findings = mem_dict.get("findings") or []
+    for f in findings[:5]:
+        if isinstance(f, dict):
+            conc = f.get("conclusion") or f.get("evidence_summary")
+            if conc and isinstance(conc, str):
+                lessons.append("Past Finding: " + conc[:200])
+
+    new_formula_patterns = list(packet.formula_patterns)
+    if toxic_ops:
+        new_formula_patterns.append("TOXIC_OPERATORS: " + ", ".join(sorted(toxic_ops)))
+    if toxic_denoms:
+        new_formula_patterns.append("TOXIC_DENOMINATORS: " + ", ".join(sorted(toxic_denoms)))
+
+    new_assumptions = list(packet.assumptions)
+    for lesson in lessons[:6]:
+        if lesson not in new_assumptions:
+            new_assumptions.append(lesson[:256])
+
+    return packet.model_copy(
+        update={
+            "formula_patterns": new_formula_patterns[:32],
+            "assumptions": new_assumptions[:8],
+        }
+    )
+
+
 def _load_catalog(
     catalog: BrainCatalog,
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        mem_dict = _ensure_research_memory_loaded(current)
         output = _with_event(
             current,
             "load_catalog",
@@ -207,6 +299,8 @@ def _load_catalog(
             operator_count=len(catalog.operators),
         )
         output["catalog"] = catalog.model_dump(mode="json")
+        if mem_dict:
+            output["research_memory"] = mem_dict
         return output
 
     return node
@@ -219,6 +313,7 @@ def _research_agent(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        mem_dict = _ensure_research_memory_loaded(current)
         if research_agent is not None:
             packet = research_agent.resolve_packet(
                 existing=current.research_packet,
@@ -235,7 +330,12 @@ def _research_agent(
                 current, "research_agent", "RESEARCH_BLOCKED", reason="NO_PACKET"
             )
             output["status"] = RunStatus.BLOCKED.value
+            if mem_dict:
+                output["research_memory"] = mem_dict
             return output
+
+        if mem_dict and packet is not None:
+            packet = _inject_memory_lessons_into_packet(packet, mem_dict)
 
         target_univ = (
             current.simulation_settings.get("universe")
@@ -273,6 +373,8 @@ def _research_agent(
                 "research_goal": goal.model_dump(mode="json"),
             }
         )
+        if mem_dict:
+            output["research_memory"] = mem_dict
         return output
 
     return node
@@ -1124,6 +1226,38 @@ def _build_hypothesis_from_formulation(
     return hyp, updated_packet
 
 
+def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
+    """Extract clean title and statement without raw paper abstracts or headers."""
+    if not claim_text:
+        return "Exploratory Alpha Hypothesis", "Cross-sectional asset mispricing driven by operational and fundamental factor divergence."
+
+    clean = claim_text.strip()
+    if "[Academic Quantitative Research via arXiv]" in clean or "Paper 1:" in clean:
+        lines = [line.strip() for line in clean.splitlines() if line.strip()]
+        paper_title = ""
+        abstract_body = ""
+        for line in lines:
+            if "Paper 1:" in line or "Paper 2:" in line:
+                m = re.search(r"Paper \d+:\s*'([^']+)'", line)
+                if m:
+                    paper_title = m.group(1)
+            elif "Abstract:" in line:
+                abstract_body = line.split("Abstract:", 1)[-1].strip()
+
+        title = (paper_title or "Academic Research Hypothesis")[:60]
+        if abstract_body:
+            statement = _clean_boundary_truncate(abstract_body, 256)
+        elif paper_title:
+            statement = f"Cross-sectional equities exhibiting anomalies aligned with '{paper_title}' generate persistent excess returns."
+        else:
+            statement = "Cross-sectional equities exhibiting signal divergence generate persistent excess returns over a 20-day horizon."
+        return title, statement
+
+    title = clean[:60]
+    statement = clean
+    return title, statement
+
+
 def _hypothesis_agent(
     state: GraphState,
     *,
@@ -1224,11 +1358,35 @@ def _hypothesis_agent(
         f"Required opportunity categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
         f"Required opportunity keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
     )
+    raw_findings = (
+        memory_payload.get("findings", [])
+        or getattr(current_packet, "findings", [])
+        or current.findings
+    )
+    finding_texts: list[str] = []
+    for f in raw_findings:
+        if isinstance(f, str):
+            t = f
+        elif isinstance(f, dict):
+            t = f.get("conclusion") or f.get("observation") or f.get("hypothesis_statement") or f.get("evidence_summary") or ""
+        else:
+            t = getattr(f, "conclusion", None) or getattr(f, "observation", None) or getattr(f, "hypothesis_statement", None) or getattr(f, "evidence_summary", None) or ""
+        if t:
+            t_clean = _clean_boundary_truncate(str(t).strip(), 250)
+            if t_clean:
+                finding_texts.append(t_clean)
+
+    findings_detail = ""
+    if finding_texts:
+        formatted_findings = "\n".join(f"  - {ft}" for ft in finding_texts[:5])
+        findings_detail = f"Actual Research Findings:\n{formatted_findings}\n"
+
     historical_memory_context = (
         "Historical research memory counts: "
-        f"findings={len(memory_payload.get('findings', []))}, "
+        f"findings={len(raw_findings)}, "
         f"hypotheses={len(memory_payload.get('hypotheses', []))}, "
-        f"experiments={len(memory_payload.get('experiments', []))}. "
+        f"experiments={len(memory_payload.get('experiments', []))}.\n"
+        f"{findings_detail}"
         "Avoid repeating mechanisms already represented in this memory.\n"
     )
 
@@ -1397,6 +1555,18 @@ def _hypothesis_agent(
                 "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
                 f"All hypotheses must target cross-sectional equity alphas for the active universe ({prompt_target_univ})."
             )
+            diag_feedback_lines = []
+            if current.reflection_directives:
+                diag_feedback_lines.append(f"- Reflection Directives: {', '.join(str(d) for d in current.reflection_directives)}")
+            if current.diagnostic_culprits:
+                diag_feedback_lines.append(f"- Diagnostic Culprits: {', '.join(str(c) for c in current.diagnostic_culprits)}")
+            if current.failure_context:
+                fc_val = current.failure_context.model_dump_json() if hasattr(current.failure_context, "model_dump_json") else str(current.failure_context)
+                diag_feedback_lines.append(f"- Failure Context: {fc_val}")
+            if current.excluded_field_names:
+                diag_feedback_lines.append(f"- Excluded Fields: {', '.join(str(f) for f in current.excluded_field_names)}")
+            diag_feedback_str = ("\n" + "\n".join(diag_feedback_lines)) if diag_feedback_lines else ""
+
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
                 f"{allocation_context}"
@@ -1406,7 +1576,8 @@ def _hypothesis_agent(
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
                 f"- Mechanism: {_clean_boundary_truncate(prev_mechanism, 400)}\n"
-                f"- Falsification Criteria: {prev_criteria_str}\n\n"
+                f"- Falsification Criteria: {prev_criteria_str}"
+                f"{diag_feedback_str}\n\n"
                 f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
                 f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
                 f"under the investment theme '{active_theme.value.upper()}' that resolves prior failure modes "
@@ -1525,7 +1696,8 @@ def _hypothesis_agent(
             if next_hyp is None:
                 fallback_claim = _fallback_packet_claim(current_packet)
                 claim_text = fallback_claim.text
-                hyp_id = f"hyp-{hashlib.sha256(f'{claim_text}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
+                sanitized_title, sanitized_stmt = _sanitize_fallback_hypothesis_statement(claim_text)
+                hyp_id = f"hyp-{hashlib.sha256(f'{sanitized_stmt}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
                 )
@@ -1544,8 +1716,8 @@ def _hypothesis_agent(
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     goal_id=goal.goal_id,
-                    title=claim_text[:60],
-                    statement=claim_text,
+                    title=sanitized_title,
+                    statement=sanitized_stmt,
                     status=(
                         HypothesisStatus.ACTIVE
                         if current_packet.has_falsifiable_contract
@@ -1984,6 +2156,14 @@ def _hypothesis_agent(
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
             "research_decision": cast(Any, None),
             "research_memory": res_mem,
+            "reflection_directives": list(current.reflection_directives or []),
+            "diagnostic_culprits": list(current.diagnostic_culprits or []),
+            "failure_context": (
+                current.failure_context.model_dump(mode="json")
+                if hasattr(current.failure_context, "model_dump")
+                else current.failure_context
+            ) if current.failure_context else None,
+            "excluded_field_names": list(current.excluded_field_names or []),
         }
     )
     if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
@@ -2036,17 +2216,29 @@ def _planner_agent(
             ).map(current.hypothesis_card)
         latest_finding = current.findings[-1] if current.findings else None
         controller = ExperimentController()
+        raw_curr_expr = (
+            current.current_experiment.expression
+            if current.current_experiment and current.current_experiment.expression
+            else (current.candidate.expression if current.candidate and current.candidate.expression else None)
+        )
+        if raw_curr_expr in ("PENDING_GENERATION", "", None) or (isinstance(raw_curr_expr, str) and raw_curr_expr.startswith("PENDING_")):
+            raw_curr_expr = None
+
         directive = controller.decide(
             finding=latest_finding,
             history=current.experiments,
             prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
-            current_expression=current.current_experiment.expression if current.current_experiment else current.candidate.expression,
+            current_expression=raw_curr_expr,
         ) if latest_finding is not None else None
         hyp_exps = [
             e
             for e in current.experiments
             if e.hypothesis_id == current.current_hypothesis.hypothesis_id
         ]
+        cand_expr = current.candidate.expression if current.candidate else None
+        if cand_expr in ("PENDING_GENERATION", "", None) or (isinstance(cand_expr, str) and cand_expr.startswith("PENDING_")):
+            cand_expr = None
+        base_expr = cand_expr if hyp_exps else None
         try:
             plan = active_planner.plan_next_experiment(
                 hypothesis=current.current_hypothesis,
@@ -2057,7 +2249,7 @@ def _planner_agent(
                     if isinstance(current.research_decision, ExperimentDecision)
                     else ExperimentDecision.CONTINUE_HYPOTHESIS
                 ),
-                base_expression=(current.candidate.expression if hyp_exps else None),
+                base_expression=base_expr,
                 matrix_profile=current.simulation_settings,
                 canonical_hypothesis_card=current.hypothesis_card,
                 field_intent_map=intent_map,
@@ -2315,6 +2507,7 @@ def _expression_agent(
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
                             negative_constraints=list(current.reflection_directives or []),
+                            failure_context=current.failure_context or state.get("failure_context"),
                         )
                     else:
                         assert generator is not None
@@ -2341,6 +2534,7 @@ def _expression_agent(
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
                             negative_constraints=list(current.reflection_directives or []),
+                            failure_context=current.failure_context or state.get("failure_context"),
                         )
                 except TypeError:
                     try:
@@ -2796,6 +2990,12 @@ def _static_validate(state: GraphState) -> GraphState:
             output["errors"] = bound_errors([*current.errors, *all_errors])
             output["next_candidate_queued"] = False
             output["static_validation_failed"] = True
+            err_msg = "; ".join(all_errors) if all_errors else "AST validation failed for candidate batch"
+            ref_dir = f"AST Validation Failed: {err_msg}. Generate valid FASTEXPR expressions matching catalog operator signatures."
+            refl_dirs = list(current.reflection_directives or [])
+            if ref_dir not in refl_dirs:
+                refl_dirs.append(ref_dir)
+            output["reflection_directives"] = refl_dirs
             return output
 
         output = _with_event(
@@ -2825,6 +3025,12 @@ def _static_validate(state: GraphState) -> GraphState:
         output["errors"] = bound_errors([*current.errors, *validation.errors])
         output["next_candidate_queued"] = False
         output["static_validation_failed"] = True
+        err_msg = "; ".join(validation.errors) if validation.errors else "AST validation failed"
+        ref_dir = f"AST Validation Failed: {err_msg}. Generate valid FASTEXPR expressions matching catalog operator signatures."
+        refl_dirs = list(current.reflection_directives or [])
+        if ref_dir not in refl_dirs:
+            refl_dirs.append(ref_dir)
+        output["reflection_directives"] = refl_dirs
         return output
     candidate = current.candidate.model_copy(
         update={
@@ -3454,6 +3660,12 @@ def _screening_evaluate(
                 "SCREENING_EVALUATION_FAILED",
                 reason="NO_SCREENING_RESULT",
             )
+            fc = make_failure_context(current, "NO_SCREENING_RESULT")
+            output["failure_context"] = fc.model_dump(mode="json")
+            directives = list(current.reflection_directives)
+            if "NO_SCREENING_RESULT" not in directives:
+                directives.append("NO_SCREENING_RESULT")
+            output["reflection_directives"] = directives
             output["candidate"] = current.candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             ).model_dump(mode="json")
@@ -3467,6 +3679,13 @@ def _screening_evaluate(
                 "SCREENING_EVALUATION_FAILED",
                 reason=f"SIMULATION_{sim_res.status.value}",
             )
+            fc = make_failure_context(current, f"SIMULATION_{sim_res.status.value}")
+            output["failure_context"] = fc.model_dump(mode="json")
+            directives = list(current.reflection_directives)
+            reason_str = f"SIMULATION_{sim_res.status.value}"
+            if reason_str not in directives:
+                directives.append(reason_str)
+            output["reflection_directives"] = directives
             output["candidate"] = current.candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             ).model_dump(mode="json")
@@ -3497,6 +3716,18 @@ def _screening_evaluate(
             )
             output["candidate"] = rej_candidate.model_dump(mode="json")
             output["status"] = RunStatus.BLOCKED.value
+
+            fc = decision.failure_context or make_failure_context(current, "SCREENING_REJECTED")
+            output["failure_context"] = fc.model_dump(mode="json")
+
+            directives = list(current.reflection_directives)
+            for r in decision.rejection_reasons:
+                r_clean = str(r).strip()
+                if r_clean and r_clean not in directives:
+                    directives.append(r_clean)
+            if not directives and fc and fc.failure_code:
+                directives.append(f"Screening rejected: {fc.failure_code}")
+            output["reflection_directives"] = directives
 
         return output
 
@@ -3933,6 +4164,7 @@ def _evaluate(
                 candidate=evaluated_candidate,
                 simulation=sim_res,
                 evaluation=decision,
+                decision=decision,
                 experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
                 parent_experiment_id=parent_exp_id,
                 hypothesis_id=hyp_id,
@@ -4106,6 +4338,7 @@ def _evaluate(
         candidate=evaluated_candidate,
         simulation=current.simulation,
         evaluation=decision,
+        decision=decision,
         experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
         parent_experiment_id=parent_exp_id,
         hypothesis_id=hyp_id,
@@ -5946,7 +6179,7 @@ def _route_after_static_validate(
     state: GraphState,
 ) -> Literal["dedupe", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.candidate.status == CandidateStatus.BLOCKED:
+    if current.candidate and current.candidate.status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
         return "persist_memory"
     terminal_statuses = {
         RunStatus.PAUSED.value,
@@ -6193,12 +6426,14 @@ def _route_after_persist(
     if is_cand_evaluated and not current.candidate_queue and decision_val is None:
         return "research_decision"
 
-    # Nếu candidate bị DUPLICATE hoặc REJECTED_EARLY:
+    # Nếu candidate bị DUPLICATE, REJECTED_EARLY hoặc BLOCKED:
     # Không được quay lại research_decision cũ nếu không còn candidate trong queue
-    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY}:
-        if current.candidate_queue:
+    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+        if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
-        # Hàng đợi trống sau khi duplicate -> chuyển sang sinh giả thuyết mới để thoát kẹt
+        if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+            return "expression_agent"
+        # Hàng đợi trống sau khi duplicate / rejected early -> chuyển sang sinh giả thuyết mới để thoát kẹt
         return "hypothesis_agent"
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:

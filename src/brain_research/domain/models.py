@@ -1340,7 +1340,7 @@ class CandidateExperiment(StrictModel):
     rejection_reasons: list[str] = Field(default_factory=list)
     analysis: str = ""
     theme: str | None = None
-    decision: ExperimentDecision | None = None
+    decision: Any | None = None
     passed: bool | None = Field(default=None)
     lineage: list[str] = Field(default_factory=list)
     semantic_signature: str | None = Field(default=None, max_length=128)

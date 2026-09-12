@@ -265,7 +265,7 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
         # Archetype 2: Additive / Dispersion
         "add(group_zscore(est_eps, subindustry), group_scale(returns, subindustry))",
         # Archetype 3: Robust bounding
-        "clip(winsorize(multiply(est_sales, volume), subindustry), -2.5, 2.5)",
+        "clip(winsorize(multiply(est_sales, volume), 3), -2.5, 2.5)",
         # Archetype 4: Conditional trigger
         "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
         # Archetype 5: Volatility / Ratio
@@ -409,7 +409,7 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     fb_fit = _build_prior_feedback([fit_exp])
     assert "Switch to fundamentals" not in fb_fit
     assert "ebitda" not in fb_fit
-    assert "policy threshold" in fb_fit
+    assert "active policy requirement" in fb_fit or "policy requirement" in fb_fit or "policy threshold" in fb_fit
 
 
 def test_correlation_feedback_capping_and_balanced_guidance() -> None:

@@ -828,6 +828,7 @@ class DomainStateRepository:
         hypothesis_id: str,
         statement: str,
         status: str,
+        packet_id: str | None = None,
         goal_id: str | None = None,
         title: str = "",
         rationale: str = "",
@@ -837,6 +838,8 @@ class DomainStateRepository:
         with Session(self.engine) as session, session.begin():
             existing = session.get(ResearchHypothesisRecord, hypothesis_id)
             if existing is not None:
+                if packet_id is not None:
+                    existing.packet_id = packet_id
                 existing.status = status
                 existing.statement = statement
                 existing.rationale = rationale
@@ -847,6 +850,7 @@ class DomainStateRepository:
                     ResearchHypothesisRecord(
                         hypothesis_id=hypothesis_id,
                         run_id=run_id,
+                        packet_id=packet_id,
                         goal_id=goal_id,
                         title=title,
                         statement=statement,

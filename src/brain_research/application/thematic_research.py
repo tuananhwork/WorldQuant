@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -61,6 +62,8 @@ def build_thematic_sources(
     iteration_index: int | None = None,
     max_results: int = 3,
     rejection_reasons: Iterable[str] | None = None,
+    custom_queries: dict[Any, str] | None = None,
+    dynamic_keywords: list[str] | None = None,
 ) -> list[str]:
     """Build structured query URIs tailored to the factor theme or hypothesis with dynamic pagination."""
     th_enum: FactorTheme | None = None
@@ -86,23 +89,37 @@ def build_thematic_sources(
 
     sources: list[str] = []
 
-    # 1. Determine arXiv quantitative query
-    if th_enum is None and hypothesis:
+    # 1. Determine arXiv quantitative query (supports flexible dynamic paper keyword mapping)
+    if custom_queries and theme and theme in custom_queries:
+        arxiv_q = custom_queries[theme]
+    elif custom_queries and th_enum and th_enum in custom_queries:
+        arxiv_q = custom_queries[th_enum]
+    elif dynamic_keywords:
+        kw_terms = " OR ".join(f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords)
+        arxiv_q = f"cat:q-fin.PM AND ({kw_terms})"
+    elif th_enum and th_enum in THEME_ARXIV_QUERIES:
+        arxiv_q = THEME_ARXIV_QUERIES[th_enum]
+    elif hypothesis:
         normalized_hypothesis = hypothesis.lower()
         if any(token in normalized_hypothesis for token in ("market-neutral", "cross-sectional", "price signal")):
             th_enum = FactorTheme.PRICE_MOMENTUM_REVERSAL
-    if th_enum and th_enum in THEME_ARXIV_QUERIES:
-        arxiv_q = THEME_ARXIV_QUERIES[th_enum]
-    elif hypothesis and any(kw in hypothesis.lower() for kw in ("momentum", "reversal", "trend")):
-        arxiv_q = 'cat:q-fin.PM AND (momentum OR reversal)'
-    elif hypothesis and any(kw in hypothesis.lower() for kw in ("liquidity", "volume", "spread")):
-        arxiv_q = 'cat:q-fin.TR AND (liquidity OR volume)'
-    elif hypothesis and any(kw in hypothesis.lower() for kw in ("valuation", "value", "pe", "pb", "earnings")):
-        arxiv_q = 'cat:q-fin.PM AND (valuation OR earnings)'
-    elif hypothesis and any(kw in hypothesis.lower() for kw in ("profitability", "quality", "roe", "roic", "capital")):
-        arxiv_q = 'cat:q-fin.PM AND (profitability OR quality)'
-    elif hypothesis and any(kw in hypothesis.lower() for kw in ("volatility", "tail", "skew", "risk")):
-        arxiv_q = 'cat:q-fin.RM AND (volatility OR risk)'
+        words = re.findall(r"\b[a-zA-Z]{3,}\b", normalized_hypothesis)
+        stopwords = {
+            "the", "and", "for", "that", "this", "with", "from", "are", "was", "were",
+            "been", "being", "have", "has", "had", "does", "did", "doing", "would",
+            "should", "could", "ought", "than", "then", "when", "where", "which",
+            "who", "whom", "whose", "why", "how", "all", "any", "both", "each", "few",
+            "more", "most", "other", "some", "such", "only", "own", "same", "so",
+            "too", "very", "can", "will", "just", "dont", "should", "now", "alpha",
+            "factor", "signal", "strategy", "using", "used", "based", "high", "low"
+        }
+        filtered_kw = [w for w in words if w not in stopwords]
+        if filtered_kw:
+            unique_kw = list(dict.fromkeys(filtered_kw))[:5]
+            kw_str = " OR ".join(unique_kw)
+            arxiv_q = f"cat:q-fin.PM AND ({kw_str})"
+        else:
+            arxiv_q = 'cat:q-fin.PM AND (alpha OR factor OR cross-sectional)'
     else:
         arxiv_q = 'cat:q-fin.PM AND (alpha OR factor OR cross-sectional)'
 
@@ -190,6 +207,8 @@ def fetch_arxiv_papers(
     seen_ids: Iterable[str] | None = None,
     xml_text: str | None = None,
     timeout_seconds: float = 10.0,
+    custom_queries: dict[Any, str] | None = None,
+    dynamic_keywords: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch and parse arXiv papers with dynamic pagination and deduplication against seen titles/IDs."""
     if xml_text is not None:
@@ -205,6 +224,8 @@ def fetch_arxiv_papers(
             start_index=start_index,
             iteration_index=iteration_index,
             max_results=max_results,
+            custom_queries=custom_queries,
+            dynamic_keywords=dynamic_keywords,
         )
         arxiv_uris = [s for s in sources if "export.arxiv.org" in s]
         if not arxiv_uris:
@@ -266,6 +287,8 @@ def fetch_thematic_papers(
     seen_ids: Iterable[str] | None = None,
     xml_text: str | None = None,
     timeout_seconds: float = 10.0,
+    custom_queries: dict[Any, str] | None = None,
+    dynamic_keywords: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch thematic papers via arXiv Atom API."""
     return fetch_arxiv_papers(
@@ -279,6 +302,8 @@ def fetch_thematic_papers(
         seen_ids=seen_ids,
         xml_text=xml_text,
         timeout_seconds=timeout_seconds,
+        custom_queries=custom_queries,
+        dynamic_keywords=dynamic_keywords,
     )
 
 
@@ -482,6 +507,8 @@ def extract_economic_hypothesis(
     selected_index: int | None = None,
     seen_titles: Iterable[str] | None = None,
     seen_ids: Iterable[str] | None = None,
+    custom_keyword_map: dict[str, str] | None = None,
+    dynamic_keywords: list[str] | None = None,
 ) -> ResearchHypothesisPayload | None:
     """Extract structured economic hypothesis components from academic paper or macro observations."""
     if "<feed" in text and "<entry" in text:
@@ -635,9 +662,34 @@ def extract_economic_hypothesis(
             ("bond yield", "macro_yield_curve"),
             ("inflation", "inflation_expectation"),
         ]
-        for kw, proxy in kw_map:
+        effective_kw_map = list(kw_map)
+        if custom_keyword_map:
+            for kw, prx in custom_keyword_map.items():
+                effective_kw_map.insert(0, (kw.lower(), prx))
+        if dynamic_keywords:
+            for kw in dynamic_keywords:
+                safe_proxy = re.sub(r"\W+", "_", kw.lower()).strip("_")
+                if safe_proxy:
+                    effective_kw_map.insert(0, (kw.lower(), safe_proxy))
+
+        for kw, proxy in effective_kw_map:
             if kw in lower and proxy not in proxies:
                 proxies.append(proxy)
+
+        # Flexible dynamic paper keyword extraction from paper text
+        paper_terms = re.findall(r"\b[a-zA-Z]{4,}\b", lower)
+        stopwords = {
+            "academic", "market", "anomaly", "paper", "abstract", "study", "results",
+            "finding", "findings", "authors", "model", "using", "used", "shows",
+            "show", "table", "data", "period", "sample", "cross", "sectional", "return",
+            "returns", "stock", "stocks", "firm", "firms", "price", "prices", "evidence"
+        }
+        for term in paper_terms:
+            if term not in stopwords and len(proxies) < 16:
+                derived_proxy = f"{term}_factor"
+                if derived_proxy not in proxies:
+                    proxies.append(derived_proxy)
+
         if not proxies:
             proxies = ["volatility", "liquidity", "returns", "volume"]
 

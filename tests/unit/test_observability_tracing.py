@@ -453,6 +453,10 @@ def test_telemetry_matrix_nodes() -> None:
         "budget_usage": {},
         "field_gate_status": None,
         "expression_coverage": None,
+        "block_reason": None,
+        "error_code": None,
+        "error_message": None,
+        "error_type": None,
     }
 
     # 6. static_validate

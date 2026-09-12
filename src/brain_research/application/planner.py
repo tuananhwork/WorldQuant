@@ -585,7 +585,11 @@ class ExperimentPlanner:
             hyp_exps, hypothesis_id=hypothesis.hypothesis_id
         )
         latest_exp = best_leaf or (hyp_exps[-1] if hyp_exps else None)
+        if base_expression in ("PENDING_GENERATION", "", None) or (isinstance(base_expression, str) and base_expression.startswith("PENDING_")):
+            base_expression = None
         target_expr = base_expression if base_expression is not None else (latest_exp.expression if latest_exp else None)
+        if target_expr in ("PENDING_GENERATION", "", None) or (isinstance(target_expr, str) and target_expr.startswith("PENDING_")):
+            target_expr = None
 
         # Explicit remediation candidates are the only permitted source when supplied.
         if remediation_candidates is not None:

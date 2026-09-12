@@ -17,6 +17,53 @@ _ACTIVE_TRACE_CONTEXT: ContextVar[Any | None] = ContextVar(
 )
 
 
+def get_active_trace_context() -> dict[str, str] | None:
+    """Return the current active trace context dictionary from ContextVar if set."""
+    act = _ACTIVE_TRACE_CONTEXT.get()
+    if act is None:
+        return None
+    return trace_context_for_state(act)
+
+
+@contextmanager
+def set_active_trace_context(trace_context: Any | None) -> Generator[None, None, None]:
+    """Activate trace_context in ContextVar for the current execution block/thread."""
+    token: Token[Any | None] | None = None
+    if trace_context is not None:
+        context = _observation_trace_context(trace_context) or trace_context
+        token = _ACTIVE_TRACE_CONTEXT.set(context)
+    try:
+        yield
+    finally:
+        if token is not None:
+            _ACTIVE_TRACE_CONTEXT.reset(token)
+
+
+def with_trace_context(
+    fn: Callable[..., Any],
+    trace_context: Any | None = None,
+) -> Callable[..., Any]:
+    """Wrap a callable to execute within active trace context across thread boundaries."""
+    ctx_to_use = trace_context or get_active_trace_context()
+
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        with set_active_trace_context(ctx_to_use):
+            return fn(*args, **kwargs)
+
+    return wrapped
+
+
+def run_with_trace_context(
+    fn: Callable[..., Any],
+    trace_context: Any | None,
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    """Execute fn with trace_context explicitly set in ContextVar for worker threads."""
+    with set_active_trace_context(trace_context):
+        return fn(*args, **kwargs)
+
+
 def _has_active_trace(client: Any, trace_context: Any | None = None) -> bool:
     """Return whether an SDK or explicitly propagated trace is available."""
     if trace_context is not None or _ACTIVE_TRACE_CONTEXT.get() is not None:
@@ -1483,10 +1530,16 @@ def traced_graph_node(
     ) -> Callable[[GraphState], GraphState]:
         def wrapped(state: GraphState) -> GraphState:
             input_summary = _extract_node_input_summary(name, state)
+            state_trace_ctx = (
+                state.get("trace_context") if isinstance(state, dict) else getattr(state, "trace_context", None)
+            )
+            active_ctx_var = _ACTIVE_TRACE_CONTEXT.get()
+            effective_ctx = state_trace_ctx or trace_context_for_state(active_ctx_var)
+
             with LangfuseTracer.trace_node(
                 name=name,
                 as_type=as_type,
-                trace_context=state.get("trace_context") if isinstance(state, dict) else None,
+                trace_context=effective_ctx,
                 input_data=input_summary,
                 metadata=_extract_node_trace_metadata(name, state),
             ) as obs:
@@ -1620,6 +1673,18 @@ def traced_graph_node(
                         obs.update(output=output_summary)
                     except Exception:
                         pass
+                if isinstance(result, dict):
+                    obs_ctx = trace_context_for_state(obs) if obs is not None else None
+                    active_ctx = (
+                        obs_ctx
+                        or (dict(effective_ctx) if isinstance(effective_ctx, dict) else None)
+                        or trace_context_for_state(_ACTIVE_TRACE_CONTEXT.get())
+                    )
+                    if active_ctx:
+                        if "trace_context" not in result or not result.get("trace_context"):
+                            result["trace_context"] = active_ctx
+                        elif isinstance(result.get("trace_context"), dict):
+                            result["trace_context"] = {**active_ctx, **result["trace_context"]}
                 return result
 
         return wrapped

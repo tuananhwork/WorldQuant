@@ -510,6 +510,15 @@ class AlphaAgent:
         # Exclude expressions by AST/fingerprint in dedupe/generator, do not ban all constitutive fields universally.
         # Field exclusion should only apply to explicit diagnostic culprits or noisy fields.
         excluded_field_names: set[str] = set()
+        catalog = self.compiler.catalog if self.compiler is not None else None
+        known_field_names = {f.name.lower() for f in catalog.fields} if catalog is not None else set()
+
+        if diagnostic_culprits:
+            for culprit in diagnostic_culprits:
+                tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", culprit)
+                for t in tokens:
+                    if known_field_names and t.lower() in known_field_names:
+                        excluded_field_names.add(t)
 
         existing_excluded_fields = kwargs.get("excluded_field_names")
         if existing_excluded_fields:

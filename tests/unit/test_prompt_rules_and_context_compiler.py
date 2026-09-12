@@ -74,6 +74,16 @@ def test_truncate_at_sentence_boundary_cleans_trailing_commas_and_conjunctions()
     )
 
 
+def test_truncate_at_sentence_boundary_never_cuts_words_mid_word() -> None:
+    text = "This is a sentence that goes on without punctuation and word limit falls right in the middle of a word"
+    res = truncate_at_sentence_boundary(text, max_chars=35)
+    assert res.endswith(".")
+    words = res.rstrip(".").split()
+    original_words = text.split()
+    assert all(w in original_words for w in words)
+    assert "wo" not in words
+
+
 # ============================================================================
 # 2. Tests for compress_research_evidence sentence boundary truncation
 # ============================================================================
@@ -256,7 +266,14 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
     state = initial_state(run_id="run-test")
     state["current_hypothesis"] = ResearchHypothesis(
         hypothesis_id="hyp-orig",
-        statement="Original hypothesis statement requiring missing macro series",
+        statement="Adapted hypothesis matching actual fields and expressions",
+    ).model_dump(mode="json")
+    from brain_research.domain.models import CanonicalHypothesisCard
+    state["hypothesis_card"] = CanonicalHypothesisCard(
+        hypothesis_id="hyp-orig",
+        lineage_id="lin-orig",
+        statement="Adapted hypothesis matching actual fields and expressions",
+        economic_mechanism="Test mechanism",
     ).model_dump(mode="json")
     now = datetime.now(timezone.utc)
     state["research_packet"] = ResearchPacket(

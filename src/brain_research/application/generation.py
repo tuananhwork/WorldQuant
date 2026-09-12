@@ -973,7 +973,7 @@ def _select_prompt_fields(
 def _format_arity_signature(name: str, arity: int) -> str:
     if arity == 0:
         return name + "()"
-    placeholders = ["x"] if arity == 1 else ["arg1", "arg2", "arg3", "arg4"]
+    placeholders = ["x", "y", "z", "w"]
     args = ", ".join(placeholders[i] if i < len(placeholders) else "arg" + str(i + 1) for i in range(arity))
     return name + "(" + args + ")"
 
@@ -1481,7 +1481,7 @@ def _format_compact_experiment_feedback(
         reason_codes = ", ".join(reasons) if reasons else "HIGH_TURNOVER"
         return (
             f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Diagnostic: Observed turnover ({turnover:.2f}) exceeds the active policy limit ({max_turnover:.2f}); reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"Diagnostic: Observed turnover ({turnover:.4f}) exceeds the active policy limit ({max_turnover:.4f}) by delta {turnover - max_turnover:+.4f}; reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -1506,22 +1506,22 @@ def _format_compact_experiment_feedback(
             "Observed portfolio concentration is inconsistent with the active policy; inspect field coverage, sparsity, and cross-sectional dispersion."
         )
 
-    if sharpe <= -0.50:
+    if sharpe <= -(min_sharpe if min_sharpe > 0 else 0.5):
         return (
             f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed Sharpe is materially negative, indicating directional performance inconsistent with the modeled hypothesis; reassess the empirical mechanism and orientation."
+            "Diagnostic: Observed sub-threshold Sharpe is materially negative, indicating directional performance inconsistent with the modeled hypothesis; reassess the empirical mechanism and orientation."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         return (
             f"- [FAILED - Low Sharpe ({sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
+            "Diagnostic: Observed sub-threshold Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
             f"- [FAILED - Low Fitness ({fitness:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed fitness is below the active policy requirement; assess field coverage, signal redundancy, and structural trade-offs."
+            "Diagnostic: Observed fitness is below active policy threshold; assess field coverage, signal redundancy, and structural trade-offs."
         )
 
     if reasons:
@@ -1851,7 +1851,7 @@ class AlphaGenerator:
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). For ts_regression(y, x, d, lag, rettype), the lag parameter must be a strictly positive integer (>= 1, e.g. 1 or 5), never 0.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). Lag and lookback parameters must be strictly positive integers (>= 1), never 0 or negative.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -1877,6 +1877,7 @@ class AlphaGenerator:
         diagnostic_culprits: list[str] | None = None,
         negative_constraints: str | list[str] | None = None,
         excluded_field_names: list[str] | set[str] | None = None,
+        failure_context: Any | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
         is_exploitation = mode == "exploitation"
@@ -2008,7 +2009,8 @@ class AlphaGenerator:
 
             targets = list(mutation_targets) if mutation_targets else []
             if not targets:
-                if parent_turnover > 0.70:
+                max_to_thresh = float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
+                if parent_turnover > max_to_thresh:
                     targets.append("REDUCE_TURNOVER")
                 targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
 
@@ -2064,6 +2066,43 @@ class AlphaGenerator:
             cartography, known_correlations=None
         )
         correlation_section = _build_correlation_feedback(corr_data)
+
+        failure_context_section = ""
+        fc = failure_context if failure_context is not None else kwargs.get("failure_context")
+        if fc:
+            if isinstance(fc, dict):
+                fc_code = fc.get("failure_code")
+                fc_obs = fc.get("observed_metric")
+                fc_thresh = fc.get("active_threshold")
+                fc_delta = fc.get("signed_delta")
+                fc_obs_dict = fc.get("observed_metrics") or {}
+                fc_deltas_dict = fc.get("signed_deltas") or {}
+            else:
+                fc_code = getattr(fc, "failure_code", None)
+                fc_obs = getattr(fc, "observed_metric", None)
+                fc_thresh = getattr(fc, "active_threshold", None)
+                fc_delta = getattr(fc, "signed_delta", None)
+                fc_obs_dict = getattr(fc, "observed_metrics", {}) or {}
+                fc_deltas_dict = getattr(fc, "signed_deltas", {}) or {}
+
+            fc_lines = ["OBSERVED FAILURE CONTEXT & METRIC DELTAS:"]
+            if fc_code:
+                fc_lines.append(f"- Failure Code: {fc_code}")
+            if fc_obs is not None and fc_thresh is not None:
+                fc_lines.append(
+                    f"- Metric Diagnostic: Observed={fc_obs:.4f}, Threshold={fc_thresh:.4f}, Signed Delta={fc_delta if fc_delta is not None else 0.0:.4f}"
+                )
+            if fc_deltas_dict:
+                delta_items = [f"{k}: delta={v:.4f}" for k, v in fc_deltas_dict.items() if isinstance(v, (int, float))]
+                if delta_items:
+                    fc_lines.append(f"- Metric Deltas: {', '.join(delta_items)}")
+            if fc_obs_dict and not (fc_obs is not None and fc_thresh is not None):
+                obs_items = [f"{k}={v:.4f}" for k, v in fc_obs_dict.items() if isinstance(v, (int, float))]
+                if obs_items:
+                    fc_lines.append(f"- Observed Metrics: {', '.join(obs_items)}")
+
+            if len(fc_lines) > 1:
+                failure_context_section = "\n".join(fc_lines)
 
         # Extract catalog metadata dynamically
         cat_op_categories = sorted(
@@ -2140,7 +2179,7 @@ class AlphaGenerator:
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). For ts_regression(y, x, d, lag, rettype), the lag parameter must be a strictly positive integer (>= 1, e.g. 1 or 5), never 0.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). Lag and lookback parameters must be strictly positive integers (>= 1), never 0 or negative.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
             + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
         )
@@ -2186,6 +2225,8 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
             user_prompt_parts.append(correlation_section)
+        if failure_context_section:
+            user_prompt_parts.append(failure_context_section)
         # Incorporate negative constraints and subspace forcing directives
         neg_directives: list[str] = []
         if negative_constraints:

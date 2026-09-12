@@ -73,17 +73,26 @@ def build_simulation_diagnostics(
     Returns a prioritized list of DiagnosticFeedback objects with unbiased operator family
     recommendations and trade-off analyses.
     """
-    raw_max_to = getattr(policy, "max_turnover", 0.70)
-    max_to = float(raw_max_to if raw_max_to is not None else 0.70)
+    raw_max_to = getattr(policy, "max_turnover", None)
+    max_to = float(raw_max_to) if raw_max_to is not None else 0.70
 
-    raw_min_to = getattr(policy, "min_turnover", 0.01)
-    min_to = float(raw_min_to if raw_min_to is not None else 0.01)
+    raw_min_to = getattr(policy, "min_turnover", None)
+    min_to = float(raw_min_to) if raw_min_to is not None else 0.01
 
-    raw_min_sh = getattr(policy, "min_sharpe", 1.25)
-    min_sh = float(raw_min_sh if raw_min_sh is not None else 1.25)
+    raw_min_sh = getattr(policy, "min_sharpe", None)
+    min_sh = float(raw_min_sh) if raw_min_sh is not None else 1.25
 
-    raw_min_fit = getattr(policy, "min_fitness", 1.00)
-    min_fit = float(raw_min_fit if raw_min_fit is not None else 1.00)
+    raw_min_fit = getattr(policy, "min_fitness", None)
+    min_fit = float(raw_min_fit) if raw_min_fit is not None else 1.00
+
+    raw_max_conc = getattr(policy, "max_concentration", None)
+    max_conc = float(raw_max_conc) if raw_max_conc is not None else 0.10
+
+    raw_sub_sh = getattr(policy, "min_sub_universe_sharpe", None) or getattr(policy, "sub_universe_sharpe", None)
+    sub_sh_thresh = float(raw_sub_sh) if raw_sub_sh is not None else 0.37
+
+    raw_min_pos = getattr(policy, "min_stock_count", None) or getattr(policy, "min_positions", None)
+    min_positions = float(raw_min_pos) if raw_min_pos is not None else 50.0
 
     diagnostics: list[DiagnosticFeedback] = []
 
@@ -97,38 +106,38 @@ def build_simulation_diagnostics(
 
     is_cw = (
         cw_check_failed
-        or (weight_val is not None and weight_val > 0.10)
-        or (long_count is not None and long_count < 50)
-        or (short_count is not None and short_count < 50)
+        or (weight_val is not None and weight_val > max_conc)
+        or (long_count is not None and long_count < min_positions)
+        or (short_count is not None and short_count < min_positions)
     )
 
     if is_cw:
         cues: list[DiagnosticCue] = []
-        if weight_val is not None and weight_val > 0.10:
+        if weight_val is not None and weight_val > max_conc:
             cues.append(
                 DiagnosticCue(
                     metric_name="max_weight",
                     observed_value=weight_val,
-                    threshold_value=0.10,
-                    message="Portfolio weight exceeded maximum allowable single-stock concentration limit (0.10).",
+                    threshold_value=max_conc,
+                    message=f"Portfolio weight exceeded maximum allowable single-stock concentration limit ({max_conc:.2f}).",
                 )
             )
-        if long_count is not None and long_count < 50:
+        if long_count is not None and long_count < min_positions:
             cues.append(
                 DiagnosticCue(
                     metric_name="long_count",
                     observed_value=long_count,
-                    threshold_value=50.0,
-                    message="Long position count fell below minimum universe diversification threshold (50 stocks).",
+                    threshold_value=min_positions,
+                    message=f"Long position count fell below minimum universe diversification threshold ({int(min_positions)} stocks).",
                 )
             )
-        if short_count is not None and short_count < 50:
+        if short_count is not None and short_count < min_positions:
             cues.append(
                 DiagnosticCue(
                     metric_name="short_count",
                     observed_value=short_count,
-                    threshold_value=50.0,
-                    message="Short position count fell below minimum universe diversification threshold (50 stocks).",
+                    threshold_value=min_positions,
+                    message=f"Short position count fell below minimum universe diversification threshold ({int(min_positions)} stocks).",
                 )
             )
         if not cues and cw_check_failed:
@@ -136,7 +145,7 @@ def build_simulation_diagnostics(
                 DiagnosticCue(
                     metric_name="concentrated_weight_check",
                     observed_value=None,
-                    threshold_value=0.10,
+                    threshold_value=max_conc,
                     message="WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed.",
                 )
             )
@@ -193,7 +202,7 @@ def build_simulation_diagnostics(
     )
     sub_sharpe = _extract_metric(scorecard, "sub_universe_sharpe", "subUniverseSharpe", "sub_sharpe")
 
-    is_low_sub_sharpe = sub_sharpe_check_failed or (sub_sharpe is not None and sub_sharpe < 0.37)
+    is_low_sub_sharpe = sub_sharpe_check_failed or (sub_sharpe is not None and sub_sharpe < sub_sh_thresh)
 
     if is_low_sub_sharpe:
         cues = []
@@ -202,8 +211,8 @@ def build_simulation_diagnostics(
                 DiagnosticCue(
                     metric_name="sub_universe_sharpe",
                     observed_value=sub_sharpe,
-                    threshold_value=0.37,
-                    message="Sub-universe Sharpe ratio is below the minimum viability threshold of 0.37.",
+                    threshold_value=sub_sh_thresh,
+                    message=f"Sub-universe Sharpe ratio is below the minimum viability threshold of {sub_sh_thresh:.2f}.",
                 )
             )
         else:
@@ -211,7 +220,7 @@ def build_simulation_diagnostics(
                 DiagnosticCue(
                     metric_name="sub_universe_sharpe_check",
                     observed_value=None,
-                    threshold_value=0.37,
+                    threshold_value=sub_sh_thresh,
                     message="WorldQuant simulation check 'SUB_UNIVERSE_SHARPE' failed.",
                 )
             )
@@ -246,7 +255,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.LOW_SUB_UNIVERSE_SHARPE,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Low Sub-Universe Sharpe Ratio",
-                summary="Alpha performance degrades severely on liquid large-cap sub-universes (e.g. TOP1000/TOP500).",
+                summary="Alpha performance degrades severely on liquid large-cap sub-universes.",
                 cues=cues,
                 recommended_operator_families=sub_sharpe_families,
                 quantitative_evidence=evidence,
@@ -330,8 +339,7 @@ def build_simulation_diagnostics(
                 family_name="Lookback Window Shortening",
                 suggested_operators=["ts_delta", "ts_pct_change"],
                 rationale=(
-                    "Shortening long lookback windows (e.g. from 60-250 days down to 5-20 days) "
-                    "restores responsiveness to changing market signals."
+                    "Shortening long lookback windows restores responsiveness to changing market signals."
                 ),
                 trade_offs="Increases susceptibility to short-term market noise and whipsaws.",
             ),
@@ -486,7 +494,11 @@ def format_diagnostic_cues_for_prompt(diagnostics: list[DiagnosticFeedback]) -> 
             for cue in diag.cues:
                 obs_str = f"{cue.observed_value:.4f}" if cue.observed_value is not None else "N/A"
                 thresh_str = f"{cue.threshold_value:.4f}" if cue.threshold_value is not None else "N/A"
-                lines.append(f"    * {cue.metric_name.upper()}: Observed {obs_str} vs Threshold {thresh_str} -> {cue.message}")
+                delta_str = ""
+                if cue.observed_value is not None and cue.threshold_value is not None:
+                    delta = cue.observed_value - cue.threshold_value
+                    delta_str = f" (Delta: {delta:+.4f})"
+                lines.append(f"    * {cue.metric_name.upper()}: Observed {obs_str} vs Threshold {thresh_str}{delta_str} -> {cue.message}")
 
         if diag.recommended_operator_families:
             lines.append("  Feasible Structural Families to Consider (Choose a catalog-valid structure):")

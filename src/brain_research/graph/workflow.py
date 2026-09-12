@@ -22,7 +22,7 @@ from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
 )
 from brain_research.application.submission import SubmissionService
-from brain_research.application.tracing import traced_graph_route
+from brain_research.application.tracing import traced_graph_node, traced_graph_route
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
@@ -192,6 +192,14 @@ def _with_event(
         "candidate_id": state.candidate.candidate_id,
     }
     trace_context = dict(state.trace_context or {})
+    if not trace_context or "trace_id" not in trace_context:
+        try:
+            from brain_research.application.tracing import get_active_trace_context
+            act_ctx = get_active_trace_context()
+            if act_ctx:
+                trace_context.update(act_ctx)
+        except Exception:
+            pass
     if state.current_hypothesis is not None:
         trace_context["hypothesis_id"] = state.current_hypothesis.hypothesis_id
     if state.hypothesis_card is not None:
@@ -678,13 +686,31 @@ def build_workflow(
 
     store = submission_store or InMemorySubmissionStore()
     builder: StateGraph[GraphState] = StateGraph(GraphState)
-    builder.add_node("load_policy", _load_policy)
+    builder.add_node(
+        "load_policy",
+        cast(Any, traced_graph_node("load_policy", "span")(_load_policy)),
+    )
     # LangGraph's current stubs cannot infer the state type through a node
     # factory, although the runtime contract is the same as the direct nodes.
-    builder.add_node("browser_simulate", cast(Any, _browser_simulate(browser)))
-    builder.add_node("reconcile", _reconcile)
-    builder.add_node("submit_preflight", _submit_preflight)
-    builder.add_node("browser_submit", cast(Any, _browser_submit(browser, store)))
+    builder.add_node(
+        "browser_simulate",
+        cast(Any, traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser))),
+    )
+    builder.add_node(
+        "reconcile",
+        cast(Any, traced_graph_node("reconcile", "span")(_reconcile)),
+    )
+    builder.add_node(
+        "submit_preflight",
+        cast(Any, traced_graph_node("submit_preflight", "span")(_submit_preflight)),
+    )
+    builder.add_node(
+        "browser_submit",
+        cast(
+            Any,
+            traced_graph_node("browser_submit", "agent")(_browser_submit(browser, store)),
+        ),
+    )
     builder.add_edge(START, "load_policy")
     builder.add_edge("load_policy", "browser_simulate")
     builder.add_conditional_edges(

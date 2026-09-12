@@ -75,19 +75,22 @@ def truncate_at_sentence_boundary(
         if end_idx <= max_chars:
             best_sentence_end = end_idx
 
-    if best_sentence_end >= fallback_min_chars:
+    if best_sentence_end > 0 and (best_sentence_end >= fallback_min_chars or max_chars < fallback_min_chars):
         return clean[:best_sentence_end].strip()
 
     # Fallback to word boundary
     sub = clean[:max_chars]
     last_space = sub.rfind(" ")
     if last_space > 0:
-        sub = sub[:last_space]
-
-    sub = re.sub(r",\s+(?:in|and|or|with|to|for|of|by|the|a|an)\b.*$", "", sub, flags=re.IGNORECASE)
-    sub = re.sub(r"[,;:\-\s]+$", "", sub)
-    if not sub:
-        return clean[:max_chars].strip()
+        sub_candidate = sub[:last_space]
+        cleaned_sub = re.sub(r",\s+(?:in|and|or|with|to|for|of|by|the|a|an)\b.*$", "", sub_candidate, flags=re.IGNORECASE)
+        cleaned_sub = re.sub(r"[,;:\-\s]+$", "", cleaned_sub)
+        if cleaned_sub:
+            sub = cleaned_sub
+        else:
+            sub = sub_candidate.rstrip()
+    else:
+        sub = sub.strip()
 
     if not sub.endswith((".", "!", "?")):
         sub += "."
