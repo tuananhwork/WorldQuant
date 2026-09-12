@@ -742,6 +742,8 @@ class ThematicResearchIngestor:
         start_index: int | None = None,
         iteration_index: int | None = None,
         max_results: int = 3,
+        custom_queries: dict[Any, str] | None = None,
+        dynamic_keywords: list[str] | None = None,
     ) -> list[str]:
         """Build structured query URIs tailored to the factor theme or hypothesis."""
         return build_thematic_sources(
@@ -752,6 +754,8 @@ class ThematicResearchIngestor:
             start_index=start_index,
             iteration_index=iteration_index,
             max_results=max_results,
+            custom_queries=custom_queries,
+            dynamic_keywords=dynamic_keywords,
         )
 
     def fetch_arxiv_papers(
@@ -766,6 +770,8 @@ class ThematicResearchIngestor:
         seen_ids: Iterable[str] | None = None,
         xml_text: str | None = None,
         timeout_seconds: float = 10.0,
+        custom_queries: dict[Any, str] | None = None,
+        dynamic_keywords: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch and parse arXiv papers with dynamic pagination and deduplication."""
         return fetch_arxiv_papers(
@@ -779,6 +785,8 @@ class ThematicResearchIngestor:
             seen_ids=seen_ids,
             xml_text=xml_text,
             timeout_seconds=timeout_seconds,
+            custom_queries=custom_queries,
+            dynamic_keywords=dynamic_keywords,
         )
 
     def fetch_thematic_papers(
@@ -793,6 +801,8 @@ class ThematicResearchIngestor:
         seen_ids: Iterable[str] | None = None,
         xml_text: str | None = None,
         timeout_seconds: float = 10.0,
+        custom_queries: dict[Any, str] | None = None,
+        dynamic_keywords: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Fetch thematic papers via arXiv Atom API."""
         return fetch_thematic_papers(
@@ -806,6 +816,8 @@ class ThematicResearchIngestor:
             seen_ids=seen_ids,
             xml_text=xml_text,
             timeout_seconds=timeout_seconds,
+            custom_queries=custom_queries,
+            dynamic_keywords=dynamic_keywords,
         )
 
     def extract_economic_hypothesis(
@@ -815,6 +827,8 @@ class ThematicResearchIngestor:
         selected_index: int | None = None,
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
+        custom_keyword_map: dict[str, str] | None = None,
+        dynamic_keywords: list[str] | None = None,
     ) -> ResearchHypothesisPayload | None:
         """Extract structured economic hypothesis components."""
         return extract_economic_hypothesis(
@@ -823,4 +837,6 @@ class ThematicResearchIngestor:
             selected_index=selected_index,
             seen_titles=seen_titles,
             seen_ids=seen_ids,
+            custom_keyword_map=custom_keyword_map,
+            dynamic_keywords=dynamic_keywords,
         )
