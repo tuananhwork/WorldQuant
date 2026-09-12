@@ -9,7 +9,9 @@ from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
+    CandidateStatus,
     EvaluationDecision,
+    ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
     ExternalOperationStatus,
@@ -21,6 +23,7 @@ from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
     _allocation_contract_mismatches,
     _bind_candidate_to_current_contract,
+    _persist_memory,
     _research_decision,
     _route_after_research_decision,
     _scope_hypothesis_to_run,
@@ -94,6 +97,31 @@ def test_expression_gate_terminal_summary_marks_candidate_not_attempted() -> Non
     assert summary["simulation_attempted"] is False
     assert summary["evaluation_status"] == "NOT_ATTEMPTED"
     assert result["graph_status"] == "BLOCKED"
+
+
+def test_persist_memory_persists_completed_without_submission_terminal_state() -> None:
+    candidate = AlphaCandidate(
+        candidate_id="candidate-terminal",
+        expression="rank(close)",
+        fingerprint="terminal-fingerprint",
+        status=CandidateStatus.EVALUATED,
+    )
+    state = GraphStateModel(
+        run_id="run-terminal-persistence",
+        candidate=candidate,
+        research_decision=ExperimentDecision.ABANDON,
+    )
+    persisted: list[GraphStateModel] = []
+
+    output = _persist_memory(persist=lambda item: persisted.append(item))(state.to_state())
+
+    assert output["status"] == "COMPLETED_WITHOUT_SUBMISSION"
+    assert output["graph_status"] == "COMPLETED_WITHOUT_SUBMISSION"
+    assert output["terminal_summary"]["submission_status"] == "NOT_SUBMITTED"
+    assert len(persisted) == 1
+    assert persisted[0].status.value == "COMPLETED_WITHOUT_SUBMISSION"
+    assert persisted[0].terminal_summary is not None
+    assert persisted[0].terminal_summary.submission_status == "NOT_SUBMITTED"
 
 
 def test_allocation_contract_replaces_stale_theme_targets() -> None:

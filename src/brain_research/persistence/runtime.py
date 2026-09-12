@@ -446,6 +446,7 @@ class DomainStateRepository:
                             if status
                             in {
                                 RunStatus.COMPLETED,
+                                RunStatus.COMPLETED_WITHOUT_SUBMISSION,
                                 RunStatus.FAILED,
                                 RunStatus.BLOCKED,
                                 RunStatus.NEEDS_REVIEW,
@@ -459,6 +460,7 @@ class DomainStateRepository:
                 iteration.state_version += 1
                 if status in {
                     RunStatus.COMPLETED,
+                    RunStatus.COMPLETED_WITHOUT_SUBMISSION,
                     RunStatus.FAILED,
                     RunStatus.BLOCKED,
                     RunStatus.NEEDS_REVIEW,

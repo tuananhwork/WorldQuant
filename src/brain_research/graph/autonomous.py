@@ -6357,6 +6357,28 @@ def _persist_memory(
             }
             or sim_status == ExternalOperationStatus.FAILED
         )
+        decision_value = (
+            current.research_decision.value
+            if isinstance(current.research_decision, ExperimentDecision)
+            else current.research_decision
+        )
+        can_finish_without_submission = (
+            is_cand_done
+            and not current.candidate_queue
+            and not current.next_candidate_queued
+            and decision_value
+            in {
+                ExperimentDecision.PROMOTE.value,
+                ExperimentDecision.PORTFOLIO_TEST.value,
+                ExperimentDecision.ABANDON.value,
+            }
+            and (
+                current.submission is None
+                or current.submission.status != SubmissionStatus.SUCCEEDED
+            )
+        )
+        if can_finish_without_submission:
+            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
 
         output = _with_event(
             current, "persist_memory", "MEMORY_PERSISTED", status=status.value
@@ -6388,6 +6410,7 @@ def _persist_memory(
             RunStatus.AUTH_REQUIRED.value,
             RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
             RunStatus.COMPLETED.value,
+            RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
         }
 
         if is_cand_done and not current.next_candidate_queued and current.candidate_queue and status.value not in terminal_statuses:
@@ -6407,17 +6430,15 @@ def _persist_memory(
                     "submission_request": cast(Any, None),
                 }
             )
-        elif is_cand_done and not current.candidate_queue and not current.next_candidate_queued and current.research_decision in {
-            ExperimentDecision.PROMOTE,
-            ExperimentDecision.PORTFOLIO_TEST,
-            ExperimentDecision.ABANDON,
-            ExperimentDecision.PROMOTE.value,
-            ExperimentDecision.PORTFOLIO_TEST.value,
-            ExperimentDecision.ABANDON.value,
-        }:
-            if current.submission is None or current.submission.status != SubmissionStatus.SUCCEEDED:
-                status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
-                output["status"] = status.value
+        if status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
+            output["graph_status"] = status.value
+            output["terminal_summary"] = make_terminal_summary(
+                current,
+                terminal_gate="persist_memory",
+                terminal_reason="COMPLETED_WITHOUT_SUBMISSION",
+                submission_attempted=False,
+                submission_status="NOT_SUBMITTED",
+            ).model_dump(mode="json")
 
         if persist is not None:
             persisted_state = current.to_state()
