@@ -1899,6 +1899,7 @@ class AlphaGenerator:
         sim_universe = kwargs.get("universe") or (getattr(policy, "target_universe", None) if policy else None) or "TOP3000"
         sim_keywords = kwargs.get("target_keywords") or getattr(packet, "target_field_keywords", None)
         sim_categories = kwargs.get("target_categories") or getattr(packet, "target_categories", None)
+        allocation_contract = kwargs.get("allocation_contract") or {}
         sim_min_cov = kwargs.get("min_coverage", 0.30)
         sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
         if negative_constraints is None:
@@ -2092,6 +2093,16 @@ class AlphaGenerator:
         if catalog_meta_section:
             catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
 
+        allocation_contract_section = ""
+        if isinstance(allocation_contract, dict) and allocation_contract:
+            allocation_contract_section = (
+                "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
+                f"- Categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
+                f"- Keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
+                f"- Candidate fields: {', '.join(str(value) for value in allocation_contract.get('candidate_fields', []))}\n"
+                "Preserve this contract in the generated context; use only catalog-supported fields."
+            )
+
         objective_hierarchy_section = build_objective_hierarchy()
         dynamic_exploration_section = build_dynamic_exploration_guidance(
             self.compiler.catalog, prompt_fields
@@ -2156,6 +2167,8 @@ class AlphaGenerator:
             dynamic_exploration_section,
             horizon_guidance,
         ]
+        if allocation_contract_section:
+            user_prompt_parts.append(allocation_contract_section)
         if intent_contract_section:
             user_prompt_parts.append(intent_contract_section)
         contract_fields = [
@@ -2276,6 +2289,7 @@ class AlphaGenerator:
                     "mandatory_status": compat_dict.get("mandatory_status", {}),
                     "matched_proxies": compat_dict.get("matched_proxies", []),
                     "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
+                    "allocation_contract": allocation_contract,
                 },
             )
         except TypeError:

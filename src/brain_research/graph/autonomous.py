@@ -651,6 +651,7 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
 
     expected_category_keys = normalized(expected_categories)
     expected_keyword_keys = normalized(expected_keywords)
+    expected_candidate_field_keys = normalized(contract.get("candidate_fields", []))
     mismatches: list[str] = []
     hypothesis = current.current_hypothesis
     packet = current.research_packet
@@ -682,6 +683,49 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
             mismatches.append(
                 "ALLOCATION_CONTRACT_PACKET_KEYWORDS_MISSING:"
                 + ",".join(sorted(missing_packet_keywords))
+            )
+    plan = current.experiment_plan
+    plan_contract = (
+        plan.parameters.get("allocation_contract", {})
+        if plan is not None and isinstance(plan.parameters, dict)
+        else {}
+    )
+    if expected_candidate_field_keys:
+        plan_fields = normalized(plan_contract.get("candidate_fields", []))
+        if not plan_fields:
+            mismatches.append("ALLOCATION_CONTRACT_PLAN_FIELDS_MISSING")
+        else:
+            missing_plan_fields = expected_candidate_field_keys - plan_fields
+            if missing_plan_fields:
+                mismatches.append(
+                    "ALLOCATION_CONTRACT_PLAN_FIELDS_INCOMPLETE:"
+                    + ",".join(sorted(missing_plan_fields))
+                )
+        prompt_fields = normalized(current.selected_prompt_fields)
+        missing_prompt_fields = expected_candidate_field_keys - prompt_fields
+        if missing_prompt_fields:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PROMPT_FIELDS_MISSING:"
+                + ",".join(sorted(missing_prompt_fields))
+            )
+    if plan is None or not plan_contract:
+        mismatches.append("ALLOCATION_CONTRACT_PLAN_MISSING")
+    else:
+        missing_plan_categories = expected_category_keys - normalized(
+            plan_contract.get("target_categories", [])
+        )
+        missing_plan_keywords = expected_keyword_keys - normalized(
+            plan_contract.get("target_keywords", [])
+        )
+        if missing_plan_categories:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PLAN_CATEGORIES_MISSING:"
+                + ",".join(sorted(missing_plan_categories))
+            )
+        if missing_plan_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PLAN_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_plan_keywords))
             )
     return mismatches
 
@@ -1817,6 +1861,23 @@ def _hypothesis_agent(
             current_packet = updated_packet
             current = current.model_copy(update={"research_packet": updated_packet})
 
+    # Rebind once more at the branch boundary. This covers model-generated,
+    # proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.
+    if allocation_contract and allocated_theme is not None:
+        hyp = _align_hypothesis_to_allocation(
+            hyp,
+            theme=allocated_theme,
+            catalog=current.catalog,
+            allocation=allocation_contract,
+        )
+        updated_packet = updated_packet.model_copy(
+            update={
+                "target_categories": list(hyp.target_categories)[:16],
+                "target_field_keywords": list(hyp.target_field_keywords)[:32],
+                "target_intents": list(hyp.target_intents)[:8],
+            }
+        )
+
     hyp = _scope_hypothesis_to_run(
         hyp,
         run_id=current.run_id,
@@ -2027,6 +2088,15 @@ def _planner_agent(
                 }
             )
             return output
+        if current.allocation_contract:
+            plan = plan.model_copy(
+                update={
+                    "parameters": {
+                        **plan.parameters,
+                        "allocation_contract": current.allocation_contract,
+                    }
+                }
+            )
         output = _with_event(
             current,
             "planner_agent",
@@ -2236,6 +2306,7 @@ def _expression_agent(
                             universe=target_univ,
                             target_keywords=target_kws,
                             target_categories=target_cats,
+                            allocation_contract=current.allocation_contract,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
                             policy=active_evaluation_policy,
@@ -2261,6 +2332,7 @@ def _expression_agent(
                             universe=target_univ,
                             target_keywords=target_kws,
                             target_categories=target_cats,
+                            allocation_contract=current.allocation_contract,
                             reflection_directives=refl_directives,
                             diagnostic_culprits=diag_culprits,
                             policy=active_evaluation_policy,
@@ -2591,7 +2663,15 @@ def _expression_agent(
         ) and current.research_packet is not None:
             output["budget_usage"] = budget_usage
             if "generated" in locals() and hasattr(generated, "selected_prompt_fields"):
-                output["selected_prompt_fields"] = getattr(generated, "selected_prompt_fields", [])
+                generated_prompt_fields = list(
+                    getattr(generated, "selected_prompt_fields", []) or []
+                )
+                allocation_fields = list(
+                    current.allocation_contract.get("candidate_fields", [])
+                )
+                output["selected_prompt_fields"] = list(
+                    dict.fromkeys([*allocation_fields, *generated_prompt_fields])
+                )
             if "generated" in locals() and getattr(generated, "hypothesis", None):
                 gen_hyp = str(getattr(generated, "hypothesis", "")).strip()
                 if (
