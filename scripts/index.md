@@ -17,6 +17,7 @@ Thư mục `scripts/` chứa các CLI scripts / tiện ích tự động hóa d�
 | [`sim_quick.py`](./sim_quick.py) | `uv run python scripts/sim_quick.py "<expression>" [--region <R>] [--universe <U>] [--delay <D>] [--submit-check] [--json]` | Thực thi mô phỏng trực tiếp công thức Alpha qua WorldQuant BRAIN Direct API, hiển thị Sharpe, Fitness, Turnover, Return, Drawdown, PnL length, Checks và hỗ trợ kiểm tra tiền điều kiện nộp bài (`--submit-check`). |
 | [`alpha_correlation.py`](./alpha_correlation.py) | `uv run python scripts/alpha_correlation.py "<expr1>" ["<expr2>"] [--candidate-id <ID>] [--target-alpha-id <ID>] [--local-only] [--threshold <N>] [--json]` | Kiểm tra tương quan tự thân (self-correlation) và tương quan chéo (cross-correlation) của biểu thức/PnL với danh sách Alpha đã nộp (OS/IS) hoặc candidates trong local DB. |
 | [`purge_test_data.py`](./purge_test_data.py) | `uv run python scripts/purge_test_data.py [--db-path <path>] [--checkpoint-path <path>] [--confirm]` | Dọn dẹp sạch sẽ toàn bộ các bản ghi và thử nghiệm test rác (`run_id LIKE 'test%'`) khỏi SQLite chính và checkpoints, thực hiện `VACUUM` để giải phóng dung lượng ổ đĩa. |
+| [`run_10_real_llm_hypothesis_field_selection.py`](./run_10_real_llm_hypothesis_field_selection.py) | `uv run python scripts/run_10_real_llm_hypothesis_field_selection.py` | Kiểm thử thực thi 10 lượt LLM thật qua luồng Research Claim -> Hypothesis Formulation -> Dense Vector RAG + BM25 RRF Datafield Selection và xuất raw log ra file. |
 
 ---
 

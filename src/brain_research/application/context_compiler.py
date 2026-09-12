@@ -992,14 +992,33 @@ def retrieve_semantic_fields(
         ]
         semantic_scores[name] = max(concept_scores + category_scores + [0.0])
 
+    vector_ranks: dict[str, int] = {}
+    use_vector_search = True
+    if use_vector_search:
+        try:
+            from brain_research.adapters.vector_store import search_vector_datafields
+            q_text = " ".join([p for p in query_parts if p]).strip()
+            if q_text:
+                v_results = search_vector_datafields(q_text, top_k=min(100, len(available)))
+                v_rank_idx = 1
+                for item in v_results:
+                    f_name = item.get("name")
+                    if f_name and f_name in available and f_name not in vector_ranks:
+                        vector_ranks[f_name] = v_rank_idx
+                        v_rank_idx += 1
+        except Exception:
+            pass
+
     lexical_ranked = sorted(available, key=lambda n: (-lexical_score_field(n), n))
     semantic_ranked = sorted(available, key=lambda n: (-semantic_scores[n], n))
     lexical_ranks = {name: rank for rank, name in enumerate(lexical_ranked, start=1)}
     semantic_ranks = {name: rank for rank, name in enumerate(semantic_ranked, start=1)}
 
     def score_field(name: str) -> float:
-        rrf = (1.0 / (60 + lexical_ranks[name])) + (1.0 / (60 + semantic_ranks[name]))
-        return lexical_score_field(name) + 8.0 * semantic_scores[name] + 20.0 * rrf
+        v_r = vector_ranks.get(name, 999)
+        rrf = (1.0 / (60 + lexical_ranks[name])) + (1.0 / (60 + semantic_ranks[name])) + (1.0 / (60 + v_r))
+        vector_bonus = 10.0 if name in vector_ranks and vector_ranks[name] <= 20 else 0.0
+        return lexical_score_field(name) + 8.0 * semantic_scores[name] + vector_bonus + 20.0 * rrf
 
     # Field categorization helpers for stratified quotas and unit safety
     def is_group(name: str) -> bool:

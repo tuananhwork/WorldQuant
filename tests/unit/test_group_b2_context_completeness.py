@@ -1,25 +1,25 @@
 """Unit tests for Group B2 Context Completeness Remediation (ISSUE-05, ISSUE-08, ISSUE-09, ISSUE-10)."""
 
-import pytest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
+
 from brain_research.application.context_compiler import truncate_at_sentence_boundary
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
-    ResearchPacket,
-    ResearchClaim,
-    FailureContext,
     CandidateStatus,
-    ExternalOperationStatus,
     ExecutionMode,
+    ExternalOperationStatus,
+    FailureContext,
+    ResearchClaim,
     ResearchFinding,
+    ResearchPacket,
 )
 from brain_research.graph.autonomous import (
     _hypothesis_agent,
     _screening_evaluate,
 )
 from brain_research.graph.state import initial_state
-from datetime import datetime, timezone
 
 
 # ---------------------------------------------------------------------------
@@ -66,13 +66,13 @@ def test_issue08_hypothesis_agent_includes_findings_in_prompt():
         hypothesis="Original statement",
         created_at=now,
     ).model_dump(mode="json")
-    
+
     mock_client = MagicMock()
     mock_client.complete_json.return_value = None
-    
+
     with patch("brain_research.graph.autonomous.OpenAICompatibleClient", return_value=mock_client):
         _hypothesis_agent(state)
-    
+
     if mock_client.complete_json.called:
         call_kwargs = mock_client.complete_json.call_args.kwargs
         user_prompt = call_kwargs.get("user", "")
@@ -87,7 +87,7 @@ def test_issue09_alpha_generator_injects_failure_context_deltas():
     mock_client = MagicMock()
     mock_catalog = default_catalog()
     generator = AlphaGenerator(client=mock_client, catalog=mock_catalog)
-    
+
     now = datetime.now(timezone.utc)
     packet = ResearchPacket(
         packet_id="pkt-1",
@@ -112,12 +112,12 @@ def test_issue09_alpha_generator_injects_failure_context_deltas():
         signed_delta=-0.83,
         signed_deltas={"sharpe": -0.83, "fitness": -0.50},
     )
-    
+
     generator.client.complete_json.return_value = MagicMock(
         hypothesis="Test hyp",
         expressions=["rank(close)"],
     )
-    
+
     try:
         generator.generate(packet, failure_context=fc)
     except Exception:
@@ -150,9 +150,9 @@ def test_issue10_screening_evaluate_records_failure_context_and_directives():
         "execution_mode": ExecutionMode.SIMULATED.value,
         "metrics": {"sharpe": 0.1, "turnover": 0.9, "fitness": 0.05},
     }
-    
+
     res_state = node_fn(state)
-    
+
     assert "failure_context" in res_state
     assert res_state["failure_context"] is not None
     assert "reflection_directives" in res_state

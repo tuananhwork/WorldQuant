@@ -1,15 +1,15 @@
-import pytest
-import sqlite3
-from datetime import datetime, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from brain_research.application.thematic_research import build_thematic_sources
 from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate, CandidateStatus
-from brain_research.persistence.models import Base, ResearchHypothesisRecord, CandidateRecord
-from brain_research.persistence.runtime import DomainStateRepository, initialize_database
-from brain_research.application.thematic_research import build_thematic_sources
 from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
+from brain_research.persistence.models import ResearchHypothesisRecord
+from brain_research.persistence.runtime import (
+    DomainStateRepository,
+    initialize_database,
+)
 
 
 def test_hypothesis_record_stores_packet_id(tmp_path):
@@ -95,7 +95,7 @@ def test_dynamic_thematic_sources_rotation():
     allowed_hosts = {"arxiv.org", "export.arxiv.org", "fred.stlouisfed.org"}
     sources_idx0 = build_thematic_sources("ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=0)
     sources_idx1 = build_thematic_sources("ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=1)
-    
+
     assert len(sources_idx0) > 0
     assert len(sources_idx1) > 0
     # Different iteration index should result in different arXiv start offset or query parameters
