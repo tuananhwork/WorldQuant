@@ -1567,9 +1567,23 @@ def _hypothesis_agent(
                 diag_feedback_lines.append(f"- Excluded Fields: {', '.join(str(f) for f in current.excluded_field_names)}")
             diag_feedback_str = ("\n" + "\n".join(diag_feedback_lines)) if diag_feedback_lines else ""
 
+            claims_context = ""
+            if current_packet and current_packet.claims:
+                rendered_claims = []
+                for c in current_packet.claims[:5]:
+                    c_id = getattr(c, "claim_id", "") or getattr(c, "id", "") or "claim"
+                    c_text = getattr(c, "text", "") or getattr(c, "statement", "") or ""
+                    if c_text:
+                        rendered_claims.append(f"- [{c_id}] {c_text}")
+                if rendered_claims:
+                    claims_context = "ACADEMIC / EXTERNAL RESEARCH CLAIMS:\n" + "\n".join(rendered_claims) + "\n\n"
+            elif current_packet and current_packet.summary:
+                claims_context = f"RESEARCH SUMMARY: {current_packet.summary}\n\n"
+
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
-                f"{allocation_context}"
+                f"{claims_context}"
+                f"{allocation_context}" 
                 f"{policy_context}\n"
                 f"{historical_memory_context}"
                 f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"

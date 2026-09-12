@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.domain.evaluation import (
@@ -671,14 +671,16 @@ def _is_mock(obj: Any) -> bool:
     return type(obj).__module__.startswith("unittest.mock")
 
 
-class SynthesisReflection(StrictModel):
+class SynthesisReflection(BaseModel):
     """Structured output from LLM dynamic finding reflection."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     conclusion: str = Field(min_length=1, max_length=8_192)
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
     tags: list[str] = Field(default_factory=list, max_length=6)
-    next_actions: list[str] = Field(default_factory=list)
+    next_actions: list[str] = Field(default_factory=list, alias="recommended_next_actions")
 
     @field_validator("tags", mode="before")
     @classmethod

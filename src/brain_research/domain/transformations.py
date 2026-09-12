@@ -1488,10 +1488,17 @@ class ASTGeneticEngine:
             if original_op in op_substitutions:
                 continue
             arity = len(node.children)
+            orig_op_obj = next((op for op in self.catalog.operators if op.name == original_op), None)
+            orig_cat = getattr(orig_op_obj, "category", None) if orig_op_obj else None
             op_substitutions[original_op] = sorted(
                 op.name
                 for op in self.catalog.operators
-                if op.name != original_op and op.min_args <= arity <= op.max_args
+                if op.name != original_op
+                and op.min_args <= arity <= op.max_args
+                and (
+                    (orig_cat == "Logical" and getattr(op, "category", None) == "Logical")
+                    or (orig_cat != "Logical" and getattr(op, "category", None) not in ("Logical", "Transformational"))
+                )
             )
         if not any(op_substitutions.values()):
             return []
