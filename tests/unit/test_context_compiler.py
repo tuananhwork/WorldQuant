@@ -126,7 +126,7 @@ def test_semantic_field_retrieval_bounded_and_excludes_unknown() -> None:
 
     selected = retrieve_semantic_fields(cat, packet, min_fields=10, max_fields=20)
     assert 10 <= len(selected) <= 25
-    assert selected == sorted(selected)
+    assert len(selected) == len(set(selected))
 
     # Core relevant fields should be present
     assert any(f in selected for f in ("cashflow_op", "net_income", "ebitda", "assets", "sales"))

@@ -115,11 +115,11 @@ def test_theme_category_mapping_definitions() -> None:
 
 
 def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> None:
-    """Test Alternative / Short Interest theme:
+    """Test Alternative / Short Interest theme (Remediation 3):
 
     - Maps to NEWS and PRICE_VOLUME categories.
-    - Quota: Target Alternative >= 55%, Price/Volume >= 25%, Group >= 15% (capped at 2), Fundamental = 0%.
-    - Irrelevant fundamental fields (e.g. fn_op_lease_*) are NOT forced into selected fields.
+    - Quota: Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2).
+    - Fundamental Anchor preserves >= 2 fundamental fields even in alternative themes.
     """
     fields = [
         # Target Alternative fields (NEWS category or short interest keywords)
@@ -167,28 +167,28 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
     selected = retrieve_semantic_fields(catalog, packet, min_fields=10, max_fields=20)
     assert 10 <= len(selected) <= 20
 
-    # Strict Quota Checks:
-    # Target Alternative should be >= 55% (>= 11 fields for 20, or >= 55% of selected)
+    # Strict Quota Checks (Remediation 3):
+    # Target Alternative should be >= 50%
     alt_fields = {"short_interest", "shares_sold_short", "borrow_fee", "short_position", "utilization",
                   "news_sentiment", "news_volume", "sent_buzz", "media_count", "short_squeeze_risk",
                   "social_sentiment", "analyst_rating"}
     alt_count = sum(1 for f in selected if f in alt_fields)
-    assert alt_count >= round(0.55 * len(selected)), f"Target Alt count {alt_count} < 55% of {len(selected)}"
+    assert alt_count >= round(0.50 * len(selected)), f"Target Alt count {alt_count} < 50% of {len(selected)}"
 
-    # Price / Volume should be >= 25%
+    # Price / Volume should be >= 20%
     pv_fields = {"close", "open", "volume", "returns", "adv20", "vwap"}
     pv_count = sum(1 for f in selected if f in pv_fields)
-    assert pv_count >= round(0.25 * len(selected)), f"PV count {pv_count} < 25% of {len(selected)}"
+    assert pv_count >= round(0.20 * len(selected)), f"PV count {pv_count} < 20% of {len(selected)}"
 
     # Group fields should be >= 15% and capped at 2
     group_fields = {"subindustry", "sector", "industry"}
     group_count = sum(1 for f in selected if f in group_fields)
     assert 1 <= group_count <= 2
 
-    # Irrelevant fundamental fields must NOT be forced (Fundamental quota = 0%)
-    irrelevant_funds = {"fn_op_lease_min_pay_due_after_5y_a", "fnd2_a_dbplannpicbnfcst", "fnd_capex", "fnd_debt_to_equity", "fnd_goodwill"}
-    fund_selected = [f for f in selected if f in irrelevant_funds]
-    assert not fund_selected, f"Irrelevant fundamental fields were unexpectedly selected: {fund_selected}"
+    # Fundamental Anchor quota preserves >= 2 fundamental fields in all themes
+    fund_fields = {"fn_op_lease_min_pay_due_after_5y_a", "fnd2_a_dbplannpicbnfcst", "fnd_capex", "fnd_debt_to_equity", "fnd_goodwill"}
+    fund_selected = [f for f in selected if f in fund_fields]
+    assert len(fund_selected) >= 2, f"Fundamental anchor quota failed: expected >= 2, got {len(fund_selected)}"
 
 
 def test_alternative_quota_does_not_leak_unrelated_categories() -> None:
@@ -397,3 +397,126 @@ def test_compute_semantic_compatibility_with_theme_mapping() -> None:
     assert "short_interest" in result["matched_proxies"]
     assert "borrow_fee" in result["matched_proxies"]
     assert not result["unmatched_proxies"]
+
+# ============================================================================
+# Remediation 3 Tests (Gói 3: Fundamental Anchor & Canonical Stem Priority)
+# ============================================================================
+
+
+def test_canonical_fundamental_fields_preserved_over_vendor_estimates() -> None:
+    """AC-3: sales and cashflow_op are not eliminated by vendor estimate fields, swapping them if needed."""
+    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
+
+    assert "sales" in CANONICAL_FUNDAMENTAL_FIELDS
+    assert "cashflow_op" in CANONICAL_FUNDAMENTAL_FIELDS
+
+    fields = [
+        CatalogField(name="subindustry", category="CLASSIFICATION", data_type="group"),
+        CatalogField(name="close", category="PRICE_VOLUME"),
+        CatalogField(name="volume", category="PRICE_VOLUME"),
+        # Vendor estimate fields with identical stems
+        CatalogField(
+            name="anl4_fs_detail_estimates_sales_low",
+            category="ANALYST",
+            description="Analyst low sales estimate consensus",
+        ),
+        CatalogField(
+            name="anl4_cashflow_op_high",
+            category="ANALYST",
+            description="Analyst operating cash flow high estimate",
+        ),
+        # Clean canonical fields
+        CatalogField(name="sales", category="FUNDAMENTAL", description="Sales revenue"),
+        CatalogField(name="cashflow_op", category="FUNDAMENTAL", description="Operating cash flow"),
+        CatalogField(name="equity", category="FUNDAMENTAL", description="Common equity"),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="test_swap_canonical",
+        fields=fields,
+        operators=[CatalogOperator(name="ts_rank", min_args=2, max_args=2)],
+    )
+    packet = _make_packet(
+        hypothesis="Sales and cash flow accruals relative to analyst forecasts",
+        target_categories=["ANALYST_ESTIMATES"],
+    )
+
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=4, max_fields=10)
+
+    # Canonical fields must be retained
+    assert "sales" in selected, "Canonical 'sales' was omitted in presence of vendor estimate"
+    assert "cashflow_op" in selected, "Canonical 'cashflow_op' was omitted in presence of vendor estimate"
+    # Vendor fields sharing the same metric stem must NOT cannibalize canonical fields
+    assert "anl4_fs_detail_estimates_sales_low" not in selected, "Vendor sales duplicate should have been swapped out"
+    assert "anl4_cashflow_op_high" not in selected, "Vendor cashflow duplicate should have been swapped out"
+
+
+def test_fundamental_quota_always_at_least_two_across_all_themes() -> None:
+    """AC-3: In all themes (Alternative, PV, Fundamental, General), Fundamental quota is >= 2 fields."""
+    cat = default_catalog()
+    canonical_fund = {"sales", "equity", "assets", "liabilities", "capex", "cashflow_op", "operating_income", "net_income", "debt", "ebitda"}
+
+    themes_to_test = [
+        ("SHORT_INTEREST", "Short interest spike and utilization dynamics"),
+        ("SENTIMENT", "News sentiment and social buzz impact on returns"),
+        ("ANALYST_ESTIMATES", "Analyst earnings revisions and consensus target price"),
+        ("MARKET_MICROSTRUCTURE", "Order flow toxicity and options implied volatility skew"),
+        ("PRICE_MOMENTUM_REVERSAL", "Short-term mean reversion and volume momentum"),
+        ("FUNDAMENTAL_VALUATION", "Operating cashflow to enterprise value valuation spread"),
+    ]
+
+    for theme, hypothesis in themes_to_test:
+        packet = _make_packet(
+            hypothesis=hypothesis,
+            target_categories=[theme],
+        )
+        selected = retrieve_semantic_fields(cat, packet, min_fields=10, max_fields=20)
+        fund_count = sum(1 for f in selected if f in canonical_fund)
+        assert fund_count >= 2, f"Theme '{theme}' failed to reserve Fundamental Anchor quota (got {fund_count} < 2 in {selected})"
+
+
+def test_financial_phrase_tokenization_cashflow_operating_income() -> None:
+    """Verify tokenizer splits compound financial concepts for matching."""
+    from brain_research.application.context_compiler import _expand_concept_tokens
+
+    # cashflow tokenization
+    cf_tokens = _expand_concept_tokens("cashflow")
+    assert {"cashflow", "cash", "flow"}.issubset(cf_tokens)
+
+    # cash flow tokenization
+    cf_space_tokens = _expand_concept_tokens("cash flow from operations")
+    assert {"cashflow", "cash", "flow"}.issubset(cf_space_tokens)
+
+    # operating income tokenization
+    oi_tokens = _expand_concept_tokens("operating_income")
+    assert {"operating_income", "operating", "income"}.issubset(oi_tokens)
+
+
+def test_lexical_score_penalizes_long_vendor_and_rewards_canonical() -> None:
+    """Verify BM25 penalty for footnote/guidance/long vendor and bonus for canonical fields."""
+    fields = [
+        CatalogField(name="sales", category="FUNDAMENTAL", description="Sales revenue", coverage=1.0),
+        CatalogField(
+            name="anl4_fs_detail_estimates_sales_low",
+            category="ANALYST",
+            description="Guidance footnote estimate",
+            coverage=0.7,
+        ),
+        CatalogField(name="subindustry", category="CLASSIFICATION", data_type="group"),
+        CatalogField(name="close", category="PRICE_VOLUME"),
+    ]
+    catalog = BrainCatalog(
+        catalog_version="test_lexical",
+        fields=fields,
+        operators=[CatalogOperator(name="ts_rank", min_args=2, max_args=2)],
+    )
+    packet = _make_packet(hypothesis="Sales analysis", target_categories=["FUNDAMENTAL"])
+
+    res = retrieve_semantic_fields(catalog, packet, min_fields=2, max_fields=10)
+    field_scores = res.telemetry.get("field_scores", {})
+
+    sales_score = field_scores.get("sales", {}).get("score", 0.0)
+    vendor_score = field_scores.get("anl4_fs_detail_estimates_sales_low", {}).get("score", 0.0)
+
+    # Canonical sales should strongly outscore the long vendor estimate field
+    assert sales_score > vendor_score, f"Sales score {sales_score} <= Vendor score {vendor_score}"
+

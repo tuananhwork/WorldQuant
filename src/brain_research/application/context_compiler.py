@@ -447,6 +447,26 @@ MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {
     "SHORT_INTEREST": ("short_interest", "borrow_utilization", "days_to_cover", "short_volume_concentration"),
 }
 
+CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
+    "sales",
+    "equity",
+    "assets",
+    "liabilities",
+    "capex",
+    "cashflow_op",
+    "operating_income",
+    "net_income",
+    "debt",
+    "ebitda",
+    "volume",
+    "close",
+    "open",
+    "high",
+    "low",
+    "vwap",
+    "returns",
+})
+
 CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "target_price": ("target price", "price target", "targetprice"),
     "analyst_revision": ("analyst revision", "estimate revision", "revision momentum", "revision velocity"),
@@ -456,6 +476,8 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "borrow_utilization": ("borrow utilization", "loan utilization", "utilization", "borrow fee", "borrow cost"),
     "option_gamma": ("option gamma", "gamma exposure", "dealer gamma"),
     "call_flow": ("call volume", "call option flow", "call put volume", "upside call"),
+    "cashflow": ("cash flow", "operating cashflow", "operating cash flow", "cashflow op", "cashflow_op", "free cash flow"),
+    "operating_income": ("operating income", "operating profit", "ebit", "operating margin"),
 }
 
 
@@ -473,6 +495,11 @@ def _expand_concept_tokens(value: object) -> set[str]:
     raw = str(value or "").lower().replace("_", " ")
     tokens = {tok for tok in re.findall(r"[a-z0-9]+", raw) if len(tok) > 1 and tok not in COMMON_STOPWORDS}
     compact = re.sub(r"[^a-z0-9]", "", raw)
+    # Financial phrase decomposition
+    if "cashflow" in compact or "cashflow" in raw or ("cash" in tokens and "flow" in tokens):
+        tokens.update({"cashflow", "cash", "flow"})
+    if "operatingincome" in compact or ("operating" in tokens and "income" in tokens):
+        tokens.update({"operating_income", "operating", "income"})
     for concept, aliases in CONCEPT_SYNONYMS.items():
         concept_compact = concept.replace("_", "")
         if concept_compact in compact or any(alias.replace(" ", "") in compact for alias in aliases):
@@ -906,6 +933,25 @@ def retrieve_semantic_fields(
         if cov_val is not None:
             score += 2.0 * float(cov_val)
 
+        name_lower = name.lower()
+        # Penalty (-3.0) for overly long vendor prefix, noisy footnote, or guidance fields
+        is_footnote_or_guidance = (
+            any(term in name_lower for term in ("footnote", "guidance", "restatement", "preliminary", "unreconciled", "dbplan"))
+            or any(term in desc.lower() for term in ("footnote", "guidance", "restatement", "preliminary"))
+        )
+        is_long_vendor = (
+            (bool(re.search(r"^(?:(?:anl|fn|nws|pv|opt|fnd|est|sent|mkt|mdl)[0-9]*_)+", name_lower)) and name_lower not in CANONICAL_FUNDAMENTAL_FIELDS and len(name_lower) > 20)
+            or ("_detail_estimates_" in name_lower or "_fs_detail_" in name_lower)
+        )
+        if is_footnote_or_guidance or is_long_vendor:
+            score -= 3.0
+
+        # Matrix standard bonus (+3.0) for canonical fundamental fields and clean high-coverage matrix fields
+        is_canonical = name_lower in CANONICAL_FUNDAMENTAL_FIELDS
+        is_high_coverage_matrix = (cov_val is not None and float(cov_val) >= 0.85 and not is_long_vendor and not is_footnote_or_guidance)
+        if is_canonical or is_high_coverage_matrix:
+            score += 3.0
+
         # Metadata quality weighting:
         # Heavily penalize unknown fields with no description or unknown category
         if not has_meta or cat in {"UNKNOWN", ""}:
@@ -1068,7 +1114,7 @@ def retrieve_semantic_fields(
 
     all_fund_fields = sorted(
         [name for name in available if is_fundamental(name)],
-        key=lambda n: (-score_field(n), n),
+        key=lambda n: (n.lower() not in CANONICAL_FUNDAMENTAL_FIELDS, -score_field(n), n),
     )
 
     all_target_fields = sorted(
@@ -1092,6 +1138,7 @@ def retrieve_semantic_fields(
     target_count = max(min_fields, min(max_fields, 64))
     selected: list[str] = []
     seen_stems: set[str] = set()
+    stem_to_field: dict[str, str] = {}
 
     def try_add(f: str) -> bool:
         if f in selected:
@@ -1099,10 +1146,20 @@ def retrieve_semantic_fields(
         if f.lower() in excluded_set:
             return False
         stem = _metric_stem(f)
+        is_f_canonical = f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
         if stem in seen_stems:
+            # If incoming field is canonical and the existing field occupying this stem is non-canonical, swap it in!
+            if is_f_canonical:
+                prev_field = stem_to_field.get(stem)
+                if prev_field and prev_field.lower() not in CANONICAL_FUNDAMENTAL_FIELDS:
+                    idx = selected.index(prev_field)
+                    selected[idx] = f
+                    stem_to_field[stem] = f
+                    return True
             return False
         selected.append(f)
         seen_stems.add(stem)
+        stem_to_field[stem] = f
         return True
 
     # Essential Group Gate: always preserve at least 1-2 Group fields to avoid AST Unit Gate mismatch
@@ -1147,21 +1204,22 @@ def retrieve_semantic_fields(
 
     is_alt_theme = (has_alternative or (bool(raw_requested_categories) and not is_pure_pv)) and not has_explicit_fundamental
 
-    # 3. Stratified Quotas (Thematic-Adaptive Quotas, Decision 49)
+    # 3. Stratified Quotas (Thematic-Adaptive Quotas, Decision 49 & Remediation 3)
     if is_alt_theme:
         # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
-        # Target Alternative >= 55%, Price/Volume >= 25%, Group >= 15% (capped at 2), Fundamental = 0%
-        q_target_alt = max(1, round(0.55 * target_count))
-        q_pv = max(1, round(0.25 * target_count))
+        # Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2)
+        q_target_alt = max(1, round(0.50 * target_count))
+        q_pv = max(1, round(0.20 * target_count))
         q_group = min(2, max(1, round(0.15 * target_count)))
+        q_fund = max(2, round(0.15 * target_count))
 
-        # 3a. Target Alternative Quota (>=55%)
+        # 3a. Target Alternative Quota (>=50%)
         for f in all_target_alt_fields:
             if sum(1 for s in selected if is_target_alt(s)) >= q_target_alt or len(selected) >= target_count:
                 break
             try_add(f)
 
-        # 3b. Price/Volume Quota (>=25%)
+        # 3b. Price/Volume Quota (>=20%)
         for f in all_pv_fields:
             if sum(1 for s in selected if is_price_volume(s)) >= q_pv or len(selected) >= target_count:
                 break
@@ -1173,12 +1231,20 @@ def retrieve_semantic_fields(
                 break
             try_add(f)
 
+        # 3d. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+        canonical_fund_fields = [f for f in all_fund_fields if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS]
+        for f in canonical_fund_fields:
+            if sum(1 for s in selected if is_fundamental(s)) >= q_fund or len(selected) >= target_count:
+                break
+            try_add(f)
+
     elif is_pure_pv:
-        # Purely Price/Volume:
-        # Price/Volume >= 60%, Group >= 20% (capped at 2), Alternative/Other <= 20%
+        # Purely Price/Volume (Remediation 3):
+        # Price/Volume >= 60%, Group >= 20% (capped at 2), Fundamental Anchor >= 15% (min 2), Alternative/Other <= 15%
         q_pv = max(1, round(0.60 * target_count))
         q_group = min(2, max(1, round(0.20 * target_count)))
-        q_alt = max(0, round(0.20 * target_count))
+        q_fund = max(2, round(0.15 * target_count))
+        q_alt = max(0, round(0.10 * target_count))
 
         # 3a. Price/Volume Quota (>=60%)
         for f in all_pv_fields:
@@ -1192,7 +1258,14 @@ def retrieve_semantic_fields(
                 break
             try_add(f)
 
-        # 3c. Alternative / Other Quota (<=20%)
+        # 3c. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+        canonical_fund_fields = [f for f in all_fund_fields if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS]
+        for f in canonical_fund_fields:
+            if sum(1 for s in selected if is_fundamental(s)) >= q_fund or len(selected) >= target_count:
+                break
+            try_add(f)
+
+        # 3d. Alternative / Other Quota
         for f in valid_candidates:
             if not is_price_volume(f) and not is_group(f) and not is_fundamental(f):
                 if sum(1 for s in selected if not is_price_volume(s) and not is_group(s)) >= q_alt or len(selected) >= target_count:
@@ -1294,6 +1367,7 @@ def retrieve_semantic_fields(
             [f for f in valid_candidates if is_target_alt(f) and f not in selected]
             + [f for f in valid_candidates if is_price_volume(f) and f not in selected]
             + [f for f in valid_candidates if is_group(f) and f not in selected]
+            + [f for f in valid_candidates if is_fundamental(f) and f not in selected]
         )
     else:
         ordered_candidates = [f for f in valid_candidates if f not in selected]

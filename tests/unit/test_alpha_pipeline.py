@@ -601,7 +601,7 @@ def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
     assert all(field in next_fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
 
 
-def test_enforced_generation_replaces_partial_batch_with_semantic_fallback(monkeypatch):
+def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(monkeypatch):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
@@ -615,7 +615,7 @@ def test_enforced_generation_replaces_partial_batch_with_semantic_fallback(monke
         client,
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
-            hypothesis="Partial provider batch",
+            hypothesis="Parsimonious provider batch",
             expressions=["rank(sentiment_score)"],
         ),
     )
@@ -675,6 +675,109 @@ def test_enforced_generation_replaces_partial_batch_with_semantic_fallback(monke
         hypothesis_id="hyp-semantic-fallback",
         goal_id="goal-semantic-fallback",
         lineage_id="lineage-semantic-fallback",
+        statement=packet.hypothesis,
+        economic_mechanism="sentiment momentum returns information",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=5,
+        required_intents=["sentiment_score", "momentum", "returns"],
+        target_region="USA",
+        target_universe="TOP3000",
+        supporting_claim_ids=["claim-1"],
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMapper(catalog, mode="enforced").map(card)
+
+    result = AlphaGenerator(client=client, catalog=catalog).generate(
+        packet,
+        region="USA",
+        delay=1,
+        universe="TOP3000",
+        target_keywords=["sentiment_score", "momentum", "returns"],
+        target_categories=["News", "Model", "Price Volume"],
+        canonical_hypothesis_card=card,
+        field_intent_map=intent_map,
+        pipeline_v2_mode="enforced",
+    )
+
+    assert result.candidates
+    assert result.candidates[0].expression == "rank(sentiment_score)"
+    client.close()
+
+
+def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(monkeypatch):
+    from brain_research.application.pipeline_contracts import FieldIntentMapper
+    from brain_research.domain.models import (
+        CanonicalHypothesisCard,
+        ExpectedDirection,
+        TransferabilityStatus,
+    )
+
+    settings = Settings(llm_api_key="test-key")
+    client = OpenAICompatibleClient(settings)
+    monkeypatch.setattr(
+        client,
+        "complete_json",
+        lambda **_: GeneratedAlphaBatch(
+            hypothesis="Zero intent provider batch",
+            expressions=["rank(add(1, 1))"],
+        ),
+    )
+    catalog = BrainCatalog(
+        catalog_version="semantic-fallback-zero",
+        fields=[
+            CatalogField(
+                name=name,
+                category=category,
+                data_type="matrix",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            )
+            for name, category in [
+                ("sentiment_score", "News"),
+                ("momentum", "Model"),
+                ("returns", "Price Volume"),
+            ]
+        ],
+        operators=[
+            CatalogOperator(
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
+            ),
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            ),
+        ],
+    )
+    packet = ResearchPacket(
+        packet_id="packet-semantic-fallback-zero",
+        source_manifest=["hash"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Sentiment, momentum, and returns evidence.",
+                source_ids=["source-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Sentiment, momentum, and returns predict equities.",
+        created_at=datetime.now(timezone.utc),
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-semantic-fallback-zero",
+        goal_id="goal-semantic-fallback-zero",
+        lineage_id="lineage-semantic-fallback-zero",
         statement=packet.hypothesis,
         economic_mechanism="sentiment momentum returns information",
         expected_direction=ExpectedDirection.POSITIVE,

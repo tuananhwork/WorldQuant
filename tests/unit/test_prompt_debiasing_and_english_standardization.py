@@ -143,7 +143,7 @@ def test_dynamic_policy_injection_replaces_magic_constants() -> None:
 
     # Must reflect custom policy thresholds
     assert "0.35" in feedback, "Should reflect custom policy max_turnover=0.35"
-    assert "-> Fix:" in feedback
+    assert "Diagnostic:" in feedback
 
 
 def test_positive_and_negative_bias_removed_from_system_prompt() -> None:
@@ -169,6 +169,9 @@ def test_positive_and_negative_bias_removed_from_system_prompt() -> None:
     # Negative bias removal
     assert "DO NOT use close-open as the SOLE primary signal" not in sys_p
     assert "DO NOT nest identical ranking or scaling operators more than 2 times" not in sys_p
+    assert "maximum 2 rank calls" not in sys_p
+    assert not re.search(r"nest or repeat rank[^\n]*more than", sys_p, re.IGNORECASE)
+    assert not re.search(r"maximum \d+ rank calls", sys_p, re.IGNORECASE)
 
     # Duplicate sentence removal
     dup_sentence = (

@@ -613,9 +613,9 @@ class ExpressionFeasibilityGate:
             and binding.mapping_kind is not MappingKind.UNSUPPORTED
         ]
         missing_intents = [value for value in intent_map.required_intents if value not in covered_intents]
-        if missing_intents:
+        if intent_map.required_intents and len(covered_intents) == 0:
             blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
-            reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
+            reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
@@ -122,3 +123,171 @@ def test_live_alias_is_fail_closed_for_unmapped_intent() -> None:
 
     assert result.simulation_allowed is False
     assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+def test_expression_feasibility_gate_allows_partial_intent_coverage() -> None:
+    catalog = BrainCatalog(
+        catalog_version="gate-partial-test",
+        fields=[
+            CatalogField(
+                name="sentiment_score",
+                category="NEWS_SENTIMENT",
+                data_type="matrix",
+                unit="dimensionless",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="operating_income",
+                category="FUNDAMENTAL_BASIC",
+                data_type="matrix",
+                unit="USD",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+        ],
+        operators=[
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            )
+        ],
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-multi-intent",
+        goal_id="goal-multi",
+        lineage_id="lineage-multi",
+        statement="Multi-factor sentiment and profitability",
+        economic_mechanism="Multi-factor hypothesis",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["sentiment_score", "operating_profitability"],
+        target_region="USA",
+        target_universe="TOP3000",
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMapper(catalog, mode="live").map(card)
+    gate = ExpressionFeasibilityGate(catalog, mode="live")
+
+    # Expression covering only 1 of 2 required intents should be ALLOWED (batch-level coverage)
+    res_partial = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
+    assert res_partial.passed is True
+    assert res_partial.simulation_allowed is True
+    assert res_partial.blocking_gate is None
+    assert "sentiment_score" in res_partial.coverage.covered_intents
+    assert "operating_profitability" in res_partial.coverage.missing_intents
+
+
+def test_expression_feasibility_gate_rejects_zero_intent_coverage() -> None:
+    catalog = BrainCatalog(
+        catalog_version="gate-zero-test",
+        fields=[
+            CatalogField(
+                name="sentiment_score",
+                category="NEWS_SENTIMENT",
+                data_type="matrix",
+                unit="dimensionless",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="subindustry",
+                category="CLASSIFICATION",
+                data_type="group",
+                unit="group",
+                is_event=False,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+        ],
+        operators=[
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            )
+        ],
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-zero-intent",
+        goal_id="goal-zero",
+        lineage_id="lineage-zero",
+        statement="Sentiment hypothesis",
+        economic_mechanism="Sentiment hypothesis",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["sentiment_score"],
+        target_region="USA",
+        target_universe="TOP3000",
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMapper(catalog, mode="live").map(card)
+    gate = ExpressionFeasibilityGate(catalog, mode="live")
+
+    # Expression covering 0 required intents should be BLOCKED with EXPRESSION_MISSING_ALL_INTENTS
+    res_zero = gate.check(card, "rank(subindustry)", field_intent_map=intent_map)
+    assert res_zero.passed is False
+    assert res_zero.simulation_allowed is False
+    assert res_zero.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+    assert "EXPRESSION_MISSING_ALL_INTENTS" in res_zero.reasons
+
+
+def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
+    client = MagicMock()
+    client.current_model_name = "test-model"
+    client.last_usage = {}
+
+    captured_kwargs: dict[str, Any] = {}
+
+    def mock_complete(*args: Any, **kwargs: Any) -> Any:
+        captured_kwargs.update(kwargs)
+        return GeneratedAlphaBatch(
+            hypothesis="Batch intent hypothesis",
+            expressions=["rank(sentiment_score)"],
+        )
+
+    client.complete_json = mock_complete
+
+    generator = AlphaGenerator(client=client, catalog=_catalog())
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-batch-prompt",
+        goal_id="goal-batch",
+        lineage_id="lineage-batch",
+        statement="Sentiment predicts returns",
+        economic_mechanism="Sentiment mechanism",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["sentiment_score"],
+        target_region="USA",
+        target_universe="TOP3000",
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMapper(_catalog(), mode="shadow").map(card)
+    generator.generate(
+        _packet(),
+        canonical_hypothesis_card=card,
+        field_intent_map=intent_map,
+        pipeline_v2_mode="shadow",
+    )
+
+    user_p = str(captured_kwargs.get("user", ""))
+    assert "SEMANTIC INTENT CONTRACT:" in user_p
+    assert "Across the batch of generated expressions, ensure all required economic intents below are represented" in user_p
+    assert "Individual expressions should be focused and parsimonious" in user_p
+    assert "Do not force every single intent into a single expression." in user_p
+    assert "hard per-expression rule" not in user_p
+

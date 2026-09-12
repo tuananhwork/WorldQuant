@@ -1834,7 +1834,6 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Do not nest or repeat rank(...) more than twice across an entire expression (maximum 2 rank calls per expression).\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
@@ -1961,12 +1960,9 @@ class AlphaGenerator:
         if intent_contract_lines:
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
-                "Every required economic intent must be represented by at least one of its mapped fields below. "
-                "Use only these mapped fields for the corresponding intent; do not substitute an event/vector field "
-                "for a regular matrix field when applying time-series operators.\n"
-                "This is a hard per-expression rule: an expression that omits any one contract line is invalid and "
-                "must not be returned. Do not treat a field as merely a target or label; include at least one mapped "
-                "field from every line in every expression.\n"
+                "Across the batch of generated expressions, ensure all required economic intents below are represented by their mapped fields. "
+                "Individual expressions should be focused and parsimonious (combining 1 to 3 relevant factors, AST depth <= 4). "
+                "Do not force every single intent into a single expression.\n"
                 + "\n".join(intent_contract_lines)
             )
         theme_inferred = topic
@@ -2127,7 +2123,6 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Do not nest or repeat rank(...) more than twice across an entire expression (maximum 2 rank calls per expression).\n"
             "- Group operators require a valid group classification field matching operator signature.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
