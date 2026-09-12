@@ -295,3 +295,22 @@ def test_llm_provider_failure_preserves_http_diagnostic() -> None:
         client._post_with_retries({"model": "test"})
 
     client.close()
+
+
+def test_generation_blocked_event_preserves_structured_error() -> None:
+    state = GraphStateModel.from_state(initial_state(run_id="generation-error-test"))
+
+    result = _with_event(
+        state,
+        "expression_agent",
+        "GENERATION_BLOCKED",
+        reason="LLM_CONTRACT_OR_RUNTIME_ERROR",
+        error_code="CATALOG_CONTEXT_UNSUPPORTED",
+        error_type="CatalogContextUnsupportedError",
+        error_message="the scoped catalog cannot support the requested hypothesis",
+    )
+    payload = result["audit_events"][-1]["payload"]
+
+    assert payload["error_code"] == "CATALOG_CONTEXT_UNSUPPORTED"
+    assert payload["error_type"] == "CatalogContextUnsupportedError"
+    assert "scoped catalog" in payload["error_message"]

@@ -2397,11 +2397,16 @@ def _expression_agent(
                                 assert generator is not None
                                 generated = generator.generate(packet_to_use)
             except (LLMContractError, ValueError, RuntimeError) as exc:
+                error_message = str(exc)
+                error_code = error_message.split(":", 1)[0].strip()[:128]
                 output = _with_event(
                     current,
                     "expression_agent",
                     "GENERATION_BLOCKED",
                     reason="LLM_CONTRACT_OR_RUNTIME_ERROR",
+                    error_code=error_code or type(exc).__name__,
+                    error_type=type(exc).__name__,
+                    error_message=error_message[:2048],
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["candidate"] = current.candidate.model_copy(

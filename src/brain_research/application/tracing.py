@@ -1089,6 +1089,10 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 )
             )
             event_payload = _last_event_payload(result)
+            output["block_reason"] = event_payload.get("reason")
+            output["error_code"] = event_payload.get("error_code")
+            output["error_type"] = event_payload.get("error_type")
+            output["error_message"] = event_payload.get("error_message")
             output["generated_candidate_count"] = event_payload.get("candidate_count")
             output["rejected_count"] = event_payload.get("rejected_count")
             output["prompt_model_version"] = (
