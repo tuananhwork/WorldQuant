@@ -1382,6 +1382,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 return updated_reserved
 
         client_ctx = self._client()
+        sim_id: str | None = None
         try:
             normalized_settings = _normalize_settings(
                 request.settings, app_settings=self.settings
@@ -1392,7 +1393,6 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 "regular": request.expression,
             }
             resp = self._api_post(client_ctx, "/simulations", payload)
-            sim_id: str | None = None
             if "Location" in resp.headers:
                 loc = resp.headers["Location"].rstrip("/").split("/")[-1]
                 if loc:
@@ -1557,6 +1557,31 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     max_interval, current_interval * backoff_factor
                 )
 
+        except BrowserAuthenticationRequiredError:
+            raise
+        except BrowserContractError as exc:
+            failed_res = SimulationResult(
+                operation_key=request.operation_key,
+                candidate_id=request.candidate_id,
+                status=ExternalOperationStatus.FAILED,
+                execution_mode=ExecutionMode.REAL,
+                external_id=sim_id,
+                expression=request.expression,
+                settings=request.settings,
+                error_code=f"SIMULATION_FAILED: {exc}",
+                evidence_refs=self._evidence(
+                    {
+                        "operation": "simulate",
+                        "request_key": request.operation_key,
+                        "simulation_id": sim_id,
+                        "reason": str(exc),
+                    }
+                ),
+                observed_at=datetime.now(timezone.utc),
+            )
+            if self.simulation_store is not None and reservation_created:
+                self.simulation_store.complete_simulation(failed_res)
+            return failed_res
         finally:
             if self._http_client is None:
                 client_ctx.close()

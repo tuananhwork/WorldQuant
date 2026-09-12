@@ -4743,6 +4743,15 @@ def _research_decision(
             prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
             prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
         )
+        if current.allocation_contract:
+            jump_plan = jump_plan.model_copy(
+                update={
+                    "parameters": {
+                        **jump_plan.parameters,
+                        "allocation_contract": current.allocation_contract,
+                    }
+                }
+            )
         if jump_plan.proposed_expression:
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             val = compiler.validate(jump_plan.proposed_expression)
@@ -4764,6 +4773,10 @@ def _research_decision(
                     version=(cand_base.version + 1) if cand_base else 1,
                 )
                 compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump)
+                if compiled_jump is not None:
+                    compiled_jump = compiled_jump.model_copy(
+                        update={"plan_id": jump_plan.plan_id}
+                    )
                 if compiled_jump is None:
                     # If jump candidate does not satisfy active contract, pivot cleanly to NEW_HYPOTHESIS instead of terminating with BLOCKED
                     abandoned_hyp = current.current_hypothesis.model_copy(

@@ -240,6 +240,55 @@ def test_simulation_store_lookup_failed_simulation_returns_failed(tmp_path: Path
     assert res2.error_code != "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION"
 
 
+def test_network_failure_completes_real_simulation_reservation(tmp_path: Path):
+    db_path = tmp_path / "runtime-network-failure.sqlite"
+    settings = Settings(
+        database_url=f"sqlite:///{db_path}",
+        wqb_api_base_url="https://api.worldquantbrain.com",
+        wqb_cookie_string=SecretStr("mock_cookie=1"),
+        wqb_browser_automation_enabled=True,
+        emergency_stop_path=tmp_path / "stop",
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=5.0,
+    )
+    engine = create_runtime_engine(settings)
+    initialize_database(engine)
+    repo = DomainStateRepository(engine)
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(
+                201,
+                headers={"Location": "/simulations/sim-dns-789"},
+                json={"id": "sim-dns-789"},
+            )
+        raise httpx.ConnectError("Temporary failure in name resolution", request=request)
+
+    adapter = BrainDirectApiAdapter(
+        settings=settings,
+        auth_session=BrainAuthSession(settings),
+        http_client=httpx.Client(transport=httpx.MockTransport(mock_handler)),
+        simulation_store=repo,
+    )
+    request = SimulationRequest(
+        operation_key="run-1:iter-1:cand-dns-789",
+        candidate_id="cand-dns-789",
+        expression="rank(close)",
+        settings={"universe": "TOP3000"},
+    )
+
+    result = adapter.simulate(request)
+    persisted = repo.get_simulation(request.operation_key)
+
+    assert result.status == ExternalOperationStatus.FAILED
+    assert result.external_id == "sim-dns-789"
+    assert "name resolution" in (result.error_code or "")
+    assert persisted is not None
+    assert persisted.status == ExternalOperationStatus.FAILED
+    assert persisted.error_code == result.error_code
+    assert persisted.evidence_refs
+
+
 # ---------------------------------------------------------------------------
 # Task 2 Tests: Graph Integration in autonomous.py
 # ---------------------------------------------------------------------------

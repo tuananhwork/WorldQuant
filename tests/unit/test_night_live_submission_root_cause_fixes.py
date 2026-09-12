@@ -1,14 +1,22 @@
+from unittest.mock import MagicMock
+
 from brain_research.application.service import AutonomousRunService
 from brain_research.domain.models import (
     AlphaCandidate,
+    CandidateExperiment,
+    EvaluationDecision,
     ExperimentPlan,
+    ExperimentType,
+    ExternalOperationStatus,
     InvestmentThemeEnum,
     ResearchHypothesis,
+    SimulationResult,
 )
 from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
     _allocation_contract_mismatches,
     _bind_candidate_to_current_contract,
+    _research_decision,
     _route_after_research_decision,
     _scope_hypothesis_to_run,
 )
@@ -194,3 +202,75 @@ def test_incomplete_graph_finalizer_persists_terminal_failure() -> None:
     assert final.terminal_summary is not None
     assert final.terminal_summary.submission_status == "NOT_SUBMITTED"
     assert persisted and persisted[0].status.value == "FAILED"
+
+
+def test_exploration_jump_propagates_allocation_contract_and_plan_lineage() -> None:
+    contract = {
+        "allocation_id": "alloc-test",
+        "opportunity_id": "opp-quality",
+        "selected_theme": "QUALITY_PROFITABILITY",
+        "target_categories": ["Fundamental"],
+        "target_keywords": ["operating_margin"],
+        "candidate_fields": ["operating_margin", "asset_turnover"],
+    }
+    planner = MagicMock()
+    planner.plan_next_experiment.return_value = ExperimentPlan(
+        plan_id="plan-jump",
+        hypothesis_id="hyp-jump",
+        objective="Explore a new branch",
+        experiment_type=ExperimentType.EXPLORATION_JUMP,
+        proposed_expression="rank(close)",
+        parameters={"legacy": True},
+    )
+    candidate = AlphaCandidate(
+        candidate_id="candidate-stagnant",
+        expression="rank(close)",
+        fingerprint="stagnant-fingerprint",
+    )
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-jump",
+        goal_id="goal-jump",
+        statement="A persistent quality signal",
+    )
+    experiments = [
+        CandidateExperiment(
+            candidate=candidate.model_copy(update={"candidate_id": f"candidate-{idx}"}),
+            metrics={"sharpe": 1.0 + (idx * 0.01)},
+            experiment_type=ExperimentType.MUTATION,
+        )
+        for idx in range(3)
+    ]
+    state = GraphStateModel.from_state(initial_state(run_id="jump-contract-test"))
+    state = state.model_copy(
+        update={
+            "allocation_contract": contract,
+            "current_hypothesis": hypothesis,
+            "candidate": candidate,
+            "experiments": experiments,
+            "current_experiment": experiments[-1],
+            "experiment_plan": ExperimentPlan(
+                plan_id="plan-previous",
+                hypothesis_id="hyp-jump",
+                objective="Previous plan",
+            ),
+            "simulation": SimulationResult(
+                operation_key="sim-jump",
+                candidate_id=candidate.candidate_id,
+                status=ExternalOperationStatus.SUCCEEDED,
+                execution_mode="SIMULATED",
+                metrics={"sharpe": 1.01},
+            ),
+            "evaluation": EvaluationDecision(
+                candidate_id=candidate.candidate_id,
+                policy_version="test-policy",
+                passed=False,
+            ),
+        }
+    )
+
+    result = _research_decision(state.to_state(), planner=planner)
+    result_plan = result["experiment_plan"]
+
+    assert result_plan["plan_id"] == "plan-jump"
+    assert result_plan["parameters"]["allocation_contract"] == contract
+    assert result["candidate"]["plan_id"] == "plan-jump"
