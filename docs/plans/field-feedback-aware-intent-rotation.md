@@ -1,6 +1,6 @@
 # Kế hoạch remediation xoay field theo diagnostic feedback
 
-- **Trạng thái:** PROPOSED
+- **Trạng thái:** IN_PROGRESS
 - **Ngày cập nhật:** 2026-09-14
 - **Mục tiêu:** Ngăn vòng lặp tiếp tục dùng cùng một field authoritative sau khi
   diagnostic đã xác định field đó là culprit, đồng thời giữ semantic coverage,
@@ -15,7 +15,13 @@
 - **Câu hỏi mở:** Không có cho remediation bounded này; pool authoritative rỗng
   phải fail-closed thay vì tự chọn lại field đã bị loại.
 - **Người/agent tạo:** Codex
-- **Change log:** 2026-09-14 — live run cho thấy cùng field
+- **Change log:**
+  - 2026-09-14 — independent audit commit `f2e1f5a` phát hiện exact-match pool
+    không fallback sang proxy pool sau exclusion và hai path không persist map đã
+    remap; yêu cầu sửa trước live acceptance.
+  - 2026-09-14 — live run thử nghiệm bị dừng ở research fetch timeout trước khi
+    tạo row trong SQLite; không có external simulation/submission.
+  - 2026-09-14 — live run cho thấy cùng field
   `anl4_fs_detail_estimates_basic_af_v4_nd_eps_median` lặp qua 5 candidate dù
   state đã ghi field này vào `excluded_field_names`.
 
@@ -33,10 +39,13 @@ Live SQLite evidence:
 Phạm vi thay đổi:
 
 1. Cho `FieldIntentMapper.map` nhận danh sách field bị loại trừ và dùng nó trong
-   lựa chọn deterministic authoritative candidate.
+   lựa chọn deterministic authoritative candidate; exclusion phải được áp dụng
+   trước khi ưu tiên exact match để vẫn fallback được sang proxy hợp lệ.
 2. Forward `GraphState.excluded_field_names` ở mọi graph call site tạo lại intent
    map trước planner, expression, static simulation gate và candidate rebinding.
-3. Nếu mọi authoritative candidate của intent đều bị loại, trả trạng thái
+3. Persist lại `field_intent_map` ở mọi successful path sau khi map được tái tạo,
+   gồm simulation guard và exploration jump.
+4. Nếu mọi authoritative candidate của intent đều bị loại, trả trạng thái
    unsupported/fail-closed với reason có cấu trúc; không silently tái sử dụng
    field bị loại.
 4. Thêm unit/contract tests chứng minh rotation, determinism với cùng exclusion
@@ -66,13 +75,16 @@ Phạm vi thay đổi:
 
 ### Acceptance
 
-- `uv run pytest` có test đỏ trước implement cho rotation và empty-pool gate,
-  sau đó xanh với test mới và regression suite liên quan.
+- `uv run pytest` có test đỏ trước implement cho rotation, exact-to-proxy
+  fallback và empty-pool gate, sau đó xanh với test mới và regression suite liên
+  quan.
 - Ruff và compileall pass trên các file thay đổi.
 - DB/live run sau implement chứng minh field map sau failure đổi sang một field
   authoritative khác hoặc dừng fail-closed nếu catalog không còn field hợp lệ.
 - Không có simulation cho coverage `UNSUPPORTED`/`PARTIAL`; audit ghi field map,
   exclusions và reason.
+- Graph-level tests chứng minh map tái tạo được persist và empty-pool không gọi
+  external adapter.
 - Mỗi code change được commit riêng; report live `.md` được ghi và commit trước
   remediation tiếp theo.
 
@@ -81,8 +93,10 @@ Phạm vi thay đổi:
 1. Codex tạo plan này trước khi sửa code.
 2. Một subagent bounded implement `pipeline_contracts.py`, graph call sites và
    unit tests; write scope không mở rộng sang adapter/submission.
-3. Codex kiểm tra diff, chạy red/green evidence và xử lý lỗi tích hợp.
-4. Một review context độc lập audit diff, tests và acceptance criteria.
+3. Independent audit đã yêu cầu changes; sửa exact/proxy fallback, persistence
+   và graph-level tests trong commit tiếp theo.
+4. Codex kiểm tra diff, chạy red/green evidence; một review context độc lập audit
+   lại acceptance criteria.
 5. Chạy direct API thật, đọc SQLite/audit log, ghi run report.
 
 ## 4. Rủi ro, rollback và stop condition
