@@ -280,6 +280,8 @@ def _operator_authoritative(operator: CatalogOperator) -> bool:
 class FieldIntentMapper:
     """Map all card intents to authoritative fields, failing closed in real mode."""
 
+    _authoritative_rotation_pool_size = 3
+
     def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
         self.catalog = catalog or default_catalog()
         self.mode = normalize_pipeline_mode(mode)
@@ -321,17 +323,68 @@ class FieldIntentMapper:
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
         # Event vectors remain available when explicitly requested, but should
         # not win merely because the live endpoint returns them first.
+        exact.sort(key=lambda item: self._candidate_name_key(item))
         proxies.sort(
             key=lambda item: (
                 _field_authoritative(item[0]),
                 str(item[0].data_type or "").lower() == "matrix",
                 item[0].is_event is False,
-                item[2],
                 item[0].coverage if item[0].coverage is not None else -1.0,
+                item[2],
+                self._candidate_name_key(item),
             ),
             reverse=True,
         )
         return exact or proxies
+
+    @staticmethod
+    def _candidate_name_key(
+        candidate: tuple[CatalogField, MappingKind, float, str],
+    ) -> tuple[str, str, str]:
+        field = candidate[0]
+        return (
+            _norm(field.name),
+            _norm(field.field_name),
+            _norm(field.field_role),
+        )
+
+    @staticmethod
+    def _proxy_is_approved(
+        card: CanonicalHypothesisCard,
+        candidate: tuple[CatalogField, MappingKind, float, str],
+    ) -> bool:
+        _field, kind, _, _ = candidate
+        if kind is not MappingKind.APPROVED_PROXY:
+            return True
+        approved = {_norm(value) for value in card.allowed_proxy_intents}
+        return not approved or _norm(_field.name) in approved or _norm(_field.field_name) in approved
+
+    def _select_candidate(
+        self,
+        card: CanonicalHypothesisCard,
+        intent: str,
+        candidates: list[tuple[CatalogField, MappingKind, float, str]],
+    ) -> tuple[CatalogField, MappingKind, float, str]:
+        """Select a replayable candidate without widening the authority contract."""
+
+        if len(candidates) < 2:
+            return candidates[0]
+        eligible = [
+            candidate
+            for candidate in candidates
+            if _field_authoritative(candidate[0])
+            and str(candidate[0].metadata_status or "").strip().lower() not in {"unknown", ""}
+            and candidate[0].is_event is not True
+            and self._proxy_is_approved(card, candidate)
+        ]
+        if not eligible:
+            # Preserve the existing fail-closed result for an unsupported or
+            # event-only intent; diversity must never make that result look safe.
+            return candidates[0]
+        pool = eligible[: self._authoritative_rotation_pool_size]
+        seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}".encode()
+        offset = int.from_bytes(hashlib.sha256(seed).digest()[:8], "big") % len(pool)
+        return pool[offset]
 
     def has_authoritative_fields(self) -> bool:
         """Whether the catalog contains any field safe for real-mode planning."""
@@ -399,7 +452,7 @@ class FieldIntentMapper:
                             str(item[0].data_type or "").lower() != "matrix",
                             item[0].is_event is not True,
                             -float(item[0].coverage or 0.0),
-                            item[0].name,
+                            self._candidate_name_key(item),
                         ),
                     )
             if not candidates:
@@ -412,7 +465,7 @@ class FieldIntentMapper:
                     )
                 )
                 continue
-            field, kind, score, rationale = candidates[0]
+            field, kind, score, rationale = self._select_candidate(card, intent, candidates)
             authoritative = _field_authoritative(field)
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
