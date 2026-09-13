@@ -19,6 +19,9 @@
   - 2026-09-14 — independent audit commit `f2e1f5a` phát hiện exact-match pool
     không fallback sang proxy pool sau exclusion và hai path không persist map đã
     remap; yêu cầu sửa trước live acceptance.
+  - 2026-09-14 — second independent audit commit `b739160` xác nhận exact/proxy
+    fallback và zero-call gate đã đạt, nhưng phát hiện hai blocked semantic paths
+    trong `autonomous.py` vẫn giữ stale map; yêu cầu clear/persist map trước live.
   - 2026-09-14 — live run thử nghiệm bị dừng ở research fetch timeout trước khi
     tạo row trong SQLite; không có external simulation/submission.
   - 2026-09-14 — live run cho thấy cùng field
@@ -43,8 +46,9 @@ Phạm vi thay đổi:
    trước khi ưu tiên exact match để vẫn fallback được sang proxy hợp lệ.
 2. Forward `GraphState.excluded_field_names` ở mọi graph call site tạo lại intent
    map trước planner, expression, static simulation gate và candidate rebinding.
-3. Persist lại `field_intent_map` ở mọi successful path sau khi map được tái tạo,
-   gồm simulation guard và exploration jump.
+3. Persist lại `field_intent_map` ở mọi successful và blocked path sau khi map
+   được tái tạo, gồm simulation guard, screening, exploration jump; blocked path
+   không được để checkpoint giữ stale map chọn field đã loại.
 4. Nếu mọi authoritative candidate của intent đều bị loại, trả trạng thái
    unsupported/fail-closed với reason có cấu trúc; không silently tái sử dụng
    field bị loại.
@@ -85,6 +89,8 @@ Phạm vi thay đổi:
   exclusions và reason.
 - Graph-level tests chứng minh map tái tạo được persist và empty-pool không gọi
   external adapter.
+- Blocked semantic paths phải persist map `UNSUPPORTED`/`PARTIAL` tương ứng hoặc
+  clear map một cách tường minh trước checkpoint.
 - Mỗi code change được commit riêng; report live `.md` được ghi và commit trước
   remediation tiếp theo.
 
