@@ -5307,7 +5307,11 @@ def _research_decision(
         current.evaluation.rejection_reasons if current.evaluation else []
     )
 
-    is_promising = (sharpe >= 0.65 and turnover <= 0.70) or (
+    # This is a routing threshold for refinement, not an acceptance threshold.
+    # Near-pass candidates should reach the optimizer so diagnostic-guided
+    # decay/neutralization variants get a real simulation before the loop
+    # abandons the mechanism. Evaluation/submission gates remain unchanged.
+    is_promising = (sharpe >= 0.35 and turnover <= 0.70) or (
         sharpe >= 1.00 and fitness >= 0.70
     )
     max_exps = (
