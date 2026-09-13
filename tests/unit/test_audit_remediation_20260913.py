@@ -16,7 +16,10 @@ from brain_research.application.analysis import (
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 from brain_research.domain.transformations import ASTGeneticEngine
-from brain_research.graph.autonomous import _hypothesis_agent
+from brain_research.graph.autonomous import (
+    _hypothesis_agent,
+    _research_memory_from_payload,
+)
 from brain_research.graph.state import initial_state
 
 
@@ -82,3 +85,17 @@ def test_hypothesis_agent_grounds_research_packet_claims():
     assert mock_client.complete_json.called
     user_prompt = mock_client.complete_json.call_args.kwargs.get("user", "")
     assert "claim-arxiv-101" in user_prompt or "Topological data analysis" in user_prompt
+
+
+def test_research_memory_loader_metadata_is_not_rejected_by_graph_boundary():
+    """Loader-only counters must not crash a restarted graph node."""
+    memory = _research_memory_from_payload(
+        {
+            "raw_experiment_count": 17,
+            "findings": [],
+            "experiments": [],
+        }
+    )
+
+    assert memory.findings == []
+    assert memory.experiments == []

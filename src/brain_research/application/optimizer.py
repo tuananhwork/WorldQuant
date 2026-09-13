@@ -63,6 +63,7 @@ class OptimizationResult(StrictModel):
     best_evaluation: EvaluationDecision | None = None
     improved: bool
     iterations_run: int
+    simulations_run: int = 0
     history: list[dict[str, Any]] = []
 
 
@@ -176,6 +177,7 @@ class AlphaOptimizerEngine:
         base_settings: dict[str, Any] | None = None,
         run_id: str = "run-opt",
         iteration_id: str = "iter-0",
+        max_simulations: int | None = None,
     ) -> OptimizationResult:
         """Run iterative Pareto hill-climbing optimization on the candidate."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
@@ -191,6 +193,7 @@ class AlphaOptimizerEngine:
 
         improved = False
         iterations_run = 0
+        simulations_run = 0
         history: list[dict[str, Any]] = [
             {
                 "step": 0,
@@ -224,6 +227,8 @@ class AlphaOptimizerEngine:
             step_best_metrics = best_metrics
 
             for var_idx, var_expr in enumerate(variants):
+                if max_simulations is not None and simulations_run >= max_simulations:
+                    break
                 var_cand_id = (
                     f"{candidate.candidate_id}-opt-s{step}v{var_idx}"
                 )
@@ -249,6 +254,7 @@ class AlphaOptimizerEngine:
                     settings=req_settings,
                 )
                 try:
+                    simulations_run += 1
                     sim_res = browser.simulate(req)
                 except Exception as ex:
                     logger.warning(
@@ -319,6 +325,9 @@ class AlphaOptimizerEngine:
                 )
                 break
 
+            if max_simulations is not None and simulations_run >= max_simulations:
+                break
+
         return OptimizationResult(
             initial_candidate=candidate,
             initial_metrics=initial_metrics,
@@ -330,5 +339,6 @@ class AlphaOptimizerEngine:
             best_evaluation=best_eval,
             improved=improved,
             iterations_run=iterations_run,
+            simulations_run=simulations_run,
             history=history,
         )

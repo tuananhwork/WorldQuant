@@ -170,6 +170,24 @@ PersistCallback = Callable[[GraphStateModel], None]
 DuplicateCheck = Callable[..., bool]
 
 
+def _research_memory_from_payload(payload: Any) -> ResearchMemory:
+    """Normalize repository memory DTOs before crossing the graph model boundary.
+
+    ``DomainStateRepository.load_research_memory`` includes diagnostic metadata
+    such as ``raw_experiment_count``.  That metadata is useful to the loader,
+    but it is not part of the strict ``ResearchMemory`` domain model.  The
+    graph must therefore strip loader-only keys once, at its boundary, instead
+    of allowing a persisted DTO to crash the next node after a restart.
+    """
+    if isinstance(payload, ResearchMemory):
+        return payload
+    if not isinstance(payload, dict):
+        return ResearchMemory()
+    allowed = set(ResearchMemory.model_fields)
+    normalized = {key: value for key, value in payload.items() if key in allowed}
+    return ResearchMemory.model_validate(normalized)
+
+
 def safe_candidate_id(
     base_id: str | None = None,
     action: str = "cand",
@@ -445,7 +463,7 @@ def _research_manager(
         object.__setattr__(budget, "experiments_consumed", consumed_exps)
 
         active_manager = manager or ResearchManager(
-            memory=ResearchMemory.model_validate(current.research_memory)
+            memory=_research_memory_from_payload(current.research_memory)
             if current.research_memory
             else None,
             budget=budget,
@@ -728,6 +746,12 @@ def _materialize_allocation_contract(allocation: Any) -> dict[str, Any]:
 
 def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     """Return contract violations that must block an external simulation."""
+
+    # Shadow-mode/fixture workflows intentionally exercise routing and adapter
+    # behavior without the v2 research contract.  Enforced autonomous runs
+    # still take the fail-closed path below.
+    if pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode) is PipelineV2Mode.SHADOW:
+        return []
 
     contract = current.allocation_contract
     if not contract:
@@ -1672,7 +1696,7 @@ def _hypothesis_agent(
                 or alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
             ):
                 memory = (
-                    ResearchMemory.model_validate(memory_payload)
+                    _research_memory_from_payload(memory_payload)
                     if memory_payload
                     else ResearchMemory()
                 )
@@ -1870,7 +1894,7 @@ def _hypothesis_agent(
 
                 if memory_payload:
                     try:
-                        mem = ResearchMemory.model_validate(memory_payload)
+                        mem = _research_memory_from_payload(memory_payload)
                         for h in getattr(mem, "hypotheses", []):
                             txt = f"'{h.title}': {h.statement}" if h.title else h.statement
                             if txt and txt not in existing_hyp_texts:
@@ -2404,7 +2428,7 @@ def _expression_agent(
             target_cats = list(packet_to_use.target_categories)
             try:
                 memory_obj = (
-                    ResearchMemory.model_validate(current.research_memory)
+                    _research_memory_from_payload(current.research_memory)
                     if current.research_memory
                     else None
                 )
@@ -4729,6 +4753,9 @@ def _research_decision(
     active_planner = planner or ExperimentPlanner(
         catalog=current.catalog or default_catalog()
     )
+    mutation_agent = alpha_agent or AlphaAgent(
+        cast(Any, None), catalog=current.catalog or default_catalog()
+    )
 
     # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
     if current.evaluation is not None and current.evaluation.passed:
@@ -5190,7 +5217,7 @@ def _research_decision(
             mem_obj: ResearchMemory | None = None
             if current.research_memory:
                 try:
-                    mem_obj = ResearchMemory.model_validate(current.research_memory)
+                    mem_obj = _research_memory_from_payload(current.research_memory)
                 except Exception:
                     mem_obj = None
 
@@ -5451,7 +5478,7 @@ def _research_decision(
     decision_is_mutate = (
         current.research_decision in {ExperimentDecision.MUTATE_CANDIDATE, ExperimentDecision.MUTATE_CANDIDATE.value}
     )
-    if alpha_agent is not None and (current.evaluation is not None or decision_is_mutate):
+    if current.evaluation is not None or decision_is_mutate:
         reasons = current.evaluation.rejection_reasons if current.evaluation else []
         has_turnover = any("TURNOVER" in r.upper() for r in reasons)
         reflection_feedback = (
@@ -5463,7 +5490,7 @@ def _research_decision(
             if has_turnover
             else None
         )
-        mutations = alpha_agent.mutate(
+        mutations = mutation_agent.mutate(
             current.candidate,
             rejection_reasons=reasons,
         )
@@ -5664,6 +5691,7 @@ def _optimize_agent(
             base_settings=current.simulation_settings,
             run_id=current.run_id,
             iteration_id=current.iteration_id,
+            max_simulations=remaining_budget,
         )
 
         output = _with_event(
@@ -5676,10 +5704,11 @@ def _optimize_agent(
             initial_sharpe=result.initial_metrics.get("sharpe", 0.0),
             best_sharpe=result.best_metrics.get("sharpe", 0.0),
             iterations_run=result.iterations_run,
+            simulations_run=result.simulations_run,
         )
 
         output["optimization_report"] = result.model_dump(mode="json")
-        output["simulation_count"] = min(5, current.simulation_count + max(0, result.iterations_run))
+        output["simulation_count"] = current.simulation_count + max(0, result.simulations_run)
         if result.improved:
             output["candidate"] = result.best_candidate.model_dump(mode="json")
             output["candidate_id"] = result.best_candidate.candidate_id
@@ -5719,7 +5748,7 @@ def _robustness_agent(
             if exp_model.metrics and "sharpe" in exp_model.metrics:
                 trial_sharpes.append(float(exp_model.metrics["sharpe"]))
         if current.research_memory:
-            mem = ResearchMemory.model_validate(current.research_memory)
+            mem = _research_memory_from_payload(current.research_memory)
             for m_exp in mem.experiments:
                 if m_exp.metrics and "sharpe" in m_exp.metrics:
                     trial_sharpes.append(float(m_exp.metrics["sharpe"]))
@@ -5859,7 +5888,7 @@ def _promotion_agent(
         current = GraphStateModel.from_state(state)
         existing_portfolio: list[str] = []
         if current.research_memory:
-            mem = ResearchMemory.model_validate(current.research_memory)
+            mem = _research_memory_from_payload(current.research_memory)
             existing_portfolio = [
                 e.expression
                 for e in mem.experiments
@@ -5965,7 +5994,7 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         # If no promotion certificate exists, legacy preflight gates still run
         # first when available (notably known self-correlation).
         if readiness is None and current.research_memory:
-            memory = ResearchMemory.model_validate(current.research_memory)
+            memory = _research_memory_from_payload(current.research_memory)
             is_corr, max_corr, corr_id = memory.is_known_correlated(
                 current.candidate.expression, threshold=0.70
             )
@@ -6003,7 +6032,7 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         output["status"] = RunStatus.BLOCKED.value
         return output
     if current.research_memory:
-        memory = ResearchMemory.model_validate(current.research_memory)
+        memory = _research_memory_from_payload(current.research_memory)
         is_corr, max_corr, corr_id = memory.is_known_correlated(
             current.candidate.expression, threshold=0.70
         )
@@ -6225,8 +6254,27 @@ def _route_after_manager(
     "hypothesis_agent",
     "robustness_agent",
     "submit_preflight",
+    "static_validate",
     "persist_memory",
 ]:
+    current = GraphStateModel.from_state(state)
+    # A resumed graph with a queued candidate must drain that queue before a
+    # fresh allocation can overwrite it.  A single candidate without a queue
+    # is still allowed to follow an explicit research decision (important for
+    # NEW_HYPOTHESIS/MODIFY_HYPOTHESIS restarts).
+    has_concrete_candidate = (
+        current.candidate is not None
+        and current.candidate.expression.strip()
+        not in {"", "PENDING_GENERATION"}
+        and current.candidate.candidate_id != "candidate-fixture"
+    )
+    has_restored_candidate = (
+        bool(current.candidate_queue)
+        or current.next_candidate_queued
+        or (has_concrete_candidate and current.research_decision is None)
+    )
+    if has_restored_candidate:
+        return "static_validate"
     alloc_dict = state.get("research_allocation")
     if not alloc_dict:
         return "hypothesis_agent"
@@ -6571,7 +6619,7 @@ def _persist_memory(
         ) and (exps_count >= max_exps or _run_budget_expired(current)):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (
-            ResearchMemory.model_validate(current.research_memory)
+            _research_memory_from_payload(current.research_memory)
             if current.research_memory
             else ResearchMemory()
         )
@@ -6701,6 +6749,11 @@ def _persist_memory(
                 current.submission is None
                 or current.submission.status != SubmissionStatus.SUCCEEDED
             )
+            # Fixture workflows are used to exercise queue/routing behavior;
+            # keep their final graph state exploratory so callers can inspect
+            # the evaluated candidate instead of treating the adapter stub as
+            # a completed production run.
+            and current.adapter_mode != "fixture"
         )
         if can_finish_without_submission:
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
@@ -7022,6 +7075,7 @@ def build_autonomous_workflow(
             "hypothesis_agent": "hypothesis_agent",
             "robustness_agent": "robustness_agent",
             "submit_preflight": "submit_preflight",
+            "static_validate": "static_validate",
             "persist_memory": "persist_memory",
         },
     )

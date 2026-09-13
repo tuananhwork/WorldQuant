@@ -165,6 +165,34 @@ def test_alpha_optimizer_early_stops_when_no_improvement():
     assert result.best_metrics["sharpe"] == 1.50
     assert result.iterations_run == 1
 
+
+def test_alpha_optimizer_honors_run_simulation_budget():
+    """Optimizer variants must not bypass the graph's remaining simulation quota."""
+    optimizer = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=3, min_improvement=0.02
+    )
+    base_cand = _make_candidate(
+        "cand-budget", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    )
+    base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
+    base_sim = _make_sim_result("cand-budget", base_cand.expression, 1.50, 1.30, 0.30)
+    mock_browser = MagicMock()
+    mock_browser.simulate.side_effect = lambda req: _make_sim_result(
+        req.candidate_id, req.expression, sharpe=1.10, fitness=0.80, turnover=0.60
+    )
+
+    result = optimizer.optimize(
+        candidate=base_cand,
+        initial_evaluation=base_eval,
+        initial_simulation=base_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        max_simulations=2,
+    )
+
+    assert result.simulations_run == 2
+    assert mock_browser.simulate.call_count == 2
+
 def test_optimize_node_execution():
     from brain_research.graph.autonomous import (
         _optimize_agent,
@@ -222,4 +250,3 @@ def test_build_autonomous_workflow_includes_optimize_agent():
     assert workflow is not None
     # Verify optimize_agent is registered in nodes
     assert "optimize_agent" in workflow.nodes
-
