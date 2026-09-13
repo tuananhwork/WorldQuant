@@ -5251,7 +5251,13 @@ def _research_decision(
             for item in getattr(current.candidate, "lineage", [])
         )
     )
-    if eval_sharpe >= 0.70 and current.candidate and not has_tried_opt:
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+        and eval_sharpe >= 0.70
+        and current.candidate
+        and not has_tried_opt
+    ):
         output = _with_event(
             current,
             "research_decision",
@@ -6831,8 +6837,13 @@ def _route_after_research_decision(
     if current.next_candidate_queued:
         return "persist_memory"
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-    if current.research_decision == ExperimentDecision.PROMOTE or (
-        current.evaluation is not None and (current.evaluation.passed or eval_sharpe >= 0.65)
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+        and (
+            decision_value == ExperimentDecision.PROMOTE.value
+            or eval_sharpe >= 0.65
+        )
     ):
         return "optimize_agent"
     return "persist_memory"
