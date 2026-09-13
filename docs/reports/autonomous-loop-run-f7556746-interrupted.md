@@ -10,7 +10,9 @@ SQLite terminal evidence:
 - status: `FAILED`;
 - simulation count: `0`;
 - terminal node: `run_boundary`;
-- no candidate, simulation, evaluation, or submission was persisted.
+- 3 candidates were generated and static-validated;
+- no external simulation, evaluation, or submission was persisted
+  (`simulation_attempted=false`).
 
 This run is not a quality result and is not a submission claim. The next clean
 run must start after the prior process releases its lease and must load commits
