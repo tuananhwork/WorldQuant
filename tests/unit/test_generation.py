@@ -9,16 +9,25 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
+import pytest
+
 import brain_research.application.generation as generation_module
 from brain_research.application.analysis import FindingSynthesizer
 from brain_research.application.generation import (
     CORE_PROMPT_FIELDS,
     AlphaGenerator,
     CompatibleFieldList,
+    GeneratedAlphaBatch,
+    GenerationScopeUnsupportedError,
     _format_compact_experiment_feedback,
     _legacy_select_prompt_fields,
 )
-from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+    default_catalog,
+)
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -268,6 +277,100 @@ def test_generation_separates_field_scope_telemetry_and_filters_out_of_scope_fie
     assert captured["unresolved_allocation_fields"] == ["unresolved_signal"]
     assert captured["authoritative_scope_fields"] == ["assets", "returns"]
     assert captured["allocation_contract"]["candidate_fields"] == ["returns"]
+
+
+def test_supported_event_only_intent_map_fails_before_provider_call() -> None:
+    catalog = BrainCatalog(
+        catalog_version="event-only-generation-v1",
+        fields=[
+            CatalogField(
+                name="event_signal",
+                category="NEWS_SENTIMENT",
+                data_type="matrix",
+                is_event=True,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            )
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-event-only",
+        card_hash="e" * 64,
+        required_intents=["event_signal"],
+        covered_intents=["event_signal"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="event_signal",
+                selected_fields=["event_signal"],
+                mapping_kind=MappingKind.DIRECT,
+                is_event=True,
+            )
+        ],
+    )
+
+    with pytest.raises(GenerationScopeUnsupportedError) as exc_info:
+        AlphaGenerator(client=mock_client, catalog=catalog).generate(
+            _make_packet(),
+            field_intent_map=intent_map,
+        )
+
+    assert "event_signal" in str(exc_info.value)
+    assert exc_info.value.incompatible_required_intent_fields == ["event_signal"]
+    assert "regular" in str(exc_info.value).lower()
+    mock_client.complete_json.assert_not_called()
+
+
+def test_event_allocation_field_is_unresolved_with_diagnostic() -> None:
+    catalog = BrainCatalog(
+        catalog_version="event-allocation-generation-v1",
+        fields=[
+            CatalogField(
+                name="regular_signal",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="event_signal",
+                category="NEWS_SENTIMENT",
+                data_type="matrix",
+                is_event=True,
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+            ),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    mock_client.complete_json.return_value = GeneratedAlphaBatch(
+        hypothesis="Regular signal",
+        expressions=["rank(regular_signal)"],
+    )
+
+    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
+        _make_packet(),
+        allocation_contract={"candidate_fields": ["event_signal"]},
+    )
+
+    assert result.allocation_candidate_fields == []
+    assert result.unresolved_allocation_fields == ["event_signal"]
+    assert result.allocation_diagnostics == [
+        {"field": "event_signal", "reason": "event_field_excluded"}
+    ]
 
 
 def test_unresolved_allocation_field_is_not_rendered_as_a_prompt_field(

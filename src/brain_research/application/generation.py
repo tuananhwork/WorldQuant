@@ -1906,7 +1906,11 @@ class GenerationResult(StrictModel):
     required_intent_fields: list[str] = Field(default_factory=list)
     allocation_candidate_fields: list[str] = Field(default_factory=list)
     unresolved_allocation_fields: list[str] = Field(default_factory=list)
+    allocation_diagnostics: list[dict[str, str]] = Field(default_factory=list, max_length=8)
     authoritative_scope_fields: list[str] = Field(default_factory=list)
+    regular_inputs_only: bool = True
+    excluded_field_names: list[str] = Field(default_factory=list)
+    incompatible_required_intent_fields: list[str] = Field(default_factory=list)
     rejection_reasons: dict[str, int] = Field(default_factory=dict)
     rejection_diagnostics: list[dict[str, str]] = Field(default_factory=list, max_length=8)
     historical_exclusion_count: int = Field(default=0, ge=0)
@@ -1917,6 +1921,25 @@ class GenerationResult(StrictModel):
 
 class CatalogContextUnsupportedError(ValueError):
     """Raised when the scoped catalog cannot support the requested hypothesis."""
+
+
+class GenerationScopeUnsupportedError(CatalogContextUnsupportedError):
+    """Raised before provider access when regular generation has no valid scope."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        incompatible_required_intent_fields: list[str] | None = None,
+        unresolved_allocation_fields: list[str] | None = None,
+        allocation_diagnostics: list[dict[str, str]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.incompatible_required_intent_fields = list(
+            incompatible_required_intent_fields or []
+        )
+        self.unresolved_allocation_fields = list(unresolved_allocation_fields or [])
+        self.allocation_diagnostics = list(allocation_diagnostics or [])[:8]
 
 
 def _select_diverse_expressions(expressions: list[str], limit: int) -> list[str]:
@@ -2081,6 +2104,10 @@ class AlphaGenerator:
             self.compiler.catalog,
             allocation_contract_data.get("candidate_fields", []),
         )
+        allocation_diagnostics: list[dict[str, str]] = [
+            {"field": name, "reason": "unresolved_catalog_field"}
+            for name in unresolved_allocation_fields
+        ]
         def _is_regular_catalog_field(field_name: str) -> bool:
             field = next(
                 (item for item in self.compiler.catalog.fields if item.name == field_name),
@@ -2091,6 +2118,15 @@ class AlphaGenerator:
         regular_allocation_candidate_fields = [
             name for name in allocation_candidate_fields if _is_regular_catalog_field(name)
         ]
+        event_allocation_fields = [
+            name for name in allocation_candidate_fields if not _is_regular_catalog_field(name)
+        ]
+        for name in event_allocation_fields:
+            if name not in unresolved_allocation_fields:
+                unresolved_allocation_fields.append(name)
+            allocation_diagnostics.append(
+                {"field": name, "reason": "event_field_excluded"}
+            )
         sim_min_cov = kwargs.get("min_coverage", 0.30)
         sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
         if negative_constraints is None:
@@ -2173,6 +2209,20 @@ class AlphaGenerator:
                     "catalog_support_basis": "SUPPORTED_FIELD_INTENT_MAP",
                     "field_intent_map_status": intent_map_status,
                 }
+            )
+        if (
+            intent_map_status == "SUPPORTED"
+            and incompatible_required_intent_fields
+            and not required_intent_fields
+        ):
+            incompatible_names = ", ".join(incompatible_required_intent_fields)
+            raise GenerationScopeUnsupportedError(
+                "REGULAR_INPUT_SCOPE_UNSUPPORTED: SUPPORTED field intent map resolves "
+                "only event-only required fields; regular expression generation "
+                f"requires a regular required field; incompatible_required_intent_fields={incompatible_names}",
+                incompatible_required_intent_fields=incompatible_required_intent_fields,
+                unresolved_allocation_fields=unresolved_allocation_fields,
+                allocation_diagnostics=allocation_diagnostics,
             )
         compatibility.update(
             {
@@ -2641,6 +2691,7 @@ class AlphaGenerator:
                     "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
                     "allocation_candidate_fields": list(regular_allocation_candidate_fields),
                     "unresolved_allocation_fields": list(unresolved_allocation_fields),
+                    "allocation_diagnostics": list(allocation_diagnostics),
                     "authoritative_scope_fields": list(
                         dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
                     ),
@@ -3179,9 +3230,13 @@ class AlphaGenerator:
             required_intent_fields=list(required_intent_fields),
             allocation_candidate_fields=list(regular_allocation_candidate_fields),
             unresolved_allocation_fields=list(unresolved_allocation_fields),
+            allocation_diagnostics=list(allocation_diagnostics[:8]),
             authoritative_scope_fields=list(
                 dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
             ),
+            regular_inputs_only=True,
+            excluded_field_names=list(sim_excluded_fields or []),
+            incompatible_required_intent_fields=list(incompatible_required_intent_fields),
             rejection_reasons=dict(rejection_reasons),
             rejection_diagnostics=list(rejection_diagnostics),
             historical_exclusion_count=len(historical_expressions),

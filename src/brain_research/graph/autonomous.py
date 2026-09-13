@@ -31,7 +31,10 @@ from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
 from brain_research.application.experiment_controller import ExperimentController
-from brain_research.application.generation import AlphaGenerator
+from brain_research.application.generation import (
+    AlphaGenerator,
+    GenerationScopeUnsupportedError,
+)
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_expected_direction,
@@ -2645,7 +2648,11 @@ def _expression_agent(
         )
         required_intent_fields: list[str] = []
         unresolved_allocation_fields: list[str] = []
+        allocation_diagnostics: list[dict[str, Any]] = []
         authoritative_scope_fields: list[str] = []
+        regular_inputs_only = True
+        incompatible_required_intent_fields: list[str] = []
+        excluded_field_names = list(current.excluded_field_names or [])
         rejection_reasons: dict[str, int] = {}
         rejection_diagnostics: list[dict[str, Any]] = []
         historical_exclusion_count = 0
@@ -2929,14 +2936,30 @@ def _expression_agent(
             except (LLMContractError, ValueError, RuntimeError) as exc:
                 error_message = str(exc)
                 error_code = error_message.split(":", 1)[0].strip()[:128]
+                if isinstance(exc, GenerationScopeUnsupportedError):
+                    incompatible_required_intent_fields = list(
+                        exc.incompatible_required_intent_fields
+                    )
+                    unresolved_allocation_fields = list(
+                        exc.unresolved_allocation_fields
+                    )
+                    allocation_diagnostics = list(exc.allocation_diagnostics)
+                    blocked_reason = "REGULAR_INPUT_SCOPE_UNSUPPORTED"
+                else:
+                    blocked_reason = "LLM_CONTRACT_OR_RUNTIME_ERROR"
                 output = _with_event(
                     current,
                     "expression_agent",
                     "GENERATION_BLOCKED",
-                    reason="LLM_CONTRACT_OR_RUNTIME_ERROR",
+                    reason=blocked_reason,
                     error_code=error_code or type(exc).__name__,
                     error_type=type(exc).__name__,
                     error_message=error_message[:2048],
+                    regular_inputs_only=regular_inputs_only,
+                    excluded_field_names=excluded_field_names,
+                    incompatible_required_intent_fields=incompatible_required_intent_fields,
+                    unresolved_allocation_fields=unresolved_allocation_fields,
+                    allocation_diagnostics=allocation_diagnostics,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["candidate"] = current.candidate.model_copy(
@@ -2996,6 +3019,35 @@ def _expression_agent(
                 dict.fromkeys(
                     str(value).strip()
                     for value in (getattr(generated, "unresolved_allocation_fields", []) or [])
+                    if str(value).strip()
+                )
+            )
+            allocation_diagnostics = [
+                item
+                for item in (getattr(generated, "allocation_diagnostics", []) or [])[:8]
+                if isinstance(item, dict)
+            ]
+            regular_inputs_only = bool(
+                getattr(generated, "regular_inputs_only", True)
+            )
+            excluded_field_names = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (
+                        getattr(generated, "excluded_field_names", [])
+                        or current.excluded_field_names
+                        or []
+                    )
+                    if str(value).strip()
+                )
+            )
+            incompatible_required_intent_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (
+                        getattr(generated, "incompatible_required_intent_fields", [])
+                        or []
+                    )
                     if str(value).strip()
                 )
             )
@@ -3122,6 +3174,10 @@ def _expression_agent(
                 allocation_candidate_fields=allocation_candidate_fields,
                 unresolved_allocation_fields=unresolved_allocation_fields,
                 authoritative_scope_fields=authoritative_scope_fields,
+                regular_inputs_only=regular_inputs_only,
+                excluded_field_names=excluded_field_names,
+                incompatible_required_intent_fields=incompatible_required_intent_fields,
+                allocation_diagnostics=allocation_diagnostics,
             )
             output["status"] = RunStatus.BLOCKED.value
             if current.candidate:
@@ -3161,6 +3217,10 @@ def _expression_agent(
             required_intent_fields=required_intent_fields,
             unresolved_allocation_fields=unresolved_allocation_fields,
             authoritative_scope_fields=authoritative_scope_fields,
+            regular_inputs_only=regular_inputs_only,
+            excluded_field_names=excluded_field_names,
+            incompatible_required_intent_fields=incompatible_required_intent_fields,
+            allocation_diagnostics=allocation_diagnostics,
         )
         if current.hypothesis_card is not None:
             gate = ExpressionFeasibilityGate(

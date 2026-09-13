@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from brain_research.application.generation import GenerationScopeUnsupportedError
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -258,6 +259,12 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
         allocation_candidate_fields=["volume"],
         unresolved_allocation_fields=["conceptual_signal"],
         authoritative_scope_fields=["returns", "volume"],
+        regular_inputs_only=True,
+        excluded_field_names=["excluded_signal"],
+        incompatible_required_intent_fields=["event_signal"],
+        allocation_diagnostics=[
+            {"field": "event_signal", "reason": "event_field_excluded"}
+        ],
         usage={},
     )
     generator = MagicMock()
@@ -276,6 +283,38 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
     assert event_payload["required_intent_fields"] == ["returns"]
     assert event_payload["allocation_candidate_fields"] == ["volume"]
     assert event_payload["unresolved_allocation_fields"] == ["conceptual_signal"]
+    assert event_payload["regular_inputs_only"] is True
+    assert event_payload["excluded_field_names"] == ["excluded_signal"]
+    assert event_payload["incompatible_required_intent_fields"] == ["event_signal"]
+    assert event_payload["allocation_diagnostics"] == generated.allocation_diagnostics
+
+
+def test_generation_scope_block_event_preserves_incompatible_and_allocation_telemetry() -> None:
+    state = _lineage_state().model_copy(
+        update={"excluded_field_names": ["excluded_signal"]}
+    )
+    generator = MagicMock()
+    generator.generate.side_effect = GenerationScopeUnsupportedError(
+        "REGULAR_INPUT_SCOPE_UNSUPPORTED: event-only required intent cannot be generated",
+        incompatible_required_intent_fields=["event_signal"],
+        unresolved_allocation_fields=["event_allocation"],
+        allocation_diagnostics=[
+            {"field": "event_allocation", "reason": "event_field_excluded"}
+        ],
+    )
+
+    output = _expression_agent(generator)(state.to_state())
+    event_payload = output["audit_events"][-1]["payload"]
+
+    assert output["status"] == "BLOCKED"
+    assert event_payload["reason"] == "REGULAR_INPUT_SCOPE_UNSUPPORTED"
+    assert event_payload["regular_inputs_only"] is True
+    assert event_payload["excluded_field_names"] == ["excluded_signal"]
+    assert event_payload["incompatible_required_intent_fields"] == ["event_signal"]
+    assert event_payload["unresolved_allocation_fields"] == ["event_allocation"]
+    assert event_payload["allocation_diagnostics"] == [
+        {"field": "event_allocation", "reason": "event_field_excluded"}
+    ]
 
 
 def test_allocation_reconciliation_ignores_unresolved_live_payload_hints() -> None:
