@@ -163,6 +163,16 @@ expression_agent tạo batch bounded. Mỗi batch phải ghi audit:
 - coverage từng candidate;
 - novelty score và candidate lineage.
 
+Provider-batch diversity phải được kiểm tra trước khi một survivor được expose
+cho static validation. Nếu một batch có expression hợp lệ về syntax nhưng các
+expression được semantic-admit đều trùng structural fingerprint với lịch sử,
+expression agent phải thử bounded catalog fallback đã seed theo card/hypothesis,
+scope và exclusion context. Fallback chỉ được dùng nếu compiler và semantic
+gate vẫn admit candidate; nếu không có candidate mới hợp lệ, hệ thống giữ
+candidate semantic-admitted như last-resort compatibility và ghi rõ
+`structural_repeat`/diagnostic telemetry. Không được biến novelty thành
+evaluation pass hoặc bỏ qua semantic, duplicate, WQ và submission gates.
+
 Candidate hợp lệ đi qua static_validate, sau đó dedupe. Dedupe phải phân biệt:
 
 - exact duplicate;
@@ -173,6 +183,12 @@ Candidate hợp lệ đi qua static_validate, sau đó dedupe. Dedupe phải ph�
 Duplicate không được quay lại validation vô hạn. Nếu queue còn candidate khác, consume queue; nếu queue hết, chuyển sang decision hoặc kết thúc theo budget/circuit breaker.
 
 Trước khi tạo batch, service phải đọc lịch sử expression từ `CandidateRecord` qua một query read-only, cross-run và có giới hạn. Danh sách này được forward vào `excluded_expressions` để giảm tái tạo motif cũ. Đây chỉ là tín hiệu chống lặp ở generation-time: duplicate check sau static validation vẫn là authority cuối, không được bỏ qua candidate đã tồn tại chỉ vì query lịch sử bị thiếu hoặc bị truncate. Telemetry phải cho phép kiểm tra giới hạn và số expression đã forward mà không làm phình prompt/state vô hạn.
+
+Audit phải phân biệt provider survivor với catalog fallback bằng candidate
+lineage/ID và bounded telemetry. `fallback_telemetry={}` chỉ có nghĩa fallback
+không được gọi; không được diễn giải là telemetry bị mất nếu candidate là
+provider output. Khi fallback được gọi, audit phải giữ pool size, selected
+count, seed fingerprint và required-field preservation.
 
 ### 5.2 Simulation adapter
 
