@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
 from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings
@@ -261,6 +262,51 @@ def test_service_validation_only_disables_autonomous_submission_in_policy_snapsh
         service.close()
 
     assert captured_state["policy"]["autonomous_submit_enabled"] is False
+    with service.engine.connect() as connection:
+        submission_operation_count = connection.execute(
+            text("SELECT COUNT(*) FROM submission_operations")
+        ).scalar_one()
+    assert submission_operation_count == 0
+
+
+def test_service_default_run_keeps_approved_submission_enabled(tmp_path, monkeypatch):
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'default-submit-enabled.db'}",
+            wqb_autonomous_submit_enabled=True,
+            policy_approval_path=tmp_path / "policy-approved",
+        )
+    )
+    service.policy_approval.approve()
+    captured_state = {}
+
+    def fake_build_autonomous_workflow(*args, **kwargs):
+        class FakeGraph:
+            def invoke(self, state, config):
+                captured_state.update(state)
+                return {
+                    "run_id": state.get("run_id"),
+                    "status": RunStatus.COMPLETED,
+                    "current_node": "done",
+                }
+
+        return FakeGraph()
+
+    monkeypatch.setattr(
+        "brain_research.application.service.build_autonomous_workflow",
+        fake_build_autonomous_workflow,
+    )
+    monkeypatch.setattr(
+        AutonomousRunService,
+        "_build_research_packet",
+        lambda self, uris: None,
+    )
+    try:
+        service.run_once(run_id="default-submit-enabled-run")
+    finally:
+        service.close()
+
+    assert captured_state["policy"]["autonomous_submit_enabled"] is True
 
 
 def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):

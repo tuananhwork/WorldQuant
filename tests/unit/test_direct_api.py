@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -999,24 +1000,36 @@ def test_direct_api_polling_maps_ordinary_contract_error_to_failed(tmp_path: Pat
 def test_direct_api_simulate_batch_propagates_lease_loss_without_extra_poll(
     tmp_path: Path,
 ):
-    get_calls = 0
+    initial_renewal_barrier = Barrier(2)
+    poll_barrier = Barrier(2)
+    renew_calls = 0
+    poll_counts: dict[str, int] = {}
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
-        nonlocal get_calls
         if request.method == "POST" and request.url.path.endswith("/simulations"):
-            return httpx.Response(201, json={"id": "sim-batch-lost"})
-        if request.method == "GET" and request.url.path.endswith(
-            "/simulations/sim-batch-lost"
-        ):
-            get_calls += 1
+            expression = json.loads(request.content)["regular"]
+            simulation_id = {
+                "rank(close)": "sim-batch-lost-1",
+                "rank(volume)": "sim-batch-lost-2",
+            }[expression]
+            return httpx.Response(201, json={"id": simulation_id})
+        if request.method == "GET" and "/simulations/" in request.url.path:
+            simulation_id = request.url.path.rsplit("/", 1)[-1]
+            poll_counts[simulation_id] = poll_counts.get(simulation_id, 0) + 1
+            poll_barrier.wait(timeout=1)
             return httpx.Response(
                 200,
-                json={"id": "sim-batch-lost", "status": "RUNNING"},
+                json={"id": simulation_id, "status": "RUNNING"},
             )
         return httpx.Response(404)
 
     def failing_renewer():
-        if get_calls >= 1:
+        nonlocal renew_calls
+        renew_calls += 1
+        if renew_calls <= 2:
+            initial_renewal_barrier.wait(timeout=1)
+            return
+        if poll_counts:
             raise BrowserContractError("run lease lost for run-batch-123")
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))
@@ -1037,16 +1050,25 @@ def test_direct_api_simulate_batch_propagates_lease_loss_without_extra_poll(
         adapter.simulate_batch(
             [
                 SimulationRequest(
-                    operation_key="op-batch-lost",
-                    candidate_id="cand-batch-lost",
+                    operation_key="op-batch-lost-1",
+                    candidate_id="cand-batch-lost-1",
                     expression="rank(close)",
+                    settings={"region": "USA", "universe": "TOP3000"},
+                ),
+                SimulationRequest(
+                    operation_key="op-batch-lost-2",
+                    candidate_id="cand-batch-lost-2",
+                    expression="rank(volume)",
                     settings={"region": "USA", "universe": "TOP3000"},
                 )
             ],
-            max_concurrency=1,
+            max_concurrency=2,
         )
 
-    assert get_calls == 1
+    assert poll_counts == {
+        "sim-batch-lost-1": 1,
+        "sim-batch-lost-2": 1,
+    }
 
 
 def test_direct_api_simulate_batch_success(tmp_path: Path):
