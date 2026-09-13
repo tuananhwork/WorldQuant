@@ -2509,7 +2509,10 @@ def _planner_agent(
         if current.hypothesis_card is not None:
             intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
-            ).map(current.hypothesis_card)
+            ).map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
         latest_finding = current.findings[-1] if current.findings else None
         controller = ExperimentController()
         raw_curr_expr = (
@@ -2649,7 +2652,10 @@ def _expression_agent(
         if current.hypothesis_card is not None:
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
-            ).map(current.hypothesis_card)
+            ).map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
@@ -3714,7 +3720,10 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
     if current.hypothesis_card is not None:
         intent_map = FieldIntentMapper(
             current.catalog or default_catalog(), mode=effective_mode.value
-        ).map(current.hypothesis_card)
+        ).map(
+            current.hypothesis_card,
+            excluded_field_names=current.excluded_field_names,
+        )
     for candidate in candidates:
         is_valid, errs = validator.validate_expression(candidate.expression)
         if not is_valid:
@@ -3774,7 +3783,10 @@ def _bind_candidate_to_current_contract(
 
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     catalog = current.catalog or default_catalog()
-    intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(card)
+    intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(
+        card,
+        excluded_field_names=current.excluded_field_names,
+    )
     gate = ExpressionFeasibilityGate(catalog, mode=effective_mode.value).check(
         card,
         candidate.expression,
@@ -5420,7 +5432,10 @@ def _research_decision(
             jump_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(),
                 mode=pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode).value,
-            ).map(current.hypothesis_card)
+            ).map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
         jump_plan = active_planner.plan_next_experiment(
             hypothesis=hyp,
             prior_experiments=current.experiments,

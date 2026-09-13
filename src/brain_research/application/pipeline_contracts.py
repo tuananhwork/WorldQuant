@@ -359,17 +359,23 @@ class FieldIntentMapper:
         approved = {_norm(value) for value in card.allowed_proxy_intents}
         return not approved or _norm(_field.name) in approved or _norm(_field.field_name) in approved
 
-    def _select_candidate(
+    @staticmethod
+    def _is_excluded(
+        field: CatalogField,
+        excluded_field_keys: frozenset[str],
+    ) -> bool:
+        return any(
+            _norm(value) in excluded_field_keys
+            for value in (field.name, field.field_name)
+            if value
+        )
+
+    def _authoritative_regular_candidates(
         self,
         card: CanonicalHypothesisCard,
-        intent: str,
         candidates: list[tuple[CatalogField, MappingKind, float, str]],
-    ) -> tuple[CatalogField, MappingKind, float, str]:
-        """Select a replayable candidate without widening the authority contract."""
-
-        if len(candidates) < 2:
-            return candidates[0]
-        eligible = [
+    ) -> list[tuple[CatalogField, MappingKind, float, str]]:
+        return [
             candidate
             for candidate in candidates
             if _field_authoritative(candidate[0])
@@ -377,13 +383,29 @@ class FieldIntentMapper:
             and candidate[0].is_event is not True
             and self._proxy_is_approved(card, candidate)
         ]
+
+    def _select_candidate(
+        self,
+        card: CanonicalHypothesisCard,
+        intent: str,
+        candidates: list[tuple[CatalogField, MappingKind, float, str]],
+        *,
+        exclusion_snapshot: tuple[str, ...] = (),
+    ) -> tuple[CatalogField, MappingKind, float, str]:
+        """Select a replayable candidate without widening the authority contract."""
+
+        if len(candidates) < 2:
+            return candidates[0]
+        eligible = self._authoritative_regular_candidates(card, candidates)
         if not eligible:
             # Preserve the existing fail-closed result for an unsupported or
             # event-only intent; diversity must never make that result look safe.
             return candidates[0]
         pool = eligible[: self._authoritative_rotation_pool_size]
-        seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}".encode()
-        offset = int.from_bytes(hashlib.sha256(seed).digest()[:8], "big") % len(pool)
+        seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}"
+        if exclusion_snapshot:
+            seed += f":{json.dumps(exclusion_snapshot, separators=(',', ':'))}"
+        offset = int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big") % len(pool)
         return pool[offset]
 
     def has_authoritative_fields(self) -> bool:
@@ -423,14 +445,59 @@ class FieldIntentMapper:
                 supported.append(value)
         return supported
 
-    def map(self, card: CanonicalHypothesisCard) -> FieldIntentMap:
+    def map(
+        self,
+        card: CanonicalHypothesisCard,
+        *,
+        excluded_field_names: Iterable[str] | None = None,
+    ) -> FieldIntentMap:
+        excluded_field_keys = frozenset(
+            normalized
+            for value in (excluded_field_names or ())
+            if (normalized := _norm(value))
+        )
+        exclusion_snapshot = tuple(sorted(excluded_field_keys))
         required = list(dict.fromkeys(card.required_intents))
         bindings: list[FieldIntentBinding] = []
         covered: list[str] = []
         missing: list[str] = []
         reasons: list[str] = []
+        excluded_pool_empty = False
         for intent in required:
-            candidates = self._candidates(intent)
+            raw_candidates = self._candidates(intent)
+            candidates = [
+                candidate
+                for candidate in raw_candidates
+                if not self._is_excluded(candidate[0], excluded_field_keys)
+            ]
+            raw_authoritative_regular = self._authoritative_regular_candidates(card, raw_candidates)
+            remaining_authoritative_regular = self._authoritative_regular_candidates(card, candidates)
+            if raw_authoritative_regular and not remaining_authoritative_regular:
+                reason = f"EXCLUDED_FIELD_POOL_EMPTY:{_norm(intent)}"
+                excluded_pool_empty = True
+                missing.append(intent)
+                reasons.append(reason)
+                bindings.append(
+                    FieldIntentBinding(
+                        intent=intent,
+                        mapping_kind=MappingKind.UNSUPPORTED,
+                        rationale=reason,
+                    )
+                )
+                continue
+            if raw_candidates and not candidates:
+                reason = f"EXCLUDED_FIELD_POOL_EMPTY:{_norm(intent)}"
+                excluded_pool_empty = True
+                missing.append(intent)
+                reasons.append(reason)
+                bindings.append(
+                    FieldIntentBinding(
+                        intent=intent,
+                        mapping_kind=MappingKind.UNSUPPORTED,
+                        rationale=reason,
+                    )
+                )
+                continue
             if _norm(intent) == "sentiment_score":
                 target_categories = {
                     _norm(category) for category in (card.target_categories or [])
@@ -465,7 +532,12 @@ class FieldIntentMapper:
                     )
                 )
                 continue
-            field, kind, score, rationale = self._select_candidate(card, intent, candidates)
+            field, kind, score, rationale = self._select_candidate(
+                card,
+                intent,
+                candidates,
+                exclusion_snapshot=exclusion_snapshot,
+            )
             authoritative = _field_authoritative(field)
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
@@ -531,7 +603,9 @@ class FieldIntentMapper:
                 )
             )
             covered.append(intent)
-        if reasons:
+        if excluded_pool_empty:
+            status = IntentMapStatus.UNSUPPORTED if not covered else IntentMapStatus.PARTIAL
+        elif reasons:
             status = IntentMapStatus.UNSUPPORTED_METADATA
         elif not required or not covered:
             status = IntentMapStatus.UNSUPPORTED

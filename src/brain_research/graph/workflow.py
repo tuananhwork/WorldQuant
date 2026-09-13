@@ -338,9 +338,12 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
             return output
         if current.hypothesis_card is not None:
             mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-            intent_map = current.field_intent_map or FieldIntentMapper(
+            intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=mode.value
-            ).map(current.hypothesis_card)
+            ).map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
             gate = ExpressionFeasibilityGate(
                 current.catalog or default_catalog(), mode=mode.value
             ).check(

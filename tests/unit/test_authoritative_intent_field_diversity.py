@@ -116,3 +116,51 @@ def test_allowed_proxy_intents_still_constrain_rotation_pool() -> None:
 
     assert result.status.value == "SUPPORTED"
     assert result.bindings[0].selected_fields == ["roa"]
+
+
+def test_excluded_field_rotates_to_another_authoritative_candidate_deterministically() -> None:
+    catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
+    card = _card("hyp-exclusion-rotation")
+    mapper = FieldIntentMapper(catalog, mode="enforced")
+
+    initial = mapper.map(card)
+    excluded = initial.bindings[0].selected_fields[0]
+
+    first = mapper.map(card, excluded_field_names=[excluded])
+    second = mapper.map(card, excluded_field_names=[excluded])
+
+    assert first == second
+    assert first.status.value == "SUPPORTED"
+    assert first.bindings[0].selected_fields[0] != excluded
+    assert excluded not in first.bindings[0].selected_fields
+
+
+def test_excluding_all_authoritative_candidates_fails_closed_without_reuse() -> None:
+    catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
+    card = _card("hyp-exclusion-empty")
+
+    result = FieldIntentMapper(catalog, mode="enforced").map(
+        card,
+        excluded_field_names=["roic", "ROA", "asset_turnover"],
+    )
+
+    assert result.status.value == "UNSUPPORTED"
+    assert result.missing_intents == ["capital_efficiency"]
+    assert result.bindings[0].mapping_kind.value == "UNSUPPORTED"
+    assert result.bindings[0].selected_fields == []
+    assert result.reasons == ["EXCLUDED_FIELD_POOL_EMPTY:capital_efficiency"]
+
+
+def test_excluding_regular_candidate_does_not_fall_back_to_event_candidate() -> None:
+    catalog = _catalog(_field("roic"), _field("roa", is_event=True))
+    card = _card("hyp-exclusion-event-fallback")
+
+    result = FieldIntentMapper(catalog, mode="enforced").map(
+        card,
+        excluded_field_names=["roic"],
+    )
+
+    assert result.status.value == "UNSUPPORTED"
+    assert result.bindings[0].mapping_kind.value == "UNSUPPORTED"
+    assert result.bindings[0].selected_fields == []
+    assert result.reasons == ["EXCLUDED_FIELD_POOL_EMPTY:capital_efficiency"]
