@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
     AlphaCandidate,
     CanonicalHypothesisCard,
@@ -14,6 +15,7 @@ from brain_research.domain.models import (
     ResearchPacket,
 )
 from brain_research.graph.autonomous import (
+    _allocation_contract_mismatches,
     _bind_candidate_to_current_contract,
     _expression_agent,
     _graph_lineage_payload,
@@ -66,6 +68,91 @@ def _lineage_state() -> GraphStateModel:
                 hypothesis_id=hypothesis.hypothesis_id,
                 objective="Test graph forwarding",
             ),
+        }
+    )
+
+
+def _live_allocation_contract_state(
+    allocation_candidate_fields: list[str],
+) -> GraphStateModel:
+    """Build the allocation payload shape observed in run-3f035f3-live."""
+
+    now = datetime.now(timezone.utc)
+    resolved_fields = ["sales", "working_capital", "ebitda"]
+    unresolved_fields = [
+        "roic",
+        "fnd_roa",
+        "fnd_roe",
+        "gross_margin",
+        "net_income",
+        "net_margin",
+        "operating_margin",
+        "roe",
+        "asset_turnover",
+    ]
+    candidate_fields = [*resolved_fields, *unresolved_fields]
+    catalog = BrainCatalog(
+        catalog_version="live-rich-2026-09-10-test",
+        fields=[
+            CatalogField(name=name, category="FUNDAMENTAL")
+            for name in resolved_fields
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    claim = ResearchClaim(
+        claim_id="claim-live-allocation",
+        source_ids=["source-live-allocation"],
+        as_of=now,
+        leakage_checked=True,
+        text="A testable fundamental quality mechanism.",
+    )
+    packet = ResearchPacket(
+        packet_id="packet-live-allocation",
+        source_manifest=["source-live-allocation"],
+        claims=[claim],
+        hypothesis="A testable fundamental quality mechanism.",
+        created_at=now,
+        target_categories=["FUNDAMENTAL"],
+        target_field_keywords=candidate_fields,
+    )
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-live-allocation",
+        statement="A testable fundamental quality mechanism.",
+        lineage_id="hyp-live-allocation",
+        target_categories=["FUNDAMENTAL"],
+        target_field_keywords=candidate_fields,
+    )
+    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet)
+    contract = {
+        "allocation_id": "alloc-live-allocation",
+        "opportunity_id": "opp-quality_-244847",
+        "selected_theme": "FUNDAMENTAL_QUALITY",
+        "target_categories": ["FUNDAMENTAL"],
+        "target_keywords": candidate_fields,
+        "candidate_fields": candidate_fields,
+        "allocation_candidate_fields": allocation_candidate_fields,
+        "unresolved_allocation_fields": unresolved_fields,
+    }
+    plan = ExperimentPlan(
+        plan_id="plan-live-allocation",
+        hypothesis_id=hypothesis.hypothesis_id,
+        objective="Test the live allocation contract.",
+        parameters={"allocation_contract": contract},
+    )
+    state = GraphStateModel.from_state(
+        initial_state(
+            run_id="run-live-allocation-contract",
+            pipeline_v2_mode=PipelineV2Mode.ENFORCED,
+        )
+    )
+    return state.model_copy(
+        update={
+            "catalog": catalog,
+            "allocation_contract": contract,
+            "research_packet": packet,
+            "current_hypothesis": hypothesis,
+            "hypothesis_card": card,
+            "experiment_plan": plan,
         }
     )
 
@@ -149,3 +236,22 @@ def test_expression_node_keeps_prompt_fields_separate_from_allocation_fields() -
     assert event_payload["selected_prompt_fields"] == ["close"]
     assert event_payload["allocation_candidate_fields"] == ["cash_flow"]
     assert event_payload["unresolved_allocation_fields"] == ["conceptual_cash_flow"]
+
+
+def test_allocation_reconciliation_ignores_unresolved_live_payload_hints() -> None:
+    state = _live_allocation_contract_state(
+        ["sales", "working_capital", "ebitda"]
+    )
+
+    mismatches = _allocation_contract_mismatches(state)
+
+    assert mismatches == []
+
+
+def test_allocation_reconciliation_remains_fail_closed_for_resolved_field_loss() -> None:
+    state = _live_allocation_contract_state(["sales", "working_capital"])
+
+    mismatches = _allocation_contract_mismatches(state)
+
+    assert "ALLOCATION_CONTRACT_ALLOCATION_FIELDS_MISSING:ebitda" in mismatches
+    assert not any("roic" in mismatch for mismatch in mismatches)

@@ -875,7 +875,24 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
 
     expected_category_keys = normalized(expected_categories)
     expected_keyword_keys = normalized(expected_keywords)
-    expected_candidate_field_keys = normalized(contract.get("candidate_fields", []))
+    allocation_hint_keys = normalized(contract.get("candidate_fields", []))
+    unresolved_allocation_keys = normalized(
+        contract.get("unresolved_allocation_fields", [])
+    )
+    catalog_field_names = getattr(current.catalog, "field_names", set())
+    if callable(catalog_field_names):
+        catalog_field_names = catalog_field_names()
+    catalog_field_keys = normalized(catalog_field_names)
+    if catalog_field_keys:
+        # ``candidate_fields`` is the original opportunity vocabulary.  Only
+        # names that resolve in the active catalog are required allocation
+        # fields; conceptual hints remain telemetry and must not block a run.
+        expected_candidate_field_keys = allocation_hint_keys & catalog_field_keys
+    else:
+        # Legacy checkpoints may not carry a catalog snapshot.  Preserve the
+        # explicit resolved/unresolved split instead of treating every hint as
+        # an exact field name.
+        expected_candidate_field_keys = allocation_hint_keys - unresolved_allocation_keys
     mismatches: list[str] = []
     hypothesis = current.current_hypothesis
     packet = current.research_packet
@@ -925,10 +942,10 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
                     "ALLOCATION_CONTRACT_PLAN_FIELDS_INCOMPLETE:"
                     + ",".join(sorted(missing_plan_fields))
                 )
-        allocation_fields = normalized(
-            contract.get("allocation_candidate_fields")
-            or contract.get("candidate_fields", [])
-        )
+        allocation_field_values = contract.get("allocation_candidate_fields")
+        if allocation_field_values is None:
+            allocation_field_values = contract.get("candidate_fields", [])
+        allocation_fields = normalized(allocation_field_values)
         missing_allocation_fields = expected_candidate_field_keys - allocation_fields
         if missing_allocation_fields:
             mismatches.append(
