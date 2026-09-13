@@ -65,7 +65,11 @@ class ResearchOpportunityEngine:
                     "mean reversion at localized support and resistance bounds."
                 ),
                 "target_categories": ["Price Volume", "Technical"],
-                "target_keywords": ["reversal", "exhaustion", "support", "resistance", "contrarian", "spread"],
+                # Keep the price-reversal opportunity out of the generic
+                # ``spread`` proxy path: that lexical hint can resolve to a
+                # fundamental debt-basis field even though this opportunity
+                # is allocated price/volume fields.
+                "target_keywords": ["reversal", "exhaustion", "support", "resistance", "contrarian"],
                 "suggested_operators": ["ts_rank", "ts_decay_linear", "rank", "ts_zscore"],
             },
         ],
