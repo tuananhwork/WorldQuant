@@ -94,9 +94,9 @@ optimization/robustness/submission.
    report này, không restart process.
 2. Chạy một run mới sau `ad2f43c`, xác nhận allocation price-reversal không còn
    map `spread` sang debt fundamental.
-3. Nếu `MUTATION_EMPTY` lặp lại, sửa contract để mutation bắt buộc nhận
-   `reflection_feedback`, `failure_context` và `diagnostic_culprits`; thêm test
-   kiểm chứng candidate mutation có AST/field/operator diff.
+3. Đã sửa contract để mutation bắt buộc giữ `reflection_feedback`; run mới phải
+   kiểm chứng candidate mutation có AST/field/operator diff thay vì chỉ đổi
+   wrapper trên cùng subtree.
 4. Chỉ kết thúc goal khi có `submission_operations.status` thành công, external
    alpha ID và reconcile evidence thật.
 
@@ -106,3 +106,17 @@ optimization/robustness/submission.
 - Nếu process bị lỗi, phải ghi terminal `FAILED` cùng event/error cuối vào report.
 - Nếu run pass evaluation nhưng chưa có external alpha ID, trạng thái vẫn là
   `IN_PROGRESS` hoặc `COMPLETED_WITHOUT_SUBMISSION`.
+
+## 6. Remediation sau snapshot
+
+Commit `b612105` đã sửa đúng failure mode trên:
+
+- evaluation ghi `reflection_feedback` vào `GraphState`;
+- expression generation nhận feedback cùng với reflection directives;
+- `MUTATION_EMPTY` forward feedback cho mọi rejection code, không chỉ
+  `TURNOVER`;
+- test regression cho low-Sharpe rejection: `10 passed` ở suite lifecycle liên
+  quan, ruff pass.
+
+Process của run này đã load code trước commit nên không restart giữa chừng. Fix sẽ
+được kiểm chứng ở run mới sau khi run hiện tại đạt terminal state.
