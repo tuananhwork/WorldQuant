@@ -2944,6 +2944,16 @@ def _expression_agent(
             "CANDIDATES_GENERATED",
             candidate_count=len(candidates),
             rejected_count=len(rejected),
+            candidate_ids=[candidate.candidate_id for candidate in candidates[:8]],
+            candidate_expressions=[candidate.expression[:600] for candidate in candidates[:8]],
+            rejected_expressions=[str(expression)[:600] for expression in rejected[:8]],
+            packet_id=current.research_packet.packet_id if current.research_packet else None,
+            plan_id=current.experiment_plan.plan_id if current.experiment_plan else None,
+            required_intents=(
+                list(current.hypothesis_card.required_intents)
+                if current.hypothesis_card
+                else []
+            ),
             prompt_hash=prompt_hash,
             prompt_model_version=prompt_model,
             card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
