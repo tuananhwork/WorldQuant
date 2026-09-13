@@ -11,6 +11,7 @@
 - **Người/agent tạo:** Codex
 - **Lịch sử thay đổi:**
   - 2026-09-13: Khởi tạo contract flow sau audit hai autonomous run 64df2f5e... và e814c24d....
+  - 2026-09-14: Bổ sung bounded historical-expression exclusion trước generation sau live run `run-db94203-live`.
   - 2026-09-13: Bổ sung handoff contract, invariant forward dữ liệu và tiêu chí xác nhận live run.
 
 ## 1. Phạm vi và nguyên tắc
@@ -166,6 +167,8 @@ Candidate hợp lệ đi qua static_validate, sau đó dedupe. Dedupe phải ph�
 - candidate mới nhưng bị policy gate chặn.
 
 Duplicate không được quay lại validation vô hạn. Nếu queue còn candidate khác, consume queue; nếu queue hết, chuyển sang decision hoặc kết thúc theo budget/circuit breaker.
+
+Trước khi tạo batch, service phải đọc lịch sử expression từ `CandidateRecord` qua một query read-only, cross-run và có giới hạn. Danh sách này được forward vào `excluded_expressions` để giảm tái tạo motif cũ. Đây chỉ là tín hiệu chống lặp ở generation-time: duplicate check sau static validation vẫn là authority cuối, không được bỏ qua candidate đã tồn tại chỉ vì query lịch sử bị thiếu hoặc bị truncate. Telemetry phải cho phép kiểm tra giới hạn và số expression đã forward mà không làm phình prompt/state vô hạn.
 
 ### 5.2 Simulation adapter
 
