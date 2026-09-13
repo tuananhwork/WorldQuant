@@ -120,3 +120,22 @@ Commit `b612105` đã sửa đúng failure mode trên:
 
 Process của run này đã load code trước commit nên không restart giữa chừng. Fix sẽ
 được kiểm chứng ở run mới sau khi run hiện tại đạt terminal state.
+
+## 7. Terminal snapshot
+
+Run đã terminal ở `2026-09-13 12:34:32` với trạng thái `BLOCKED` vì tổng ngân
+sách experiment đã cạn (`RESEARCH_ALLOCATED.action=TERMINATE`, objective là
+`total experiment budget exhausted`). Không có process còn giữ run này.
+
+SQLite final counts:
+
+- 21 candidates: 20 `EVALUATED`, 1 `STATIC_VALID`;
+- 20 `EXTERNAL_RESULT_RECONCILED`, 20 `EVALUATION_COMPLETED`, 20
+  `EXPERIMENT_ANALYZED`, 20 `DECISION_MADE`;
+- 3 `MUTATION_EMPTY`, 4 `CANDIDATES_GENERATED`, 20 `CANDIDATE_UNIQUE`;
+- 0 submission operation gắn với các candidate của run và 0 passing candidate.
+
+Kết luận của snapshot: luồng persistence, reconciliation và decision vẫn chạy
+đến terminal; failure nằm ở chất lượng/semantic của candidate và allocation
+contract cũ, không phải process bị treo. Run này không đủ bằng chứng để claim
+alpha submitted. Các fix `ad2f43c` và `b612105` chỉ được kiểm chứng ở run mới.
