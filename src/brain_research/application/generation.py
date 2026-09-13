@@ -918,6 +918,36 @@ class CompatibleFieldList(list[str]):
         self.telemetry: dict[str, Any] = dict(self.compatibility)
 
 
+def _resolve_catalog_fields(
+    catalog: BrainCatalog | Any,
+    field_names: Any,
+) -> tuple[list[str], list[str]]:
+    """Resolve field hints to exact active-catalog names without guessing aliases."""
+
+    if isinstance(field_names, str):
+        field_names = [field_names]
+    raw_available = getattr(catalog, "field_names", set())
+    if callable(raw_available):
+        raw_available = raw_available()
+    try:
+        available = {str(name) for name in (raw_available or [])}
+    except TypeError:
+        available = set()
+    resolved: list[str] = []
+    unresolved: list[str] = []
+    raw_names = [field_names] if isinstance(field_names, str) else (field_names or [])
+    for raw_name in raw_names:
+        name = str(raw_name).strip()
+        if not name:
+            continue
+        if name in available:
+            if name not in resolved:
+                resolved.append(name)
+        elif name not in unresolved:
+            unresolved.append(name)
+    return resolved, unresolved
+
+
 def _select_prompt_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -1483,7 +1513,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - High Turnover ({turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Fix: Turnover exceeded policy limits ({turnover:.2f}); consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"Fix: Turnover exceeded policy limits ({turnover:.2f}); Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -1503,7 +1533,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Fix: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
+            "Fix: Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
             "The utilized dataset fields may have high sparsity across the target universe. "
             "Consider combining with broad-coverage fundamental or price-volume indicators."
         )
@@ -1746,6 +1776,10 @@ class GenerationResult(StrictModel):
     rejected_expressions: list[str] = Field(default_factory=list)
     usage: dict[str, float] = Field(default_factory=dict)
     selected_prompt_fields: list[str] = Field(default_factory=list)
+    required_intent_fields: list[str] = Field(default_factory=list)
+    allocation_candidate_fields: list[str] = Field(default_factory=list)
+    unresolved_allocation_fields: list[str] = Field(default_factory=list)
+    authoritative_scope_fields: list[str] = Field(default_factory=list)
     compatibility_score: float | None = None
     is_supported: bool | None = None
     expression_coverage: ExpressionCoverage | None = None
@@ -1907,6 +1941,16 @@ class AlphaGenerator:
         sim_keywords = kwargs.get("target_keywords") or getattr(packet, "target_field_keywords", None)
         sim_categories = kwargs.get("target_categories") or getattr(packet, "target_categories", None)
         allocation_contract = kwargs.get("allocation_contract") or {}
+        if isinstance(allocation_contract, dict):
+            allocation_contract_data = dict(allocation_contract)
+        elif hasattr(allocation_contract, "model_dump"):
+            allocation_contract_data = allocation_contract.model_dump(mode="json")
+        else:
+            allocation_contract_data = {}
+        allocation_candidate_fields, unresolved_allocation_fields = _resolve_catalog_fields(
+            self.compiler.catalog,
+            allocation_contract_data.get("candidate_fields", []),
+        )
         sim_min_cov = kwargs.get("min_coverage", 0.30)
         sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
         if negative_constraints is None:
@@ -1928,31 +1972,44 @@ class AlphaGenerator:
             expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
         )
         field_intent_map = kwargs.get("field_intent_map")
-        required_intent_fields: list[str] = []
+        intent_map_status = ""
+        intent_bindings: list[Any] = []
         if field_intent_map is not None:
             bindings = getattr(field_intent_map, "bindings", None)
             if bindings is None and isinstance(field_intent_map, dict):
                 bindings = field_intent_map.get("bindings", [])
-            for binding in bindings or []:
-                selected = getattr(binding, "selected_fields", None)
-                if selected is None and isinstance(binding, dict):
-                    selected = binding.get("selected_fields", [])
-                required_intent_fields.extend(str(name) for name in (selected or []))
-        required_intent_fields = list(
-            dict.fromkeys(
-                name
-                for name in required_intent_fields
-                if name in self.compiler.catalog.field_names
-            )
-        )
+            intent_bindings = list(bindings or [])
+            raw_status = getattr(field_intent_map, "status", None)
+            if isinstance(field_intent_map, dict):
+                raw_status = field_intent_map.get("status", raw_status)
+            intent_map_status = str(getattr(raw_status, "value", raw_status) or "").upper()
+
+        # A SUPPORTED map is the only authoritative intent binding.  Partial or
+        # unsupported mappings may still be rendered when their names resolve,
+        # but they cannot expand the required semantic scope.
+        required_intent_fields: list[str] = []
+        prompt_contract_fields: list[str] = []
+        for binding in intent_bindings:
+            selected = getattr(binding, "selected_fields", None)
+            intent = getattr(binding, "intent", None)
+            mapping_kind = getattr(binding, "mapping_kind", None)
+            if isinstance(binding, dict):
+                selected = binding.get("selected_fields", [])
+                intent = binding.get("intent")
+                mapping_kind = binding.get("mapping_kind")
+            binding_is_supported = str(
+                getattr(mapping_kind, "value", mapping_kind) or ""
+            ).upper() != "UNSUPPORTED"
+            resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
+            if binding_is_supported:
+                for name in resolved:
+                    if name not in prompt_contract_fields:
+                        prompt_contract_fields.append(name)
+                    if intent_map_status == "SUPPORTED" and name not in required_intent_fields:
+                        required_intent_fields.append(name)
+
         if required_intent_fields:
             compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
-            intent_map_status = getattr(field_intent_map, "status", None)
-            if hasattr(intent_map_status, "value"):
-                intent_map_status = intent_map_status.value
-            if isinstance(field_intent_map, dict):
-                intent_map_status = field_intent_map.get("status", intent_map_status)
-            intent_map_status = str(intent_map_status or "").upper()
             intent_map_is_authoritative = (
                 intent_map_status == "SUPPORTED"
                 and bool(required_intent_fields)
@@ -1972,29 +2029,27 @@ class AlphaGenerator:
                         "field_intent_map_status": intent_map_status,
                     }
                 )
-            prompt_fields = CompatibleFieldList(
-                list(dict.fromkeys([*required_intent_fields, *prompt_fields])),
-                compatibility=compatibility,
-            )
+            prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
         intent_contract_lines: list[str] = []
-        if field_intent_map is not None:
-            bindings = getattr(field_intent_map, "bindings", None)
-            if bindings is None and isinstance(field_intent_map, dict):
-                bindings = field_intent_map.get("bindings", [])
-            for binding in bindings or []:
-                intent = getattr(binding, "intent", None)
-                selected = getattr(binding, "selected_fields", None)
-                if isinstance(binding, dict):
-                    intent = binding.get("intent")
-                    selected = binding.get("selected_fields", [])
-                if intent and selected:
-                    intent_contract_lines.append(f"- {intent}: {', '.join(str(name) for name in selected)}")
+        for binding in intent_bindings:
+            intent = getattr(binding, "intent", None)
+            selected = getattr(binding, "selected_fields", None)
+            mapping_kind = getattr(binding, "mapping_kind", None)
+            if isinstance(binding, dict):
+                intent = binding.get("intent")
+                selected = binding.get("selected_fields", [])
+                mapping_kind = binding.get("mapping_kind")
+            if str(getattr(mapping_kind, "value", mapping_kind) or "").upper() == "UNSUPPORTED":
+                continue
+            resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
+            if intent and resolved:
+                intent_contract_lines.append(f"- {intent}: {', '.join(resolved)}")
         intent_contract_section = ""
         if intent_contract_lines:
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
-                "Every generated expression must represent all required economic intents below using their mapped fields. "
-                "Keep the formulation parsimonious and avoid duplicating the same subtree; AST depth should remain <= 8.\n"
+                "Across the batch of generated expressions, ensure all required economic intents below are represented using their mapped fields. "
+                "Individual expressions should be focused and parsimonious. Do not force every single intent into a single expression. Avoid duplicating the same subtree, and keep AST depth <= 8.\n"
                 + "\n".join(intent_contract_lines)
             )
         intent_contract_text = " ".join(intent_contract_lines).lower()
@@ -2201,12 +2256,19 @@ class AlphaGenerator:
             catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
 
         allocation_contract_section = ""
-        if isinstance(allocation_contract, dict) and allocation_contract:
+        if allocation_contract_data:
+            raw_keywords = allocation_contract_data.get("target_keywords", []) or []
+            unresolved_lower = {name.lower() for name in unresolved_allocation_fields}
+            safe_keywords = [
+                str(value)
+                for value in raw_keywords
+                if str(value).strip().lower() not in unresolved_lower
+            ]
             allocation_contract_section = (
                 "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
-                f"- Categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
-                f"- Keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
-                f"- Candidate fields: {', '.join(str(value) for value in allocation_contract.get('candidate_fields', []))}\n"
+                f"- Categories: {', '.join(str(value) for value in allocation_contract_data.get('target_categories', []))}\n"
+                f"- Keywords: {', '.join(safe_keywords)}\n"
+                f"- Candidate fields: {', '.join(allocation_candidate_fields)}\n"
                 "Preserve this contract in the generated context; use only catalog-supported fields."
             )
 
@@ -2279,11 +2341,7 @@ class AlphaGenerator:
             user_prompt_parts.append(allocation_contract_section)
         if intent_contract_section:
             user_prompt_parts.append(intent_contract_section)
-        contract_fields = [
-            field_name
-            for binding in (field_intent_map.bindings if field_intent_map else [])
-            for field_name in (binding.selected_fields or [])
-        ]
+        contract_fields = list(prompt_contract_fields)
         remediation_section = build_remediation_feedback(
             reflection_directives=reflection_directives,
             diagnostic_culprits=diagnostic_culprits,
@@ -2399,11 +2457,21 @@ class AlphaGenerator:
                     "is_supported": is_supported,
                     "catalog_supported": compat_dict.get("catalog_supported", False),
                     "catalog_support_basis": compat_dict.get("catalog_support_basis"),
-                    "field_intent_map_status": compat_dict.get("field_intent_map_status"),
+                    "field_intent_map_status": intent_map_status
+                    or compat_dict.get("field_intent_map_status"),
                     "mandatory_status": compat_dict.get("mandatory_status", {}),
                     "matched_proxies": compat_dict.get("matched_proxies", []),
                     "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
-                    "allocation_contract": allocation_contract,
+                    "required_intent_fields": list(required_intent_fields),
+                    "allocation_candidate_fields": list(allocation_candidate_fields),
+                    "unresolved_allocation_fields": list(unresolved_allocation_fields),
+                    "authoritative_scope_fields": list(
+                        dict.fromkeys([*required_intent_fields, *allocation_candidate_fields])
+                    ),
+                    "allocation_contract": {
+                        **allocation_contract_data,
+                        "candidate_fields": list(allocation_candidate_fields),
+                    },
                 },
             )
         except TypeError:
@@ -2619,37 +2687,49 @@ class AlphaGenerator:
         valid_unique_exprs: list[str] = []
         seen_raw_fingerprints: set[str] = set()
         prompt_field_set = {str(field).lower() for field in prompt_fields}
-        formula_field_set: set[str] = set()
-        for formula in getattr(packet, "formula_patterns", []) or []:
-            formula_field_set.update(
-                token.lower()
-                for token in re.findall(r"\b[a-z_][a-z0-9_]*\b", str(formula).lower())
-                if token in self.compiler.catalog.field_names
-            )
         catalog_group_fields = {
             field.name.lower()
             for field in self.compiler.catalog.fields
-            if str(getattr(field, "data_type", "")).lower()
-            in {"group", "classification"}
+            if (
+                str(getattr(field, "data_type", "")).lower() in {"group", "classification"}
+                or str(getattr(field, "field_role", "")).lower() in {"group", "classification"}
+                or str(getattr(field, "category", "")).lower() in {"group", "classification"}
+            )
         }
         # The LLM is allowed to use only fields actually present in its
         # context.  The compiler validates catalog membership, but that is
         # insufficient: a catalog-valid field from another semantic family
         # can silently replace the research hypothesis (as seen in traces
         # where profitability/news hypotheses became price/options formulas).
-        allowed_context_fields = prompt_field_set | formula_field_set | catalog_group_fields
-        enforce_context_fields = bool(sim_keywords or sim_categories)
+        allowed_context_fields = (
+            prompt_field_set
+            | {str(field).lower() for field in prompt_contract_fields}
+            | {str(field).lower() for field in required_intent_fields}
+            | {str(field).lower() for field in allocation_candidate_fields}
+            | catalog_group_fields
+        )
+        enforce_context_fields = bool(
+            sim_keywords
+            or sim_categories
+            or field_intent_map is not None
+            or allocation_contract_data
+        )
+
+        def _is_in_expression_context(expression: str) -> bool:
+            validation = self.compiler.validate(expression)
+            if not validation.valid:
+                return False
+            referenced_fields = {str(field).lower() for field in validation.referenced_fields}
+            return not enforce_context_fields or not (
+                referenced_fields - allowed_context_fields
+            )
 
         for raw_expr in raw_expressions:
             validation = self.compiler.validate(raw_expr)
             if not validation.valid:
                 rejected.append(raw_expr)
                 continue
-            referenced_fields = {
-                str(field).lower() for field in validation.referenced_fields
-            }
-            out_of_context = sorted(referenced_fields - allowed_context_fields)
-            if out_of_context and enforce_context_fields:
+            if not _is_in_expression_context(raw_expr):
                 rejected.append(raw_expr)
                 continue
             norm_expr = validation.normalized_expression
@@ -2738,6 +2818,7 @@ class AlphaGenerator:
                 selected_exprs = [
                     expression
                     for expression in fallback_candidates
+                    if _is_in_expression_context(expression)
                     if semantic_gate.check(
                         canonical_card,
                         expression,
@@ -2769,6 +2850,9 @@ class AlphaGenerator:
                 required_fields=required_intent_fields,
                 excluded_expressions=fallback_exclusions,
             )
+            fallbacks = [
+                expression for expression in fallbacks if _is_in_expression_context(expression)
+            ]
             if semantic_gate is not None and isinstance(canonical_card, CanonicalHypothesisCard):
                 fallbacks = [
                     expression
@@ -2829,6 +2913,12 @@ class AlphaGenerator:
             rejected_expressions=rejected,
             usage=usage_data,
             selected_prompt_fields=list(prompt_fields),
+            required_intent_fields=list(required_intent_fields),
+            allocation_candidate_fields=list(allocation_candidate_fields),
+            unresolved_allocation_fields=list(unresolved_allocation_fields),
+            authoritative_scope_fields=list(
+                dict.fromkeys([*required_intent_fields, *allocation_candidate_fields])
+            ),
             compatibility_score=compat_score,
             is_supported=is_supported,
             expression_coverage=expression_coverage,

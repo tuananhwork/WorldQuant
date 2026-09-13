@@ -9,10 +9,12 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
+import brain_research.application.generation as generation_module
 from brain_research.application.analysis import FindingSynthesizer
 from brain_research.application.generation import (
     CORE_PROMPT_FIELDS,
     AlphaGenerator,
+    CompatibleFieldList,
     _format_compact_experiment_feedback,
     _legacy_select_prompt_fields,
 )
@@ -199,6 +201,110 @@ def test_price_volume_fallback_respects_historical_exclusions() -> None:
     )
 
     assert historical not in {candidate.expression for candidate in result.candidates}
+
+
+def test_generation_separates_field_scope_telemetry_and_filters_out_of_scope_fields(
+    monkeypatch: Any,
+) -> None:
+    """Resolved intent/allocation fields may authorize expressions; raw scope hints may not."""
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    captured: dict[str, Any] = {}
+
+    monkeypatch.setattr(
+        generation_module,
+        "_select_prompt_fields",
+        lambda *args, **kwargs: CompatibleFieldList(
+            ["volume"],
+            compatibility={"catalog_supported": True, "is_supported": True},
+        ),
+    )
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        captured.update(kwargs["metadata"])
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Scoped field test",
+            expressions=["rank(assets)", "rank(returns)", "rank(close)"],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-scope",
+        card_hash="a" * 64,
+        required_intents=["quality"],
+        covered_intents=["quality"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="quality",
+                selected_fields=["assets"],
+                mapping_kind=MappingKind.DIRECT,
+            )
+        ],
+    )
+
+    result = AlphaGenerator(client=mock_client, catalog=catalog, max_candidates=4).generate(
+        _make_packet(),
+        field_intent_map=intent_map,
+        allocation_contract={"candidate_fields": ["returns", "unresolved_signal"]},
+    )
+
+    expressions = {candidate.expression for candidate in result.candidates}
+    assert result.selected_prompt_fields == ["volume"]
+    assert result.required_intent_fields == ["assets"]
+    assert result.allocation_candidate_fields == ["returns"]
+    assert result.unresolved_allocation_fields == ["unresolved_signal"]
+    assert result.authoritative_scope_fields == ["assets", "returns"]
+    assert "rank(assets)" in expressions
+    assert "rank(returns)" in expressions
+    assert "rank(close)" not in expressions
+    assert captured["selected_prompt_fields"] == ["volume"]
+    assert captured["required_intent_fields"] == ["assets"]
+    assert captured["allocation_candidate_fields"] == ["returns"]
+    assert captured["unresolved_allocation_fields"] == ["unresolved_signal"]
+    assert captured["authoritative_scope_fields"] == ["assets", "returns"]
+    assert captured["allocation_contract"]["candidate_fields"] == ["returns"]
+
+
+def test_unresolved_allocation_field_is_not_rendered_as_a_prompt_field(
+    monkeypatch: Any,
+) -> None:
+    """An unresolved allocation name is telemetry only and cannot enter the prompt contract."""
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    captured: dict[str, str] = {}
+    monkeypatch.setattr(
+        generation_module,
+        "_select_prompt_fields",
+        lambda *args, **kwargs: CompatibleFieldList(
+            ["volume"],
+            compatibility={"catalog_supported": True, "is_supported": True},
+        ),
+    )
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        captured["user"] = kwargs["user"]
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Unresolved allocation test",
+            expressions=["rank(unresolved_signal)"],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
+        _make_packet(),
+        allocation_contract={"candidate_fields": ["unresolved_signal"]},
+    )
+
+    assert result.allocation_candidate_fields == []
+    assert result.unresolved_allocation_fields == ["unresolved_signal"]
+    assert "unresolved_signal" not in captured["user"]
+    assert all("unresolved_signal" not in candidate.expression for candidate in result.candidates)
 
 
 def test_formula_patterns_bypass_and_score_bonus_removed() -> None:
