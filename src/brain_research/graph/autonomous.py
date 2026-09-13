@@ -722,9 +722,16 @@ def _allocation_contract_targets(
         InvestmentThemeEnum.FUNDAMENTAL_QUALITY: ["earnings", "profitability"],
         InvestmentThemeEnum.PRICE_VOLUME_REVERSION: ["volume", "returns"],
     }
+    # Target keywords describe the opportunity search vocabulary; they are not
+    # automatically economic intents.  Resolving every keyword through the
+    # catalog lets a broad word such as ``momentum`` select an unrelated Model
+    # field (for example an analyst-revision proxy) even when the allocation
+    # contract is explicitly Price Volume / Technical.  Keep the required
+    # intent set anchored to the theme's explicit seeds and preserve keywords
+    # separately for retrieval and prompt alignment.
     intents = _catalog_backed_intents(
         catalog,
-        [*keywords, *intent_seeds.get(theme, [])],
+        list(intent_seeds.get(theme, [])),
     )[:8]
     return categories, keywords, intents
 

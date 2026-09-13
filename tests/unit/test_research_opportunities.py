@@ -7,6 +7,7 @@ from brain_research.application.manager import (
     ResearchOpportunityEngine,
 )
 from brain_research.application.planner import ResearchPlanner
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.manager import (
     FactorCartography,
     FactorTheme,
@@ -17,10 +18,12 @@ from brain_research.domain.manager import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     HypothesisStatus,
+    InvestmentThemeEnum,
     ResearchGoal,
     ResearchHypothesis,
 )
 from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.graph.autonomous import _allocation_contract_targets
 
 
 def test_factor_cartography_recording() -> None:
@@ -119,6 +122,23 @@ def test_price_reversal_opportunity_avoids_ambiguous_spread_proxy() -> None:
     )
 
     assert "spread" not in exhaustion["target_keywords"]
+
+
+def test_price_allocation_keywords_do_not_become_model_intents() -> None:
+    """Search vocabulary must not remap a price thesis to an analyst proxy."""
+    categories, keywords, intents = _allocation_contract_targets(
+        InvestmentThemeEnum.PRICE_VOLUME_REVERSION,
+        default_catalog(),
+        {
+            "target_categories": ["Price Volume", "Technical"],
+            "target_keywords": ["momentum", "reversal", "exhaustion"],
+        },
+    )
+
+    assert categories == ["PRICE_VOLUME"]
+    assert keywords == ["momentum", "reversal", "exhaustion"]
+    assert intents == ["volume", "returns"]
+    assert "momentum" not in intents
 
 
 def test_research_manager_allocates_opportunity_when_hypotheses_exhausted() -> None:
