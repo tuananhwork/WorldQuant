@@ -19,6 +19,7 @@ from brain_research.application.context_compiler import (
     build_objective_hierarchy,
     compress_correlation_feedback,
     compress_research_evidence,
+    extract_signal_structural_fingerprint,
     retrieve_semantic_fields,
 )
 from brain_research.application.llm import OpenAICompatibleClient
@@ -2847,6 +2848,7 @@ class AlphaGenerator:
                 if prior_expression.strip() and prior_expression not in historical_expressions:
                     historical_expressions.append(prior_expression)
         historical_fingerprints: set[str] = set()
+        historical_structural_fingerprints: set[str] = set()
         for historical_expression in historical_expressions:
             historical_validation = self.compiler.validate(historical_expression)
             if historical_validation.valid:
@@ -2855,6 +2857,11 @@ class AlphaGenerator:
                         historical_validation.normalized_expression.encode("utf-8")
                     ).hexdigest()
                 )
+                structural_fingerprint = extract_signal_structural_fingerprint(
+                    historical_validation.normalized_expression
+                )
+                if structural_fingerprint:
+                    historical_structural_fingerprints.add(structural_fingerprint)
 
         def _is_historical_expression(expression: str) -> bool:
             validation = self.compiler.validate(expression)
@@ -3128,6 +3135,7 @@ class AlphaGenerator:
             gate_mode = "enforced"
         fallback_selection_seed: str | None = None
         fallback_telemetry: dict[str, Any] = {}
+        fallback_candidates_override: list[str] | None = None
         if gate_mode == "enforced":
             fallback_selection_seed = kwargs.get("fallback_selection_seed")
             if fallback_selection_seed is None:
@@ -3164,7 +3172,72 @@ class AlphaGenerator:
                         "; ".join(result.reasons[:4]),
                     )
             if semantically_admitted:
-                selected_exprs = semantically_admitted
+                novel_provider_exprs: list[str] = []
+                for expression in semantically_admitted:
+                    if (
+                        extract_signal_structural_fingerprint(expression)
+                        in historical_structural_fingerprints
+                    ):
+                        _record_rejection(
+                            expression,
+                            "structural_repeat",
+                            "provider expression matches a historical structural fingerprint",
+                        )
+                    else:
+                        novel_provider_exprs.append(expression)
+                if novel_provider_exprs:
+                    selected_exprs = novel_provider_exprs
+                elif fallback_selection_seed is not None:
+                    fallback_candidates = _catalog_fallback_expressions(
+                        self.compiler.catalog,
+                        self.max_candidates,
+                        required_fields=required_intent_fields,
+                        excluded_expressions=fallback_exclusions,
+                        allowed_field_scope=allowed_context_fields,
+                        selection_seed=fallback_selection_seed,
+                        telemetry=fallback_telemetry,
+                    )
+                    novel_fallbacks: list[str] = []
+                    for expression in fallback_candidates:
+                        if (
+                            extract_signal_structural_fingerprint(expression)
+                            in historical_structural_fingerprints
+                        ):
+                            _record_rejection(
+                                expression,
+                                "structural_repeat",
+                                "catalog fallback matches a historical structural fingerprint",
+                            )
+                            continue
+                        if not _is_in_expression_context(expression):
+                            _record_rejection(
+                                expression,
+                                "out_of_context",
+                                "catalog fallback referenced a field outside the active scope",
+                            )
+                            continue
+                        fallback_result = semantic_gate.check(
+                            canonical_card,
+                            expression,
+                            field_intent_map=intent_map,
+                            packet=packet,
+                            prior_experiments=prior_experiments,
+                        )
+                        if fallback_result.passed:
+                            novel_fallbacks.append(expression)
+                        else:
+                            _record_rejection(
+                                expression,
+                                "semantic_fallback_rejection",
+                                "; ".join(fallback_result.reasons[:4]),
+                            )
+                    if novel_fallbacks:
+                        fallback_candidates_override = novel_fallbacks
+                        selected_exprs = []
+                    else:
+                        selected_exprs = semantically_admitted
+                else:
+                    selected_exprs = semantically_admitted
             else:
                 fallback_candidates = _catalog_fallback_expressions(
                     self.compiler.catalog,
@@ -3221,15 +3294,17 @@ class AlphaGenerator:
             candidates.append(candidate)
 
         if not candidates:
-            fallbacks = _catalog_fallback_expressions(
-                self.compiler.catalog,
-                self.max_candidates,
-                required_fields=required_intent_fields,
-                excluded_expressions=fallback_exclusions,
-                allowed_field_scope=allowed_context_fields,
-                selection_seed=fallback_selection_seed,
-                telemetry=fallback_telemetry,
-            )
+            fallbacks = fallback_candidates_override
+            if fallbacks is None:
+                fallbacks = _catalog_fallback_expressions(
+                    self.compiler.catalog,
+                    self.max_candidates,
+                    required_fields=required_intent_fields,
+                    excluded_expressions=fallback_exclusions,
+                    allowed_field_scope=allowed_context_fields,
+                    selection_seed=fallback_selection_seed,
+                    telemetry=fallback_telemetry,
+                )
             context_fallbacks: list[str] = []
             for expression in fallbacks:
                 if _is_in_expression_context(expression):

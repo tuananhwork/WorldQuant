@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import inspect
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 import brain_research.application.generation as generation_module
+from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.analysis import FindingSynthesizer
 from brain_research.application.generation import (
     CORE_PROMPT_FIELDS,
@@ -45,6 +47,7 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     ResearchPacket,
     SimulationResult,
+    TransferabilityStatus,
 )
 from brain_research.graph.autonomous import (
     _hypothesis_agent,
@@ -73,6 +76,169 @@ def _make_packet(
         formula_patterns=formula_patterns if formula_patterns is not None else [],
         created_at=datetime.now(timezone.utc),
     )
+
+
+def _topology_rotation_fixture() -> tuple[
+    ResearchPacket,
+    CanonicalHypothesisCard,
+    FieldIntentMap,
+    str,
+]:
+    packet = _make_packet("Analyst cash-flow quality").model_copy(
+        update={
+            "hypothesis_id": "hyp-topology-rotation",
+            "lineage_id": "lineage-topology-rotation",
+        }
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-topology-rotation",
+        lineage_id="lineage-topology-rotation",
+        statement=packet.hypothesis,
+        economic_mechanism="cash-flow quality",
+        required_intents=["cashflow_op"],
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMap(
+        hypothesis_id=card.hypothesis_id,
+        card_hash=card.card_hash,
+        required_intents=["cashflow_op"],
+        covered_intents=["cashflow_op"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="cashflow_op",
+                selected_fields=["cashflow_op"],
+                mapping_kind=MappingKind.DIRECT,
+                metadata_authoritative=True,
+            )
+        ],
+    )
+    historical = (
+        "group_neutralize(ts_decay_linear(group_rank(assets,subindustry),5),subindustry)"
+    )
+    return packet, card, intent_map, historical
+
+
+def _run_provider_topology_rotation_case(
+    monkeypatch: Any,
+    *,
+    fallback_expressions: list[str],
+    gate_admitted: set[str],
+) -> tuple[Any, dict[str, Any]]:
+    packet, card, intent_map, historical = _topology_rotation_fixture()
+    provider_expression = (
+        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
+    )
+    fallback_calls: dict[str, Any] = {}
+    client = MagicMock()
+    client.current_model_name = "test-model"
+    client.last_usage = {}
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis=packet.hypothesis,
+            expressions=[provider_expression, "rank(close)", "rank(volume)", "rank(returns)"],
+        )
+
+    client.complete_json = mock_complete_json
+
+    class Gate:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def check(self, _card: Any, expression: str, **kwargs: Any) -> Any:
+            fallback_calls.setdefault("gate", []).append((expression, kwargs))
+            return SimpleNamespace(
+                passed=expression in gate_admitted,
+                reasons=["test semantic rejection"] if expression not in gate_admitted else [],
+                coverage=None,
+            )
+
+    monkeypatch.setattr(generation_module, "ExpressionFeasibilityGate", Gate)
+    monkeypatch.setattr(
+        generation_module,
+        "_catalog_fallback_expressions",
+        lambda *args, **kwargs: fallback_calls.update(fallback=kwargs) or fallback_expressions,
+    )
+
+    generator = AlphaGenerator(client=client, catalog=default_catalog(), max_candidates=4)
+    result = AlphaAgent(generator=generator, catalog=default_catalog()).generate(
+        packet,
+        prior_experiments=[
+            CandidateExperiment(
+                candidate=AlphaCandidate(
+                    candidate_id="historical-topology",
+                    expression=historical,
+                    fingerprint="historical-topology",
+                )
+            )
+        ],
+        canonical_hypothesis_card=card,
+        field_intent_map=intent_map,
+        pipeline_v2_mode="enforced",
+    )
+    return result, fallback_calls
+
+
+def test_provider_survivor_repeating_historical_topology_uses_seeded_fallback(
+    monkeypatch: Any,
+) -> None:
+    provider_expression = (
+        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
+    )
+    fallback_expression = "ts_mean(cashflow_op,20)"
+    result, fallback_calls = _run_provider_topology_rotation_case(
+        monkeypatch,
+        fallback_expressions=[fallback_expression],
+        gate_admitted={provider_expression, fallback_expression},
+    )
+
+    assert [candidate.expression for candidate in result.candidates] == [fallback_expression]
+    assert fallback_calls["fallback"]["required_fields"] == ["cashflow_op"]
+    assert fallback_calls["fallback"]["allowed_field_scope"]
+    assert fallback_calls["fallback"]["selection_seed"]
+    assert result.rejection_reasons["structural_repeat"] >= 1
+
+
+def test_novel_provider_survivor_remains_without_fallback(monkeypatch: Any) -> None:
+    provider_expression = (
+        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
+    )
+    novel_provider_expression = "rank(close)"
+    result, fallback_calls = _run_provider_topology_rotation_case(
+        monkeypatch,
+        fallback_expressions=["ts_mean(cashflow_op,20)"],
+        gate_admitted={provider_expression, novel_provider_expression},
+    )
+
+    assert [candidate.expression for candidate in result.candidates] == [
+        novel_provider_expression
+    ]
+    assert "fallback" not in fallback_calls
+    assert any(
+        expression.startswith("group_neutralize(ts_decay_linear(group_rank(")
+        for expression, _ in fallback_calls["gate"]
+    )
+
+
+def test_provider_survivor_is_preserved_when_no_novel_fallback_passes(
+    monkeypatch: Any,
+) -> None:
+    provider_expression = (
+        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
+    )
+    repeated_fallback = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
+    result, fallback_calls = _run_provider_topology_rotation_case(
+        monkeypatch,
+        fallback_expressions=[repeated_fallback],
+        gate_admitted={provider_expression},
+    )
+
+    assert [candidate.expression for candidate in result.candidates] == [provider_expression]
+    assert "-fb-" not in result.candidates[0].candidate_id
+    assert fallback_calls["fallback"]["selection_seed"]
+    assert result.rejection_reasons["structural_repeat"] >= 1
 
 
 def test_formula_patterns_not_injected_into_user_prompt() -> None:
