@@ -24,7 +24,11 @@ from brain_research.domain.models import (
     EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
+    FieldIntentBinding,
+    FieldIntentMap,
     HypothesisStatus,
+    IntentMapStatus,
+    MappingKind,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
@@ -88,6 +92,59 @@ def test_formula_patterns_not_injected_into_user_prompt() -> None:
     assert "Formula patterns extracted from cited sources" not in user_prompt
     for pat in patterns:
         assert pat not in user_prompt
+
+
+def test_price_volume_contract_adds_bounded_reversion_motif() -> None:
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "gemini-3.8-flash-high"
+    mock_client.last_usage = {"prompt_tokens": 100.0, "completion_tokens": 50.0}
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Price-volume reversion",
+            expressions=["group_rank(volume, subindustry)"],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    generator = AlphaGenerator(client=mock_client, catalog=catalog, max_candidates=4)
+    packet = _make_packet("Short-horizon price-volume reversion")
+    packet = packet.model_copy(
+        update={
+            "target_categories": ["PRICE_VOLUME"],
+            "target_field_keywords": ["volume", "returns"],
+        }
+    )
+
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-price-volume",
+        card_hash="card-price-volume",
+        required_intents=["volume", "returns"],
+        covered_intents=["volume", "returns"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="volume",
+                selected_fields=["volume"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+            FieldIntentBinding(
+                intent="returns",
+                selected_fields=["returns"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+        ],
+    )
+
+    result = generator.generate(packet=packet, field_intent_map=intent_map)
+
+    expressions = {candidate.expression for candidate in result.candidates}
+    assert any(
+        "subtract(ts_mean(returns,20),returns)" in expression
+        and "ts_rank(volume,20)" in expression
+        for expression in expressions
+    )
 
 
 def test_formula_patterns_bypass_and_score_bonus_removed() -> None:

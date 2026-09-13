@@ -2462,6 +2462,34 @@ class AlphaGenerator:
                 if motif not in raw_expressions:
                     raw_expressions.insert(0, motif)
 
+                # The live price/volume trace showed that the additive rank
+                # motif is often too weak, while a contrarian return impulse
+                # weighted by persistent volume produced the strongest
+                # near-pass observed in SQLite. Keep this as a bounded,
+                # catalog-validated topology prior for the exact two-intent
+                # market-data contract; it remains subject to dedupe,
+                # semantic gates, external evaluation, and WQ checks.
+                required_fields_lower = {field.lower() for field in required_intent_fields}
+                price_volume_ops = {
+                    "subtract",
+                    "multiply",
+                    "ts_mean",
+                    "ts_rank",
+                    "ts_decay_linear",
+                    "group_neutralize",
+                }
+                if (
+                    {"volume", "returns"}.issubset(required_fields_lower)
+                    and price_volume_ops.issubset(self.compiler.catalog.operator_map)
+                ):
+                    price_volume_motif = (
+                        f"group_neutralize(ts_decay_linear(multiply("
+                        f"subtract(ts_mean(returns,20),returns),"
+                        f"ts_rank(volume,20)),10),{group_field})"
+                    )
+                    if price_volume_motif not in raw_expressions:
+                        raw_expressions.insert(0, price_volume_motif)
+
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}
         for op in self.compiler.catalog.operators:
