@@ -1858,6 +1858,82 @@ def _hypothesis_agent(
             current_packet = updated_packet
             current = current.model_copy(update={"research_packet": updated_packet})
         else:
+            # An exploratory allocation is the active research contract.  The
+            # raw packet may contain an unrelated provider abstract; let the
+            # selected opportunity seed the packet before the initial LLM
+            # formulation so the thesis, claims, and fields stay aligned.
+            allocation = current.research_allocation
+            if allocation and allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS:
+                try:
+                    memory = (
+                        _research_memory_from_payload(memory_payload)
+                        if memory_payload
+                        else ResearchMemory()
+                    )
+                    opportunities = ResearchOpportunityEngine().discover_and_rank(
+                        cartography=memory.cartography,
+                        memory=memory,
+                        portfolio=current.portfolio_assessment,
+                    )
+                    opportunity_id = (
+                        allocation.metadata.get("opportunity_id")
+                        or allocation_contract.get("opportunity_id")
+                    )
+                    selected_opportunity = next(
+                        (item for item in opportunities if item.opportunity_id == opportunity_id),
+                        None,
+                    )
+                    if selected_opportunity is None and allocation.metadata:
+                        try:
+                            selected_opportunity = ResearchOpportunity.model_validate(
+                                allocation.metadata
+                            )
+                        except Exception:
+                            selected_opportunity = None
+                    if selected_opportunity is None and opportunities:
+                        selected_opportunity = opportunities[0]
+                    if selected_opportunity is not None:
+                        opportunity_hypothesis = ResearchPlanner(
+                            memory=memory
+                        ).formulate_hypothesis_from_opportunity(
+                            goal=goal,
+                            opportunity=selected_opportunity,
+                        )
+                        packet_claim_ids = {
+                            claim.claim_id for claim in current_packet.claims
+                        }
+                        if (
+                            opportunity_hypothesis.supporting_claim_ids
+                            and set(opportunity_hypothesis.supporting_claim_ids).issubset(
+                                packet_claim_ids
+                            )
+                        ):
+                            current_packet = current_packet.model_copy(
+                                update={
+                                    "hypothesis": opportunity_hypothesis.statement[:8192],
+                                    "mechanism": opportunity_hypothesis.mechanism,
+                                    "target_categories": list(
+                                        opportunity_hypothesis.target_categories
+                                    )[:16],
+                                    "target_field_keywords": list(
+                                        opportunity_hypothesis.target_field_keywords
+                                    )[:32],
+                                    "target_intents": list(
+                                        opportunity_hypothesis.target_intents
+                                    )[:8],
+                                    "supporting_claim_ids": list(
+                                        opportunity_hypothesis.supporting_claim_ids
+                                    ),
+                                }
+                            )
+                            current = current.model_copy(
+                                update={"research_packet": current_packet}
+                            )
+                except Exception as exc:
+                    logger.warning(
+                        "Could not materialize allocation opportunity for initial hypothesis: %s",
+                        exc,
+                    )
             formulation: HypothesisFormulation | None = None
             if allocated_theme is not None:
                 active_theme = allocated_theme
