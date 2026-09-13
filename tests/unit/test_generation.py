@@ -147,6 +147,60 @@ def test_price_volume_contract_adds_bounded_reversion_motif() -> None:
     )
 
 
+def test_price_volume_fallback_respects_historical_exclusions() -> None:
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "gemini-3.8-flash-high"
+    mock_client.last_usage = {"prompt_tokens": 100.0, "completion_tokens": 50.0}
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Price-volume reversion",
+            expressions=["group_rank(volume, subindustry)"],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    generator = AlphaGenerator(client=mock_client, catalog=catalog, max_candidates=4)
+    packet = _make_packet("Short-horizon price-volume reversion").model_copy(
+        update={
+            "target_categories": ["PRICE_VOLUME"],
+            "target_field_keywords": ["volume", "returns"],
+        }
+    )
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-price-volume",
+        card_hash="card-price-volume",
+        required_intents=["volume", "returns"],
+        covered_intents=["volume", "returns"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="volume",
+                selected_fields=["volume"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+            FieldIntentBinding(
+                intent="returns",
+                selected_fields=["returns"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+        ],
+    )
+    historical = (
+        "group_neutralize(ts_decay_linear(multiply("
+        "subtract(ts_mean(returns,20),returns),ts_rank(volume,20)),10),subindustry)"
+    )
+
+    result = generator.generate(
+        packet=packet,
+        field_intent_map=intent_map,
+        excluded_expressions=[historical],
+    )
+
+    assert historical not in {candidate.expression for candidate in result.candidates}
+
+
 def test_formula_patterns_bypass_and_score_bonus_removed() -> None:
     """Formula patterns must NOT bypass LLM generation or receive an artificial score bonus."""
     catalog = default_catalog()

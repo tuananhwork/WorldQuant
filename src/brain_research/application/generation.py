@@ -2427,6 +2427,45 @@ class AlphaGenerator:
         seen: set[str] = set()
         raw_expressions = [*response.expressions]
 
+        # Deterministic topology priors must obey the same historical
+        # exclusions as provider-generated expressions. Otherwise every new
+        # hypothesis can reinsert the same fallback motif and consume the
+        # live experiment budget before exploring a new structure.
+        historical_expressions: list[str] = [
+            str(expression)
+            for expression in (excluded_expressions or [])
+            if str(expression).strip()
+        ]
+        for prior in prior_experiments or []:
+            if isinstance(prior, dict):
+                prior_candidate = prior.get("candidate") or {}
+                prior_expression = prior_candidate.get("expression") or prior.get("expression")
+            else:
+                prior_candidate = getattr(prior, "candidate", None)
+                prior_expression = getattr(prior, "expression", None) or getattr(
+                    prior_candidate, "expression", None
+                )
+            if prior_expression:
+                historical_expressions.append(str(prior_expression))
+        historical_fingerprints: set[str] = set()
+        for historical_expression in historical_expressions:
+            historical_validation = self.compiler.validate(historical_expression)
+            if historical_validation.valid:
+                historical_fingerprints.add(
+                    hashlib.sha256(
+                        historical_validation.normalized_expression.encode("utf-8")
+                    ).hexdigest()
+                )
+
+        def _is_historical_expression(expression: str) -> bool:
+            validation = self.compiler.validate(expression)
+            if not validation.valid:
+                return False
+            fingerprint = hashlib.sha256(
+                validation.normalized_expression.encode("utf-8")
+            ).hexdigest()
+            return fingerprint in historical_fingerprints
+
         # The live model can satisfy the semantic contract with an unstable
         # sum/product of z-scores while ignoring the validated topology priors.
         # Add one deterministic, catalog-validated quality motif as a bounded
@@ -2459,7 +2498,7 @@ class AlphaGenerator:
 
                 combined = _balanced_add(components)
                 motif = f"group_neutralize(ts_decay_linear({combined},5),{group_field})"
-                if motif not in raw_expressions:
+                if motif not in raw_expressions and not _is_historical_expression(motif):
                     raw_expressions.insert(0, motif)
 
                 # The live price/volume trace showed that the additive rank
@@ -2487,7 +2526,10 @@ class AlphaGenerator:
                         f"subtract(ts_mean(returns,20),returns),"
                         f"ts_rank(volume,20)),10),{group_field})"
                     )
-                    if price_volume_motif not in raw_expressions:
+                    if (
+                        price_volume_motif not in raw_expressions
+                        and not _is_historical_expression(price_volume_motif)
+                    ):
                         raw_expressions.insert(0, price_volume_motif)
 
         # Derive catalog operator families/categories
