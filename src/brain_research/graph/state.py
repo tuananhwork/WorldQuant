@@ -523,6 +523,7 @@ def initial_state(
     started_at: datetime | None = None,
     pipeline_v2_mode: str | PipelineV2Mode | None = None,
     adapter_mode: str = "fixture",
+    research_topic: str | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -559,6 +560,7 @@ def initial_state(
         simulation_settings=effective_simulation_settings,
         adapter_mode=adapter_mode,
         workflow_mode=workflow_mode,
+        research_topic=research_topic or "market-neutral price signal",
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         research_budget=ResearchBudget(
             max_total_experiments=20,

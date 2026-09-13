@@ -603,6 +603,11 @@ class AutonomousRunService:
                     simulation_settings=runtime_simulation_settings,
                     pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
                     adapter_mode=self.settings.wqb_adapter_mode,
+                    research_topic=(
+                        selected_theme.value
+                        if isinstance(selected_theme, FactorTheme)
+                        else str(selected_theme)
+                    ),
                 )
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")

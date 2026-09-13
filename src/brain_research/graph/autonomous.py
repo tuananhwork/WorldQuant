@@ -475,6 +475,12 @@ def _research_manager(
             findings=current.findings,
             latest_robustness=current.robustness_report,
             latest_portfolio=current.portfolio_assessment,
+            preferred_theme=(
+                current.research_topic
+                if current.research_topic
+                and current.research_topic != "market-neutral price signal"
+                else None
+            ),
         )
         allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc)
         output = _with_event(

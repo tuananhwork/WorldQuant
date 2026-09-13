@@ -741,6 +741,7 @@ class ResearchManager:
         findings: list[ResearchFinding] | None = None,
         latest_robustness: RobustnessReport | None = None,
         latest_portfolio: PortfolioAssessment | None = None,
+        preferred_theme: str | None = None,
     ) -> ResearchAllocation:
         """Determine next strategic allocation with deterministic hard gates."""
         alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
@@ -853,6 +854,15 @@ class ResearchManager:
                     memory=self.memory,
                     portfolio=latest_portfolio,
                 )
+                if preferred_theme:
+                    preferred_key = str(preferred_theme).strip().upper()
+                    themed_opps = [
+                        opportunity
+                        for opportunity in ranked_opps
+                        if opportunity.theme.value == preferred_key
+                    ]
+                    if themed_opps:
+                        ranked_opps = themed_opps
                 top_opp = ranked_opps[0] if ranked_opps else None
                 top_opp_id = top_opp.opportunity_id if top_opp else None
                 top_theme = (
