@@ -13,6 +13,7 @@
   - 2026-09-13: Khởi tạo contract flow sau audit hai autonomous run 64df2f5e... và e814c24d....
   - 2026-09-14: Bổ sung bounded historical-expression exclusion trước generation sau live run `run-db94203-live`.
   - 2026-09-13: Bổ sung handoff contract, invariant forward dữ liệu và tiêu chí xác nhận live run.
+  - 2026-09-14: Bổ sung bounded authoritative intent-field rotation sau live runs `run-0847a59-live` và `run-81a6f50-live`.
 
 ## 1. Phạm vi và nguyên tắc
 
@@ -126,6 +127,8 @@ planner_agent nhận toàn bộ card contract, không chỉ nhận statement rú
 - expected information gain và parent experiment nếu là refinement.
 
 field_intent_map phải lưu từng binding với intent, field, mapping kind, score, unit, delay, coverage, supported horizons và rationale. SUPPORTED chỉ có nghĩa mapping vượt qua metadata gate; không được coi đó là bằng chứng alpha.
+
+Khi một intent có nhiều proxy authoritative hợp lệ, mapper được phép xoay trong bounded pool bằng seed deterministic từ `card_hash` và `hypothesis_id`. Cùng card phải replay ra cùng field; card lineage khác có thể khám phá proxy khác. Rotation không được chọn event/unknown metadata và không thay thế semantic, unit, operator, duplicate hoặc evaluation gates.
 
 ### 4.4 Candidate và expression coverage
 
