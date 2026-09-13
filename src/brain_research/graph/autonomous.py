@@ -2656,6 +2656,7 @@ def _expression_agent(
         rejection_reasons: dict[str, int] = {}
         rejection_diagnostics: list[dict[str, Any]] = []
         historical_exclusion_count = 0
+        fallback_telemetry: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
@@ -2960,6 +2961,7 @@ def _expression_agent(
                     incompatible_required_intent_fields=incompatible_required_intent_fields,
                     unresolved_allocation_fields=unresolved_allocation_fields,
                     allocation_diagnostics=allocation_diagnostics,
+                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["candidate"] = current.candidate.model_copy(
@@ -2990,6 +2992,12 @@ def _expression_agent(
             ]
             historical_exclusion_count = int(
                 getattr(generated, "historical_exclusion_count", 0) or 0
+            )
+            raw_fallback_telemetry = getattr(generated, "fallback_telemetry", {}) or {}
+            fallback_telemetry = (
+                dict(raw_fallback_telemetry)
+                if isinstance(raw_fallback_telemetry, dict)
+                else {}
             )
             selected_prompt_fields = list(
                 dict.fromkeys(
@@ -3073,6 +3081,7 @@ def _expression_agent(
                     budget="llm_tokens",
                     used=total_tokens,
                     limit=token_budget,
+                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
@@ -3096,6 +3105,7 @@ def _expression_agent(
                     budget="llm_cost",
                     used=total_cost,
                     limit=cost_budget,
+                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
@@ -3178,6 +3188,7 @@ def _expression_agent(
                 excluded_field_names=excluded_field_names,
                 incompatible_required_intent_fields=incompatible_required_intent_fields,
                 allocation_diagnostics=allocation_diagnostics,
+                fallback_telemetry=fallback_telemetry,
             )
             output["status"] = RunStatus.BLOCKED.value
             if current.candidate:
@@ -3221,6 +3232,7 @@ def _expression_agent(
             excluded_field_names=excluded_field_names,
             incompatible_required_intent_fields=incompatible_required_intent_fields,
             allocation_diagnostics=allocation_diagnostics,
+            fallback_telemetry=fallback_telemetry,
         )
         if current.hypothesis_card is not None:
             gate = ExpressionFeasibilityGate(
@@ -3251,6 +3263,7 @@ def _expression_agent(
                     gate=coverage_result.blocking_gate,
                     reasons=coverage_result.reasons,
                     card_hash=current.hypothesis_card.card_hash,
+                    fallback_telemetry=fallback_telemetry,
                 )
                 blocked.update(
                     {
@@ -3258,6 +3271,7 @@ def _expression_agent(
                         "status": RunStatus.BLOCKED.value,
                         "candidate": candidates[0].model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json"),
                         "candidate_batch": [],
+                        "fallback_telemetry": fallback_telemetry,
                         "errors": bound_errors([*current.errors, *coverage_result.reasons]),
                     }
                 )
@@ -3285,12 +3299,14 @@ def _expression_agent(
                 "expression_agent",
                 "GENERATION_BLOCKED",
                 reason="all generated candidates failed active contract rebinding",
+                fallback_telemetry=fallback_telemetry,
             )
             blocked.update(
                 {
                     "status": RunStatus.BLOCKED.value,
                     "candidate_batch": [],
                     "candidate_queue": [],
+                    "fallback_telemetry": fallback_telemetry,
                     "errors": bound_errors(
                         [
                             *current.errors,
