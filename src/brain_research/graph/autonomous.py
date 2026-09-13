@@ -78,6 +78,7 @@ from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
+    resolve_active_catalog,
 )
 from brain_research.domain.ast_evaluator import (
     extract_field_nodes,
@@ -1244,7 +1245,13 @@ def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
             elif "Abstract:" in line:
                 abstract_body = line.split("Abstract:", 1)[-1].strip()
 
-        title = (paper_title or "Academic Research Hypothesis")[:60]
+        if paper_title:
+            cleaned_t = re.sub(r'^(Large Language Model-Driven|LLM-Driven)\s*', '', paper_title, flags=re.IGNORECASE)
+            main_topic = cleaned_t.split(':')[0].strip()
+            title = f"{main_topic[:50]} Strategy" if main_topic else "Academic Research Anomaly Strategy"
+        else:
+            title = "Academic Research Hypothesis"
+
         if abstract_body:
             statement = _clean_boundary_truncate(abstract_body, 256)
         elif paper_title:
@@ -1532,7 +1539,7 @@ def _hypothesis_agent(
                 "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
                 "economically grounded, falsifiable market hypotheses.\n"
                 "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
-                "When evaluating sentiment, options skew, or analyst revisions, explicitly assess the dual economic forces: "
+                "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
                 "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
                 "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
                 "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
@@ -1583,7 +1590,7 @@ def _hypothesis_agent(
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
                 f"{claims_context}"
-                f"{allocation_context}" 
+                f"{allocation_context}"
                 f"{policy_context}\n"
                 f"{historical_memory_context}"
                 f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
@@ -1880,6 +1887,10 @@ def _hypothesis_agent(
 
                 system_prompt = (
                     "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
+                    "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                    "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+                    "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+                    "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
                     "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
                     f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
@@ -2274,6 +2285,17 @@ def _planner_agent(
                 active_failure_context=current.failure_context,
                 branch_directives=(directive.recommended_next_actions if directive else []),
             )
+            if current.allocation_contract:
+                params = dict(plan.parameters or {})
+                existing_contract = dict(params.get("allocation_contract", {}))
+                merged_contract = {**current.allocation_contract, **existing_contract}
+                if not merged_contract.get("candidate_fields"):
+                    merged_contract["candidate_fields"] = (
+                        current.allocation_contract.get("candidate_fields", [])
+                        or current.allocation_contract.get("target_keywords", [])
+                    )
+                params["allocation_contract"] = merged_contract
+                plan = plan.model_copy(update={"parameters": params})
         except ValueError as exc:
             output = _with_event(
                 current,
@@ -4868,6 +4890,26 @@ def _research_decision(
 
     # 2. Evaluation failed -> if there are remaining exploration candidates
     # in the queue for the current hypothesis, let them run before mutating.
+    # Note: If the evaluated candidate was promising (Sharpe >= 0.50 or Fitness >= 0.30),
+    # filter out unrelated queue candidates to prioritize mutating the promising alpha structure!
+
+    if current.candidate_queue:
+        eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+        eval_fitness = float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0) if current.evaluation else 0.0
+        if (eval_sharpe >= 0.50 or eval_fitness >= 0.30) and current.candidate:
+            from brain_research.domain.memory import extract_expression_fields
+            cand_fields = set(extract_expression_fields(current.candidate.expression))
+            cand_lineage = set(getattr(current.candidate, "lineage", []))
+            cand_lineage.add(current.candidate.candidate_id)
+
+            related_queue = []
+            for q in current.candidate_queue:
+                qc = AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                q_fields = set(extract_expression_fields(qc.expression))
+                q_lineage = set(getattr(qc, "lineage", []))
+                if cand_fields.intersection(q_fields) or cand_lineage.intersection(q_lineage):
+                    related_queue.append(q)
+            current = current.model_copy(update={"candidate_queue": related_queue})
 
     if current.candidate_queue:
         compiler = ExpressionCompiler(current.catalog or default_catalog())
@@ -5300,10 +5342,22 @@ def _research_decision(
             hypothesis=current.current_hypothesis,
             prior_experiments=current.experiments,
             findings=current.findings,
+            allocation_contract=current.allocation_contract,
             decision=ExperimentDecision.MODIFY_HYPOTHESIS,
             reflection_directives=current.reflection_directives,
             diagnostic_culprits=current.diagnostic_culprits,
         )
+        if current.allocation_contract:
+            params = dict(plan.parameters or {})
+            existing_contract = dict(params.get("allocation_contract", {}))
+            merged_contract = {**current.allocation_contract, **existing_contract}
+            if not merged_contract.get("candidate_fields"):
+                merged_contract["candidate_fields"] = (
+                    current.allocation_contract.get("candidate_fields", [])
+                    or current.allocation_contract.get("target_keywords", [])
+                )
+            params["allocation_contract"] = merged_contract
+            plan = plan.model_copy(update={"parameters": params})
         if plan.proposed_expression:
             # A planner variant is an experiment under the immutable card.  A
             # new hypothesis/card must be created by the hypothesis node, not
@@ -6772,7 +6826,7 @@ def build_autonomous_workflow(
 ) -> Any:
     """Compile the complete closed-loop autonomous alpha research workflow."""
     store = submission_store or InMemorySubmissionStore()
-    selected_catalog = catalog or default_catalog()
+    selected_catalog = resolve_active_catalog(catalog)
     active_exp_planner = experiment_planner or ExperimentPlanner(
         catalog=selected_catalog
     )

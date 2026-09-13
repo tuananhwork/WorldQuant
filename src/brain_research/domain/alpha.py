@@ -1181,6 +1181,34 @@ def _default_catalog_base() -> BrainCatalog:
     )
 
 
+_ACTIVE_CATALOG_CACHE: BrainCatalog | None = None
+
+
+def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
+    """Resolve active catalog prioritizing full catalog snapshot (4367 fields) over 94 seed fields."""
+    if catalog is not None:
+        return catalog
+    global _ACTIVE_CATALOG_CACHE
+    if _ACTIVE_CATALOG_CACHE is not None:
+        return _ACTIVE_CATALOG_CACHE.model_copy(deep=True)
+
+    from pathlib import Path
+    snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
+    if snapshot_path.exists():
+        try:
+            from brain_research.adapters.direct_api import BrainDirectApiAdapter
+            from brain_research.config import Settings
+
+            adapter = BrainDirectApiAdapter(Settings())
+            cat = adapter.read_catalog()
+            if hasattr(cat, "fields") and len(cat.fields) > 100:
+                _ACTIVE_CATALOG_CACHE = cat
+                return cat.model_copy(deep=True)
+        except Exception:
+            pass
+    return default_catalog()
+
+
 def default_catalog() -> BrainCatalog:
     """Conservative local catalog used before the live catalog is observed."""
     return _default_catalog_base().model_copy(deep=True)

@@ -68,3 +68,4 @@
    - Bước 1: Tạo file mới `docs/decisions/<kebab-case-slug>.md` theo cấu trúc chuẩn tiếng Việt và metadata bắt buộc.
    - Bước 2: Thêm 1 dòng mới vào bảng Timeline ở file này (`docs/decisions/README.md`) tương ứng với ngày ra quyết định.
    - Bước 3: Cập nhật các tài liệu liên quan trong `docs/specs/`, `docs/ops/` hoặc `docs/prds/`.
+- [57-eliminate-catalog-fallback-to-94-seed-fields.md](57-eliminate-catalog-fallback-to-94-seed-fields.md): Loại bỏ Hoàn toàn Cơ chế Fallback về Catalog 94 Fields và Nạp Toàn bộ 4.367 Fields từ Snapshot/API (2026-09-13)

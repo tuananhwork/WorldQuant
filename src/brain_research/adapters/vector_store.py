@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from pathlib import Path
@@ -46,37 +45,23 @@ def get_embedding_model(
         SentenceTransformer model instance.
     """
     if model_name not in _MODEL_CACHE:
+        if "HF_TOKEN" not in os.environ:
+            try:
+                from brain_research.config import load_settings
+                load_settings()
+            except Exception as e:
+                logger.debug("Could not load settings in get_embedding_model: %s", e)
         logger.info("Loading embedding model: %s", model_name)
         _MODEL_CACHE[model_name] = SentenceTransformer(model_name)
     return _MODEL_CACHE[model_name]
 
 
 def _load_default_catalog() -> list[Any]:
-    """Load default catalog fields from BrainDirectApiAdapter, snapshot, or catalog data."""
-    try:
-        from brain_research.adapters.direct_api import BrainDirectApiAdapter
-        from brain_research.config import Settings
+    """Load full active catalog fields prioritizing 4367-field snapshot."""
+    from brain_research.domain.alpha import resolve_active_catalog
 
-        adapter = BrainDirectApiAdapter(Settings())
-        cat = adapter.read_catalog()
-        if hasattr(cat, "fields") and cat.fields:
-            return list(cat.fields)
-    except Exception as e:
-        logger.warning("Could not load catalog via BrainDirectApiAdapter: %s", e)
-
-    snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
-    if snapshot_path.exists():
-        try:
-            with open(snapshot_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, dict) and "fields" in data:
-                    return list(data["fields"])
-        except Exception as e:
-            logger.warning("Could not load catalog snapshot: %s", e)
-
-    from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
-
-    return list(BRAIN_FIELDS_CATALOG)
+    cat = resolve_active_catalog()
+    return list(cat.fields)
 
 
 def _extract_field_info(f: Any) -> dict[str, Any]:
