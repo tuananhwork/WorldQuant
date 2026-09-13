@@ -39,6 +39,8 @@
 6. Khi timeout xảy ra sau khi reservation được tạo, `simulations.status` được
    cập nhật thành `UNKNOWN_EXTERNAL_RESULT` với cùng operation key; không còn
    durable row `PENDING` bị bỏ lại.
+7. Optimizer variants phải giữ active hypothesis field-intent contract; variant
+   thêm field family ngoài contract bị loại trước external simulation.
 
 ## Rủi ro và rollback
 
@@ -46,6 +48,9 @@
   hoàn tất muộn; reconcile phải giữ operation key để truy hồi an toàn.
 - **Finding live:** Run `run-5f465b83-3efa-43b7-a01c-a57753b64b50` đã chứng minh
   graph terminalize được nhưng durable simulation reservation vẫn `PENDING`.
+- **Finding optimizer:** Cohort optimizer của run `run-4b63a236…` đã sinh
+  variant thêm `accrued_liabilities_total` ngoài intent `volume/returns`; đây là
+  semantic-forwarding violation cần chặn trước simulation.
 - **Rollback:** Revert riêng commit implementation nếu focused tests hoặc live
   probe cho thấy request thành công bị đánh dấu unknown trước deadline thực tế.
 - **Stop condition:** Không submit bất kỳ candidate nào nếu không có đầy đủ
