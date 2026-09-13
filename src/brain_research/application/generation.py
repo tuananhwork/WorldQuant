@@ -1821,10 +1821,9 @@ class AlphaGenerator:
             "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
             "DENSITY AND BACKFILL: Treat densification and backfill as catalog-governed data handling "
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
-            "TEMPORAL SMOOTHING: Apply ts_decay_linear(field, 5) or ts_decay_linear(field, 10) to point-in-time fundamental/financial inputs "
-            "(e.g. cashflow, earnings, working capital) to eliminate high-frequency noise and lower turnover.\n"
-            "SAFE RATIO DENOMINATORS: Never use raw zscore(adv20) or unconstrained zero-crossing fields as direct ratio denominators. "
-            "Use rank(adv20) or group_rank(denom) or max(abs(denom), 0.001) to prevent ratio explosion and preserve sub-universe Sharpe.\n"
+            "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. "
+            "Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether "
+            "ratio denominators are bounded to prevent division instability.\n"
         )
 
         return (

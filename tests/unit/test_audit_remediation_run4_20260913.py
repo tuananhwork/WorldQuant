@@ -73,5 +73,5 @@ def test_generation_system_prompt_contains_temporal_smoothing_and_safe_denominat
     )
     
     sys_prompt = generator._build_system_prompt(packet, prompt_fields=["cashflow_op", "working_capital"])
-    assert "ts_decay_linear" in sys_prompt or "Temporal Smoothing" in sys_prompt
-    assert "Safe Ratio Denominators" in sys_prompt or "zscore" in sys_prompt
+    assert "TEMPORAL SMOOTHING & RATIO STABILITY" in sys_prompt
+    assert "ratio denominators are bounded" in sys_prompt
