@@ -1067,13 +1067,16 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         return getattr(field, key, default)
 
     def format_field(name: str, field: Any) -> str:
+        from brain_research.domain.catalog_data import infer_field_frequency
         if field is None:
-            return f"{name} [category=unknown, type=unknown, description=unknown]"
+            freq = infer_field_frequency(name)
+            return f"{name} [category=unknown, type=unknown, update_frequency={freq}, description=unknown]"
         raw_category = field_value(field, "category", "")
         category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
         raw_type = field_value(field, "data_type", "")
         data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
-        parts = [f"category={category}", f"type={data_type}"]
+        freq = field_value(field, "update_frequency") or infer_field_frequency(name)
+        parts = [f"category={category}", f"type={data_type}", f"update_frequency={freq}"]
         metadata_fields = (
             ("unit", "unit"),
             ("dataset_id", "dataset"),
@@ -1478,10 +1481,9 @@ def _format_compact_experiment_feedback(
         or "HIGH_TURNOVER" in reasons_combined
         or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
     ):
-        reason_codes = ", ".join(reasons) if reasons else "HIGH_TURNOVER"
         return (
-            f"- [FAILED - High Turnover ({turnover:.2f} > {max_turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Diagnostic: Observed turnover ({turnover:.4f}) exceeds the active policy limit ({max_turnover:.4f}) by delta {turnover - max_turnover:+.4f}; reason_codes={reason_codes}; evaluate the trade-off between temporal persistence and responsiveness. Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"- [FAILED - High Turnover ({turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            f"Fix: Turnover exceeded policy limits ({turnover:.2f}); consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -1491,7 +1493,7 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed turnover is below the active lower bound; evaluate whether the signal responds adequately to the research horizon."
+            "Fix: Observed turnover is below active lower bound; consider shorten lookback windows or increasing signal sensitivity."
         )
 
     if (
@@ -1501,39 +1503,40 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
+            "Fix: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
             "The utilized dataset fields may have high sparsity across the target universe. "
-            "Observed portfolio concentration is inconsistent with the active policy; inspect field coverage, sparsity, and cross-sectional dispersion."
+            "Consider combining with broad-coverage fundamental or price-volume indicators."
         )
 
-    if sharpe <= -(min_sharpe if min_sharpe > 0 else 0.5):
+    if sharpe <= -0.50:
         return (
             f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed sub-threshold Sharpe is materially negative, indicating directional performance inconsistent with the modeled hypothesis; reassess the empirical mechanism and orientation."
+            "Fix: Diagnostic Analysis: The signal generated persistent inverse cross-sectional returns with significant negative drift. "
+            "Consider re-evaluating whether the underlying economic mechanism should be framed as momentum or contrarian."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         return (
             f"- [FAILED - Low Sharpe ({sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed sub-threshold Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
+            "Fix: Observed sub-threshold Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
             f"- [FAILED - Low Fitness ({fitness:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed fitness is below active policy threshold; assess field coverage, signal redundancy, and structural trade-offs."
+            "Fix: Observed fitness is below active policy threshold; assess field coverage, signal redundancy, and structural trade-offs."
         )
 
     if reasons:
         reason = reasons[0]
         return (
             f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+            "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
     return (
         f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-        "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+        "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
     )
 
 
@@ -1817,9 +1820,9 @@ class AlphaGenerator:
         objective_hierarchy_section = build_objective_hierarchy()
 
         cross_dataset_sys = (
-            "CROSS-DATASET EXPLORATION: Consider field combinations across available catalog categories "
+            "Cross-Dataset Exploration: Consider field combinations across available catalog categories "
             "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-            "DENSITY AND BACKFILL: Treat densification and backfill as catalog-governed data handling "
+            "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
             "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. "
             "Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether "
@@ -1844,11 +1847,12 @@ class AlphaGenerator:
             "- Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Scale Normalization: When combining absolute-valued fields, use a catalog-compatible scale normalization or cross-sectional normalization before combining factors to control size exposure.\n\n"
+            "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
             "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
@@ -2148,9 +2152,9 @@ class AlphaGenerator:
 
         # Build dynamic cross-dataset guidance for system prompt based on active catalog
         cross_dataset_sys = (
-            "CROSS-DATASET EXPLORATION: Consider field combinations across available catalog categories "
+            "Cross-Dataset Exploration: Consider field combinations across available catalog categories "
             "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-            "DENSITY AND BACKFILL: Treat densification and backfill as catalog-governed data handling "
+            "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
         )
 
@@ -2172,11 +2176,12 @@ class AlphaGenerator:
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Scale Normalization: When combining absolute-valued fields, use a catalog-compatible scale normalization or cross-sectional normalization before combining factors to control size exposure.\n\n"
+            "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
             "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"

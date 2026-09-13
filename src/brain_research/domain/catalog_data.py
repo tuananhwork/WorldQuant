@@ -1920,6 +1920,30 @@ def get_all_catalog_fields() -> list[dict[str, Any]]:
     return BRAIN_FIELDS_CATALOG
 
 
+def infer_field_frequency(name: str) -> str:
+    """Heuristically infer data update frequency and noise profile from bare field name tokens."""
+    low = name.lower().strip()
+    words = set(re.split(r"[^a-zA-Z0-9]+", low))
+
+    quarterly_keywords = {
+        "quarterly", "eps", "fnd6", "fnd", "saleq", "balance", "cashflow",
+        "asset", "income", "debt", "inventory", "accrual", "roe", "roa",
+        "margin", "equity", "liability", "operating_cash", "cptmfmq", "working_capital", "capital"
+    }
+    if quarterly_keywords.intersection(words) or any(k in low for k in ("quarterly", "saleq", "eps_value", "cptmfmq", "working_capital", "capital")):
+        return "quarterly"
+
+    sentiment_keywords = {"snt", "social", "news", "sentiment", "buzz", "tweet", "media"}
+    if sentiment_keywords.intersection(words) or any(k in low for k in ("snt_", "social_value")):
+        return "daily_high_noise"
+
+    price_volume_keywords = {"returns", "close", "volume", "adv", "open", "high", "low", "vwap", "price", "trades"}
+    if price_volume_keywords.intersection(words) or any(k in low for k in ("adv20", "adv10", "adv30", "adv60")):
+        return "daily_market"
+
+    return "daily_matrix"
+
+
 def infer_field_metadata(name: str) -> tuple[str, str, str]:
     """Heuristically infer (category, data_type, description) from bare field name tokens.
 
@@ -1969,8 +1993,14 @@ def infer_field_metadata(name: str) -> tuple[str, str, str]:
 
 THEME_CATEGORY_MAPPING: dict[str, dict[str, list[str]]] = {
     "SHORT_INTEREST": {
-        "categories": ["NEWS", "PRICE_VOLUME"],
-        "keywords": ["short_interest", "shares_sold_short", "borrow_fee", "short_position", "utilization"],
+        "categories": ["OPTION", "PRICE_VOLUME"],
+        "keywords": [
+            "short_interest_ratio",
+            "shares_sold_short",
+            "put_call_ratio",
+            "options_skew",
+            "days_to_cover",
+        ],
     },
     "SENTIMENT": {
         "categories": ["NEWS", "SOCIAL_MEDIA"],

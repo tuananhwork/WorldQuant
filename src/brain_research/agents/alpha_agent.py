@@ -519,6 +519,13 @@ class AlphaAgent:
                 for t in tokens:
                     if known_field_names and t.lower() in known_field_names:
                         excluded_field_names.add(t)
+        elif excluded_expressions:
+            known_ops = {op.name.lower() for op in catalog.operators} if catalog is not None and hasattr(catalog, "operators") and catalog.operators else {"ts_decay_linear", "ts_zscore", "subtract", "trade_when", "greater", "rank", "group_rank", "group_neutralize"}
+            for expr in excluded_expressions:
+                tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr)
+                for t in tokens:
+                    if t.lower() not in known_ops and not t.isdigit():
+                        excluded_field_names.add(t)
 
         existing_excluded_fields = kwargs.get("excluded_field_names")
         if existing_excluded_fields:
@@ -536,8 +543,7 @@ class AlphaAgent:
                 gen_kwargs["negative_constraints"] = combined_neg
             else:
                 gen_kwargs["negative_constraints"] = "\n\n".join(negative_constraints)
-        if excluded_field_names:
-            gen_kwargs["excluded_field_names"] = sorted(excluded_field_names)
+        gen_kwargs["excluded_field_names"] = sorted(excluded_field_names)
 
         if reflection_directives:
             reflection_directives = synthesize_remediation_directives(reflection_directives)
