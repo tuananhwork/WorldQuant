@@ -4208,7 +4208,11 @@ def _evaluate(
                     holdout_is_derived=sim_res.holdout_is_derived,
                 )
             )
-            active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+            # Diagnostics must use the same metric thresholds that decided
+            # pass/fail.  The execution policy has limits and permissions but
+            # is not the evaluation contract; falling back to it silently
+            # reintroduced a second fitness/sharpe threshold set.
+            active_policy = current.evaluation_policy
             try:
                 diagnostics = build_simulation_diagnostics(
                     sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
@@ -4265,14 +4269,13 @@ def _evaluate(
                 batch_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
             )
 
-        has_to_batch = any("TURNOVER" in r.upper() for r in best_dec.rejection_reasons)
         batch_feedback = (
             build_evaluation_reflection_feedback(
                 best_cand.expression,
                 best_sim.metrics,
                 best_dec.rejection_reasons,
             )
-            if (not best_dec.passed and has_to_batch)
+            if not best_dec.passed
             else None
         )
         output = _with_event(
@@ -4345,17 +4348,16 @@ def _evaluate(
                 ],
             }
         )
-    has_to_single = any("TURNOVER" in r.upper() for r in decision.rejection_reasons)
     single_feedback = (
         build_evaluation_reflection_feedback(
             current.candidate.expression if current.candidate else "",
             current.simulation.metrics if current.simulation else {},
             decision.rejection_reasons,
         )
-        if (not decision.passed and has_to_single)
+        if not decision.passed
         else None
     )
-    active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+    active_policy = current.evaluation_policy
     try:
         single_diagnostics = build_simulation_diagnostics(
             current.simulation.checks,

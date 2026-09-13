@@ -24,6 +24,19 @@ def test_reflection_feedback_is_expression_neutral() -> None:
     assert "trade_when" not in feedback
 
 
+def test_reflection_feedback_is_forwarded_for_all_rejections() -> None:
+    """Sharpe/fitness failures must not lose the evaluate-to-mutation handoff."""
+    feedback = build_evaluation_reflection_feedback(
+        candidate_expr="rank(close)",
+        metrics={"sharpe": 0.2, "fitness": 0.1},
+        rejection_reasons=["THRESHOLD_FAILED:sharpe", "THRESHOLD_FAILED:fitness"],
+    )
+
+    assert "THRESHOLD_FAILED:sharpe" in feedback
+    assert "THRESHOLD_FAILED:fitness" in feedback
+    assert feedback
+
+
 def test_diagnostic_prompt_omits_operator_recipes() -> None:
     diagnostics = build_simulation_diagnostics(
         [], {"sharpe": 0.80, "turnover": 0.90, "fitness": 0.20}
