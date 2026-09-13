@@ -126,6 +126,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None = None,
         started_at: datetime | None = None,
         theme: FactorTheme | str | None = None,
+        validation_only: bool = False,
         _trace_run: bool = True,
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
@@ -166,6 +167,7 @@ class AutonomousRunService:
                     started_at=started_at,
                     lease_renewer=renew_lease,
                     theme=theme,
+                    validation_only=validation_only,
                 )
                 if run_obs is not None and hasattr(run_obs, "update"):
                     try:
@@ -198,6 +200,7 @@ class AutonomousRunService:
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
+        validation_only: bool = False,
     ) -> GraphStateModel:
         """Run all per-iteration preparation and graph execution in one span."""
         with LangfuseTracer.trace_iteration(
@@ -223,6 +226,7 @@ class AutonomousRunService:
                 started_at=started_at,
                 lease_renewer=lease_renewer,
                 theme=theme,
+                validation_only=validation_only,
                 trace_context=trace_context,
             )
             if iter_obs is not None and hasattr(iter_obs, "update"):
@@ -263,6 +267,7 @@ class AutonomousRunService:
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
+        validation_only: bool = False,
         trace_context: dict[str, str] | None = None,
     ) -> GraphStateModel:
         with LangfuseTracer.trace_span(
@@ -442,7 +447,8 @@ class AutonomousRunService:
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
             autonomous_submit_enabled=(
-                self.settings.wqb_autonomous_submit_enabled
+                not validation_only
+                and self.settings.wqb_autonomous_submit_enabled
                 and self.policy_approval.is_approved()
             ),
             submit_contract_verified=self.settings.wqb_submit_contract_verified,

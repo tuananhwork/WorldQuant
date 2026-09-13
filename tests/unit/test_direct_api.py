@@ -996,6 +996,59 @@ def test_direct_api_polling_maps_ordinary_contract_error_to_failed(tmp_path: Pat
     assert get_calls == 1
 
 
+def test_direct_api_simulate_batch_propagates_lease_loss_without_extra_poll(
+    tmp_path: Path,
+):
+    get_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-batch-lost"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-batch-lost"
+        ):
+            get_calls += 1
+            return httpx.Response(
+                200,
+                json={"id": "sim-batch-lost", "status": "RUNNING"},
+            )
+        return httpx.Response(404)
+
+    def failing_renewer():
+        if get_calls >= 1:
+            raise BrowserContractError("run lease lost for run-batch-123")
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(
+        settings, http_client=client, lease_renewer=failing_renewer
+    )
+
+    with pytest.raises(BrowserContractError, match="run lease lost"):
+        adapter.simulate_batch(
+            [
+                SimulationRequest(
+                    operation_key="op-batch-lost",
+                    candidate_id="cand-batch-lost",
+                    expression="rank(close)",
+                    settings={"region": "USA", "universe": "TOP3000"},
+                )
+            ],
+            max_concurrency=1,
+        )
+
+    assert get_calls == 1
+
+
 def test_direct_api_simulate_batch_success(tmp_path: Path):
     sim_posted: list[str] = []
 

@@ -1905,6 +1905,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         observed_at=datetime.now(timezone.utc),
                     )
                 except BrowserContractError as exc:
+                    if self._is_run_lease_loss(exc):
+                        raise
                     logger.warning("Browser contract error for candidate %s: %s", req.candidate_id, exc)
                     return SimulationResult(
                         operation_key=req.operation_key,

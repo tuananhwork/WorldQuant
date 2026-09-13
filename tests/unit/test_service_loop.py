@@ -221,6 +221,48 @@ def test_service_run_once_sets_workflow_mode_autonomous(tmp_path, monkeypatch):
     assert captured_state.get("workflow_mode") == "autonomous"
 
 
+def test_service_validation_only_disables_autonomous_submission_in_policy_snapshot(
+    tmp_path, monkeypatch
+):
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'validation-only.db'}",
+            wqb_autonomous_submit_enabled=True,
+            policy_approval_path=tmp_path / "policy-approved",
+        )
+    )
+    service.policy_approval.approve()
+    captured_state = {}
+
+    def fake_build_autonomous_workflow(*args, **kwargs):
+        class FakeGraph:
+            def invoke(self, state, config):
+                captured_state.update(state)
+                return {
+                    "run_id": state.get("run_id"),
+                    "status": RunStatus.COMPLETED,
+                    "current_node": "done",
+                }
+
+        return FakeGraph()
+
+    monkeypatch.setattr(
+        "brain_research.application.service.build_autonomous_workflow",
+        fake_build_autonomous_workflow,
+    )
+    monkeypatch.setattr(
+        AutonomousRunService,
+        "_build_research_packet",
+        lambda self, uris: None,
+    )
+    try:
+        service.run_once(run_id="validation-only-run", validation_only=True)
+    finally:
+        service.close()
+
+    assert captured_state["policy"]["autonomous_submit_enabled"] is False
+
+
 def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):
     from brain_research.agents.research_agent import ResearchAgent
     from brain_research.application.research import SourcePolicyError
