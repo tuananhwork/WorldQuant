@@ -160,6 +160,8 @@ class Settings(BaseSettings):
             "www.ecb.europa.eu",
             "bankofengland.co.uk",
             "www.bankofengland.co.uk",
+            "federalreserve.gov",
+            "www.federalreserve.gov",
             "finance.yahoo.com",
             "financialmodelingprep.com",
         ]
@@ -181,6 +183,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "http://127.0.0.1:3000"
+    hf_token: SecretStr | None = None
 
     @field_validator("wqb_cookie_file", mode="before")
     @classmethod
@@ -305,6 +308,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 "autonomous submission requires a verified Submit contract"
             )
+        if self.hf_token and self.hf_token.get_secret_value():
+            token_str = self.hf_token.get_secret_value()
+            os.environ["HF_TOKEN"] = token_str
+            os.environ["HUGGING_FACE_HUB_TOKEN"] = token_str
         return self
 
     @property
@@ -333,6 +340,8 @@ class Settings(BaseSettings):
             data["wqb_password"] = "<redacted>"
         if data.get("langfuse_secret_key"):
             data["langfuse_secret_key"] = "<redacted>"
+        if data.get("hf_token"):
+            data["hf_token"] = "<redacted>"
         return data
 
 
@@ -343,4 +352,9 @@ def load_settings() -> Settings:
     if "SSL_CERT_FILE" not in os.environ and Path("/etc/ssl/certs/ca-certificates.crt").is_file():
         os.environ["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
 
-    return Settings()
+    settings = Settings()
+    if settings.hf_token and settings.hf_token.get_secret_value():
+        token_str = settings.hf_token.get_secret_value()
+        os.environ["HF_TOKEN"] = token_str
+        os.environ["HUGGING_FACE_HUB_TOKEN"] = token_str
+    return settings
