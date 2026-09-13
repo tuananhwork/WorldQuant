@@ -342,6 +342,52 @@ def test_direct_api_simulate_timeout(tmp_path: Path):
         )
 
 
+def test_direct_api_simulation_bounds_http_request_timeout_to_poll_deadline(
+    tmp_path: Path,
+):
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-bounded"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-bounded"
+        ):
+            return httpx.Response(200, json={"status": "COMPLETE"})
+        return httpx.Response(404)
+
+    underlying = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    client = MagicMock(wraps=underlying)
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_request_timeout_seconds=300.0,
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=2.0,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    result = adapter.simulate(
+        SimulationRequest(
+            operation_key="op-bounded-timeout",
+            candidate_id="cand-bounded-timeout",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    )
+
+    assert result.status == ExternalOperationStatus.SUCCEEDED
+    request_timeouts = [
+        call.kwargs["timeout"]
+        for call in [*client.post.call_args_list, *client.get.call_args_list]
+        if "timeout" in call.kwargs
+    ]
+    assert request_timeouts
+    assert all(0 < timeout <= 2.0 for timeout in request_timeouts)
+
+
 def test_auth_session_login_with_credentials_success(tmp_path: Path):
     cache_file = tmp_path / "wqb_cookie_cache.txt"
 

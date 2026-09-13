@@ -957,19 +957,70 @@ class BrainDirectApiAdapter(BrowserAdapter):
             except (TypeError, ValueError):
                 logger.warning("Unable to ingest correlation feedback for %s", request.alpha_id)
 
-    def _api_get(self, client: httpx.Client, path: str) -> Any:
+    def _request_timeout(
+        self,
+        *,
+        deadline: float | None,
+        operation_key: str | None,
+    ) -> float | None:
+        if deadline is None:
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise BrowserOperationTimeoutError(
+                operation_key or "external-request",
+                message="external request deadline exceeded",
+            )
+        return min(float(self.settings.wqb_request_timeout_seconds), remaining)
+
+    def _sleep_with_deadline(
+        self,
+        seconds: float,
+        *,
+        deadline: float | None,
+        operation_key: str | None,
+    ) -> None:
+        if deadline is None:
+            time.sleep(seconds)
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise BrowserOperationTimeoutError(
+                operation_key or "external-request",
+                message="external request deadline exceeded",
+            )
+        time.sleep(min(seconds, remaining))
+
+    def _api_get(
+        self,
+        client: httpx.Client,
+        path: str,
+        *,
+        deadline: float | None = None,
+        operation_key: str | None = None,
+    ) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         max_retries = 3
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
+            request_timeout = self._request_timeout(
+                deadline=deadline, operation_key=operation_key
+            )
             try:
-                resp = client.get(url, headers=self._headers(client))
+                request_kwargs: dict[str, Any] = {"headers": self._headers(client)}
+                if request_timeout is not None:
+                    request_kwargs["timeout"] = request_timeout
+                resp = client.get(url, **request_kwargs)
             except httpx.RequestError as exc:
                 if attempt == max_retries - 1:
                     raise BrowserContractError(
                         f"HTTP GET {path} network failure: {exc}"
                     ) from exc
-                time.sleep(1.5 * (attempt + 1))
+                self._sleep_with_deadline(
+                    1.5 * (attempt + 1),
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
                 continue
 
             if resp.status_code in {500, 502, 503, 504} and attempt < max_retries - 1:
@@ -980,7 +1031,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     attempt + 1,
                     max_retries,
                 )
-                time.sleep(2.0 * (attempt + 1))
+                self._sleep_with_deadline(
+                    2.0 * (attempt + 1),
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
                 continue
 
             if resp.status_code in {401, 403}:
@@ -999,7 +1054,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         self.auth_session.get_cookie_header(
                             force_refresh=True, client=client
                         )
-                        resp = client.get(url, headers=self._headers(client))
+                        request_kwargs = {"headers": self._headers(client)}
+                        if request_timeout is not None:
+                            request_kwargs["timeout"] = request_timeout
+                        resp = client.get(url, **request_kwargs)
                     except Exception as renew_exc:
                         logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
@@ -1012,7 +1070,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 self._rate_pacer.trigger_pause(retry_after)
                 if retry_after is not None and retry_after <= 120 and attempt == 0:
                     logger.warning("Rate limited GET %s; retrying after %.1fs", path, retry_after)
-                    time.sleep(retry_after)
+                    self._sleep_with_deadline(
+                        retry_after,
+                        deadline=deadline,
+                        operation_key=operation_key,
+                    )
                     continue
                 raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
             if resp.status_code not in {200, 201}:
@@ -1029,20 +1091,39 @@ class BrainDirectApiAdapter(BrowserAdapter):
         raise BrowserContractError(f"HTTP GET {path} failed after retries")
 
     def _api_post(
-        self, client: httpx.Client, path: str, json_data: dict[str, Any]
+        self,
+        client: httpx.Client,
+        path: str,
+        json_data: dict[str, Any],
+        *,
+        deadline: float | None = None,
+        operation_key: str | None = None,
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         max_retries = 3
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
+            request_timeout = self._request_timeout(
+                deadline=deadline, operation_key=operation_key
+            )
             try:
-                resp = client.post(url, json=json_data, headers=self._headers(client))
+                request_kwargs: dict[str, Any] = {
+                    "json": json_data,
+                    "headers": self._headers(client),
+                }
+                if request_timeout is not None:
+                    request_kwargs["timeout"] = request_timeout
+                resp = client.post(url, **request_kwargs)
             except httpx.RequestError as exc:
                 if attempt == max_retries - 1:
                     raise BrowserContractError(
                         f"HTTP POST {path} network failure: {exc}"
                     ) from exc
-                time.sleep(1.5 * (attempt + 1))
+                self._sleep_with_deadline(
+                    1.5 * (attempt + 1),
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
                 continue
 
             if resp.status_code in {500, 502, 503, 504} and attempt < max_retries - 1:
@@ -1053,7 +1134,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     attempt + 1,
                     max_retries,
                 )
-                time.sleep(2.0 * (attempt + 1))
+                self._sleep_with_deadline(
+                    2.0 * (attempt + 1),
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
                 continue
 
             if resp.status_code in {401, 403}:
@@ -1072,9 +1157,13 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         self.auth_session.get_cookie_header(
                             force_refresh=True, client=client
                         )
-                        resp = client.post(
-                            url, json=json_data, headers=self._headers(client)
-                        )
+                        request_kwargs = {
+                            "json": json_data,
+                            "headers": self._headers(client),
+                        }
+                        if request_timeout is not None:
+                            request_kwargs["timeout"] = request_timeout
+                        resp = client.post(url, **request_kwargs)
                     except Exception as renew_exc:
                         logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
@@ -1101,10 +1190,20 @@ class BrainDirectApiAdapter(BrowserAdapter):
         raise BrowserContractError(f"HTTP POST {path} failed after retries")
 
     def _fetch_alpha_details(
-        self, client: httpx.Client, alpha_id: str
+        self,
+        client: httpx.Client,
+        alpha_id: str,
+        *,
+        deadline: float | None = None,
+        operation_key: str | None = None,
     ) -> dict[str, Any] | None:
         try:
-            item = self._api_get(client, f"/alphas/{alpha_id}")
+            item = self._api_get(
+                client,
+                f"/alphas/{alpha_id}",
+                deadline=deadline,
+                operation_key=operation_key,
+            )
         except BrowserAuthenticationRequiredError:
             raise
         except BrowserContractError:
@@ -1116,7 +1215,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
             while page < max_pages:
                 payload = self._api_get(
-                    client, f"/users/self/alphas?limit={limit}&offset={offset}"
+                    client,
+                    f"/users/self/alphas?limit={limit}&offset={offset}",
+                    deadline=deadline,
+                    operation_key=operation_key,
                 )
                 records: list[dict[str, Any]] = []
                 total_count: int | None = None
@@ -1151,7 +1253,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     break
 
                 page += 1
-                time.sleep(0.001 if "PYTEST_CURRENT_TEST" in os.environ else 0.5)
+                self._sleep_with_deadline(
+                    0.001 if "PYTEST_CURRENT_TEST" in os.environ else 0.5,
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
 
         if not isinstance(item, dict):
             return None
@@ -1383,6 +1489,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         client_ctx = self._client()
         sim_id: str | None = None
+        timeout = getattr(
+            self.settings, "wqb_simulation_poll_timeout_seconds", 120.0
+        ) or 120.0
+        deadline = time.monotonic() + timeout
         try:
             normalized_settings = _normalize_settings(
                 request.settings, app_settings=self.settings
@@ -1392,7 +1502,13 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 "settings": normalized_settings,
                 "regular": request.expression,
             }
-            resp = self._api_post(client_ctx, "/simulations", payload)
+            resp = self._api_post(
+                client_ctx,
+                "/simulations",
+                payload,
+                deadline=deadline,
+                operation_key=request.operation_key,
+            )
             if "Location" in resp.headers:
                 loc = resp.headers["Location"].rstrip("/").split("/")[-1]
                 if loc:
@@ -1421,11 +1537,6 @@ class BrainDirectApiAdapter(BrowserAdapter):
             backoff_factor = 1.5
             max_interval = 5.0
 
-            timeout = getattr(
-                self.settings, "wqb_simulation_poll_timeout_seconds", 120.0
-            ) or 120.0
-            deadline = time.monotonic() + timeout
-
             while True:
                 if time.monotonic() >= deadline:
                     raise BrowserOperationTimeoutError(request.operation_key)
@@ -1435,9 +1546,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 if self.lease_renewer is not None:
                     self.lease_renewer()
 
-                poll_data = self._api_get(client_ctx, f"/simulations/{sim_id}")
+                poll_data = self._api_get(
+                    client_ctx,
+                    f"/simulations/{sim_id}",
+                    deadline=deadline,
+                    operation_key=request.operation_key,
+                )
                 if not isinstance(poll_data, dict):
-                    time.sleep(current_interval)
+                    self._sleep_with_deadline(
+                        current_interval,
+                        deadline=deadline,
+                        operation_key=request.operation_key,
+                    )
                     current_interval = min(
                         max_interval, current_interval * backoff_factor
                     )
@@ -1462,7 +1582,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     test_dataset_id: str | None = None
 
                     if alpha_id:
-                        details = self._fetch_alpha_details(client_ctx, alpha_id)
+                        details = self._fetch_alpha_details(
+                            client_ctx,
+                            alpha_id,
+                            deadline=deadline,
+                            operation_key=request.operation_key,
+                        )
                         if details is not None:
                             metrics = details.get("metrics", {})
                             metric_sets = details.get("metric_sets", {})
@@ -1552,7 +1677,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         self.simulation_store.complete_simulation(failed_res)
                     return failed_res
 
-                time.sleep(current_interval)
+                self._sleep_with_deadline(
+                    current_interval,
+                    deadline=deadline,
+                    operation_key=request.operation_key,
+                )
                 current_interval = min(
                     max_interval, current_interval * backoff_factor
                 )

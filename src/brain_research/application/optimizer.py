@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from brain_research.application.contracts import BrowserOperationTimeoutError
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -266,6 +267,8 @@ class AlphaOptimizerEngine:
                 try:
                     simulations_run += 1
                     sim_res = browser.simulate(req)
+                except BrowserOperationTimeoutError:
+                    raise
                 except Exception as ex:
                     logger.warning(
                         f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"

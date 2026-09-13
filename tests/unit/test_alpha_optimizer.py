@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import cast
 from unittest.mock import MagicMock
 
+from brain_research.application.contracts import BrowserOperationTimeoutError
 from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
     OptimizationResult,
@@ -245,6 +246,36 @@ def test_optimize_node_execution():
     # Verify routing after optimize
     merged_state = cast(GraphState, {**state, **out_state})
     assert _route_after_optimize(merged_state) == "robustness_agent"
+
+
+def test_optimize_node_terminalizes_external_timeout():
+    from brain_research.graph.autonomous import _optimize_agent, _route_after_optimize
+    from brain_research.graph.state import GraphState, initial_state
+
+    base_cand = _make_candidate(
+        "cand-timeout",
+        "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
+    )
+    base_eval = _make_eval(sharpe=1.28, fitness=0.82, turnover=0.45, passed=False)
+    base_sim = _make_sim_result("cand-timeout", base_cand.expression, 1.28, 0.82, 0.45)
+
+    mock_browser = MagicMock()
+    mock_browser.simulate.side_effect = BrowserOperationTimeoutError(
+        "sim-timeout-candidate"
+    )
+
+    state: GraphState = initial_state()
+    state["candidate"] = base_cand.model_dump(mode="json")
+    state["candidate_id"] = base_cand.candidate_id
+    state["evaluation"] = base_eval.model_dump(mode="json")
+    state["simulation"] = base_sim.model_dump(mode="json")
+    state["evaluation_policy"] = EvaluationPolicy(version="1.0").model_dump(mode="json")
+
+    out_state = _optimize_agent(mock_browser)(state)
+
+    assert out_state["status"] == "UNKNOWN_EXTERNAL_RESULT"
+    assert out_state["last_external_operation"]["operation_key"] == "sim-timeout-candidate"
+    assert _route_after_optimize(cast(GraphState, {**state, **out_state})) == "persist_memory"
 
 
 def test_build_autonomous_workflow_includes_optimize_agent():
