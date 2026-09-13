@@ -404,6 +404,8 @@ class RunLeaseManager:
 class DomainStateRepository:
     """Persist the queryable projection alongside LangGraph checkpoints."""
 
+    MAX_HISTORICAL_CANDIDATE_EXPRESSION_LIMIT = 512
+
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
@@ -516,6 +518,37 @@ class DomainStateRepository:
         except IntegrityError:
             return False
         return True
+
+    def list_recent_candidate_expressions(self, *, limit: int = 256) -> list[str]:
+        """Return a bounded, newest-first list of persisted candidate expressions.
+
+        This is a read-only cross-run lookup used to bias generation away from
+        expressions already persisted in ``CandidateRecord``.  The duplicate
+        gate remains authoritative; this query only supplies generation-time
+        exclusions and is deliberately capped to keep prompt/state growth
+        bounded.
+        """
+        effective_limit = min(
+            max(1, int(limit)), self.MAX_HISTORICAL_CANDIDATE_EXPRESSION_LIMIT
+        )
+        with Session(self.engine) as session:
+            stmt = (
+                select(CandidateRecord.expression)
+                .where(CandidateRecord.expression.is_not(None))
+                .order_by(
+                    CandidateRecord.created_at.desc(),
+                    CandidateRecord.candidate_id.desc(),
+                )
+                .limit(effective_limit)
+            )
+            expressions = session.execute(stmt).scalars().all()
+        return list(
+            dict.fromkeys(
+                expression.strip()
+                for expression in expressions
+                if expression and expression.strip()
+            )
+        )
 
     def candidate_fingerprint_exists(
         self,

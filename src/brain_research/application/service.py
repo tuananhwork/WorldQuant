@@ -76,6 +76,8 @@ logger = logging.getLogger(__name__)
 class AutonomousRunService:
     """Run one bounded iteration and return the validated terminal graph state."""
 
+    HISTORICAL_EXCLUDED_EXPRESSIONS_LIMIT = 256
+
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.engine = create_runtime_engine(settings)
@@ -105,6 +107,14 @@ class AutonomousRunService:
         )
         return self.repository.reconcile_stale_simulations(
             stale_threshold_seconds=threshold
+        )
+
+    def _seed_historical_excluded_expressions(self, state: dict[str, Any]) -> None:
+        """Seed generation exclusions without weakening the downstream dedupe gate."""
+        state["excluded_expressions"] = (
+            self.repository.list_recent_candidate_expressions(
+                limit=self.HISTORICAL_EXCLUDED_EXPRESSIONS_LIMIT
+            )
         )
 
     def run_once(
@@ -609,6 +619,7 @@ class AutonomousRunService:
                         else str(selected_theme)
                     ),
                 )
+                self._seed_historical_excluded_expressions(state)
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
                 state["research_memory"] = memory.model_dump(mode="json")
