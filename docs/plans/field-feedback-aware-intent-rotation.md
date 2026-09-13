@@ -22,6 +22,9 @@
   - 2026-09-14 — second independent audit commit `b739160` xác nhận exact/proxy
     fallback và zero-call gate đã đạt, nhưng phát hiện hai blocked semantic paths
     trong `autonomous.py` vẫn giữ stale map; yêu cầu clear/persist map trước live.
+  - 2026-09-14 — final audit commit `edfd5c2` xác nhận hai blocked paths đã
+    persist map đúng, nhưng yêu cầu bổ sung round-trip `GraphStateModel` và
+    lineage assertions trước live acceptance.
   - 2026-09-14 — live run thử nghiệm bị dừng ở research fetch timeout trước khi
     tạo row trong SQLite; không có external simulation/submission.
   - 2026-09-14 — live run cho thấy cùng field
@@ -91,6 +94,8 @@ Phạm vi thay đổi:
   external adapter.
 - Blocked semantic paths phải persist map `UNSUPPORTED`/`PARTIAL` tương ứng hoặc
   clear map một cách tường minh trước checkpoint.
+- Graph tests phải deserialize output qua `GraphStateModel.from_state()` và xác
+  nhận `card_hash`, `hypothesis_id`, candidate/plan lineage không bị mất.
 - Mỗi code change được commit riêng; report live `.md` được ghi và commit trước
   remediation tiếp theo.
 
