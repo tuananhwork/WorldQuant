@@ -2642,6 +2642,9 @@ def _expression_agent(
         required_intent_fields: list[str] = []
         unresolved_allocation_fields: list[str] = []
         authoritative_scope_fields: list[str] = []
+        rejection_reasons: dict[str, int] = {}
+        rejection_diagnostics: list[dict[str, Any]] = []
+        historical_exclusion_count = 0
         if current.hypothesis_card is not None:
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
@@ -2944,6 +2947,20 @@ def _expression_agent(
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
             prompt_hash = generated.prompt_hash
             rejected = generated.rejected_expressions
+            raw_rejection_reasons = getattr(generated, "rejection_reasons", {}) or {}
+            rejection_reasons = (
+                {str(key): int(value) for key, value in raw_rejection_reasons.items()}
+                if isinstance(raw_rejection_reasons, dict)
+                else {}
+            )
+            rejection_diagnostics = [
+                item
+                for item in (getattr(generated, "rejection_diagnostics", []) or [])[:8]
+                if isinstance(item, dict)
+            ]
+            historical_exclusion_count = int(
+                getattr(generated, "historical_exclusion_count", 0) or 0
+            )
             selected_prompt_fields = list(
                 dict.fromkeys(
                     str(value).strip()
@@ -3085,7 +3102,19 @@ def _expression_agent(
                 current,
                 "expression_agent",
                 "GENERATION_BLOCKED",
+                reason="NO_VALID_GENERATION_CANDIDATE",
                 rejected_count=len(rejected),
+                rejection_reasons=rejection_reasons,
+                rejection_diagnostics=rejection_diagnostics,
+                rejected_expression_sample=[
+                    str(expression)[:600] for expression in rejected[:8]
+                ],
+                historical_exclusion_count=historical_exclusion_count,
+                selected_prompt_fields=selected_prompt_fields,
+                required_intent_fields=required_intent_fields,
+                allocation_candidate_fields=allocation_candidate_fields,
+                unresolved_allocation_fields=unresolved_allocation_fields,
+                authoritative_scope_fields=authoritative_scope_fields,
             )
             output["status"] = RunStatus.BLOCKED.value
             if current.candidate:
@@ -3106,6 +3135,9 @@ def _expression_agent(
             candidate_ids=[candidate.candidate_id for candidate in candidates[:8]],
             candidate_expressions=[candidate.expression[:600] for candidate in candidates[:8]],
             rejected_expressions=[str(expression)[:600] for expression in rejected[:8]],
+            rejection_reasons=rejection_reasons,
+            rejection_diagnostics=rejection_diagnostics,
+            historical_exclusion_count=historical_exclusion_count,
             packet_id=current.research_packet.packet_id if current.research_packet else None,
             plan_id=current.experiment_plan.plan_id if current.experiment_plan else None,
             required_intents=(

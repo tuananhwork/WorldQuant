@@ -23,6 +23,7 @@ from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
+    CanonicalHypothesisCard,
     EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
@@ -512,3 +513,106 @@ def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
     )
     assert finding_perm is not None
     assert exp.experiment_id in finding_perm.supporting_experiments
+
+
+def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
+    monkeypatch: Any,
+) -> None:
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+
+    monkeypatch.setattr(
+        generation_module,
+        "_select_prompt_fields",
+        lambda *args, **kwargs: CompatibleFieldList(
+            ["volume"],
+            compatibility={"catalog_supported": True, "is_supported": True},
+        ),
+    )
+    monkeypatch.setattr(
+        generation_module,
+        "_catalog_fallback_expressions",
+        lambda *args, **kwargs: [],
+    )
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Diagnostic block",
+            expressions=[
+                "unknown_operator(close)",
+                "rank(returns)",
+                "rank(rank(rank(volume)))",
+                "rank(rank(rank(volume)))",
+            ],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
+        _make_packet().model_copy(
+            update={"target_categories": ["PRICE_VOLUME"], "target_field_keywords": ["volume"]}
+        ),
+        excluded_expressions=["rank(volume)"],
+    )
+
+    assert result.candidates == []
+    assert result.rejection_reasons["invalid_syntax"] == 1
+    assert result.rejection_reasons["out_of_context"] == 1
+    assert result.rejection_reasons["hygiene"] == 1
+    assert result.rejection_reasons["duplicate_raw"] == 1
+    assert result.rejection_reasons["fallback_unavailable"] == 1
+    assert result.historical_exclusion_count == 1
+    assert len(result.rejection_diagnostics) <= 8
+    assert all("reason" in item for item in result.rejection_diagnostics)
+
+
+def test_generation_block_diagnostics_capture_semantic_fallback_rejection(
+    monkeypatch: Any,
+) -> None:
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    monkeypatch.setattr(
+        generation_module,
+        "_catalog_fallback_expressions",
+        lambda *args, **kwargs: ["rank(volume)"],
+    )
+
+    class RejectingGate:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def check(self, *args: Any, **kwargs: Any) -> Any:
+            return type(
+                "GateResult",
+                (),
+                {"passed": False, "reasons": ["REQUIRED_INTENT_COVERAGE"]},
+            )()
+
+    monkeypatch.setattr(generation_module, "ExpressionFeasibilityGate", RejectingGate)
+    packet = _make_packet("Semantic diagnostic block")
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-semantic-diagnostics",
+        statement=packet.hypothesis,
+        lineage_id="hyp-semantic-diagnostics",
+    )
+    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet)
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(hypothesis=packet.hypothesis, expressions=["rank(volume)"])
+
+    mock_client.complete_json = mock_complete_json
+    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
+        packet,
+        canonical_hypothesis_card=card,
+        pipeline_v2_mode="enforced",
+    )
+
+    assert result.candidates == []
+    assert result.rejection_reasons["semantic_rejection"] >= 1
+    assert result.rejection_reasons["semantic_fallback_rejection"] >= 1
+    assert result.rejection_diagnostics[0]["reason"] == "semantic_rejection"

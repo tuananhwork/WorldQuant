@@ -1780,6 +1780,9 @@ class GenerationResult(StrictModel):
     allocation_candidate_fields: list[str] = Field(default_factory=list)
     unresolved_allocation_fields: list[str] = Field(default_factory=list)
     authoritative_scope_fields: list[str] = Field(default_factory=list)
+    rejection_reasons: dict[str, int] = Field(default_factory=dict)
+    rejection_diagnostics: list[dict[str, str]] = Field(default_factory=list, max_length=8)
+    historical_exclusion_count: int = Field(default=0, ge=0)
     compatibility_score: float | None = None
     is_supported: bool | None = None
     expression_coverage: ExpressionCoverage | None = None
@@ -2492,6 +2495,30 @@ class AlphaGenerator:
             raise ValueError("LINEAGE_MISMATCH: generated batch hypothesis does not match research context")
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
+        rejection_reasons: dict[str, int] = {}
+        rejection_diagnostics: list[dict[str, str]] = []
+        diagnostic_sample_limit = 8
+
+        def _record_rejection(
+            expression: str | None,
+            reason: str,
+            detail: str | None = None,
+        ) -> None:
+            rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
+            if expression is not None:
+                rejected.append(expression)
+            if len(rejection_diagnostics) >= diagnostic_sample_limit:
+                return
+            item = {"reason": reason}
+            if expression is not None:
+                item["expression"] = str(expression)[:600]
+            if detail:
+                item["detail"] = str(detail)[:512]
+            rejection_diagnostics.append(item)
+
+        def _record_reason(reason: str, detail: str | None = None) -> None:
+            _record_rejection(None, reason, detail)
+
         seen: set[str] = set()
         raw_expressions = [*response.expressions]
 
@@ -2499,11 +2526,13 @@ class AlphaGenerator:
         # exclusions as provider-generated expressions. Otherwise every new
         # hypothesis can reinsert the same fallback motif and consume the
         # live experiment budget before exploring a new structure.
-        historical_expressions: list[str] = [
-            str(expression)
-            for expression in (excluded_expressions or [])
-            if str(expression).strip()
-        ]
+        historical_expressions: list[str] = list(
+            dict.fromkeys(
+                str(expression)
+                for expression in (excluded_expressions or [])
+                if str(expression).strip()
+            )
+        )
         for prior in prior_experiments or []:
             if isinstance(prior, dict):
                 prior_candidate = prior.get("candidate") or {}
@@ -2514,7 +2543,9 @@ class AlphaGenerator:
                     prior_candidate, "expression", None
                 )
             if prior_expression:
-                historical_expressions.append(str(prior_expression))
+                prior_expression = str(prior_expression)
+                if prior_expression.strip() and prior_expression not in historical_expressions:
+                    historical_expressions.append(prior_expression)
         historical_fingerprints: set[str] = set()
         for historical_expression in historical_expressions:
             historical_validation = self.compiler.validate(historical_expression)
@@ -2727,15 +2758,27 @@ class AlphaGenerator:
         for raw_expr in raw_expressions:
             validation = self.compiler.validate(raw_expr)
             if not validation.valid:
-                rejected.append(raw_expr)
+                _record_rejection(
+                    raw_expr,
+                    "invalid_syntax",
+                    "; ".join(str(error) for error in validation.errors[:3]),
+                )
                 continue
             if not _is_in_expression_context(raw_expr):
-                rejected.append(raw_expr)
+                _record_rejection(
+                    raw_expr,
+                    "out_of_context",
+                    "referenced field is outside the active prompt/intent/allocation scope",
+                )
                 continue
             norm_expr = validation.normalized_expression
             fp = hashlib.sha256(norm_expr.encode("utf-8")).hexdigest()
             if fp in seen_raw_fingerprints:
-                rejected.append(raw_expr)
+                _record_rejection(
+                    raw_expr,
+                    "duplicate_raw",
+                    "duplicate normalized expression in provider batch",
+                )
                 continue
             seen_raw_fingerprints.add(fp)
             valid_unique_exprs.append(norm_expr)
@@ -2746,10 +2789,14 @@ class AlphaGenerator:
             low = norm_expr.lower()
             rank_count = low.count("rank(")
             if rank_count > 2:
-                rejected.append(norm_expr)
+                _record_rejection(norm_expr, "hygiene", "too many rank transforms")
                 continue
             if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
-                rejected.append(norm_expr)
+                _record_rejection(
+                    norm_expr,
+                    "hygiene",
+                    "unstable close/open spread topology",
+                )
                 continue
             hygienic_valid_exprs.append(norm_expr)
 
@@ -2806,6 +2853,12 @@ class AlphaGenerator:
                 )
                 if result.passed:
                     semantically_admitted.append(expression)
+                else:
+                    _record_rejection(
+                        expression,
+                        "semantic_rejection",
+                        "; ".join(result.reasons[:4]),
+                    )
             if semantically_admitted:
                 selected_exprs = semantically_admitted
             else:
@@ -2815,18 +2868,35 @@ class AlphaGenerator:
                     required_fields=required_intent_fields,
                     excluded_expressions=fallback_exclusions,
                 )
-                selected_exprs = [
-                    expression
-                    for expression in fallback_candidates
-                    if _is_in_expression_context(expression)
-                    if semantic_gate.check(
+                if not fallback_candidates:
+                    _record_reason(
+                        "fallback_unavailable",
+                        "catalog fallback returned no expressions after historical exclusions",
+                    )
+                selected_exprs = []
+                for expression in fallback_candidates:
+                    if not _is_in_expression_context(expression):
+                        _record_rejection(
+                            expression,
+                            "out_of_context",
+                            "catalog fallback referenced a field outside the active scope",
+                        )
+                        continue
+                    fallback_result = semantic_gate.check(
                         canonical_card,
                         expression,
                         field_intent_map=intent_map,
                         packet=packet,
                         prior_experiments=prior_experiments,
-                    ).passed
-                ]
+                    )
+                    if fallback_result.passed:
+                        selected_exprs.append(expression)
+                    else:
+                        _record_rejection(
+                            expression,
+                            "semantic_fallback_rejection",
+                            "; ".join(fallback_result.reasons[:4]),
+                        )
 
         for index, expression in enumerate(selected_exprs):
             entropy = uuid.uuid4().hex[:6]
@@ -2850,21 +2920,41 @@ class AlphaGenerator:
                 required_fields=required_intent_fields,
                 excluded_expressions=fallback_exclusions,
             )
-            fallbacks = [
-                expression for expression in fallbacks if _is_in_expression_context(expression)
-            ]
+            context_fallbacks: list[str] = []
+            for expression in fallbacks:
+                if _is_in_expression_context(expression):
+                    context_fallbacks.append(expression)
+                else:
+                    _record_rejection(
+                        expression,
+                        "out_of_context",
+                        "catalog fallback referenced a field outside the active scope",
+                    )
+            fallbacks = context_fallbacks
             if semantic_gate is not None and isinstance(canonical_card, CanonicalHypothesisCard):
-                fallbacks = [
-                    expression
-                    for expression in fallbacks
-                    if semantic_gate.check(
+                admitted_fallbacks: list[str] = []
+                for expression in fallbacks:
+                    fallback_result = semantic_gate.check(
                         canonical_card,
                         expression,
                         field_intent_map=intent_map,
                         packet=packet,
                         prior_experiments=prior_experiments,
-                    ).passed
-                ]
+                    )
+                    if fallback_result.passed:
+                        admitted_fallbacks.append(expression)
+                    else:
+                        _record_rejection(
+                            expression,
+                            "semantic_fallback_rejection",
+                            "; ".join(fallback_result.reasons[:4]),
+                        )
+                fallbacks = admitted_fallbacks
+            if not fallbacks:
+                _record_reason(
+                    "fallback_unavailable",
+                    "catalog fallback returned no expressions after scope and semantic filtering",
+                )
 
             for fb_idx, expression in enumerate(fallbacks):
                 if len(candidates) >= self.max_candidates:
@@ -2919,6 +3009,9 @@ class AlphaGenerator:
             authoritative_scope_fields=list(
                 dict.fromkeys([*required_intent_fields, *allocation_candidate_fields])
             ),
+            rejection_reasons=dict(rejection_reasons),
+            rejection_diagnostics=list(rejection_diagnostics),
+            historical_exclusion_count=len(historical_expressions),
             compatibility_score=compat_score,
             is_supported=is_supported,
             expression_coverage=expression_coverage,

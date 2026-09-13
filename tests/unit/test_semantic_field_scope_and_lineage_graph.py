@@ -238,6 +238,46 @@ def test_expression_node_keeps_prompt_fields_separate_from_allocation_fields() -
     assert event_payload["unresolved_allocation_fields"] == ["conceptual_cash_flow"]
 
 
+def test_generation_block_event_forwards_bounded_diagnostics() -> None:
+    state = _lineage_state()
+    generated = SimpleNamespace(
+        prompt_version="diagnostic-test",
+        prompt_hash="b" * 64,
+        model_name="test-model",
+        generated_at=datetime.now(timezone.utc),
+        candidates=[],
+        rejected_expressions=[f"expr-{index}" for index in range(20)],
+        rejection_reasons={"semantic_fallback_rejection": 20, "fallback_unavailable": 1},
+        rejection_diagnostics=[
+            {"reason": "semantic_fallback_rejection", "expression": f"expr-{index}"}
+            for index in range(20)
+        ],
+        historical_exclusion_count=11,
+        selected_prompt_fields=["volume"],
+        required_intent_fields=["returns"],
+        allocation_candidate_fields=["volume"],
+        unresolved_allocation_fields=["conceptual_signal"],
+        authoritative_scope_fields=["returns", "volume"],
+        usage={},
+    )
+    generator = MagicMock()
+    generator.generate.return_value = generated
+
+    output = _expression_agent(generator)(state.to_state())
+    event_payload = output["audit_events"][-1]["payload"]
+
+    assert output["audit_events"][-1]["event_type"] == "GENERATION_BLOCKED"
+    assert event_payload["reason"] == "NO_VALID_GENERATION_CANDIDATE"
+    assert event_payload["rejection_reasons"] == generated.rejection_reasons
+    assert len(event_payload["rejection_diagnostics"]) == 8
+    assert len(event_payload["rejected_expression_sample"]) == 8
+    assert event_payload["historical_exclusion_count"] == 11
+    assert event_payload["selected_prompt_fields"] == ["volume"]
+    assert event_payload["required_intent_fields"] == ["returns"]
+    assert event_payload["allocation_candidate_fields"] == ["volume"]
+    assert event_payload["unresolved_allocation_fields"] == ["conceptual_signal"]
+
+
 def test_allocation_reconciliation_ignores_unresolved_live_payload_hints() -> None:
     state = _live_allocation_contract_state(
         ["sales", "working_capital", "ebitda"]
