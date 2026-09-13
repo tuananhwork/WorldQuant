@@ -33,10 +33,11 @@
     đúng; yêu cầu forward `fallback_telemetry` từ `GenerationResult` vào
     `CANDIDATES_GENERATED` graph audit payload.
   - 2026-09-14 — live run `run-analyst-sentiment-fallback-diversity-validation-live`
-    vẫn ghi fallback topology cũ và `fallback_telemetry={}` ở cả 5
-    `CANDIDATES_GENERATED` events dù `pipeline_v2_mode=enforced`; candidate
-    expressions đã là catalog fallback, nên telemetry/seed đang bị mất ở
-    runtime boundary trước graph hoặc một fallback call chưa nhận seed.
+    ghi `fallback_telemetry={}` ở cả 5 `CANDIDATES_GENERATED` events, nhưng
+    candidate IDs có dạng `...-1-<entropy>` thay vì `...-fb-...`: đây là LLM
+    candidate cuối batch sau khi 3 expression khác bị semantic reject, không
+    phải catalog fallback. Vì vậy fallback telemetry rỗng là đúng; residual
+    bias nằm ở nhánh giữ lại một LLM candidate hợp lệ nhưng lặp topology.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -50,11 +51,12 @@ Live DB evidence:
   checks; run kết thúc `COMPLETED_WITHOUT_SUBMISSION`;
 - `regular_inputs_only=true`, field map/lineage/allocation diagnostics đã
   forward đầy đủ, loại trừ scope propagation như nguyên nhân chính.
-- Run sau implementation chứng minh graph forwarding code có mặt nhưng chưa
-  đủ để chứng minh runtime path: `fallback_telemetry` rỗng và fallback vẫn
-  chọn `group_neutralize(ts_decay_linear(group_rank(field,group),5),group)`;
-  cần integration evidence qua `AlphaAgent`/workflow boundary, không chỉ
-  direct `AlphaGenerator` unit test.
+- Run sau implementation chứng minh graph forwarding code có mặt và không bị
+  lỗi serialization: `fallback_telemetry` rỗng vì fallback không được gọi.
+  Candidate LLM còn sống vẫn có skeleton
+  `group_neutralize(ts_decay_linear(group_rank(field,group),5),group)`, nên
+  cần diversity selection/novelty handling trên provider batch trước semantic
+  admission, không chỉ seeded fallback.
 
 Phạm vi thay đổi:
 
@@ -110,6 +112,10 @@ Không thay đổi:
   vào `GenerationResult` ở chính call shape mà autonomous graph sử dụng; nếu
   fallback path không nhận seed thì test phải fail closed thay vì ghi nhận
   diversity giả.
+- Test chứng minh một provider batch có nhiều expression nhưng chỉ một
+  expression semantic-admitted không được bypass structural diversity
+  diagnostics; nếu candidate hợp lệ lặp topology lịch sử thì phải giữ candidate
+  mới có cấu trúc khác hoặc đi qua bounded fallback, không đổi evaluation gate.
 - Focused generation/fallback/graph tests, Ruff, compileall và diff-check pass;
   broad suite failure ngoài scope phải được ghi riêng.
 - Independent audit xác nhận không có hardcoded formula/operator prescription,
