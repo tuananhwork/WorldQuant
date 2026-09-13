@@ -1863,6 +1863,7 @@ def _hypothesis_agent(
             # selected opportunity seed the packet before the initial LLM
             # formulation so the thesis, claims, and fields stay aligned.
             allocation = current.research_allocation
+            opportunity_seed_hypothesis: ResearchHypothesis | None = None
             if allocation and allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS:
                 try:
                     memory = (
@@ -1902,12 +1903,37 @@ def _hypothesis_agent(
                         packet_claim_ids = {
                             claim.claim_id for claim in current_packet.claims
                         }
-                        if (
-                            opportunity_hypothesis.supporting_claim_ids
-                            and set(opportunity_hypothesis.supporting_claim_ids).issubset(
-                                packet_claim_ids
+                        # Opportunities are planning artifacts and normally do
+                        # not carry provider claim IDs.  The previous guard
+                        # therefore discarded every opportunity seed and let a
+                        # raw provider abstract replace the allocated thesis.
+                        # Reuse the packet's resolved stock-level claim as the
+                        # evidence envelope, while keeping the opportunity
+                        # mechanism/categories/fields authoritative.
+                        seed_claim_ids = [
+                            claim_id
+                            for claim_id in current_packet.supporting_claim_ids
+                            if claim_id in packet_claim_ids
+                        ]
+                        if not seed_claim_ids and current_packet.claims:
+                            fallback_claim = _fallback_packet_claim(current_packet)
+                            if fallback_claim is not None:
+                                seed_claim_ids = [fallback_claim.claim_id]
+                        if seed_claim_ids:
+                            opportunity_hypothesis = opportunity_hypothesis.model_copy(
+                                update={
+                                    "supporting_claim_ids": seed_claim_ids,
+                                    "provenance_refs": list(
+                                        dict.fromkeys(
+                                            [
+                                                *opportunity_hypothesis.provenance_refs,
+                                                selected_opportunity.opportunity_id,
+                                            ]
+                                        )
+                                    ),
+                                }
                             )
-                        ):
+                            opportunity_seed_hypothesis = opportunity_hypothesis
                             current_packet = current_packet.model_copy(
                                 update={
                                     "hypothesis": opportunity_hypothesis.statement[:8192],
@@ -1923,6 +1949,9 @@ def _hypothesis_agent(
                                     )[:8],
                                     "supporting_claim_ids": list(
                                         opportunity_hypothesis.supporting_claim_ids
+                                    ),
+                                    "provenance_refs": list(
+                                        opportunity_hypothesis.provenance_refs
                                     ),
                                 }
                             )
@@ -1948,7 +1977,12 @@ def _hypothesis_agent(
                 active_theme = bandit.select_next_theme(recent_theme_tags)
                 theme_guidance = bandit.get_theme_guidance(active_theme)
 
-            if client is not None and hasattr(client, "complete_json") and current_packet.has_falsifiable_contract:
+            if (
+                opportunity_seed_hypothesis is None
+                and client is not None
+                and hasattr(client, "complete_json")
+                and current_packet.has_falsifiable_contract
+            ):
                 packet = current_packet
                 anomaly_name = (
                     packet.hypothesis_payload.anomaly_name
@@ -2051,11 +2085,16 @@ def _hypothesis_agent(
                     logger.warning("LLM hypothesis proposal rejected: %s", exc)
                     formulation = None
 
+            if opportunity_seed_hypothesis is not None:
+                hyp = opportunity_seed_hypothesis
+                updated_packet = current_packet
+                llm_formulation_succeeded = True
+
             if formulation is not None and not _hypothesis_statement_consistent(current_packet.hypothesis, formulation.statement):
                 logger.warning("LLM hypothesis diverged from packet; preserving packet hypothesis")
                 formulation = None
 
-            if formulation is not None:
+            if opportunity_seed_hypothesis is None and formulation is not None:
                 hyp, updated_packet = _build_hypothesis_from_formulation(
                     formulation,
                     goal_id=goal.goal_id,
