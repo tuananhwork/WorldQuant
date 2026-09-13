@@ -26,5 +26,19 @@ group_neutralize(multiply(subtract(ts_mean(returns,20),returns),ts_rank(volume,2
 group_neutralize(multiply(reverse(ts_zscore(returns,10)),ts_scale(volume,10)),subindustry)
 ```
 
-The run is not yet a submission claim; external reconciliation and WQ gates are
-still pending.
+## Terminal snapshot
+
+SQLite terminal evidence at `2026-09-13 14:26:21 UTC`:
+
+- `runs.status=BLOCKED` with `simulation_count=20` and `current_node=persist_memory`;
+- the terminal `FAIL_FAST` reason is `SIMULATION_INVOCATION_BOUND`;
+- the outer loop did not overwrite the terminal row back to `RUNNING`;
+- 2 candidates reached external reconciliation and 2 evaluation records were
+  persisted; `submission_operations` contains 0 records for this run;
+- candidate `candidate-ba3eec79-abd0-4ff3-98b5--3-16e567` reached
+  `Sharpe=1.32`, `Fitness=0.82`, but evaluation rejected it for
+  `LOW_FITNESS` and `LOW_SUB_UNIVERSE_SHARPE`.
+
+This confirms the post-fix terminal-state contract and semantic field routing in
+a real run. It does not constitute a submission claim: no candidate passed the
+WQ gates and no submission operation was created.
