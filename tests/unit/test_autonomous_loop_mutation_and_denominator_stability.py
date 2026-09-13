@@ -99,6 +99,59 @@ def test_promising_candidate_purges_unrelated_queue():
     assert reason != "NEXT_CANDIDATE_FROM_QUEUE" or cand_id != "cand-2"
 
 
+def test_mutation_empty_preserves_non_turnover_reflection_feedback():
+    """Every evaluation rejection must reach the mutation audit, not only turnover failures."""
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-feedback",
+        goal_id="goal-feedback",
+        title="Feedback forwarding",
+        statement="A rejected cross-sectional signal must carry its diagnostic feedback.",
+    )
+    candidate = AlphaCandidate(
+        candidate_id="cand-feedback",
+        expression="rank(close)",
+        fingerprint="fp-feedback",
+        status=CandidateStatus.EVALUATED,
+    )
+    simulation = SimulationResult(
+        operation_key="op-feedback",
+        candidate_id=candidate.candidate_id,
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": -0.4, "fitness": -0.2, "turnover": 0.1},
+    )
+    evaluation = EvaluationDecision(
+        candidate_id=candidate.candidate_id,
+        policy_version="policy-feedback",
+        passed=False,
+        scorecard={"sharpe": -0.4, "fitness": -0.2, "turnover": 0.1},
+        rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+    )
+
+    class EmptyMutationAgent:
+        def mutate(self, *_args: object, **_kwargs: object) -> list[AlphaCandidate]:
+            return []
+
+    state = GraphStateModel(
+        run_id="run-feedback",
+        current_hypothesis=hypothesis,
+        candidate=candidate,
+        simulation=simulation,
+        evaluation=evaluation,
+        reflection_feedback="Reassess the empirical mechanism after the low Sharpe result.",
+    )
+
+    output = _research_decision(state.to_state(), alpha_agent=EmptyMutationAgent())
+
+    mutation_events = [
+        event
+        for event in output["audit_events"]
+        if event.get("event_type") == "MUTATION_EMPTY"
+    ]
+    assert mutation_events
+    assert mutation_events[-1]["payload"]["reflection_feedback"]
+
+
 def test_allocation_contract_plan_fields_missing_prevented_in_plan():
     """Verify that allocation_contract mismatches do not contain ALLOCATION_CONTRACT_PLAN_FIELDS_MISSING when plan_contract populated."""
     contract = {

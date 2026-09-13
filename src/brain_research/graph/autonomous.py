@@ -2624,6 +2624,9 @@ def _expression_agent(
 
                 refl_directives = list(current.reflection_directives)
                 diag_culprits = list(current.diagnostic_culprits)
+                generation_constraints = list(current.reflection_directives or [])
+                if current.reflection_feedback:
+                    generation_constraints.append(current.reflection_feedback)
                 # Generation feedback must use the metric policy, not the run
                 # execution policy.  The latter contains limits and browser
                 # permissions but no Sharpe/fitness/turnover thresholds.
@@ -2711,7 +2714,7 @@ def _expression_agent(
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
-                            negative_constraints=list(current.reflection_directives or []),
+                            negative_constraints=generation_constraints,
                             failure_context=current.failure_context or state.get("failure_context"),
                         )
                     else:
@@ -2738,7 +2741,7 @@ def _expression_agent(
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
-                            negative_constraints=list(current.reflection_directives or []),
+                            negative_constraints=generation_constraints,
                             failure_context=current.failure_context or state.get("failure_context"),
                         )
                 except TypeError:
@@ -2755,7 +2758,7 @@ def _expression_agent(
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
                                 excluded_field_names=list(current.excluded_field_names or []),
-                                negative_constraints=list(current.reflection_directives or []),
+                                negative_constraints=generation_constraints,
                             )
                         else:
                             assert generator is not None
@@ -2770,7 +2773,7 @@ def _expression_agent(
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
                                 excluded_field_names=list(current.excluded_field_names or []),
-                                negative_constraints=list(current.reflection_directives or []),
+                                negative_constraints=generation_constraints,
                             )
                     except TypeError:
                         try:
@@ -4438,6 +4441,7 @@ def _evaluate(
         output["simulation"] = best_sim.model_dump(mode="json")
         output["evaluation"] = best_dec.model_dump(mode="json")
         output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
+        output["reflection_feedback"] = batch_feedback
         output["current_experiment"] = best_exp.model_dump(mode="json")
         output["experiments"] = [
             *[e.model_dump(mode="json") for e in current.experiments],
@@ -4528,6 +4532,7 @@ def _evaluate(
     )
     output["evaluation"] = decision.model_dump(mode="json")
     output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
+    output["reflection_feedback"] = single_feedback
     if not decision.passed and decision.failure_context is not None:
         output["failure_context"] = decision.failure_context.model_dump(mode="json")
     evaluated_candidate = current.candidate.model_copy(
@@ -5631,15 +5636,14 @@ def _research_decision(
     )
     if current.evaluation is not None or decision_is_mutate:
         reasons = current.evaluation.rejection_reasons if current.evaluation else []
-        has_turnover = any("TURNOVER" in r.upper() for r in reasons)
         reflection_feedback = (
             build_evaluation_reflection_feedback(
                 current.candidate.expression if current.candidate else "",
                 current.simulation.metrics if current.simulation else {},
                 reasons,
             )
-            if has_turnover
-            else None
+            if current.evaluation is not None and not current.evaluation.passed
+            else current.reflection_feedback
         )
         mutations = mutation_agent.mutate(
             current.candidate,
@@ -5705,15 +5709,14 @@ def _research_decision(
 
     if decision_is_mutate or (alpha_agent is not None and current.evaluation is not None):
         reasons = current.evaluation.rejection_reasons if current.evaluation else []
-        has_turnover = any("TURNOVER" in r.upper() for r in reasons)
         reflection_feedback = (
             build_evaluation_reflection_feedback(
                 current.candidate.expression if current.candidate else "",
                 current.simulation.metrics if current.simulation else {},
                 reasons,
             )
-            if has_turnover
-            else None
+            if current.evaluation is not None and not current.evaluation.passed
+            else current.reflection_feedback
         )
         reason_empty = "MUTATION_PRODUCED_NO_CANDIDATE"
         if reflection_feedback:

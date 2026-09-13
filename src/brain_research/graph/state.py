@@ -113,6 +113,7 @@ class GraphState(TypedDict, total=False):
     promotion_decision: dict[str, Any]
     candidate_readiness: dict[str, Any]
     diagnostic_report: dict[str, Any]
+    reflection_feedback: str | None
     static_validation_failed: bool
     consecutive_duplicates: int
     consecutive_jump_failures: int
@@ -480,6 +481,7 @@ class GraphStateModel(StrictModel):
     promotion_decision: PromotionDecision | None = None
     candidate_readiness: CandidateReadinessDecision | None = None
     diagnostic_report: DiagnosticReport | None = None
+    reflection_feedback: str | None = Field(default=None, max_length=4096)
     static_validation_failed: bool = False
     consecutive_duplicates: int = Field(default=0, ge=0)
     consecutive_jump_failures: int = Field(default=0, ge=0)
