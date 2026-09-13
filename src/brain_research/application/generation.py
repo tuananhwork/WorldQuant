@@ -2427,6 +2427,36 @@ class AlphaGenerator:
         seen: set[str] = set()
         raw_expressions = [*response.expressions]
 
+        # The live model can satisfy the semantic contract with an unstable
+        # sum/product of z-scores while ignoring the validated topology priors.
+        # Add one deterministic, catalog-validated quality motif as a bounded
+        # fallback. It is still subject to compiler, unit, semantic, dedupe,
+        # and evaluation gates; it is not a submission shortcut.
+        if required_intent_fields and all(
+            operator in self.compiler.catalog.operator_map
+            for operator in ("group_rank", "add", "ts_decay_linear", "group_neutralize")
+        ):
+            group_field = next(
+                (
+                    name
+                    for name in ("subindustry", "industry", "sector")
+                    if name in self.compiler.catalog.field_names
+                ),
+                None,
+            )
+            if group_field is not None:
+                motif_fields = required_intent_fields[:4]
+                components = [
+                    f"group_rank({field},{group_field})"
+                    for field in motif_fields
+                ]
+                combined = components[0]
+                for component in components[1:]:
+                    combined = f"add({combined},{component})"
+                motif = f"group_neutralize(ts_decay_linear({combined},5),{group_field})"
+                if motif not in raw_expressions:
+                    raw_expressions.insert(0, motif)
+
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}
         for op in self.compiler.catalog.operators:
