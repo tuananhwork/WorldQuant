@@ -931,8 +931,22 @@ def _catalog_backed_intents(
         # Legacy fixtures and pre-sync states do not have enough metadata to
         # constrain the LLM. The real loader never permits them for execution.
         return list(dict.fromkeys(str(item).strip() for item in requested if str(item).strip()))
+    requested_clean = list(
+        dict.fromkeys(str(item).strip() for item in requested if str(item).strip())
+    )
+    resolved_requested = mapper.supported_intents(
+        requested_clean,
+        require_authoritative=True,
+        regular_only=True,
+    )
+    if resolved_requested:
+        # Do not broaden every hypothesis with unrelated catalog intents.  The
+        # old union with all fallbacks forced a cash-flow thesis to include
+        # sentiment, volume, liquidity, returns, and volatility, which in turn
+        # made expression generation combine many weak fields in one AST.
+        return resolved_requested[:8]
     return mapper.supported_intents(
-        [*requested, *_CATALOG_INTENT_FALLBACKS],
+        _CATALOG_INTENT_FALLBACKS,
         require_authoritative=True,
         regular_only=True,
     )
