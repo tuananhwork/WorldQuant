@@ -924,6 +924,15 @@ class BrainDirectApiAdapter(BrowserAdapter):
         return [self.artifact_store.put_json(safe_payload)]
 
     @staticmethod
+    def _is_run_lease_loss(error: BrowserContractError) -> bool:
+        """Identify the lease-loss signal that must stop the active run."""
+        return re.search(
+            r"\brun lease (?:has been )?lost\b",
+            str(error),
+            flags=re.IGNORECASE,
+        ) is not None
+
+    @staticmethod
     def _retry_after_seconds(resp: httpx.Response, default: float = 30.0) -> float:
         raw = resp.headers.get("Retry-After")
         if raw is None:
@@ -1712,6 +1721,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
         except BrowserAuthenticationRequiredError:
             raise
         except BrowserContractError as exc:
+            if self._is_run_lease_loss(exc):
+                raise
             failed_res = SimulationResult(
                 operation_key=request.operation_key,
                 candidate_id=request.candidate_id,

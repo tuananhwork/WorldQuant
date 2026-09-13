@@ -901,6 +901,7 @@ def test_direct_api_polling_renews_lease(tmp_path: Path):
 
 def test_direct_api_polling_stops_if_lease_lost(tmp_path: Path):
     get_calls = 0
+    renew_calls = 0
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         nonlocal get_calls
@@ -914,6 +915,8 @@ def test_direct_api_polling_stops_if_lease_lost(tmp_path: Path):
         return httpx.Response(404)
 
     def failing_renewer():
+        nonlocal renew_calls
+        renew_calls += 1
         if get_calls >= 1:
             raise BrowserContractError("run lease lost for run-123")
 
@@ -941,6 +944,55 @@ def test_direct_api_polling_stops_if_lease_lost(tmp_path: Path):
             )
         )
 
+    assert get_calls == 1
+    assert renew_calls == 2
+
+
+def test_direct_api_polling_maps_ordinary_contract_error_to_failed(tmp_path: Path):
+    get_calls = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal get_calls
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-contract-error"})
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-contract-error"
+        ):
+            get_calls += 1
+            return httpx.Response(
+                200, json={"id": "sim-contract-error", "status": "RUNNING"}
+            )
+        return httpx.Response(404)
+
+    def failing_renewer():
+        if get_calls >= 1:
+            raise BrowserContractError("polling contract validation failed")
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(
+        settings, http_client=client, lease_renewer=failing_renewer
+    )
+
+    result = adapter.simulate(
+        SimulationRequest(
+            operation_key="op-contract-error",
+            candidate_id="cand-contract-error",
+            expression="rank(close)",
+            settings={"region": "USA", "universe": "TOP3000"},
+        )
+    )
+
+    assert result.status == ExternalOperationStatus.FAILED
+    assert "polling contract validation failed" in (result.error_code or "")
     assert get_calls == 1
 
 
