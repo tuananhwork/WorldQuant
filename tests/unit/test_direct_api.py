@@ -342,6 +342,49 @@ def test_direct_api_simulate_timeout(tmp_path: Path):
         )
 
 
+def test_direct_api_timeout_reconciles_pending_reservation(tmp_path: Path):
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            return httpx.Response(201, json={"id": "sim-pending-timeout"})
+        return httpx.Response(200, json={"status": "RUNNING"})
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path}/timeout.db",
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=0.05,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    engine = create_runtime_engine(settings)
+    initialize_database(engine)
+    repository = DomainStateRepository(engine)
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    adapter = BrainDirectApiAdapter(
+        settings,
+        simulation_store=repository,
+        http_client=client,
+    )
+
+    with pytest.raises(BrowserOperationTimeoutError):
+        adapter.simulate(
+            SimulationRequest(
+                operation_key="op-pending-timeout",
+                candidate_id="cand-pending-timeout",
+                expression="rank(close)",
+                settings={"region": "USA", "universe": "TOP3000"},
+            )
+        )
+
+    reconciled = repository.get_simulation("op-pending-timeout")
+    assert reconciled is not None
+    assert reconciled.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+    assert reconciled.external_id == "sim-pending-timeout"
+
+
 def test_direct_api_simulation_bounds_http_request_timeout_to_poll_deadline(
     tmp_path: Path,
 ):

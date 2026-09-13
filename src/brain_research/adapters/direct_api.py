@@ -1686,6 +1686,29 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     max_interval, current_interval * backoff_factor
                 )
 
+        except BrowserOperationTimeoutError:
+            unknown_res = SimulationResult(
+                operation_key=request.operation_key,
+                candidate_id=request.candidate_id,
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                external_id=sim_id,
+                expression=request.expression,
+                settings=request.settings,
+                error_code="SIMULATION_TIMEOUT",
+                evidence_refs=self._evidence(
+                    {
+                        "operation": "simulate",
+                        "request_key": request.operation_key,
+                        "simulation_id": sim_id,
+                        "reason": "external poll deadline exceeded",
+                    }
+                ),
+                observed_at=datetime.now(timezone.utc),
+            )
+            if self.simulation_store is not None and reservation_created:
+                self.simulation_store.complete_simulation(unknown_res)
+            raise
         except BrowserAuthenticationRequiredError:
             raise
         except BrowserContractError as exc:
