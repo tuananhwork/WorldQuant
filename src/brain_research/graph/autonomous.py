@@ -6777,7 +6777,11 @@ def _persist_memory(
             (isinstance(status, RunStatus) and status == RunStatus.RUNNING)
             or status == RunStatus.RUNNING.value
             or str(status) == "RUNNING"
-        ) and (exps_count >= max_exps or _run_budget_expired(current)):
+        ) and (
+            exps_count >= max_exps
+            or _run_budget_expired(current)
+            or current.consecutive_duplicates >= 5
+        ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (
             _research_memory_from_payload(current.research_memory)
@@ -6971,10 +6975,15 @@ def _persist_memory(
             )
         if status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
             output["graph_status"] = status.value
+            terminal_reason = (
+                "DUPLICATE_CIRCUIT_BREAKER"
+                if current.consecutive_duplicates >= 5
+                else "COMPLETED_WITHOUT_SUBMISSION"
+            )
             output["terminal_summary"] = make_terminal_summary(
                 current,
                 terminal_gate="persist_memory",
-                terminal_reason="COMPLETED_WITHOUT_SUBMISSION",
+                terminal_reason=terminal_reason,
                 submission_attempted=False,
                 submission_status="NOT_SUBMITTED",
             ).model_dump(mode="json")
