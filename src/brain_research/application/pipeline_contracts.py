@@ -587,6 +587,23 @@ class ExpressionFeasibilityGate:
             blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
             reasons.extend(intent_map.reasons)
 
+        binding_by_field = {
+            field_name: binding
+            for binding in intent_map.bindings
+            for field_name in binding.selected_fields
+        }
+        authoritative_bound_fields = {
+            field_name
+            for binding in intent_map.bindings
+            if (
+                intent_map.status is IntentMapStatus.SUPPORTED
+                and binding.intent in intent_map.required_intents
+                and binding.mapping_kind is not MappingKind.UNSUPPORTED
+                and binding.metadata_authoritative
+            )
+            for field_name in binding.selected_fields
+        }
+
         target_kws: set[str] = set()
         if card is not None:
             for attr in ("required_intents", "allowed_proxy_intents"):
@@ -606,22 +623,21 @@ class ExpressionFeasibilityGate:
                 for kw in (struct_kws or [])
                 if str(kw).strip() and str(kw).lower() not in ("fundamental", "price_volume", "technical", "analyst", "usa", "top3000")
             )
-        # Keep target_kws focused on specific field keywords from card and hypothesis
-        if used_fields and target_kws:
+        # Authoritative intent bindings already establish the semantic link even
+        # when the catalog field name shares no lexical tokens with the intent.
+        # Keep the lexical check strict for any referenced fields outside that
+        # binding contract.
+        alignment_fields = [field for field in used_fields if field not in authoritative_bound_fields]
+        if alignment_fields and target_kws:
             used_kw_tokens = {
                 token
-                for f in used_fields
+                for f in alignment_fields
                 for token in re.split(r"[^a-z0-9]+", f.lower())
                 if len(token) > 2
             }
             overlap = target_kws.intersection(used_kw_tokens)
-            if not overlap and not any(any(kw in f.lower() for kw in target_kws) for f in used_fields):
+            if not overlap and not any(any(kw in f.lower() for kw in target_kws) for f in alignment_fields):
                 reasons.append("INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis")
-        binding_by_field = {
-            field_name: binding
-            for binding in intent_map.bindings
-            for field_name in binding.selected_fields
-        }
         group_fields = {
             field.name
             for field in self.catalog.fields

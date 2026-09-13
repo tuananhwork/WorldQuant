@@ -13,6 +13,10 @@ from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOpera
 from brain_research.domain.models import (
     CanonicalHypothesisCard,
     ExpectedDirection,
+    FieldIntentBinding,
+    FieldIntentMap,
+    IntentMapStatus,
+    MappingKind,
     ResearchClaim,
     ResearchPacket,
     TransferabilityStatus,
@@ -123,6 +127,125 @@ def test_live_alias_is_fail_closed_for_unmapped_intent() -> None:
 
     assert result.simulation_allowed is False
     assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+
+
+def _authoritative_mapping_fixture() -> tuple[BrainCatalog, CanonicalHypothesisCard, FieldIntentMap]:
+    catalog = BrainCatalog(
+        catalog_version="authoritative-intent-alignment",
+        fields=[
+            CatalogField(
+                name="actual_eps_value_quarterly",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                unit="USD",
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="cashflow_efficiency_rank_derivative",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                unit="dimensionless",
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="subindustry",
+                category="CLASSIFICATION",
+                data_type="group",
+                unit="group",
+                region="USA",
+                universe="TOP3000",
+                delay=1,
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+        ],
+        operators=[
+            CatalogOperator(
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
+            ),
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            ),
+        ],
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-authoritative-intent-alignment",
+        goal_id="goal-authoritative-intent-alignment",
+        lineage_id="lineage-authoritative-intent-alignment",
+        statement="Accounting quality predicts returns",
+        economic_mechanism="earnings and cashflow quality",
+        expected_direction=ExpectedDirection.POSITIVE,
+        holding_horizon_days=20,
+        required_intents=["earnings_quality", "cashflow_quality"],
+        target_region="USA",
+        target_universe="TOP3000",
+        transferability_status=TransferabilityStatus.DIRECT,
+    )
+    intent_map = FieldIntentMap(
+        hypothesis_id=card.hypothesis_id,
+        card_hash=card.card_hash,
+        bindings=[
+            FieldIntentBinding(
+                intent="earnings_quality",
+                selected_fields=["actual_eps_value_quarterly"],
+                mapping_kind=MappingKind.DIRECT,
+                metadata_authoritative=True,
+            ),
+            FieldIntentBinding(
+                intent="cashflow_quality",
+                selected_fields=["cashflow_efficiency_rank_derivative"],
+                mapping_kind=MappingKind.DIRECT,
+                metadata_authoritative=True,
+            ),
+        ],
+        required_intents=list(card.required_intents),
+        covered_intents=list(card.required_intents),
+        status=IntentMapStatus.SUPPORTED,
+    )
+    return catalog, card, intent_map
+
+
+def test_authoritative_supported_bindings_override_lexical_intent_alignment() -> None:
+    catalog, card, intent_map = _authoritative_mapping_fixture()
+
+    result = ExpressionFeasibilityGate(catalog, mode="enforced").check(
+        card,
+        "multiply(actual_eps_value_quarterly,cashflow_efficiency_rank_derivative)",
+        field_intent_map=intent_map,
+    )
+
+    assert result.passed is True
+    assert "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis" not in result.reasons
+
+
+def test_unbound_field_keeps_lexical_alignment_strict() -> None:
+    catalog, card, intent_map = _authoritative_mapping_fixture()
+
+    result = ExpressionFeasibilityGate(catalog, mode="enforced").check(
+        card,
+        "rank(subindustry)",
+        field_intent_map=intent_map,
+    )
+
+    assert "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis" in result.reasons
+    assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+    assert result.simulation_allowed is False
 def test_expression_feasibility_gate_blocks_partial_intent_coverage_in_live_mode() -> None:
     catalog = BrainCatalog(
         catalog_version="gate-partial-test",
