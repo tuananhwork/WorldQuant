@@ -1997,6 +1997,27 @@ class AlphaGenerator:
                 "Keep the formulation parsimonious and avoid duplicating the same subtree; AST depth should remain <= 8.\n"
                 + "\n".join(intent_contract_lines)
             )
+        intent_contract_text = " ".join(intent_contract_lines).lower()
+        structural_guidance = ""
+        if any(
+            token in intent_contract_text
+            for token in (
+                "earnings",
+                "earnings_quality",
+                "profitability",
+                "turnover",
+                "operating_cash",
+                "working_capital",
+            )
+        ):
+            structural_guidance = (
+                "\nFUNDAMENTAL/QUALITY TOPOLOGY GUIDANCE:\n"
+                "Build bounded cross-sectional components: rank or group_rank each compatible ratio/spread, "
+                "combine components additively or as a controlled difference, then use a catalog-valid decay "
+                "and group neutralization when the hypothesis is cross-sectional. Avoid multiplying several raw "
+                "or z-scored accounting components together because that amplifies outliers and concentrated weights. "
+                "Use the smallest structure that covers the mapped intents."
+            )
         theme_inferred = topic
         if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
             theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
@@ -2213,6 +2234,7 @@ class AlphaGenerator:
             "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). Lag and lookback parameters must be strictly positive integers (>= 1), never 0 or negative.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
+            + structural_guidance
             + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
         )
 
