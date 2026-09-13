@@ -2445,14 +2445,19 @@ class AlphaGenerator:
                 None,
             )
             if group_field is not None:
-                motif_fields = required_intent_fields[:4]
+                motif_fields = required_intent_fields
                 components = [
                     f"group_rank({field},{group_field})"
                     for field in motif_fields
                 ]
-                combined = components[0]
-                for component in components[1:]:
-                    combined = f"add({combined},{component})"
+
+                def _balanced_add(items: list[str]) -> str:
+                    if len(items) == 1:
+                        return items[0]
+                    midpoint = max(1, len(items) // 2)
+                    return f"add({_balanced_add(items[:midpoint])},{_balanced_add(items[midpoint:])})"
+
+                combined = _balanced_add(components)
                 motif = f"group_neutralize(ts_decay_linear({combined},5),{group_field})"
                 if motif not in raw_expressions:
                     raw_expressions.insert(0, motif)
