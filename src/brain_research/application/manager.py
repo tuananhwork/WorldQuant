@@ -860,6 +860,17 @@ class ResearchManager:
                 )
                 if preferred_theme:
                     preferred_key = str(preferred_theme).strip().upper()
+                    # CLI/research themes use the newer investment-theme name,
+                    # while the opportunity engine keeps the legacy FactorTheme
+                    # key. Normalize at this boundary so an explicit theme is
+                    # not silently replaced by the highest-ranked unrelated
+                    # opportunity.
+                    preferred_key = {
+                        "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
+                        "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
+                        "FUNDAMENTAL_QUALITY": "QUALITY_PROFITABILITY",
+                        "QUALITY_PROFITABILITY": "QUALITY_PROFITABILITY",
+                    }.get(preferred_key, preferred_key)
                     themed_opps = [
                         opportunity
                         for opportunity in ranked_opps

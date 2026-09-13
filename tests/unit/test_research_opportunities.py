@@ -172,6 +172,29 @@ def test_research_manager_allocates_opportunity_when_hypotheses_exhausted() -> N
     assert "opportunity" in alloc.objective.lower()
 
 
+def test_research_manager_normalizes_explicit_investment_theme_alias() -> None:
+    manager = ResearchManager(
+        memory=ResearchMemory(),
+        budget=ResearchBudget(max_total_experiments=10),
+    )
+    goal = ResearchGoal(
+        goal_id="goal-theme-alias",
+        description="Explicit theme routing",
+        max_hypotheses=1,
+        max_experiments_per_hypothesis=2,
+    )
+
+    alloc = manager.allocate(
+        goal=goal,
+        hypotheses=[],
+        experiments=[],
+        preferred_theme="price_volume_reversion",
+    )
+
+    assert alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+    assert alloc.selected_theme == FactorTheme.PRICE_MOMENTUM_REVERSAL.value
+
+
 def test_planner_formulate_from_opportunity() -> None:
     planner = ResearchPlanner()
     goal = ResearchGoal(
