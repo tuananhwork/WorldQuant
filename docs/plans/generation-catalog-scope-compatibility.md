@@ -31,6 +31,9 @@
     yêu cầu sửa: event-only required intent không được tiếp tục generation,
     blocked generation phải forward telemetry vào audit, và event allocation
     field phải được ghi là unresolved thay vì drop im lặng.
+  - 2026-09-14 — re-audit xác nhận event-only map và telemetry đã đúng, nhưng
+    phát hiện mixed map (regular + event required intent) vẫn gọi provider; mọi
+    required event intent phải fail-closed ở regular generation path.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -56,7 +59,8 @@ Phạm vi thay đổi:
    `event_field_excluded`, `out_of_context` và `fallback_unavailable`.
 4. Bổ sung unit/contract tests cho event filtering, scope-bounded fallback,
    required intent preservation và fail-closed behavior.
-5. Fail-closed trước provider call khi SUPPORTED intent map chỉ còn event field;
+5. Fail-closed trước provider call khi SUPPORTED intent map có bất kỳ required
+   event field nào (kể cả mixed regular + event map);
    giữ reason và incompatible field names trong `GenerationResult`/graph event.
 6. Forward bounded generation scope telemetry cả ở success và
    `NO_VALID_GENERATION_CANDIDATE` blocked path; allocation event fields phải
