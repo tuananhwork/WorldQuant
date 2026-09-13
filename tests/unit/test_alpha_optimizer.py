@@ -98,6 +98,18 @@ def test_generate_optimization_variants():
         assert var != base_expr
 
 
+def test_generate_optimization_variants_adds_decay_for_unsmoothed_expression():
+    optimizer = AlphaOptimizerEngine(catalog=default_catalog())
+    base_expr = "group_neutralize(multiply(ts_rank(returns,20),ts_rank(volume,20)),subindustry)"
+
+    variants = optimizer.generate_optimization_variants(base_expr)
+
+    assert any(v.startswith("ts_decay_linear(") and ",5)" in v for v in variants)
+    assert any(v.startswith("ts_decay_linear(") and ",10)" in v for v in variants)
+    assert any(v.startswith("ts_decay_linear(") and ",20)" in v for v in variants)
+    assert all(ExpressionCompiler(default_catalog()).validate(v).valid for v in variants)
+
+
 def test_alpha_optimizer_improves_candidate():
     catalog = default_catalog()
     optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=2, min_improvement=0.02)

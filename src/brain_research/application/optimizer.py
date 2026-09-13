@@ -114,6 +114,16 @@ class AlphaOptimizerEngine:
                 tuned = self.transformer.apply_decay_tuning(norm_expr, target_decay)
                 if tuned != norm_expr and self.compiler.validate(tuned).valid:
                     variants.append(tuned)
+        elif "ts_decay_linear" in self.compiler.catalog.operator_map:
+            # A raw expression can still have a strong but unstable signal. In
+            # that case the old optimizer generated no decay candidates at all,
+            # so LOW_FITNESS/LOW_SUB_UNIVERSE_SHARPE feedback could not produce
+            # the most direct risk-control intervention. Keep this bounded and
+            # catalog-validated: the graph budget remains the outer limit.
+            for target_decay in (5, 10, 20):
+                tuned = f"ts_decay_linear({norm_expr},{target_decay})"
+                if tuned != norm_expr and self.compiler.validate(tuned).valid:
+                    variants.append(tuned)
 
         # 2. Group Neutralization & Grouping Tuning
         group_call = _detect_group_call(norm_expr)
