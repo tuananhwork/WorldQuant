@@ -29,10 +29,10 @@ Ngoài phạm vi:
 
 ## Acceptance criteria
 
-1. `selected_prompt_fields` chỉ chứa fields thực sự đưa vào prompt; allocation fields được ghi ở key riêng.
+1. `selected_prompt_fields` giữ đúng danh sách fields do semantic retrieval chọn; các fields được chèn qua intent contract hoặc allocation contract không bị trộn vào key này. Toàn bộ prompt scope phải tái dựng được từ các key nguồn riêng.
 2. `required_intent_fields` chỉ chứa field names tồn tại trong catalog và có binding authoritative.
 3. `allocation_candidate_fields` được resolve theo catalog; giá trị không resolve được xuất hiện ở `unresolved_allocation_fields` và không được dùng để authorize expression.
-4. Candidate expression tham chiếu field ngoài active scope bị reject trước external simulation, ngoại trừ group/classification primitive hợp lệ.
+4. `authoritative_scope_fields` là hợp của các field đã resolve từ intent-map và allocation contract; candidate expression tham chiếu field ngoài active scope bị reject trước external simulation, ngoại trừ group/classification primitive hợp lệ.
 5. Candidate/audit event giữ được opportunity/allocation/packet/hypothesis/card/plan lineage nếu các giá trị tồn tại.
 6. Unit tests và Ruff pass cho phần thay đổi; không làm suy yếu fail-closed behavior.
 7. Một live run mới có report `.md` gồm field-scope telemetry, candidate expressions, metrics, terminal status và submission status.
