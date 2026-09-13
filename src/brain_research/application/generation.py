@@ -525,6 +525,14 @@ def _catalog_fallback_expressions(
         for name in (required_fields or [])
         if name in field_types and field_types[name] == "matrix"
     ]
+    # A small public ``limit`` must not cap the search space before historical
+    # exclusions are applied. Keep the expansion finite while allowing the
+    # required-field topologies below to reach a novel candidate.
+    candidate_capacity = (
+        max(limit, 128)
+        if len(required_matrix_fields) > 1
+        else limit
+    )
     preferred_fields = list(dict.fromkeys(required_matrix_fields + (matrix_fields or fields)))
     fundamental_markers = ("pb", "pe", "roic", "roe", "ebitda", "eps", "sales", "assets")
     preferred_fields = sorted(
@@ -559,7 +567,7 @@ def _catalog_fallback_expressions(
     preferred_fields = interleaved
 
     def add(expression: str) -> None:
-        if len(candidates) >= limit or expression in candidates:
+        if len(candidates) >= candidate_capacity or expression in candidates:
             return
         validation = compiler.validate(expression)
         if validation.valid and validation.normalized_expression not in excluded_normalized:
@@ -623,6 +631,96 @@ def _catalog_fallback_expressions(
             windowed = [f"{operator_name}({name},5)" for name in required_matrix_fields]
             if "add" in operators:
                 add(_fold("add", windowed) or "")
+
+        # Continue with a bounded catalog-derived topology pool before the
+        # single-field generators below. Historical exclusions can contain
+        # every early formula from one family, so vary the approved operator,
+        # group, and lookback dimensions while preserving every required field.
+        multifield_combiners = [
+            name
+            for name in ("add", "multiply", "subtract", "divide")
+            if name in operators
+            and operators[name].min_args <= 2 <= operators[name].max_args
+        ]
+        multifield_unaries = [
+            name
+            for name in ("rank", "zscore", "reverse")
+            if name in operators
+            and operators[name].min_args <= 1 <= operators[name].max_args
+        ]
+        multifield_timeseries = [
+            name
+            for name in ("ts_mean", "ts_rank", "ts_zscore", "ts_decay_linear")
+            if name in operators
+            and operators[name].min_args <= 2 <= operators[name].max_args
+        ]
+        multifield_group_fields = list(
+            dict.fromkeys(
+                field.name
+                for field in catalog.fields
+                if (
+                    str(field.data_type).strip().lower() in {"group", "classification"}
+                    or str(field.category).strip().upper() in {"GROUP", "CLASSIFICATION"}
+                )
+            )
+        )[:4]
+        multifield_group_operators = [
+            name
+            for name in ("group_neutralize", "group_zscore", "group_rank", "group_scale")
+            if name in operators
+            and operators[name].min_args <= 2 <= operators[name].max_args
+        ]
+
+        def _terms(operator_name: str, window: int | None = None) -> list[str] | None:
+            operator = operators.get(operator_name)
+            if operator is None:
+                return None
+            if window is None:
+                if not (operator.min_args <= 1 <= operator.max_args):
+                    return None
+                return [f"{operator_name}({field})" for field in required_matrix_fields]
+            if not (operator.min_args <= 2 <= operator.max_args):
+                return None
+            return [f"{operator_name}({field},{window})" for field in required_matrix_fields]
+
+        def _add_multifield_family(terms: list[str]) -> None:
+            for combiner in multifield_combiners:
+                combined = _fold(combiner, terms)
+                if combined:
+                    add(combined)
+                    for group_field_name in multifield_group_fields:
+                        for group_operator in multifield_group_operators:
+                            add(f"{group_operator}({combined},{group_field_name})")
+
+        for unary in multifield_unaries:
+            unary_terms = _terms(unary)
+            if unary_terms:
+                _add_multifield_family(unary_terms)
+
+        # Pair the two principal cross-sectional transforms in both orders;
+        # this adds directional variants without enumerating arbitrary field
+        # combinations.
+        if "rank" in multifield_unaries and "zscore" in multifield_unaries:
+            rank_terms = _terms("rank")
+            zscore_terms = _terms("zscore")
+            if rank_terms and zscore_terms:
+                _add_multifield_family(
+                    [rank_terms[index] if index % 2 == 0 else zscore_terms[index]
+                     for index in range(len(required_matrix_fields))]
+                )
+                _add_multifield_family(
+                    [zscore_terms[index] if index % 2 == 0 else rank_terms[index]
+                     for index in range(len(required_matrix_fields))]
+                )
+
+        # Lookback windows are intentionally a small fixed policy surface;
+        # all operators and fields in the resulting expressions still come
+        # from the active catalog and are compiler-validated by ``add``.
+        for window in (3, 5, 10, 20, 60):
+            for timeseries in multifield_timeseries:
+                timeseries_terms = _terms(timeseries, window)
+                if timeseries_terms:
+                    _add_multifield_family(timeseries_terms)
 
     windows = (5, 20, 60)
     generators = []
@@ -699,14 +797,14 @@ def _catalog_fallback_expressions(
             if operator.min_args <= 1 <= operator.max_args:
                 for field_name in preferred_fields:
                     add(f"{operator_name}({field_name})")
-                    if len(candidates) >= limit:
-                        return candidates
+                    if len(candidates) >= candidate_capacity:
+                        return candidates[:limit]
     if not candidates:
         for field_name in fields:
             add(field_name)
-            if len(candidates) >= limit:
+            if len(candidates) >= candidate_capacity:
                 break
-    return candidates
+    return candidates[:limit]
 
 
 def _legacy_select_prompt_fields(

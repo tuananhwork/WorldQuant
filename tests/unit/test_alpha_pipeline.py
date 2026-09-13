@@ -601,6 +601,71 @@ def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
     assert all(field in next_fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
 
 
+def test_catalog_fallback_multifield_novelty_survives_bounded_history():
+    from brain_research.application.generation import _catalog_fallback_expressions
+
+    catalog = BrainCatalog(
+        catalog_version="bounded-multifield-novelty",
+        fields=[
+            CatalogField(name="quality_signal", category="FUNDAMENTAL", data_type="matrix"),
+            CatalogField(name="growth_signal", category="FUNDAMENTAL", data_type="matrix"),
+            CatalogField(name="sector", category="CLASSIFICATION", data_type="group"),
+            CatalogField(name="industry", category="CLASSIFICATION", data_type="group"),
+        ],
+        operators=[
+            CatalogOperator(name="add", category="Arithmetic", min_args=2, max_args=2, signature="add(x, y)"),
+            CatalogOperator(
+                name="multiply", category="Arithmetic", min_args=2, max_args=2, signature="multiply(x, y)"
+            ),
+            CatalogOperator(
+                name="subtract", category="Arithmetic", min_args=2, max_args=2, signature="subtract(x, y)"
+            ),
+            CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)"),
+            CatalogOperator(
+                name="zscore", category="Cross Sectional", min_args=1, max_args=1, signature="zscore(x)"
+            ),
+            CatalogOperator(
+                name="ts_mean", category="Time Series", min_args=2, max_args=2, signature="ts_mean(x, d)"
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                category="Group",
+                min_args=2,
+                max_args=2,
+                signature="group_neutralize(x, group)",
+            ),
+            CatalogOperator(
+                name="group_rank",
+                category="Group",
+                min_args=2,
+                max_args=2,
+                signature="group_rank(x, group)",
+            ),
+        ],
+    )
+    required_fields = ["quality_signal", "growth_signal"]
+    compiler = ExpressionCompiler(catalog)
+
+    historical = _catalog_fallback_expressions(
+        catalog,
+        limit=24,
+        required_fields=required_fields,
+    )
+    novel = _catalog_fallback_expressions(
+        catalog,
+        limit=8,
+        required_fields=required_fields,
+        excluded_expressions=historical,
+    )
+
+    assert len(historical) == 24
+    assert novel
+    assert set(novel).isdisjoint(historical)
+    assert all(compiler.validate(expression).valid for expression in novel)
+    assert all(all(field in expression for field in required_fields) for expression in novel)
+    assert any("industry" in expression for expression in novel)
+
+
 def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(monkeypatch):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
     from brain_research.domain.models import (
