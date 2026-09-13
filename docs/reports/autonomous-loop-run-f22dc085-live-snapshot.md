@@ -72,3 +72,20 @@ fix.
 The run completed its persistence/reconciliation lifecycle, but did not reach
 submission. The next run must verify the post-`ba6b475` intent contract before
 quality results are interpreted.
+
+## Post-terminal interruption audit
+
+The old process did not stop after the first `COMPLETED_WITHOUT_SUBMISSION`
+iteration. It reused the same `run_id` for another iteration, overwrote the run
+row back to `RUNNING`, and was then interrupted at `2026-09-13 13:47:54 UTC`.
+The authoritative final row is therefore `FAILED` with
+`RUN_FAILED.reason=RUN_BOUNDARY_INTERRUPTED`; the earlier completed iteration
+remains documented above as the useful terminal snapshot.
+
+The resumed iteration produced a candidate with external metrics Sharpe `2.90`
+and Fitness `1.09`, but evaluation still failed hard WQ checks
+`CONCENTRATED_WEIGHT` and `LOW_SUB_UNIVERSE_SHARPE`. This is a promising
+diagnostic, not a pass or submission: `submission_status=NOT_SUBMITTED`.
+
+This overwrite behavior is fixed by commit `51c086e`, which makes the outer
+loop stop on `COMPLETED_WITHOUT_SUBMISSION` and adds a regression test.
