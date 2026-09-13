@@ -2213,13 +2213,12 @@ class AlphaGenerator:
         if (
             intent_map_status == "SUPPORTED"
             and incompatible_required_intent_fields
-            and not required_intent_fields
         ):
             incompatible_names = ", ".join(incompatible_required_intent_fields)
             raise GenerationScopeUnsupportedError(
                 "REGULAR_INPUT_SCOPE_UNSUPPORTED: SUPPORTED field intent map resolves "
-                "only event-only required fields; regular expression generation "
-                f"requires a regular required field; incompatible_required_intent_fields={incompatible_names}",
+                "one or more required intents to event-only fields; regular expression "
+                f"generation cannot use them; incompatible_required_intent_fields={incompatible_names}",
                 incompatible_required_intent_fields=incompatible_required_intent_fields,
                 unresolved_allocation_fields=unresolved_allocation_fields,
                 allocation_diagnostics=allocation_diagnostics,

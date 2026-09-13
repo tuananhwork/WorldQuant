@@ -327,6 +327,50 @@ def test_supported_event_only_intent_map_fails_before_provider_call() -> None:
     mock_client.complete_json.assert_not_called()
 
 
+def test_supported_mixed_intent_map_fails_before_provider_call() -> None:
+    catalog = BrainCatalog(
+        catalog_version="mixed-event-generation-v1",
+        fields=[
+            CatalogField(name="regular_signal", category="FUNDAMENTAL", data_type="matrix"),
+            CatalogField(name="event_signal", category="NEWS_SENTIMENT", data_type="matrix", is_event=True),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-mixed-event",
+        card_hash="f" * 64,
+        required_intents=["regular_signal", "event_signal"],
+        covered_intents=["regular_signal", "event_signal"],
+        status=IntentMapStatus.SUPPORTED,
+        bindings=[
+            FieldIntentBinding(
+                intent="regular_signal",
+                selected_fields=["regular_signal"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+            FieldIntentBinding(
+                intent="event_signal",
+                selected_fields=["event_signal"],
+                mapping_kind=MappingKind.DIRECT,
+                is_event=True,
+            ),
+        ],
+    )
+
+    with pytest.raises(GenerationScopeUnsupportedError) as exc_info:
+        AlphaGenerator(client=mock_client, catalog=catalog).generate(
+            _make_packet(),
+            field_intent_map=intent_map,
+        )
+
+    assert exc_info.value.incompatible_required_intent_fields == ["event_signal"]
+    assert "event_signal" in str(exc_info.value)
+    mock_client.complete_json.assert_not_called()
+
+
 def test_event_allocation_field_is_unresolved_with_diagnostic() -> None:
     catalog = BrainCatalog(
         catalog_version="event-allocation-generation-v1",
