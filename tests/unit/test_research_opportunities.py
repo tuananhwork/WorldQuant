@@ -108,6 +108,19 @@ def test_opportunity_engine_favors_orthogonal_portfolio_themes() -> None:
     assert fund_opp.portfolio_orthogonality >= price_opp.portfolio_orthogonality
 
 
+def test_price_reversal_opportunity_avoids_ambiguous_spread_proxy() -> None:
+    """Price reversal allocation must not seed the fundamental debt-spread proxy."""
+    engine = ResearchOpportunityEngine()
+    opportunities = engine.DYNAMIC_THEME_TEMPLATES[FactorTheme.PRICE_MOMENTUM_REVERSAL]
+    exhaustion = next(
+        item
+        for item in opportunities
+        if item["title"] == "Multi-Horizon Trend Exhaustion & Contrarian Reversal"
+    )
+
+    assert "spread" not in exhaustion["target_keywords"]
+
+
 def test_research_manager_allocates_opportunity_when_hypotheses_exhausted() -> None:
     memory = ResearchMemory()
     manager = ResearchManager(
