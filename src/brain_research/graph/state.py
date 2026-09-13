@@ -40,9 +40,9 @@ from brain_research.domain.models import (
     StrictModel,
     SubmissionRecord,
     SubmissionRequest,
-    TerminalSummary,
     utc_now,
 )
+from brain_research.domain.models import TerminalSummary as DomainTerminalSummary
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision
@@ -143,6 +143,13 @@ MAX_PAYLOAD_STR_LEN: int = 1024
 MAX_PAYLOAD_LIST_ITEMS: int = 20
 
 
+class TerminalSummary(DomainTerminalSummary):
+    """Graph-level terminal fields needed to resume an unresolved run."""
+
+    queue_remaining: int = Field(default=0, ge=0)
+    resumable: bool = False
+
+
 def pipeline_mode_for_run(run_id: str, configured: str | PipelineV2Mode | None = None) -> PipelineV2Mode:
     """Resolve rollout mode, assigning exactly 10 percent of canary runs."""
 
@@ -170,6 +177,8 @@ def make_terminal_summary(
     metrics_completeness: str = "unknown",
     submission_attempted: bool | None = None,
     submission_status: str | None = None,
+    queue_remaining: int | None = None,
+    resumable: bool | None = None,
 ) -> TerminalSummary:
     """Build a complete, non-ambiguous terminal summary for trace/checkpoint use."""
 
@@ -230,6 +239,10 @@ def make_terminal_summary(
         if raw_decision is not None
         else None
     )
+    if queue_remaining is None:
+        queue_remaining = len(state.candidate_queue)
+    if resumable is None:
+        resumable = queue_remaining > 0
     return TerminalSummary(
         terminal_gate=terminal_gate,
         terminal_reason=terminal_reason,
@@ -261,6 +274,8 @@ def make_terminal_summary(
         metrics_completeness=metrics_completeness,
         submission_attempted=submission_attempted if submission_attempted is not None else submission is not None,
         submission_status=submission_status or (submission.status.value if submission else None),
+        queue_remaining=queue_remaining,
+        resumable=resumable,
     )
 
 
