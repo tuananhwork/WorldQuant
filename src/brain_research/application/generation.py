@@ -2119,6 +2119,26 @@ class AlphaGenerator:
         )
         correlation_section = _build_correlation_feedback(corr_data)
 
+        validated_topology_section = ""
+        submitted_alpha_exprs = list(
+            getattr(memory, "submitted_alpha_exprs", []) or []
+        )
+        if submitted_alpha_exprs:
+            references = [
+                str(expression).strip()[:600]
+                for expression in submitted_alpha_exprs[-5:]
+                if str(expression).strip()
+            ]
+            if references:
+                validated_topology_section = (
+                    "VALIDATED SUBMITTED-ALPHA TOPOLOGY REFERENCES:\n"
+                    "These expressions are historical OS-stage references, not targets to copy. "
+                    "Borrow only robust operator topology (bounded ranking, decay, additive factor combination, "
+                    "and group neutralization); replace every field with the active mapped fields and produce a "
+                    "new expression that remains orthogonal and passes the active semantic contract.\n"
+                    + "\n".join(f"- {reference}" for reference in references)
+                )
+
         failure_context_section = ""
         fc = failure_context if failure_context is not None else kwargs.get("failure_context")
         if fc:
@@ -2279,6 +2299,8 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
             user_prompt_parts.append(correlation_section)
+        if validated_topology_section:
+            user_prompt_parts.append(validated_topology_section)
         if failure_context_section:
             user_prompt_parts.append(failure_context_section)
         # Incorporate negative constraints and subspace forcing directives
