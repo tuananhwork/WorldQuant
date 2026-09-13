@@ -1,6 +1,6 @@
 # Luồng chạy kỳ vọng sau remediation của Autonomous Alpha Research
 
-- **Trạng thái:** PROPOSED — contract kiểm chứng sau implement
+- **Trạng thái:** IN_PROGRESS — contract kiểm chứng sau implement
 - **Ngày cập nhật:** 2026-09-13
 - **Mục tiêu:** Mô tả luồng runtime kỳ vọng sau khi hoàn tất remediation cho research lineage, semantic field coverage, diagnostic feedback, candidate queue và terminal routing.
 - **Nguồn tham chiếu:** src/brain_research/graph/autonomous.py; src/brain_research/graph/state.py; src/brain_research/application/pipeline_contracts.py; src/brain_research/application/context_compiler.py; src/brain_research/application/generation.py; docs/ops/worldquant-brain-runtime.md; các simulation/diagnostic/observability specs liên quan.
@@ -11,6 +11,7 @@
 - **Người/agent tạo:** Codex
 - **Lịch sử thay đổi:**
   - 2026-09-13: Khởi tạo contract flow sau audit hai autonomous run 64df2f5e... và e814c24d....
+  - 2026-09-13: Bổ sung handoff contract, invariant forward dữ liệu và tiêu chí xác nhận live run.
 
 ## 1. Phạm vi và nguyên tắc
 
@@ -351,3 +352,90 @@ Rollback vận hành:
 - docs/specs/worldquant-brain-simulation-guardrails-and-coverage-gate.md: simulation preflight và coverage gate.
 - docs/specs/worldquant-brain-diagnostic-attribution-spec.md: diagnostic attribution và feedback contract.
 - docs/specs/worldquant-brain-observability-and-tracing-spec.md: node input/output, score và trace context.
+
+## 11. Handoff contract sau implement
+
+Phần này là contract quan sát được khi chạy thật. Mỗi node phải nhận đúng snapshot
+của node trước, tạo output có cấu trúc, rồi persist output trước khi routing tiếp.
+Không node nào được tự dựng lại context từ topic, tên field hoặc candidate cũ nếu
+context đó đã có trong `GraphState`.
+
+| Handoff | Input bắt buộc | Output phải forward | Gate trước khi đi tiếp |
+|---|---|---|---|
+| `research_agent → research_manager` | packet, source manifest, claim IDs, target scope | allocation contract, opportunity ID, selected theme, budget | packet hash và source evidence còn nguyên |
+| `research_manager → hypothesis_agent` | allocation contract + packet provenance | hypothesis, mechanism, direction, horizon, required intents | hypothesis có card/hash/lineage và evidence eligibility |
+| `hypothesis_agent → planner_agent` | canonical card + field-intent map | plan, simulation settings, failure context hiện tại | card hash, intent map và settings cùng hypothesis |
+| `planner_agent → expression_agent` | plan + card + packet + reflection directives | bounded expression batch, prompt hash, candidate lineage | không mất required intents hoặc failure directives |
+| `expression_agent → static_validate` | candidate batch + card hash + intent map | normalized AST, semantic signature, expression coverage | chỉ `SUPPORTED` mới được route đến simulation |
+| `static_validate → dedupe` | validated candidates | exact/semantic duplicate result, queue | duplicate không được gọi external action |
+| `dedupe → simulation` | unique candidate + settings | operation key, fingerprint, settings hash | lease/quota/pause/emergency-stop/idempotency đều pass |
+| `simulation → evaluate` | reconciled external result | metrics, provenance, WQ checks, operation status | result finite và status đã reconcile |
+| `evaluate → analyze` | policy snapshot + scorecard + rejection reasons | passed, failure codes, diagnostic culprit, signed delta | thiếu metrics hoặc policy provenance là block |
+| `analyze → research_decision` | finding + source candidate + evidence IDs | queue/mutation/pivot decision, next candidate lineage | decision tham chiếu experiment/evaluation/finding hiện tại |
+| `research_decision → persist_memory` | decision + updated GraphState | checkpoint, queue, terminal summary, event hash | queue và terminal status không mâu thuẫn |
+| `submit_preflight → reconcile` | only passed candidate + downstream gates | request hash, external alpha ID, reconcile evidence | không gọi submit nếu preflight chưa pass |
+
+### 11.1 Invariant forward dữ liệu
+
+Với mọi candidate được simulate, phép join sau phải trả đúng một dòng lineage:
+
+```text
+run_id
+  → research_packets.packet_id
+  → research_hypotheses.hypothesis_id
+  → hypothesis_card.card_hash
+  → candidates.candidate_id
+  → simulations.operation_key
+  → evaluations.policy_version
+  → experiments.experiment_id
+  → research decision evidence_ids
+```
+
+Các trường sau không được đổi ngầm giữa node:
+
+- `packet_id`, `hypothesis_id`, `card_hash`, `plan_id`;
+- `required_intents` và từng binding trong `field_intent_map`;
+- `simulation_settings`, `operation_key` và fingerprint;
+- `failure_context`, `diagnostic_culprits`, `reflection_directives`;
+- `policy_version`, thresholds và metric provenance.
+
+Nếu cần đổi hypothesis, hệ thống phải tạo `hypothesis_id/card_hash` mới và ghi
+parent/evidence IDs; không được ghi đè card cũ rồi tiếp tục dùng candidate lineage
+cũ như thể cùng một thesis.
+
+### 11.2 Expected queue/terminal sequence
+
+Khi một candidate bị reject về chất lượng nhưng còn queue, sequence kỳ vọng là:
+
+```text
+EVALUATION_COMPLETED(false)
+→ EXPERIMENT_ANALYZED
+→ DECISION_MADE(CONTINUE_HYPOTHESIS/NEXT_CANDIDATE_FROM_QUEUE)
+→ MEMORY_PERSISTED
+→ QUEUE_CANDIDATE_CONSUMED
+→ STATIC_VALIDATION
+→ DEDUPE
+→ SIMULATION
+```
+
+Khi queue hết, sequence phải chọn một recovery path có bounded budget hoặc kết thúc
+với `COMPLETED_WITHOUT_SUBMISSION`. Không chấp nhận trạng thái `RUNNING` vô hạn,
+`GRAPH_RETURNED_NON_TERMINAL`, hoặc terminal summary ghi queue rỗng trong khi
+checkpoint còn candidate chưa consume.
+
+### 11.3 Live-run confirmation
+
+Một run chỉ được đánh dấu đạt contract sau khi DB chứng minh đồng thời:
+
+1. Có ít nhất một packet, hypothesis card, field map, plan, candidate và
+   simulation nối được bằng lineage/hash.
+2. Không có simulation nào có semantic coverage `PARTIAL` hoặc `UNSUPPORTED`.
+3. Mỗi reject có evaluation policy, metric provenance và diagnostic/failure code.
+4. Candidate kế tiếp có thay đổi cấu trúc phù hợp với feedback hoặc có pivot mới
+   với hypothesis/card lineage mới.
+5. Queue được consume đúng thứ tự hoặc terminal summary giải thích rõ stop reason.
+6. Nếu có submission, `submission_operations` có status thành công, external alpha
+   ID và reconcile evidence; simulation pass đơn lẻ không đủ.
+
+Nếu chưa có external alpha ID, kết luận phải là `IN_PROGRESS` hoặc
+`COMPLETED_WITHOUT_SUBMISSION`, không được ghi là thành công.
