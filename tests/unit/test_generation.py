@@ -763,3 +763,59 @@ def test_generation_block_diagnostics_capture_semantic_fallback_rejection(
     assert result.rejection_reasons["semantic_rejection"] >= 1
     assert result.rejection_reasons["semantic_fallback_rejection"] >= 1
     assert result.rejection_diagnostics[0]["reason"] == "semantic_rejection"
+
+
+def test_enforced_generation_seeds_catalog_fallback_and_reports_telemetry(
+    monkeypatch: Any,
+) -> None:
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.current_model_name = "test-model"
+    mock_client.last_usage = {}
+    packet = _make_packet("Seeded catalog fallback")
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-seeded-fallback",
+        statement=packet.hypothesis,
+        lineage_id="hyp-seeded-fallback",
+    )
+    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet)
+    calls: list[dict[str, Any]] = []
+    original_fallback = generation_module._catalog_fallback_expressions
+
+    def traced_fallback(*args: Any, **kwargs: Any) -> list[str]:
+        calls.append(dict(kwargs))
+        return original_fallback(*args, **kwargs)
+
+    monkeypatch.setattr(
+        generation_module,
+        "_catalog_fallback_expressions",
+        traced_fallback,
+    )
+
+    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+        model_cls: type = kwargs["response_model"]
+        return model_cls(
+            hypothesis=packet.hypothesis,
+            expressions=["unknown_operator(volume)"],
+        )
+
+    mock_client.complete_json = mock_complete_json
+    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
+        packet,
+        canonical_hypothesis_card=card,
+        pipeline_v2_mode="enforced",
+        fallback_selection_seed="explicit-fallback-seed",
+    )
+
+    assert calls
+    assert all(
+        call["selection_seed"] == "explicit-fallback-seed"
+        for call in calls
+    )
+    assert result.fallback_telemetry["pool_size"] >= result.fallback_telemetry[
+        "selected_count"
+    ]
+    assert result.fallback_telemetry["seed_fingerprint"]
+    assert result.usage["fallback_pool_size"] == float(
+        result.fallback_telemetry["pool_size"]
+    )

@@ -503,6 +503,8 @@ def _catalog_fallback_expressions(
     required_fields: list[str] | None = None,
     excluded_expressions: list[str] | None = None,
     allowed_field_scope: set[str] | list[str] | tuple[str, ...] | None = None,
+    selection_seed: str | None = None,
+    telemetry: dict[str, Any] | None = None,
 ) -> list[str]:
     """Build conservative fallbacks from the active catalog, never a fixed alpha list."""
     compiler = ExpressionCompiler(catalog)
@@ -544,12 +546,17 @@ def _catalog_fallback_expressions(
     ]
     # A small public ``limit`` must not cap the search space before historical
     # exclusions are applied. Keep the expansion finite while allowing the
-    # required-field topologies below to reach a novel candidate.
-    candidate_capacity = (
-        max(limit, 128)
-        if len(required_matrix_fields) > 1
-        else limit
-    )
+    # required-field topologies below to reach a novel candidate. Seeded
+    # autonomous selection gets a larger bounded pool; callers without a seed
+    # retain the historical capacity and ordering contract.
+    if selection_seed is not None:
+        candidate_capacity = min(256, max(limit * 8, 128))
+    else:
+        candidate_capacity = (
+            max(limit, 128)
+            if len(required_matrix_fields) > 1
+            else limit
+        )
     preferred_fields = list(dict.fromkeys(required_matrix_fields + (matrix_fields or fields)))
     fundamental_markers = ("pb", "pe", "roic", "roe", "ebitda", "eps", "sales", "assets")
     preferred_fields = sorted(
@@ -563,6 +570,7 @@ def _catalog_fallback_expressions(
         preferred_fields,
         key=lambda name: (not any(marker in name.lower() for marker in diversity_markers), name),
     )
+    generation_capacity = candidate_capacity if selection_seed is not None else limit
     # Round-robin category hints ensures small fallback batches still cover
     # fundamental, earnings, market-dynamics, microstructure, and horizon dimensions.
     groups = [
@@ -589,6 +597,74 @@ def _catalog_fallback_expressions(
         validation = compiler.validate(expression)
         if validation.valid and validation.normalized_expression not in excluded_normalized:
             candidates.append(validation.normalized_expression)
+
+    seed_fingerprint: str | None = None
+    if selection_seed is not None:
+        seed_payload = json.dumps(
+            {
+                "seed": str(selection_seed),
+                "catalog_version": str(getattr(catalog, "catalog_version", "")),
+                "scope": sorted(scope_names) if scope_is_active else None,
+                "required_fields": sorted(required_field_names),
+                "excluded_expressions": sorted(excluded_normalized),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        seed_digest = hashlib.sha256(seed_payload.encode("utf-8")).hexdigest()
+        seed_fingerprint = hashlib.sha256(str(selection_seed).encode("utf-8")).hexdigest()[:16]
+        selection_rng = random.Random(int(seed_digest, 16))
+    else:
+        selection_rng = None
+
+    def finalize_candidates() -> list[str]:
+        if selection_seed is None:
+            selected = candidates[:limit]
+            required_preserved = not required_field_names or all(
+                required_field_names
+                <= {
+                    str(field).lower()
+                    for field in compiler.validate(expression).referenced_fields
+                }
+                for expression in selected
+            )
+        else:
+            shuffled = list(candidates)
+            assert selection_rng is not None
+            selection_rng.shuffle(shuffled)
+            required_lower = {name.lower() for name in required_field_names}
+            if required_lower:
+                complete = [
+                    expression
+                    for expression in shuffled
+                    if required_lower
+                    <= {
+                        str(field).lower()
+                        for field in compiler.validate(expression).referenced_fields
+                    }
+                ]
+                selected = complete[:limit]
+            else:
+                selected = shuffled[:limit]
+            required_preserved = not required_lower or bool(selected) and all(
+                required_lower
+                <= {
+                    str(field).lower()
+                    for field in compiler.validate(expression).referenced_fields
+                }
+                for expression in selected
+            )
+        if telemetry is not None:
+            telemetry.update(
+                {
+                    "pool_size": len(candidates),
+                    "pool_capacity": candidate_capacity,
+                    "selected_count": len(selected),
+                    "seed_fingerprint": seed_fingerprint,
+                    "required_field_preservation": required_preserved,
+                }
+            )
+        return selected
 
     group_candidates = [
         field.name
@@ -812,9 +888,9 @@ def _catalog_fallback_expressions(
                 gen_idx = (idx + round_idx) % len(generators)
                 expr = generators[gen_idx](field_name, idx + round_idx)
                 add(expr)
-                if len(candidates) >= limit:
+                if len(candidates) >= generation_capacity:
                     break
-            if len(candidates) >= limit:
+            if len(candidates) >= generation_capacity:
                 break
 
     if not candidates:
@@ -825,13 +901,13 @@ def _catalog_fallback_expressions(
                 for field_name in preferred_fields:
                     add(f"{operator_name}({field_name})")
                     if len(candidates) >= candidate_capacity:
-                        return candidates[:limit]
+                        return finalize_candidates()
     if not candidates:
         for field_name in fields:
             add(field_name)
             if len(candidates) >= candidate_capacity:
                 break
-    return candidates[:limit]
+    return finalize_candidates()
 
 
 def _legacy_select_prompt_fields(
@@ -1902,6 +1978,7 @@ class GenerationResult(StrictModel):
     candidates: list[AlphaCandidate] = Field(default_factory=list)
     rejected_expressions: list[str] = Field(default_factory=list)
     usage: dict[str, float] = Field(default_factory=dict)
+    fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
     selected_prompt_fields: list[str] = Field(default_factory=list)
     required_intent_fields: list[str] = Field(default_factory=list)
     allocation_candidate_fields: list[str] = Field(default_factory=list)
@@ -3049,6 +3126,19 @@ class AlphaGenerator:
         )
         if external_simulation and gate_mode == "shadow":
             gate_mode = "enforced"
+        fallback_selection_seed: str | None = None
+        fallback_telemetry: dict[str, Any] = {}
+        if gate_mode == "enforced":
+            fallback_selection_seed = kwargs.get("fallback_selection_seed")
+            if fallback_selection_seed is None:
+                fallback_selection_seed = "|".join(
+                    [
+                        str(getattr(canonical_card, "card_hash", "") or ""),
+                        str(hypothesis_id or ""),
+                        str(context_snapshot_hash or ""),
+                        str(getattr(self.compiler.catalog, "catalog_version", "") or ""),
+                    ]
+                )
         intent_map = kwargs.get("field_intent_map")
         semantic_gate: ExpressionFeasibilityGate | None = None
         if (
@@ -3082,6 +3172,8 @@ class AlphaGenerator:
                     required_fields=required_intent_fields,
                     excluded_expressions=fallback_exclusions,
                     allowed_field_scope=allowed_context_fields,
+                    selection_seed=fallback_selection_seed,
+                    telemetry=fallback_telemetry,
                 )
                 if not fallback_candidates:
                     _record_reason(
@@ -3135,6 +3227,8 @@ class AlphaGenerator:
                 required_fields=required_intent_fields,
                 excluded_expressions=fallback_exclusions,
                 allowed_field_scope=allowed_context_fields,
+                selection_seed=fallback_selection_seed,
+                telemetry=fallback_telemetry,
             )
             context_fallbacks: list[str] = []
             for expression in fallbacks:
@@ -3204,6 +3298,16 @@ class AlphaGenerator:
             usage_data["compatibility_score"] = float(compat_score)
         if is_supported is not None:
             usage_data["is_supported"] = 1.0 if is_supported else 0.0
+        if fallback_telemetry:
+            usage_data["fallback_pool_size"] = float(fallback_telemetry.get("pool_size", 0))
+            usage_data["fallback_selected_count"] = float(
+                fallback_telemetry.get("selected_count", 0)
+            )
+            usage_data["fallback_required_field_preservation"] = (
+                1.0
+                if fallback_telemetry.get("required_field_preservation") is True
+                else 0.0
+            )
 
         expression_coverage: ExpressionCoverage | None = None
         card = kwargs.get("canonical_hypothesis_card")
@@ -3225,6 +3329,7 @@ class AlphaGenerator:
             candidates=candidates,
             rejected_expressions=rejected,
             usage=usage_data,
+            fallback_telemetry=dict(fallback_telemetry),
             selected_prompt_fields=list(prompt_fields),
             required_intent_fields=list(required_intent_fields),
             allocation_candidate_fields=list(regular_allocation_candidate_fields),

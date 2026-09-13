@@ -341,6 +341,118 @@ def test_catalog_fallback_expressions_diversity() -> None:
     assert "winsorize" in joined
 
 
+def test_seeded_catalog_fallback_replays_and_changes_topology() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="seeded-fallback-v1",
+        fields=[
+            CatalogField(name="signal_a", category="fundamental", data_type="matrix"),
+            CatalogField(name="signal_b", category="analyst", data_type="matrix"),
+        ],
+        operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2),
+            CatalogOperator(name="multiply", min_args=2, max_args=2),
+            CatalogOperator(name="rank", min_args=1, max_args=1),
+            CatalogOperator(name="zscore", min_args=1, max_args=1),
+            CatalogOperator(name="ts_mean", min_args=2, max_args=2),
+        ],
+    )
+    scope = {"signal_a", "signal_b"}
+    first = _catalog_fallback_expressions(
+        catalog,
+        limit=3,
+        required_fields=["signal_a", "signal_b"],
+        allowed_field_scope=scope,
+        selection_seed="seed-a",
+    )
+    replay = _catalog_fallback_expressions(
+        catalog,
+        limit=3,
+        required_fields=["signal_a", "signal_b"],
+        allowed_field_scope=scope,
+        selection_seed="seed-a",
+    )
+    different = _catalog_fallback_expressions(
+        catalog,
+        limit=3,
+        required_fields=["signal_a", "signal_b"],
+        allowed_field_scope=scope,
+        selection_seed="seed-b",
+    )
+
+    assert first == replay
+    assert first != different
+    compiler = ExpressionCompiler(catalog)
+    for expression in [*first, *different]:
+        validation = compiler.validate(expression)
+        assert validation.valid
+        assert set(validation.referenced_fields) == scope
+
+
+def test_seeded_catalog_fallback_preserves_scope_and_history_with_telemetry() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="seeded-fallback-scope-v1",
+        fields=[
+            CatalogField(name="signal_a", category="fundamental", data_type="matrix"),
+            CatalogField(name="signal_b", category="analyst", data_type="matrix"),
+            CatalogField(name="outside_signal", category="price", data_type="matrix"),
+        ],
+        operators=[
+            CatalogOperator(name="add", min_args=2, max_args=2),
+            CatalogOperator(name="multiply", min_args=2, max_args=2),
+            CatalogOperator(name="rank", min_args=1, max_args=1),
+            CatalogOperator(name="zscore", min_args=1, max_args=1),
+        ],
+    )
+    telemetry: dict[str, object] = {}
+    initial = _catalog_fallback_expressions(
+        catalog,
+        limit=2,
+        required_fields=["signal_a", "signal_b"],
+        allowed_field_scope={"signal_a", "signal_b"},
+        selection_seed="scope-seed",
+        telemetry=telemetry,
+    )
+    excluded = initial[0]
+    replay_telemetry: dict[str, object] = {}
+    selected = _catalog_fallback_expressions(
+        catalog,
+        limit=2,
+        required_fields=["signal_a", "signal_b"],
+        excluded_expressions=[excluded],
+        allowed_field_scope={"signal_a", "signal_b"},
+        selection_seed="scope-seed",
+        telemetry=replay_telemetry,
+    )
+
+    compiler = ExpressionCompiler(catalog)
+    assert excluded not in selected
+    assert selected
+    for expression in selected:
+        validation = compiler.validate(expression)
+        assert validation.valid
+        assert set(validation.referenced_fields) == {"signal_a", "signal_b"}
+    assert telemetry["pool_size"] > telemetry["selected_count"]
+    assert telemetry["selected_count"] == 2
+    assert telemetry["required_field_preservation"] is True
+    assert replay_telemetry["seed_fingerprint"] == telemetry["seed_fingerprint"]
+
+
 def test_catalog_fallback_respects_explicit_scope_and_required_fields() -> None:
     from brain_research.application.generation import _catalog_fallback_expressions
     from brain_research.domain.alpha import (
