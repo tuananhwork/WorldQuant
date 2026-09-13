@@ -10,6 +10,7 @@
 - **Câu hỏi mở:** Allocation `candidate_fields` có thể chứa keyword khái niệm thay vì tên field catalog; các giá trị không resolve được phải được ghi là unresolved, không được coi là field hợp lệ.
 - **Người/agent tạo:** Codex
 - **Change log:** 2026-09-13 — tạo sau live audit cho thấy telemetry field union và lineage opportunity bị mất qua các node.
+  - 2026-09-14: Live run `run-3f035f3-live` cho thấy raw allocation keyword chưa resolve bị reconciliation coi là field bắt buộc.
 
 ## Phạm vi
 
@@ -36,6 +37,7 @@ Ngoài phạm vi:
 5. Candidate/audit event giữ được opportunity/allocation/packet/hypothesis/card/plan lineage nếu các giá trị tồn tại.
 6. Unit tests và Ruff pass cho phần thay đổi; không làm suy yếu fail-closed behavior.
 7. Một live run mới có report `.md` gồm field-scope telemetry, candidate expressions, metrics, terminal status và submission status.
+8. Reconciliation phân biệt allocation hints đã resolve và chưa resolve; unresolved hints không được tự động biến thành `ALLOCATION_CONTRACT_ALLOCATION_FIELDS_MISSING` khi intent-map/card/plan vẫn nhất quán.
 
 ## Kế hoạch kiểm chứng
 
