@@ -155,7 +155,9 @@ from brain_research.graph.workflow import (
     _simulation_operation_key,
     _simulation_request_hash,
     _submission_operation_key,
-    _with_event,
+)
+from brain_research.graph.workflow import (
+    _with_event as _workflow_with_event,
 )
 from brain_research.persistence.runtime import (
     EmergencyStopError,
@@ -168,6 +170,86 @@ logger = logging.getLogger(__name__)
 ResearchProvider = Callable[[str], ResearchPacket]
 PersistCallback = Callable[[GraphStateModel], None]
 DuplicateCheck = Callable[..., bool]
+
+
+def _graph_lineage_payload(state: GraphStateModel) -> dict[str, str]:
+    """Collect provenance already present at the graph boundary.
+
+    ``GraphStateModel`` intentionally keeps allocation metadata in the opaque
+    ``allocation_contract`` mapping.  Resolve it here once so every autonomous
+    node audit event carries the same join keys without rebuilding context from
+    a topic or expression.
+    """
+
+    contract = state.allocation_contract or {}
+    allocation = state.research_allocation
+    metadata = (
+        allocation.metadata
+        if allocation is not None and isinstance(allocation.metadata, dict)
+        else {}
+    )
+    values = {
+        "opportunity_id": (
+            contract.get("opportunity_id")
+            or getattr(allocation, "selected_opportunity_id", None)
+            or metadata.get("opportunity_id")
+        ),
+        "allocation_id": (
+            contract.get("allocation_id")
+            or getattr(allocation, "allocation_id", None)
+        ),
+        "packet_id": (
+            state.research_packet.packet_id
+            if state.research_packet is not None
+            else None
+        ),
+        "hypothesis_id": (
+            state.current_hypothesis.hypothesis_id
+            if state.current_hypothesis is not None
+            else (
+                state.hypothesis_card.hypothesis_id
+                if state.hypothesis_card is not None
+                else None
+            )
+        ),
+        "card_hash": (
+            state.hypothesis_card.card_hash
+            if state.hypothesis_card is not None
+            else None
+        ),
+        "plan_id": (
+            state.experiment_plan.plan_id
+            if state.experiment_plan is not None
+            else state.candidate.plan_id
+        ),
+        "candidate_id": state.candidate.candidate_id,
+    }
+    return {
+        key: str(value)
+        for key, value in values.items()
+        if value is not None and str(value).strip()
+    }
+
+
+def _with_event(
+    state: GraphStateModel, node: str, event_type: str, **payload: Any
+) -> GraphState:
+    """Emit an autonomous event with stable graph-wide provenance keys."""
+
+    for key, value in _graph_lineage_payload(state).items():
+        payload.setdefault(key, value)
+    return _workflow_with_event(state, node, event_type, **payload)
+
+
+def _allocation_candidate_fields(contract: dict[str, Any] | None) -> list[str]:
+    """Read allocation field hints without conflating them with prompt fields."""
+
+    if not isinstance(contract, dict):
+        return []
+    values = contract.get("allocation_candidate_fields")
+    if values is None:
+        values = contract.get("candidate_fields", [])
+    return list(dict.fromkeys(str(value).strip() for value in values if str(value).strip()))
 
 
 def _research_memory_from_payload(payload: Any) -> ResearchMemory:
@@ -741,6 +823,7 @@ def _materialize_allocation_contract(allocation: Any) -> dict[str, Any]:
 
     raw = allocation.model_dump(mode="json") if hasattr(allocation, "model_dump") else dict(allocation or {})
     metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+    allocation_fields = list(metadata.get("candidate_fields", []) or [])
     return {
         "allocation_id": raw.get("allocation_id"),
         "opportunity_id": raw.get("selected_opportunity_id") or metadata.get("opportunity_id"),
@@ -752,7 +835,8 @@ def _materialize_allocation_contract(allocation: Any) -> dict[str, Any]:
             or metadata.get("candidate_fields", [])
             or []
         ),
-        "candidate_fields": list(metadata.get("candidate_fields", []) or []),
+        "candidate_fields": allocation_fields,
+        "allocation_candidate_fields": allocation_fields,
         "target_horizon_days": metadata.get("target_horizon_days"),
     }
 
@@ -841,12 +925,15 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
                     "ALLOCATION_CONTRACT_PLAN_FIELDS_INCOMPLETE:"
                     + ",".join(sorted(missing_plan_fields))
                 )
-        prompt_fields = normalized(current.selected_prompt_fields)
-        missing_prompt_fields = expected_candidate_field_keys - prompt_fields
-        if missing_prompt_fields:
+        allocation_fields = normalized(
+            contract.get("allocation_candidate_fields")
+            or contract.get("candidate_fields", [])
+        )
+        missing_allocation_fields = expected_candidate_field_keys - allocation_fields
+        if missing_allocation_fields:
             mismatches.append(
-                "ALLOCATION_CONTRACT_PROMPT_FIELDS_MISSING:"
-                + ",".join(sorted(missing_prompt_fields))
+                "ALLOCATION_CONTRACT_ALLOCATION_FIELDS_MISSING:"
+                + ",".join(sorted(missing_allocation_fields))
             )
     if plan is None or not plan_contract:
         mismatches.append("ALLOCATION_CONTRACT_PLAN_MISSING")
@@ -2531,6 +2618,13 @@ def _expression_agent(
         current = GraphStateModel.from_state(state)
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
         active_intent_map = current.field_intent_map
+        selected_prompt_fields: list[str] = list(current.selected_prompt_fields or [])
+        allocation_candidate_fields = _allocation_candidate_fields(
+            current.allocation_contract
+        )
+        required_intent_fields: list[str] = []
+        unresolved_allocation_fields: list[str] = []
+        authoritative_scope_fields: list[str] = []
         if current.hypothesis_card is not None:
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
@@ -2833,6 +2927,44 @@ def _expression_agent(
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
             prompt_hash = generated.prompt_hash
             rejected = generated.rejected_expressions
+            selected_prompt_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (getattr(generated, "selected_prompt_fields", []) or [])
+                    if str(value).strip()
+                )
+            )
+            allocation_candidate_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (
+                        getattr(generated, "allocation_candidate_fields", [])
+                        or _allocation_candidate_fields(current.allocation_contract)
+                    )
+                    if str(value).strip()
+                )
+            )
+            required_intent_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (getattr(generated, "required_intent_fields", []) or [])
+                    if str(value).strip()
+                )
+            )
+            unresolved_allocation_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (getattr(generated, "unresolved_allocation_fields", []) or [])
+                    if str(value).strip()
+                )
+            )
+            authoritative_scope_fields = list(
+                dict.fromkeys(
+                    str(value).strip()
+                    for value in (getattr(generated, "authoritative_scope_fields", []) or [])
+                    if str(value).strip()
+                )
+            )
             budget_usage = dict(current.budget_usage)
             for name, value in generated.usage.items():
                 budget_usage[f"llm_{name}"] = budget_usage.get(
@@ -2968,6 +3100,11 @@ def _expression_agent(
             prompt_model_version=prompt_model,
             card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
             field_gate_status=active_intent_map.status.value if active_intent_map else None,
+            selected_prompt_fields=selected_prompt_fields,
+            allocation_candidate_fields=allocation_candidate_fields,
+            required_intent_fields=required_intent_fields,
+            unresolved_allocation_fields=unresolved_allocation_fields,
+            authoritative_scope_fields=authoritative_scope_fields,
         )
         if current.hypothesis_card is not None:
             gate = ExpressionFeasibilityGate(
@@ -3078,6 +3215,14 @@ def _expression_agent(
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,
                 "excluded_field_names": list(current.excluded_field_names or []),
+                "selected_prompt_fields": selected_prompt_fields,
+                "allocation_contract": {
+                    **current.allocation_contract,
+                    "allocation_candidate_fields": allocation_candidate_fields,
+                    "required_intent_fields": required_intent_fields,
+                    "unresolved_allocation_fields": unresolved_allocation_fields,
+                    "authoritative_scope_fields": authoritative_scope_fields,
+                },
             }
         )
         if active_intent_map is not None:
@@ -3086,16 +3231,6 @@ def _expression_agent(
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
             output["budget_usage"] = budget_usage
-            if "generated" in locals() and hasattr(generated, "selected_prompt_fields"):
-                generated_prompt_fields = list(
-                    getattr(generated, "selected_prompt_fields", []) or []
-                )
-                allocation_fields = list(
-                    current.allocation_contract.get("candidate_fields", [])
-                )
-                output["selected_prompt_fields"] = list(
-                    dict.fromkeys([*allocation_fields, *generated_prompt_fields])
-                )
             if "generated" in locals() and getattr(generated, "hypothesis", None):
                 gen_hyp = str(getattr(generated, "hypothesis", "")).strip()
                 if (
@@ -3562,6 +3697,12 @@ def _bind_candidate_to_current_contract(
     candidate: AlphaCandidate,
 ) -> AlphaCandidate | None:
     """Keep queued/mutated candidates attached to the active semantic contract."""
+    graph_lineage = _graph_lineage_payload(current)
+    candidate_lineage = list(candidate.lineage)
+    for key in ("opportunity_id", "allocation_id", "packet_id"):
+        value = graph_lineage.get(key)
+        if value and value not in candidate_lineage:
+            candidate_lineage.append(value)
     card = current.hypothesis_card
     hypothesis_id = (
         card.hypothesis_id
@@ -3577,6 +3718,7 @@ def _bind_candidate_to_current_contract(
             update={
                 "hypothesis_id": hypothesis_id,
                 "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
+                "lineage": candidate_lineage,
             }
         )
 
@@ -3607,6 +3749,7 @@ def _bind_candidate_to_current_contract(
             "card_hash": card.card_hash,
             "semantic_signature": gate.semantic_signature,
             "field_intents": gate.coverage.covered_intents,
+            "lineage": candidate_lineage,
         }
     )
 
