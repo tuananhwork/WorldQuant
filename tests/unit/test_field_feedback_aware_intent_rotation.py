@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.domain.alpha import (
@@ -193,6 +195,80 @@ def test_autonomous_browser_block_persists_exclusion_aware_intent_map() -> None:
         set(binding["selected_fields"]) & {"capital_efficiency", "roa"}
         for binding in output["field_intent_map"]["bindings"]
     )
+
+
+@pytest.mark.parametrize(
+    ("node_factory", "node_name"),
+    [
+        (_screening_simulate, "screening_simulate"),
+        (_autonomous_browser_simulate, "browser_simulate"),
+    ],
+)
+def test_blocked_autonomous_outputs_round_trip_checkpoint_lineage(
+    node_factory: object,
+    node_name: str,
+) -> None:
+    catalog = _catalog()
+    card = _card()
+    candidate = _candidate(
+        catalog,
+        "rank(capital_efficiency)",
+        f"candidate-checkpoint-{node_name}",
+    ).model_copy(
+        update={
+            "card_hash": card.card_hash,
+            "plan_id": "plan-checkpoint-lineage",
+            "lineage": ["candidate-root", "experiment-parent"],
+        }
+    )
+    plan = ExperimentPlan(
+        plan_id="plan-checkpoint-lineage",
+        hypothesis_id=card.hypothesis_id,
+        card_hash=card.card_hash,
+        objective="preserve blocked checkpoint lineage",
+        experiment_type=ExperimentType.MUTATION,
+        parent_experiment_id="experiment-parent",
+    )
+    state = GraphStateModel(
+        run_id=f"run-checkpoint-{node_name}",
+        adapter_mode="fixture",
+        workflow_mode="fixture",
+        catalog=catalog,
+        candidate=candidate,
+        hypothesis_card=card,
+        experiment_plan=plan,
+        field_intent_map=FieldIntentMapper(catalog, mode="enforced").map(card),
+        excluded_field_names=["capital_efficiency", "roa"],
+    )
+    browser = FixtureBrowserAdapter()
+
+    output = node_factory(browser)(state.to_state())  # type: ignore[operator]
+    checkpoint = GraphStateModel.from_state({**state.to_state(), **output})
+
+    assert output["status"] == "BLOCKED"
+    assert checkpoint.field_intent_map is not None
+    assert checkpoint.field_intent_map.status.value == "UNSUPPORTED"
+    assert checkpoint.field_intent_map.model_dump(mode="json") == output["field_intent_map"]
+    assert checkpoint.field_intent_map.hypothesis_id == card.hypothesis_id
+    assert checkpoint.field_intent_map.card_hash == card.card_hash
+    assert not any(
+        set(binding.selected_fields) & set(state.excluded_field_names)
+        for binding in checkpoint.field_intent_map.bindings
+    )
+
+    assert checkpoint.hypothesis_card is not None
+    assert checkpoint.hypothesis_card.hypothesis_id == card.hypothesis_id
+    assert checkpoint.hypothesis_card.card_hash == card.card_hash
+    assert checkpoint.candidate.hypothesis_id == card.hypothesis_id
+    assert checkpoint.candidate.card_hash == card.card_hash
+    assert checkpoint.candidate.plan_id == plan.plan_id
+    assert checkpoint.candidate.lineage == candidate.lineage
+    assert checkpoint.experiment_plan is not None
+    assert checkpoint.experiment_plan.plan_id == plan.plan_id
+    assert checkpoint.experiment_plan.hypothesis_id == card.hypothesis_id
+    assert checkpoint.experiment_plan.card_hash == card.card_hash
+    assert checkpoint.experiment_plan.parent_experiment_id == "experiment-parent"
+    assert browser.simulation_calls == 0
 
 
 def test_exploration_jump_persists_remapped_field_intent_map() -> None:
