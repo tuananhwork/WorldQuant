@@ -28,6 +28,10 @@
   - 2026-09-14 — residual expression-bias audit B-04/B-05/B-06 được xác nhận
     lại bằng trace live; scope/forwarding remediation đã pass nên không phải
     blocker hiện tại.
+  - 2026-09-14 — independent audit `01a09cd6-e0f2-7a40-bbfd-f26a48b0ef96`
+    xác nhận seeded pool, required-field preservation và scope/history gates
+    đúng; yêu cầu forward `fallback_telemetry` từ `GenerationResult` vào
+    `CANDIDATES_GENERATED` graph audit payload.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -53,7 +57,8 @@ Phạm vi thay đổi:
 3. Với required intent fields, chỉ chọn candidate đã validate và tham chiếu đủ
    required fields; không đổi diversity thành field drift.
 4. Forward bounded fallback selection telemetry (pool size, selected count,
-   seed fingerprint, required-field preservation) vào generation result/audit.
+   seed fingerprint, required-field preservation) vào generation result và
+   `CANDIDATES_GENERATED` graph audit payload.
 5. Bổ sung tests chứng minh topology diversity giữa seed khác nhau, replay cùng
    seed, historical exclusion và active scope vẫn fail-closed.
 
@@ -89,6 +94,8 @@ Không thay đổi:
 - Test chứng minh mọi seeded fallback expression giữ đủ required intent fields,
   không tham chiếu field ngoài `allowed_field_scope`, và historical exclusions
   vẫn được tôn trọng.
+- Graph test chứng minh `fallback_telemetry` không bị rơi khi
+  `GenerationResult` được chuyển thành audit event.
 - Focused generation/fallback/graph tests, Ruff, compileall và diff-check pass;
   broad suite failure ngoài scope phải được ghi riêng.
 - Independent audit xác nhận không có hardcoded formula/operator prescription,
