@@ -304,8 +304,62 @@ class AlphaDiagnosticEngine:
             or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover <= 0.01)
         )
 
+        # 0. Check for Data Frequency Step Discontinuity & Un-smoothed High Noise
+        step_match = re.search(r"(?:ts_delta|ts_zscore|delta)\s*\(\s*([^,]+)\s*,\s*(\d+)\s*\)", expression)
+        is_step_fault = False
+        step_culprit = None
+        step_window = None
+        if step_match:
+            target_field = step_match.group(1).strip()
+            w_size = int(step_match.group(2))
+            from brain_research.domain.catalog_data import infer_field_frequency
+            if w_size <= 40 and infer_field_frequency(target_field) == "quarterly":
+                if sharpe < 0.50 or any("CONCENTRATED" in m.upper() for m in failure_modes) or drawdown > 0.25:
+                    is_step_fault = True
+                    step_culprit = target_field
+                    step_window = w_size
+
+        snt_match = re.search(r"\b(snt_[a-zA-Z0-9_]+|social_[a-zA-Z0-9_]+|news_[a-zA-Z0-9_]+)\b", expression)
+        has_smoothing = any(op in expression for op in ("ts_mean", "ts_decay", "ts_average", "ts_smooth"))
+        is_unsmoothed_sentiment = bool(
+            snt_match and not has_smoothing and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
+        )
+
+        if is_step_fault:
+            fault_reason = "DATA_FREQUENCY_STEP_DISCONTINUITY"
+            fault_culprit = step_culprit
+            root_cause_attribution = (
+                f"Step discontinuity detected in quarterly signal '{step_culprit}' under short {step_window}-day window, "
+                f"causing weight concentration and noise discontinuities."
+            )
+            actionable_prescription = (
+                f"Align time-series differential lookbacks to longer horizons (>= 60 days) for quarterly field '{step_culprit}', "
+                "or compare quarterly ratios instead of short daily deltas."
+            )
+            for a in attributions:
+                if step_culprit and step_culprit in a.component_expression:
+                    a.is_fault_culprit = True
+                    a.fault_reason = fault_reason
+                    a.actionable_prescription = actionable_prescription
+        elif is_unsmoothed_sentiment:
+            snt_field = snt_match.group(1) if snt_match else "sentiment"
+            fault_reason = "UNSMOOTHED_HIGH_NOISE_SIGNAL"
+            fault_culprit = snt_field
+            root_cause_attribution = (
+                f"High-frequency sentiment signal '{snt_field}' is used without time-series smoothing, "
+                f"generating high turnover ({turnover:.2f}) and signal noise."
+            )
+            actionable_prescription = (
+                f"Apply time-series moving average smoothing (e.g. ts_mean({snt_field}, 5)) "
+                "or decay filtering to reduce daily turnover noise."
+            )
+            for a in attributions:
+                if snt_field in a.component_expression:
+                    a.is_fault_culprit = True
+                    a.fault_reason = fault_reason
+                    a.actionable_prescription = actionable_prescription
         # 1. Turnover failure (High Turnover)
-        if is_high_turnover:
+        elif is_high_turnover:
             propensities = [self.estimate_turnover_propensity(a.component_expression) for a in attributions]
             tot_prop = sum(propensities)
             for a, p in zip(attributions, propensities):
