@@ -10,6 +10,7 @@
 - **Câu hỏi mở:** Ngưỡng semantic coverage tối thiểu sẽ nằm trong EvaluationPolicy, PipelineContract hay một policy snapshot riêng?
 - **Người/agent tạo:** Codex
 - **Lịch sử thay đổi:**
+  - 2026-09-14: ghi nhận remediation plan cho lỗi near-pass phát `PROMOTE` khi evaluation chưa pass và lifecycle finalization cần bounded timeout.
   - 2026-09-13: Khởi tạo contract flow sau audit hai autonomous run 64df2f5e... và e814c24d....
   - 2026-09-14: Bổ sung bounded historical-expression exclusion trước generation sau live run `run-db94203-live`.
   - 2026-09-13: Bổ sung handoff contract, invariant forward dữ liệu và tiêu chí xác nhận live run.
