@@ -22,7 +22,13 @@ from brain_research.domain.models import (
     SimulationResult,
     TransferabilityStatus,
 )
-from brain_research.graph.autonomous import _research_decision
+from brain_research.graph.autonomous import (
+    _browser_simulate as _autonomous_browser_simulate,
+)
+from brain_research.graph.autonomous import (
+    _research_decision,
+    _screening_simulate,
+)
 from brain_research.graph.state import GraphStateModel
 from brain_research.graph.workflow import _browser_simulate
 
@@ -139,6 +145,54 @@ def test_empty_authoritative_pool_blocks_workflow_without_external_simulation() 
         "EXCLUDED_FIELD_POOL_EMPTY:capital_efficiency"
     ]
     assert browser.simulation_calls == 0
+
+
+def _stale_map_blocked_state(catalog: BrainCatalog) -> GraphStateModel:
+    card = _card()
+    return GraphStateModel(
+        run_id="run-stale-blocked-field-map",
+        adapter_mode="fixture",
+        workflow_mode="fixture",
+        catalog=catalog,
+        candidate=_candidate(catalog, "rank(capital_efficiency)", "candidate-stale-blocked-map"),
+        hypothesis_card=card,
+        field_intent_map=FieldIntentMapper(catalog, mode="enforced").map(card),
+        excluded_field_names=["capital_efficiency", "roa"],
+    )
+
+
+def test_autonomous_screening_block_persists_exclusion_aware_intent_map() -> None:
+    catalog = _catalog()
+    browser = FixtureBrowserAdapter()
+
+    output = _screening_simulate(browser)(
+        _stale_map_blocked_state(catalog).to_state()
+    )
+
+    assert output["status"] == "BLOCKED"
+    assert output["field_intent_map"]["status"] == "UNSUPPORTED"
+    assert browser.simulation_calls == 0
+    assert not any(
+        set(binding["selected_fields"]) & {"capital_efficiency", "roa"}
+        for binding in output["field_intent_map"]["bindings"]
+    )
+
+
+def test_autonomous_browser_block_persists_exclusion_aware_intent_map() -> None:
+    catalog = _catalog()
+    browser = FixtureBrowserAdapter()
+
+    output = _autonomous_browser_simulate(browser)(
+        _stale_map_blocked_state(catalog).to_state()
+    )
+
+    assert output["status"] == "BLOCKED"
+    assert output["field_intent_map"]["status"] == "UNSUPPORTED"
+    assert browser.simulation_calls == 0
+    assert not any(
+        set(binding["selected_fields"]) & {"capital_efficiency", "roa"}
+        for binding in output["field_intent_map"]["bindings"]
+    )
 
 
 def test_exploration_jump_persists_remapped_field_intent_map() -> None:

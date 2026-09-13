@@ -3948,6 +3948,9 @@ def _screening_simulate(
             output["candidate_batch"] = []
             output["status"] = RunStatus.BLOCKED.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
+            output["field_intent_map"] = (
+                intent_map.model_dump(mode="json") if intent_map is not None else None
+            )
             return output
         if _run_budget_expired(current):
             output = _with_event(
@@ -4232,6 +4235,9 @@ def _browser_simulate(
             output["candidate_batch"] = []
             output["status"] = RunStatus.BLOCKED.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
+            output["field_intent_map"] = (
+                intent_map.model_dump(mode="json") if intent_map is not None else None
+            )
             return output
         if _run_budget_expired(current):
             output = _with_event(
