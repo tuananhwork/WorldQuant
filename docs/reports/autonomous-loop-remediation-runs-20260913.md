@@ -14,6 +14,10 @@ The live runs covered the two trace families requested in the audit and the repa
 - `29a6717` — seed the initial hypothesis from the selected research opportunity.
 - `07c6386` — preserve an allocated opportunity thesis when provider claims do not carry opportunity IDs.
 - `afad632` — keep hypothesis intent scope tied to the opportunity instead of adding every catalog fallback intent.
+- `7431fe5` — add intent-aware bounded quality topology guidance.
+- `d1399f5` — expose submitted-alpha topology as non-copying references.
+- `acf18ad` / `ade0ae9` — add and correct the bounded motif fallback.
+- `4d71154` — forward explicit CLI theme into research allocation.
 
 The final two research-flow fixes were verified by the focused research suite: **24 passed**; `ruff` also passed for the changed module.
 
@@ -60,6 +64,19 @@ This run used `afad632` and is the first live evidence for the narrowed intent s
 - Evaluations: 3, passes: 0.
 - Best observed Sharpe: `0.42`; best Fitness: `0.16`; best turnover: `0.044`.
 - Submission operations: `0`.
+
+### `run-c857f371-e7fe-46d1-b185-969f709a48da`
+
+This run verified preferred-theme forwarding after `4d71154`.
+
+- Requested theme: `volume_liquidity`; allocation theme: `VOLUME_LIQUIDITY`.
+- Opportunity: `Microstructure Friction & Illiquidity Premium Spread`.
+- Accepted hypothesis matched the microstructure/liquidity mechanism and was evidence eligible.
+- Best observed Sharpe: `0.40`; best Fitness: `0.25`; no candidate passed.
+- At least 2 REAL simulations reconciled; one candidate was pending when the process was stopped.
+- Submission operations: `0`.
+
+This rules out the earlier theme-forwarding failure; it does not yet solve signal quality.
 
 ## End-to-end conclusion
 
