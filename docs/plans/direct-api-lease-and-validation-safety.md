@@ -21,10 +21,12 @@
 
 ## Phạm vi
 
-1. Re-raise `BrowserContractError` nếu message xác nhận run lease bị mất; giữ
-   mapping `FAILED` cho contract error thông thường.
-2. Thêm regression test chứng minh không poll thêm sau lease loss.
-3. Live validation invocation phải override autonomous submit về disabled; chỉ
+1. Re-raise `BrowserContractError` nếu message xác nhận run lease bị mất trong cả
+   single và batch simulation; giữ mapping `FAILED` cho contract error thông
+   thường.
+2. Thêm regression test chứng minh single/batch không poll thêm sau lease loss.
+3. Thêm `validation_only` override ở `AutonomousRunService.run_once`, forward vào
+   policy snapshot để live validation tắt submit một cách tường minh; chỉ
    lượt đủ điều kiện cuối mới được bật submit theo submit gate và external
    reconcile.
 
@@ -35,8 +37,11 @@ submission API contract.
 
 - Lease-loss test xanh và `get_calls == 1`.
 - Contract-error regression vẫn trả `FAILED` với evidence.
+- Batch lease-loss test cũng propagate exception, không biến thành `FAILED`.
 - Ruff, compileall và focused adapter/flow tests pass.
-- Validation live run không tạo `submission_operations`/POST submit.
+- `run_once(validation_only=True)` tạo policy snapshot với
+  `autonomous_submit_enabled=false`; validation live run không tạo
+  `submission_operations`/POST submit.
 - Chỉ khi có evaluation pass + robustness/preflight pass mới chạy submit-enabled
   real run; kết quả phải có external alpha ID và reconcile evidence.
 
