@@ -18,6 +18,9 @@
 - **Người/agent tạo:** Codex
 - **Change log:** 2026-09-14 — audit phát hiện lease-loss test fail vì adapter
   chuyển exception thành `FAILED`; audit yêu cầu validation tách khỏi submit.
+  - 2026-09-14 — follow-up audit xác nhận behavior đúng nhưng yêu cầu test batch
+    thật qua `ThreadPoolExecutor`, test default `validation_only=False`, và live
+    DB evidence không có submission operation.
 
 ## Phạm vi
 
@@ -38,10 +41,14 @@ submission API contract.
 - Lease-loss test xanh và `get_calls == 1`.
 - Contract-error regression vẫn trả `FAILED` với evidence.
 - Batch lease-loss test cũng propagate exception, không biến thành `FAILED`.
+- Batch test phải chạy với ít nhất hai request và concurrency lớn hơn một để đi
+  qua `ThreadPoolExecutor`.
 - Ruff, compileall và focused adapter/flow tests pass.
 - `run_once(validation_only=True)` tạo policy snapshot với
   `autonomous_submit_enabled=false`; validation live run không tạo
   `submission_operations`/POST submit.
+- Test `validation_only=False` chứng minh policy snapshot giữ nguyên submit gate
+  theo settings/approval hiện hành.
 - Chỉ khi có evaluation pass + robustness/preflight pass mới chạy submit-enabled
   real run; kết quả phải có external alpha ID và reconcile evidence.
 
