@@ -36,11 +36,16 @@
 4. Unit tests bao phủ request timeout và retry deadline; focused lint/test pass.
 5. Một live run mới tạo được report SQLite terminal; sau đó tiếp tục loop để
    kiểm tra optimizer variant qua evaluate/robustness/submission gate.
+6. Khi timeout xảy ra sau khi reservation được tạo, `simulations.status` được
+   cập nhật thành `UNKNOWN_EXTERNAL_RESULT` với cùng operation key; không còn
+   durable row `PENDING` bị bỏ lại.
 
 ## Rủi ro và rollback
 
 - **Rủi ro:** Timeout quá ngắn có thể tăng `UNKNOWN_EXTERNAL_RESULT` dù WQ
   hoàn tất muộn; reconcile phải giữ operation key để truy hồi an toàn.
+- **Finding live:** Run `run-5f465b83-3efa-43b7-a01c-a57753b64b50` đã chứng minh
+  graph terminalize được nhưng durable simulation reservation vẫn `PENDING`.
 - **Rollback:** Revert riêng commit implementation nếu focused tests hoặc live
   probe cho thấy request thành công bị đánh dấu unknown trước deadline thực tế.
 - **Stop condition:** Không submit bất kỳ candidate nào nếu không có đầy đủ
