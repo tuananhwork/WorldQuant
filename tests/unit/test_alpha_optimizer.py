@@ -206,6 +206,38 @@ def test_alpha_optimizer_honors_run_simulation_budget():
     assert result.simulations_run == 2
     assert mock_browser.simulate.call_count == 2
 
+
+def test_alpha_optimizer_applies_active_candidate_gate_before_simulation():
+    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    base_cand = _make_candidate(
+        "cand-gated",
+        "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
+    )
+    base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
+    base_sim = _make_sim_result("cand-gated", base_cand.expression, 1.50, 1.30, 0.30)
+    mock_browser = MagicMock()
+    mock_browser.simulate.side_effect = lambda req: _make_sim_result(
+        req.candidate_id, req.expression, sharpe=1.60, fitness=1.30, turnover=0.30
+    )
+
+    optimizer.generate_optimization_variants = lambda _expression: [
+        "group_neutralize(ts_decay_linear(rank(accrued_liabilities_total), 5), subindustry)"
+    ]
+
+    result = optimizer.optimize(
+        candidate=base_cand,
+        initial_evaluation=base_eval,
+        initial_simulation=base_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        candidate_gate=lambda candidate: None
+        if "accrued_liabilities_total" in candidate.expression
+        else candidate,
+    )
+
+    assert result.simulations_run == 0
+    mock_browser.simulate.assert_not_called()
+
 def test_optimize_node_execution():
     from brain_research.graph.autonomous import (
         _optimize_agent,

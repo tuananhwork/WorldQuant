@@ -5854,6 +5854,9 @@ def _optimize_agent(
                 run_id=current.run_id,
                 iteration_id=current.iteration_id,
                 max_simulations=remaining_budget,
+                candidate_gate=lambda candidate: _bind_candidate_to_current_contract(
+                    current, candidate
+                ),
             )
         except BrowserOperationTimeoutError as exc:
             output = _with_event(

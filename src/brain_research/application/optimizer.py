@@ -8,6 +8,7 @@ before final submission.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from brain_research.application.contracts import BrowserOperationTimeoutError
@@ -189,6 +190,7 @@ class AlphaOptimizerEngine:
         run_id: str = "run-opt",
         iteration_id: str = "iter-0",
         max_simulations: int | None = None,
+        candidate_gate: Callable[[AlphaCandidate], AlphaCandidate | None] | None = None,
     ) -> OptimizationResult:
         """Run iterative Pareto hill-climbing optimization on the candidate."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
@@ -255,6 +257,17 @@ class AlphaOptimizerEngine:
                         f"[Optimizer] Failed to compile variant {var_cand_id}: {ex}"
                     )
                     continue
+
+                if candidate_gate is not None:
+                    bound_candidate = candidate_gate(var_cand)
+                    if bound_candidate is None:
+                        logger.info(
+                            "[Optimizer] Skipping variant %s: active semantic contract rejected it",
+                            var_cand_id,
+                        )
+                        continue
+                    var_cand = bound_candidate
+                    var_expr = var_cand.expression
 
                 # Simulate variant
                 req_settings = base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS.copy()
