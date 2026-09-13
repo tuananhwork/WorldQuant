@@ -1,6 +1,6 @@
 # Kế hoạch remediation đa dạng fallback theo catalog và lineage
 
-- **Trạng thái:** PROPOSED
+- **Trạng thái:** IN_PROGRESS
 - **Ngày cập nhật:** 2026-09-14
 - **Mục tiêu:** Ngăn expression fallback hội tụ vào cùng một topology khi LLM
   batch bị semantic reject, nhưng vẫn bảo toàn required intent fields, active
@@ -32,6 +32,11 @@
     xác nhận seeded pool, required-field preservation và scope/history gates
     đúng; yêu cầu forward `fallback_telemetry` từ `GenerationResult` vào
     `CANDIDATES_GENERATED` graph audit payload.
+  - 2026-09-14 — live run `run-analyst-sentiment-fallback-diversity-validation-live`
+    vẫn ghi fallback topology cũ và `fallback_telemetry={}` ở cả 5
+    `CANDIDATES_GENERATED` events dù `pipeline_v2_mode=enforced`; candidate
+    expressions đã là catalog fallback, nên telemetry/seed đang bị mất ở
+    runtime boundary trước graph hoặc một fallback call chưa nhận seed.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -45,6 +50,11 @@ Live DB evidence:
   checks; run kết thúc `COMPLETED_WITHOUT_SUBMISSION`;
 - `regular_inputs_only=true`, field map/lineage/allocation diagnostics đã
   forward đầy đủ, loại trừ scope propagation như nguyên nhân chính.
+- Run sau implementation chứng minh graph forwarding code có mặt nhưng chưa
+  đủ để chứng minh runtime path: `fallback_telemetry` rỗng và fallback vẫn
+  chọn `group_neutralize(ts_decay_linear(group_rank(field,group),5),group)`;
+  cần integration evidence qua `AlphaAgent`/workflow boundary, không chỉ
+  direct `AlphaGenerator` unit test.
 
 Phạm vi thay đổi:
 
@@ -96,6 +106,10 @@ Không thay đổi:
   vẫn được tôn trọng.
 - Graph test chứng minh `fallback_telemetry` không bị rơi khi
   `GenerationResult` được chuyển thành audit event.
+- Integration test chứng minh `AlphaAgent` forwards enforced seed/telemetry
+  vào `GenerationResult` ở chính call shape mà autonomous graph sử dụng; nếu
+  fallback path không nhận seed thì test phải fail closed thay vì ghi nhận
+  diversity giả.
 - Focused generation/fallback/graph tests, Ruff, compileall và diff-check pass;
   broad suite failure ngoài scope phải được ghi riêng.
 - Independent audit xác nhận không có hardcoded formula/operator prescription,
@@ -109,12 +123,14 @@ Không thay đổi:
 ## 3. Phân công và thứ tự
 
 1. Codex tạo plan này và commit trước implementation.
-2. Một subagent bounded sửa helper fallback, AlphaGenerator forwarding và tests;
+2. Một subagent bounded sửa helper fallback, AlphaGenerator/AlphaAgent
+   boundary forwarding và tests;
    không sửa evaluation/submit/adapter.
 3. Codex chạy focused red/green và kiểm tra live-scope compatibility.
 4. Một agent độc lập audit pool/seed/required-field invariants và diff.
 5. Chạy direct API thật, đọc SQLite/audit events, ghi `.md` report rồi chọn
-   remediation tiếp theo.
+   remediation tiếp theo. Nếu telemetry vẫn rỗng, không coi diversity đã
+   đạt và tiếp tục truy vết object/call boundary.
 
 ## 4. Rủi ro, rollback và stop condition
 
