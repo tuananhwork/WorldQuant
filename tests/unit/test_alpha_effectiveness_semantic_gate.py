@@ -123,7 +123,7 @@ def test_live_alias_is_fail_closed_for_unmapped_intent() -> None:
 
     assert result.simulation_allowed is False
     assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
-def test_expression_feasibility_gate_allows_partial_intent_coverage() -> None:
+def test_expression_feasibility_gate_blocks_partial_intent_coverage_in_live_mode() -> None:
     catalog = BrainCatalog(
         catalog_version="gate-partial-test",
         fields=[
@@ -176,11 +176,11 @@ def test_expression_feasibility_gate_allows_partial_intent_coverage() -> None:
     intent_map = FieldIntentMapper(catalog, mode="live").map(card)
     gate = ExpressionFeasibilityGate(catalog, mode="live")
 
-    # Expression covering only 1 of 2 required intents should be ALLOWED (batch-level coverage)
+    # An expression covering only 1 of 2 required intents must not reach live simulation.
     res_partial = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
-    assert res_partial.passed is True
-    assert res_partial.simulation_allowed is True
-    assert res_partial.blocking_gate is None
+    assert res_partial.passed is False
+    assert res_partial.simulation_allowed is False
+    assert res_partial.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert "sentiment_score" in res_partial.coverage.covered_intents
     assert "operating_profitability" in res_partial.coverage.missing_intents
 
@@ -290,4 +290,3 @@ def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
     assert "Individual expressions should be focused and parsimonious" in user_p
     assert "Do not force every single intent into a single expression." in user_p
     assert "hard per-expression rule" not in user_p
-

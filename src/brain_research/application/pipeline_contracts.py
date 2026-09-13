@@ -542,7 +542,7 @@ class ExpressionFeasibilityGate:
 
     def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
         self.catalog = catalog or default_catalog()
-        self.mode = str(mode).lower()
+        self.mode = normalize_pipeline_mode(mode)
         self.compiler = ExpressionCompiler(self.catalog)
 
     def check(
@@ -649,6 +649,8 @@ class ExpressionFeasibilityGate:
             blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
         elif missing_intents:
+            if self.mode in {"canary", "enforced"}:
+                blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"

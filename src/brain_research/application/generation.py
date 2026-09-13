@@ -1993,9 +1993,8 @@ class AlphaGenerator:
         if intent_contract_lines:
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
-                "Across the batch of generated expressions, ensure all required economic intents below are represented by their mapped fields. "
-                "Individual expressions should be focused and parsimonious (combining 1 to 3 relevant factors, AST depth <= 4). "
-                "Do not force every single intent into a single expression.\n"
+                "Every generated expression must represent all required economic intents below using their mapped fields. "
+                "Keep the formulation parsimonious and avoid duplicating the same subtree; AST depth should remain <= 8.\n"
                 + "\n".join(intent_contract_lines)
             )
         theme_inferred = topic
