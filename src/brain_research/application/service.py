@@ -793,6 +793,7 @@ class AutonomousRunService:
                     RunStatus.RATE_LIMITED,
                     RunStatus.AUTH_REQUIRED,
                     RunStatus.FAILED,
+                    RunStatus.COMPLETED_WITHOUT_SUBMISSION,
                 }:
                     break
             if run_obs is not None and hasattr(run_obs, "update"):

@@ -79,6 +79,38 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
     ]
 
 
+def test_run_loop_does_not_overwrite_completed_without_submission(
+    tmp_path, monkeypatch
+):
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'terminal-loop.db'}",
+            research_loop_enabled=True,
+            research_max_iterations=5,
+        )
+    )
+    calls: list[str] = []
+
+    def fake_run_once(
+        *, source_uris, run_id, iteration_id, simulation_settings, started_at, theme=None, **kwargs
+    ):
+        calls.append(iteration_id)
+        return GraphStateModel(
+            run_id=run_id or "run-terminal-loop",
+            iteration_id=iteration_id,
+            status=RunStatus.COMPLETED_WITHOUT_SUBMISSION,
+        )
+
+    monkeypatch.setattr(service, "run_once", fake_run_once)
+    try:
+        results = service.run_loop(run_id="run-terminal-loop", max_iterations=5)
+    finally:
+        service.close()
+
+    assert [result.iteration_id for result in results] == ["iteration-1"]
+    assert calls == ["iteration-1"]
+
+
 def test_service_default_simulation_settings_includes_decay(tmp_path, monkeypatch):
     service = AutonomousRunService(
         Settings(database_url=f"sqlite:///{tmp_path / 'loop.db'}")
