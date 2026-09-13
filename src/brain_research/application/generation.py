@@ -502,10 +502,23 @@ def _catalog_fallback_expressions(
     *,
     required_fields: list[str] | None = None,
     excluded_expressions: list[str] | None = None,
+    allowed_field_scope: set[str] | list[str] | tuple[str, ...] | None = None,
 ) -> list[str]:
     """Build conservative fallbacks from the active catalog, never a fixed alpha list."""
     compiler = ExpressionCompiler(catalog)
-    fields = sorted(catalog.field_names)
+    catalog_fields = {field.name: field for field in catalog.fields}
+    required_field_names = {
+        str(name)
+        for name in (required_fields or [])
+        if str(name) in catalog_fields
+    }
+    scope_is_active = allowed_field_scope is not None
+    scope_names = {str(name) for name in (allowed_field_scope or [])}
+    if scope_is_active:
+        permitted_names = scope_names | required_field_names
+        fields = sorted(name for name in catalog.field_names if name in permitted_names)
+    else:
+        fields = sorted(catalog.field_names)
     operators = catalog.operator_map
     excluded_normalized: set[str] = set()
     for excluded in excluded_expressions or []:
@@ -516,7 +529,11 @@ def _catalog_fallback_expressions(
             else re.sub(r"\s+", "", str(excluded).lower())
         )
     candidates: list[str] = []
-    field_types = {field.name: field.data_type.strip().lower() for field in catalog.fields}
+    field_types = {
+        name: catalog_fields[name].data_type.strip().lower()
+        for name in fields
+        if name in catalog_fields
+    }
     matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
     # Prefer semantically safe smoothed candidates, while keeping the helper
     # usable with small/custom catalogs that expose only scalar fields.
@@ -573,7 +590,16 @@ def _catalog_fallback_expressions(
         if validation.valid and validation.normalized_expression not in excluded_normalized:
             candidates.append(validation.normalized_expression)
 
-    group_candidates = [g for g in ("subindustry", "sector", "industry", "market") if g in fields]
+    group_candidates = [
+        field.name
+        for field in catalog.fields
+        if field.name in fields
+        and (
+            str(getattr(field, "data_type", "")).strip().lower() in {"group", "classification"}
+            or str(getattr(field, "field_role", "")).strip().lower() in {"group", "classification"}
+            or str(getattr(field, "category", "")).strip().lower() in {"group", "classification"}
+        )
+    ]
     group_field = group_candidates[0] if group_candidates else None
 
     # If the LLM response is unusable, preserve the card's semantic contract
@@ -658,6 +684,7 @@ def _catalog_fallback_expressions(
             dict.fromkeys(
                 field.name
                 for field in catalog.fields
+                if field.name in fields
                 if (
                     str(field.data_type).strip().lower() in {"group", "classification"}
                     or str(field.category).strip().upper() in {"GROUP", "CLASSIFICATION"}
@@ -1062,6 +1089,7 @@ def _select_prompt_fields(
     excluded_field_names: list[str] | set[str] | None = None,
     expected_lineage_id: str | None = None,
     expected_context_snapshot_hash: str | None = None,
+    regular_inputs_only: bool = True,
 ) -> list[str]:
     """Select relevant, diverse fields using hierarchical filtering, stratified quotas, and stem deduplication."""
     if max_fields <= 0:
@@ -1085,6 +1113,7 @@ def _select_prompt_fields(
         excluded_field_names=excluded_field_names,
         expected_lineage_id=expected_lineage_id,
         expected_context_snapshot_hash=expected_context_snapshot_hash,
+        regular_inputs_only=regular_inputs_only,
     )
     # retrieve_semantic_fields is the single source of truth for compatibility
     # and telemetry; do not recompute it here (which can erase mandatory gates).
@@ -2052,6 +2081,16 @@ class AlphaGenerator:
             self.compiler.catalog,
             allocation_contract_data.get("candidate_fields", []),
         )
+        def _is_regular_catalog_field(field_name: str) -> bool:
+            field = next(
+                (item for item in self.compiler.catalog.fields if item.name == field_name),
+                None,
+            )
+            return field is None or getattr(field, "is_event", False) is not True
+
+        regular_allocation_candidate_fields = [
+            name for name in allocation_candidate_fields if _is_regular_catalog_field(name)
+        ]
         sim_min_cov = kwargs.get("min_coverage", 0.30)
         sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
         if negative_constraints is None:
@@ -2071,6 +2110,7 @@ class AlphaGenerator:
             excluded_field_names=sim_excluded_fields,
             expected_lineage_id=getattr(packet, "lineage_id", None),
             expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
+            regular_inputs_only=True,
         )
         field_intent_map = kwargs.get("field_intent_map")
         intent_map_status = ""
@@ -2090,6 +2130,7 @@ class AlphaGenerator:
         # but they cannot expand the required semantic scope.
         required_intent_fields: list[str] = []
         prompt_contract_fields: list[str] = []
+        incompatible_required_intent_fields: list[str] = []
         for binding in intent_bindings:
             selected = getattr(binding, "selected_fields", None)
             intent = getattr(binding, "intent", None)
@@ -2104,33 +2145,61 @@ class AlphaGenerator:
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
             if binding_is_supported:
                 for name in resolved:
+                    if not _is_regular_catalog_field(name):
+                        if name not in incompatible_required_intent_fields:
+                            incompatible_required_intent_fields.append(name)
+                        continue
                     if name not in prompt_contract_fields:
                         prompt_contract_fields.append(name)
                     if intent_map_status == "SUPPORTED" and name not in required_intent_fields:
                         required_intent_fields.append(name)
 
-        if required_intent_fields:
-            compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
-            intent_map_is_authoritative = (
-                intent_map_status == "SUPPORTED"
-                and bool(required_intent_fields)
-                and all(name in self.compiler.catalog.field_names for name in required_intent_fields)
+        compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
+        intent_map_is_authoritative = (
+            intent_map_status == "SUPPORTED"
+            and bool(required_intent_fields)
+            and all(name in self.compiler.catalog.field_names for name in required_intent_fields)
+        )
+        if intent_map_is_authoritative:
+            # The raw research keywords are discovery hints, not the
+            # authoritative semantic contract.  FieldIntentMapper has
+            # already resolved them to catalog-backed direct/proxy fields;
+            # carrying that decision across this boundary prevents a
+            # second lexical gate from rejecting valid proxy mappings.
+            compatibility.update(
+                {
+                    "catalog_supported": True,
+                    "is_supported": True,
+                    "catalog_support_basis": "SUPPORTED_FIELD_INTENT_MAP",
+                    "field_intent_map_status": intent_map_status,
+                }
             )
-            if intent_map_is_authoritative:
-                # The raw research keywords are discovery hints, not the
-                # authoritative semantic contract.  FieldIntentMapper has
-                # already resolved them to catalog-backed direct/proxy fields;
-                # carrying that decision across this boundary prevents a
-                # second lexical gate from rejecting valid proxy mappings.
-                compatibility.update(
-                    {
-                        "catalog_supported": True,
-                        "is_supported": True,
-                        "catalog_support_basis": "SUPPORTED_FIELD_INTENT_MAP",
-                        "field_intent_map_status": intent_map_status,
-                    }
-                )
-            prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
+        compatibility.update(
+            {
+                "regular_inputs_only": True,
+                "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+                "event_fields_excluded": list(
+                    compatibility.get("event_fields_excluded", []) or []
+                ),
+            }
+        )
+        prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
+        prompt_field_set = {str(field).lower() for field in prompt_fields}
+        regular_prompt_contract_fields = {
+            str(field).lower() for field in prompt_contract_fields
+        }
+        regular_required_intent_fields = {
+            str(field).lower() for field in required_intent_fields
+        }
+        regular_allocation_fields = {
+            str(field).lower() for field in regular_allocation_candidate_fields
+        }
+        allowed_context_fields = (
+            prompt_field_set
+            | regular_prompt_contract_fields
+            | regular_required_intent_fields
+            | regular_allocation_fields
+        )
         intent_contract_lines: list[str] = []
         for binding in intent_bindings:
             intent = getattr(binding, "intent", None)
@@ -2143,8 +2212,13 @@ class AlphaGenerator:
             if str(getattr(mapping_kind, "value", mapping_kind) or "").upper() == "UNSUPPORTED":
                 continue
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
-            if intent and resolved:
-                intent_contract_lines.append(f"- {intent}: {', '.join(resolved)}")
+            resolved_regular = [name for name in resolved if _is_regular_catalog_field(name)]
+            if intent and resolved_regular:
+                intent_contract_lines.append(f"- {intent}: {', '.join(resolved_regular)}")
+        if incompatible_required_intent_fields:
+            compatibility["incompatible_required_intent_fields"] = list(
+                incompatible_required_intent_fields
+            )
         intent_contract_section = ""
         if intent_contract_lines:
             intent_contract_section = (
@@ -2369,7 +2443,7 @@ class AlphaGenerator:
                 "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
                 f"- Categories: {', '.join(str(value) for value in allocation_contract_data.get('target_categories', []))}\n"
                 f"- Keywords: {', '.join(safe_keywords)}\n"
-                f"- Candidate fields: {', '.join(allocation_candidate_fields)}\n"
+                f"- Candidate fields: {', '.join(regular_allocation_candidate_fields)}\n"
                 "Preserve this contract in the generated context; use only catalog-supported fields."
             )
 
@@ -2564,14 +2638,15 @@ class AlphaGenerator:
                     "matched_proxies": compat_dict.get("matched_proxies", []),
                     "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
                     "required_intent_fields": list(required_intent_fields),
-                    "allocation_candidate_fields": list(allocation_candidate_fields),
+                    "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+                    "allocation_candidate_fields": list(regular_allocation_candidate_fields),
                     "unresolved_allocation_fields": list(unresolved_allocation_fields),
                     "authoritative_scope_fields": list(
-                        dict.fromkeys([*required_intent_fields, *allocation_candidate_fields])
+                        dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
                     ),
                     "allocation_contract": {
                         **allocation_contract_data,
-                        "candidate_fields": list(allocation_candidate_fields),
+                        "candidate_fields": list(regular_allocation_candidate_fields),
                     },
                 },
             )
@@ -2674,9 +2749,17 @@ class AlphaGenerator:
         ):
             group_field = next(
                 (
-                    name
-                    for name in ("subindustry", "industry", "sector")
-                    if name in self.compiler.catalog.field_names
+                    field.name
+                    for field in self.compiler.catalog.fields
+                    if (
+                        str(getattr(field, "data_type", "")).strip().lower()
+                        in {"group", "classification"}
+                        or str(getattr(field, "field_role", "")).strip().lower()
+                        in {"group", "classification"}
+                        or str(getattr(field, "category", "")).strip().lower()
+                        in {"group", "classification"}
+                    )
+                    and field.name.lower() in allowed_context_fields
                 ),
                 None,
             )
@@ -2815,28 +2898,11 @@ class AlphaGenerator:
 
         valid_unique_exprs: list[str] = []
         seen_raw_fingerprints: set[str] = set()
-        prompt_field_set = {str(field).lower() for field in prompt_fields}
-        catalog_group_fields = {
-            field.name.lower()
-            for field in self.compiler.catalog.fields
-            if (
-                str(getattr(field, "data_type", "")).lower() in {"group", "classification"}
-                or str(getattr(field, "field_role", "")).lower() in {"group", "classification"}
-                or str(getattr(field, "category", "")).lower() in {"group", "classification"}
-            )
-        }
         # The LLM is allowed to use only fields actually present in its
         # context.  The compiler validates catalog membership, but that is
         # insufficient: a catalog-valid field from another semantic family
         # can silently replace the research hypothesis (as seen in traces
         # where profitability/news hypotheses became price/options formulas).
-        allowed_context_fields = (
-            prompt_field_set
-            | {str(field).lower() for field in prompt_contract_fields}
-            | {str(field).lower() for field in required_intent_fields}
-            | {str(field).lower() for field in allocation_candidate_fields}
-            | catalog_group_fields
-        )
         enforce_context_fields = bool(
             sim_keywords
             or sim_categories
@@ -2965,6 +3031,7 @@ class AlphaGenerator:
                     self.max_candidates,
                     required_fields=required_intent_fields,
                     excluded_expressions=fallback_exclusions,
+                    allowed_field_scope=allowed_context_fields,
                 )
                 if not fallback_candidates:
                     _record_reason(
@@ -3017,6 +3084,7 @@ class AlphaGenerator:
                 self.max_candidates,
                 required_fields=required_intent_fields,
                 excluded_expressions=fallback_exclusions,
+                allowed_field_scope=allowed_context_fields,
             )
             context_fallbacks: list[str] = []
             for expression in fallbacks:
@@ -3075,6 +3143,13 @@ class AlphaGenerator:
         total_prompt_str = f"{system_prompt}\n\n{user_prompt}"
         usage_data["prompt_tokens_est"] = float(len(total_prompt_str.split()) * 1.3)
         usage_data["prompt_fields_count"] = float(len(prompt_fields))
+        usage_data["regular_inputs_only"] = 1.0
+        usage_data["event_fields_excluded_count"] = float(
+            len(compatibility.get("event_fields_excluded", []) or [])
+        )
+        usage_data["incompatible_required_intent_fields_count"] = float(
+            len(incompatible_required_intent_fields)
+        )
         if compat_score is not None:
             usage_data["compatibility_score"] = float(compat_score)
         if is_supported is not None:
@@ -3102,10 +3177,10 @@ class AlphaGenerator:
             usage=usage_data,
             selected_prompt_fields=list(prompt_fields),
             required_intent_fields=list(required_intent_fields),
-            allocation_candidate_fields=list(allocation_candidate_fields),
+            allocation_candidate_fields=list(regular_allocation_candidate_fields),
             unresolved_allocation_fields=list(unresolved_allocation_fields),
             authoritative_scope_fields=list(
-                dict.fromkeys([*required_intent_fields, *allocation_candidate_fields])
+                dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
             ),
             rejection_reasons=dict(rejection_reasons),
             rejection_diagnostics=list(rejection_diagnostics),

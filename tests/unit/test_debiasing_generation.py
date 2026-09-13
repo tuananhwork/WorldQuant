@@ -341,6 +341,73 @@ def test_catalog_fallback_expressions_diversity() -> None:
     assert "winsorize" in joined
 
 
+def test_catalog_fallback_respects_explicit_scope_and_required_fields() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="scoped-fallback-v1",
+        fields=[
+            CatalogField(name="scoped_signal", category="fundamental"),
+            CatalogField(name="required_signal", category="analyst"),
+            CatalogField(name="outside_signal", category="price"),
+            CatalogField(name="sector", category="classification", data_type="group"),
+            CatalogField(name="outside_group", category="classification", data_type="group"),
+        ],
+        operators=[
+            CatalogOperator(name="rank", min_args=1, max_args=1),
+            CatalogOperator(name="group_neutralize", min_args=2, max_args=2),
+        ],
+    )
+
+    fallbacks = _catalog_fallback_expressions(
+        catalog,
+        limit=8,
+        required_fields=["required_signal"],
+        allowed_field_scope={"scoped_signal", "sector"},
+    )
+
+    assert fallbacks
+    compiler = ExpressionCompiler(catalog)
+    allowed = {"scoped_signal", "required_signal", "sector"}
+    for expression in fallbacks:
+        validation = compiler.validate(expression)
+        assert validation.valid
+        assert set(validation.referenced_fields) <= allowed
+    assert all("outside_signal" not in expression for expression in fallbacks)
+    assert all("outside_group" not in expression for expression in fallbacks)
+
+
+def test_catalog_fallback_does_not_expand_empty_active_scope() -> None:
+    from brain_research.application.generation import _catalog_fallback_expressions
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    catalog = BrainCatalog(
+        catalog_version="empty-scoped-fallback-v1",
+        fields=[
+            CatalogField(name="outside_signal", category="price"),
+            CatalogField(name="required_signal", category="analyst"),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+
+    fallbacks = _catalog_fallback_expressions(
+        catalog,
+        limit=4,
+        required_fields=["required_signal"],
+        allowed_field_scope=set(),
+    )
+
+    assert fallbacks
+    assert all("required_signal" in expression for expression in fallbacks)
+    assert all("outside_signal" not in expression for expression in fallbacks)
+
+
 def test_prior_feedback_guidance_and_failure_lessons() -> None:
     """Verify _build_prior_feedback guidance encourages orthogonal exploration and diverse operators."""
     from brain_research.application.generation import _build_prior_feedback

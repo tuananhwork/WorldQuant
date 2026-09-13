@@ -748,6 +748,7 @@ def retrieve_semantic_fields(
     excluded_field_names: list[str] | set[str] | None = None,
     expected_lineage_id: str | None = None,
     expected_context_snapshot_hash: str | None = None,
+    regular_inputs_only: bool = False,
 ) -> list[str]:
     """Retrieve Top-K (10-25) relevant fields using hierarchical filtering and hybrid semantic scoring.
 
@@ -791,11 +792,15 @@ def retrieve_semantic_fields(
     # Stage 1: Hard Metadata Scope Gate (Decision 36)
     excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
     available: set[str] = set()
+    event_fields_excluded: list[str] = []
     for name in all_names:
         if name.lower() in excluded_set:
             continue
         item = metadata.get(name)
         if item is not None:
+            if regular_inputs_only and getattr(item, "is_event", False) is True:
+                event_fields_excluded.append(name)
+                continue
             # Check license
             if getattr(item, "is_licensed", True) is False:
                 continue
@@ -1438,6 +1443,9 @@ def retrieve_semantic_fields(
         catalog=catalog,
     )
     telemetry["fallback_path"] = fallback_path
+    telemetry["regular_inputs_only"] = regular_inputs_only
+    telemetry["event_fields_excluded"] = sorted(event_fields_excluded)
+    telemetry["event_fields_excluded_count"] = len(event_fields_excluded)
     telemetry["target_count"] = target_count
     telemetry["selected_count"] = len(result)
     category_counts: dict[str, int] = {}

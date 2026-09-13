@@ -217,6 +217,39 @@ def test_hierarchical_region_and_delay_filtering() -> None:
     assert "subindustry" in selected
 
 
+def test_regular_input_gate_excludes_event_fields_and_preserves_group_fields() -> None:
+    catalog = _sample_hierarchical_catalog()
+    catalog.fields.append(
+        CatalogField(
+            name="us_news_event_signal",
+            category="NEWS_SENTIMENT",
+            description="Event-driven news signal",
+            data_type="matrix",
+            region="USA",
+            delay=1,
+            universe="TOP3000",
+            coverage=0.95,
+            is_event=True,
+        )
+    )
+    packet = _sample_packet()
+
+    selected = retrieve_semantic_fields(
+        catalog,
+        packet,
+        min_fields=3,
+        max_fields=10,
+        region="USA",
+        delay=1,
+        regular_inputs_only=True,
+    )
+
+    assert "us_news_event_signal" not in selected
+    assert "subindustry" in selected
+    assert selected.telemetry["regular_inputs_only"] is True
+    assert selected.telemetry["event_fields_excluded"] == ["us_news_event_signal"]
+
+
 def test_hierarchical_coverage_filtering() -> None:
     catalog = _sample_hierarchical_catalog()
     packet = _sample_packet()

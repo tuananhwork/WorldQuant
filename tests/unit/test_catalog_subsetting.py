@@ -168,6 +168,40 @@ def test_select_prompt_fields_is_strict_for_custom_catalog_and_topics() -> None:
         assert selected == sorted(selected)
 
 
+def test_select_prompt_fields_uses_regular_input_gate() -> None:
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    catalog = BrainCatalog(
+        catalog_version="regular-prompt-v1",
+        fields=[
+            CatalogField(name="regular_signal", category="fundamental"),
+            CatalogField(name="event_signal", category="news", is_event=True),
+            CatalogField(name="sector", category="classification", data_type="group"),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
+    packet = ResearchPacket(
+        packet_id="pkt-regular-prompt",
+        source_manifest=["s1"],
+        claims=[ResearchClaim(
+            claim_id="c1",
+            text="Event news and fundamental signal",
+            source_ids=["s1"],
+            as_of=datetime.now(timezone.utc),
+            leakage_checked=True,
+        )],
+        hypothesis="Regular cross-sectional signal",
+        created_at=datetime.now(timezone.utc),
+    )
+
+    selected = _select_prompt_fields(catalog, packet, topic="news_sentiment")
+
+    assert "event_signal" not in selected
+    assert "regular_signal" in selected
+    assert "sector" in selected
+    assert selected.telemetry["regular_inputs_only"] is True
+
+
 def test_select_prompt_fields_only_uses_alias_when_target_is_live() -> None:
     """Aliases are accepted only when their destination is catalog-bound."""
     from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
