@@ -303,12 +303,19 @@ class FieldIntentMapper:
         },
     }
 
-    def _candidates(self, intent: str) -> list[tuple[CatalogField, MappingKind, float, str]]:
+    def _candidates(
+        self,
+        intent: str,
+        *,
+        excluded_field_keys: frozenset[str] = frozenset(),
+    ) -> list[tuple[CatalogField, MappingKind, float, str]]:
         intent_key = _norm(intent)
         intent_tokens = _tokens(intent)
         exact: list[tuple[CatalogField, MappingKind, float, str]] = []
         proxies: list[tuple[CatalogField, MappingKind, float, str]] = []
         for field in self.catalog.fields:
+            if self._is_excluded(field, excluded_field_keys):
+                continue
             field_keys = {_norm(field.name), _norm(field.field_name), _norm(field.field_role)}
             if intent_key in field_keys:
                 exact.append((field, MappingKind.DIRECT, 1.0, "field name directly matches the economic intent"))
@@ -465,11 +472,10 @@ class FieldIntentMapper:
         excluded_pool_empty = False
         for intent in required:
             raw_candidates = self._candidates(intent)
-            candidates = [
-                candidate
-                for candidate in raw_candidates
-                if not self._is_excluded(candidate[0], excluded_field_keys)
-            ]
+            candidates = self._candidates(
+                intent,
+                excluded_field_keys=excluded_field_keys,
+            )
             raw_authoritative_regular = self._authoritative_regular_candidates(card, raw_candidates)
             remaining_authoritative_regular = self._authoritative_regular_candidates(card, candidates)
             if raw_authoritative_regular and not remaining_authoritative_regular:

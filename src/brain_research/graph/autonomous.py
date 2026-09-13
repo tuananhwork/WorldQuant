@@ -3716,14 +3716,7 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
     candidates = list(current.candidate_batch) if current.candidate_batch else [current.candidate]
     errors: list[str] = []
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-    intent_map = current.field_intent_map
-    if current.hypothesis_card is not None:
-        intent_map = FieldIntentMapper(
-            current.catalog or default_catalog(), mode=effective_mode.value
-        ).map(
-            current.hypothesis_card,
-            excluded_field_names=current.excluded_field_names,
-        )
+    intent_map = _field_intent_map_for_state(current)
     for candidate in candidates:
         is_valid, errs = validator.validate_expression(candidate.expression)
         if not is_valid:
@@ -3749,6 +3742,22 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                     ]
                 )
     return errors
+
+
+def _field_intent_map_for_state(
+    current: GraphStateModel,
+) -> Any | None:
+    """Rebuild the active intent map from the graph's exclusion snapshot."""
+
+    if current.hypothesis_card is None:
+        return None
+    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+    return FieldIntentMapper(
+        current.catalog or default_catalog(), mode=effective_mode.value
+    ).map(
+        current.hypothesis_card,
+        excluded_field_names=current.excluded_field_names,
+    )
 
 
 def _bind_candidate_to_current_contract(
@@ -3926,6 +3935,7 @@ def _screening_simulate(
         configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
         if current.simulation_count >= configured_budget:
             return _with_event(current, "screening_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
+        intent_map = _field_intent_map_for_state(current)
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
             output = _with_event(
@@ -4069,6 +4079,8 @@ def _screening_simulate(
                 ),
             }
         )
+        if intent_map is not None:
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
         return output
 
     return node
@@ -4207,6 +4219,7 @@ def _browser_simulate(
                 }
             )
             return output
+        intent_map = _field_intent_map_for_state(current)
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
             output = _with_event(
@@ -4450,6 +4463,8 @@ def _browser_simulate(
                 "status": RunStatus.RUNNING.value,
             }
         )
+        if intent_map is not None:
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
         if primary_sim.status == ExternalOperationStatus.FAILED:
             output["failure_context"] = (primary_sim.failure_context or make_failure_context(current, primary_sim.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
         if fail_fast_observation is not None:
@@ -5526,6 +5541,11 @@ def _research_decision(
                     {
                         "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
                         "experiment_plan": jump_plan.model_dump(mode="json"),
+                        "field_intent_map": (
+                            jump_intent_map.model_dump(mode="json")
+                            if jump_intent_map is not None
+                            else None
+                        ),
                         "candidate": compiled_jump.model_dump(mode="json"),
                         "candidate_id": compiled_jump.candidate_id,
                         "candidate_batch": [],

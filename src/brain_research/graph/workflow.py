@@ -336,6 +336,7 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 MAX_STATE_ERRORS,
             )
             return output
+        intent_map = None
         if current.hypothesis_card is not None:
             mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
             intent_map = FieldIntentMapper(
@@ -468,6 +469,8 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 "status": RunStatus.RUNNING.value if result.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
             }
         )
+        if intent_map is not None:
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
         if result.status == ExternalOperationStatus.FAILED:
             output["failure_context"] = (failure_context or make_failure_context(current, result.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
         return output
