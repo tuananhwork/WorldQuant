@@ -103,7 +103,10 @@ def create_runtime_engine(
         database_path = settings.database_url.removeprefix("sqlite:///")
         if database_path != ":memory:":
             Path(database_path).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    connect_args = {}
+    if settings.database_url.startswith("sqlite"):
+        connect_args["timeout"] = 60.0
+    engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=connect_args)
     should_enable = (
         enable_foreign_keys
         if enable_foreign_keys is not None
@@ -1174,16 +1177,21 @@ class DomainStateRepository:
                     )
                 ]
 
-            hyp_stmt = select(ResearchHypothesisRecord)
-            hyp_stmt = hyp_stmt.order_by(
-                ResearchHypothesisRecord.created_at.desc()
-            ).limit(effective_limit)
-            hyp_records = list(session.execute(hyp_stmt).scalars())
+            hyp_stmt = (
+                select(ResearchHypothesisRecord, ResearchPacketRecord)
+                .outerjoin(
+                    ResearchPacketRecord,
+                    ResearchHypothesisRecord.packet_id == ResearchPacketRecord.packet_id,
+                )
+                .order_by(ResearchHypothesisRecord.created_at.desc())
+                .limit(effective_limit)
+            )
+            hyp_rows = list(session.execute(hyp_stmt).all())
             if theme_str:
                 theme_lower = theme_str.lower()
                 filtered_hyps = [
-                    r
-                    for r in hyp_records
+                    (r, p)
+                    for r, p in hyp_rows
                     if (
                         theme_lower in [str(t).lower() for t in (r.tags or [])]
                         or theme_lower in r.statement.lower()
@@ -1192,7 +1200,7 @@ class DomainStateRepository:
                     )
                 ]
                 if filtered_hyps:
-                    hyp_records = filtered_hyps
+                    hyp_rows = filtered_hyps
 
             exp_stmt = select(ExperimentRecord, CandidateRecord).outerjoin(
                 CandidateRecord,
@@ -1244,8 +1252,9 @@ class DomainStateRepository:
             }
             for r in findings_records
         ]
-        hypotheses = [
-            {
+        hypotheses = []
+        for r, p in hyp_rows:
+            h_dict = {
                 "hypothesis_id": r.hypothesis_id,
                 "goal_id": r.goal_id,
                 "title": r.title,
@@ -1256,8 +1265,16 @@ class DomainStateRepository:
                 "created_at": r.created_at.isoformat(),
                 "updated_at": r.updated_at.isoformat(),
             }
-            for r in hyp_records
-        ]
+            if p is not None and isinstance(p.packet_json, dict):
+                hp = p.packet_json.get("hypothesis_payload")
+                if isinstance(hp, dict):
+                    if hp.get("anomaly_name"):
+                        h_dict["anomaly_name"] = hp["anomaly_name"]
+                    if hp.get("source_citation"):
+                        h_dict["source_citation"] = hp["source_citation"]
+                if p.source_manifest:
+                    h_dict["provenance_refs"] = list(p.source_manifest)
+            hypotheses.append(h_dict)
         experiments = []
         for exp_rec, cand_rec in exp_cand_records:
             try:

@@ -8,9 +8,11 @@ Covers:
 
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
-import pytest
 
-from brain_research.application.analysis import SynthesisReflection, _parse_reflection_response
+from brain_research.application.analysis import (
+    SynthesisReflection,
+    _parse_reflection_response,
+)
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 from brain_research.domain.transformations import ASTGeneticEngine
@@ -41,7 +43,7 @@ def test_ast_genetic_engine_operator_perturbation_category_guard():
     engine = ASTGeneticEngine(default_catalog())
     expr = "add(close, open)"
     variants = engine.operator_perturbation(expr)
-    
+
     # Ensure logical comparison operators like 'and', 'or', 'equal', 'less' are not generated
     forbidden_logical_ops = {"and", "or", "equal", "less", "greater", "less_equal", "greater_equal", "not_equal"}
     for var in variants:
@@ -67,16 +69,16 @@ def test_hypothesis_agent_grounds_research_packet_claims():
         hypothesis="Original test hypothesis",
         created_at=now,
     )
-    
+
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
     state["research_decision"] = "NEW_HYPOTHESIS"
-    
+
     mock_client = MagicMock()
     mock_client.complete_json.return_value = None
-    
+
     _hypothesis_agent(state, llm_client=mock_client)
-        
+
     assert mock_client.complete_json.called
     user_prompt = mock_client.complete_json.call_args.kwargs.get("user", "")
     assert "claim-arxiv-101" in user_prompt or "Topological data analysis" in user_prompt

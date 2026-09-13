@@ -7,12 +7,10 @@ Covers:
 
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
-import pytest
 
 from brain_research.application.generation import AlphaGenerator
-from brain_research.domain.alpha import default_catalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
-    AlphaCandidate,
     CandidateExperiment,
     ResearchClaim,
     ResearchPacket,
@@ -24,10 +22,10 @@ from brain_research.graph.state import GraphStateModel, initial_state
 
 def test_persist_memory_sets_completed_without_submission_on_budget_exhaustion():
     """Verify _persist_memory sets status to COMPLETED_WITHOUT_SUBMISSION when experiments reach max_total_experiments."""
-    now = datetime.now(timezone.utc)
+    datetime.now(timezone.utc)
     compiler = ExpressionCompiler(default_catalog())
     cand = compiler.compile(candidate_id="cand-1", expression="rank(close)")
-    
+
     exps = [
         CandidateExperiment(
             experiment_id=f"exp-{i}",
@@ -35,7 +33,7 @@ def test_persist_memory_sets_completed_without_submission_on_budget_exhaustion()
         ).model_dump(mode="json")
         for i in range(20)
     ]
-    
+
     state = GraphStateModel.from_state(initial_state())
     state_updated = state.model_copy(
         update={
@@ -44,10 +42,10 @@ def test_persist_memory_sets_completed_without_submission_on_budget_exhaustion()
             "experiments": exps,
         }
     )
-    
+
     node_fn = _persist_memory(persist=None)
     out_state = node_fn(state_updated.to_state())
-    
+
     assert out_state["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
 
 
@@ -71,7 +69,7 @@ def test_generation_system_prompt_contains_temporal_smoothing_and_safe_denominat
         hypothesis="Test hypothesis for system prompt",
         created_at=now,
     )
-    
+
     sys_prompt = generator._build_system_prompt(packet, prompt_fields=["cashflow_op", "working_capital"])
     assert "TEMPORAL SMOOTHING & RATIO STABILITY" in sys_prompt
     assert "ratio denominators are bounded" in sys_prompt

@@ -5,16 +5,15 @@ Covers:
 2. ASTGeneticEngine operator perturbation scalar lookback guards.
 """
 
-import pytest
 
-from brain_research.domain.alpha import default_catalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.transformations import ASTGeneticEngine
 
 
 def test_expression_compiler_rejects_non_scalar_lookback():
     """Verify ExpressionCompiler rejects matrix expressions as lookback window arguments."""
     compiler = ExpressionCompiler(default_catalog())
-    
+
     # invalid: last_diff_value with matrix argument 2
     val1 = compiler.validate("last_diff_value(close, rank(adv20))")
     assert not val1.valid
@@ -35,7 +34,7 @@ def test_operator_perturbation_does_not_substitute_scalar_lookback_op_on_matrix_
     engine = ASTGeneticEngine(default_catalog())
     expr = "add(close, rank(adv20))"
     variants = engine.operator_perturbation(expr)
-    
+
     forbidden_2arg_exprs = {"last_diff_value(close,rank(adv20))", "hump(close,rank(adv20))", "last_diff_value(close, rank(adv20))", "hump(close, rank(adv20))"}
     for var in variants:
         for f_expr in forbidden_2arg_exprs:

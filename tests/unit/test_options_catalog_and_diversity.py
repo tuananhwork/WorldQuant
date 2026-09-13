@@ -127,7 +127,7 @@ def test_prompt_expression_neutrality() -> None:
 
     # Check for Cross-Dataset Exploration guidance
     assert "Cross-Dataset Exploration" in system_prompt
-    assert "Options/IV" in system_prompt
+    assert "OPTIONS" in system_prompt
 
     # Ensure no forced named archetypes
     assert "Archetype 1" not in system_prompt

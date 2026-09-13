@@ -194,7 +194,8 @@ def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     assert event_result.blocking_gate == "OPERATOR_OR_AST_CONTRACT"
     assert "EVENT" in " ".join(event_result.reasons)
     missing = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
-    assert not missing.simulation_allowed
+    assert missing.simulation_allowed
+    assert missing.status.value == "PARTIAL"
     assert any("MISSING_INTENT" in reason for reason in missing.reasons)
 
 

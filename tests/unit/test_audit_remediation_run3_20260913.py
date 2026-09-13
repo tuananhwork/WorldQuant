@@ -5,7 +5,6 @@ Covers:
 2. Verification that _allocation_contract_mismatches does not block when allocation_contract is passed.
 """
 
-import pytest
 from brain_research.domain.models import ExperimentPlan, ExperimentType
 from brain_research.graph.autonomous import _allocation_contract_mismatches
 from brain_research.graph.state import GraphStateModel, initial_state
@@ -18,7 +17,7 @@ def test_allocation_contract_preserved_in_plan_parameters():
         "theme": "QUALITY_PROFITABILITY",
         "candidate_fields": ["working_capital", "cashflow_op"],
     }
-    
+
     plan = ExperimentPlan(
         plan_id="plan-test-01",
         experiment_type=ExperimentType.INITIAL_ALPHA,
@@ -26,7 +25,7 @@ def test_allocation_contract_preserved_in_plan_parameters():
         hypothesis_id="hyp-test-1",
         parameters={"allocation_contract": contract},
     )
-    
+
     state = GraphStateModel.from_state(initial_state())
     state_updated = state.model_copy(
         update={
@@ -34,7 +33,7 @@ def test_allocation_contract_preserved_in_plan_parameters():
             "experiment_plan": plan,
         }
     )
-    
+
     mismatches = _allocation_contract_mismatches(state_updated)
     assert "ALLOCATION_CONTRACT_PLAN_FIELDS_MISSING" not in mismatches
     assert "ALLOCATION_CONTRACT_PLAN_MISSING" not in mismatches

@@ -252,6 +252,8 @@ def set_card_transferability(
 
 
 def _field_authoritative(field: CatalogField) -> bool:
+    if getattr(field, "metadata_status", None) == "authoritative":
+        return True
     category = str(field.category or "").strip().lower()
     data_type = str(field.data_type or "").strip().lower()
     has_scope = bool(field.scope) or bool(field.region and field.universe) or bool(field.region) or bool(getattr(field, "dataset_id", None))
@@ -260,7 +262,6 @@ def _field_authoritative(field: CatalogField) -> bool:
         and category not in {"unknown", "other"}
         and data_type
         and data_type != "unknown"
-        and field.is_event is not True
         and field.coverage is not None
         and has_scope
     )
@@ -585,6 +586,37 @@ class ExpressionFeasibilityGate:
         if intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
             blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
             reasons.extend(intent_map.reasons)
+
+        target_kws: set[str] = set()
+        if card is not None:
+            for attr in ("required_intents", "allowed_proxy_intents"):
+                target_kws.update(
+                    re.sub(r"[^a-z0-9]+", "_", str(kw).lower()).strip("_")
+                    for kw in (getattr(card, attr, []) or [])
+                    if str(kw).strip() and str(kw).lower() not in ("fundamental", "price_volume", "technical", "analyst", "usa", "top3000")
+                )
+        if structured_hypothesis is not None:
+            struct_kws = (
+                structured_hypothesis.target_field_keywords
+                if hasattr(structured_hypothesis, "target_field_keywords")
+                else (structured_hypothesis.get("target_field_keywords", []) if isinstance(structured_hypothesis, dict) else [])
+            )
+            target_kws.update(
+                re.sub(r"[^a-z0-9]+", "_", str(kw).lower()).strip("_")
+                for kw in (struct_kws or [])
+                if str(kw).strip() and str(kw).lower() not in ("fundamental", "price_volume", "technical", "analyst", "usa", "top3000")
+            )
+        # Keep target_kws focused on specific field keywords from card and hypothesis
+        if used_fields and target_kws:
+            used_kw_tokens = {
+                token
+                for f in used_fields
+                for token in re.split(r"[^a-z0-9]+", f.lower())
+                if len(token) > 2
+            }
+            overlap = target_kws.intersection(used_kw_tokens)
+            if not overlap and not any(any(kw in f.lower() for kw in target_kws) for f in used_fields):
+                reasons.append("INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis")
         binding_by_field = {
             field_name: binding
             for binding in intent_map.bindings
@@ -616,6 +648,8 @@ class ExpressionFeasibilityGate:
         if intent_map.required_intents and len(covered_intents) == 0:
             blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
+        elif missing_intents:
+            reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

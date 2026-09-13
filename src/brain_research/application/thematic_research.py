@@ -47,6 +47,44 @@ THEME_FRED_SERIES: dict[FactorTheme, list[str]] = {
     FactorTheme.ANALYST_SENTIMENT: ["T10Y2Y"],
 }
 
+# Diverse research providers per FactorTheme (NBER, SEC, BoE, Quantpedia, Fed, ECB, EIA, World Bank)
+THEME_DIVERSE_SOURCES: dict[FactorTheme, list[str]] = {
+    FactorTheme.FUNDAMENTAL_VALUATION: [
+        "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-K&company=&dateb=&owner=include&count=40&output=atom",
+        "https://www.nber.org/rss/new.xml",
+        "https://quantpedia.com/feed/",
+    ],
+    FactorTheme.QUALITY_PROFITABILITY: [
+        "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-K&company=&dateb=&owner=include&count=40&output=atom",
+        "https://www.nber.org/rss/new.xml",
+        "https://quantpedia.com/feed/",
+    ],
+    FactorTheme.ANALYST_SENTIMENT: [
+        "https://quantpedia.com/feed/",
+        "https://www.nber.org/rss/new.xml",
+    ],
+    FactorTheme.PRICE_MOMENTUM_REVERSAL: [
+        "https://quantpedia.com/feed/",
+        "https://www.nber.org/rss/new.xml",
+    ],
+    FactorTheme.VOLUME_LIQUIDITY: [
+        "https://quantpedia.com/feed/",
+        "https://www.bankofengland.co.uk/rss/publications",
+    ],
+    FactorTheme.VOLATILITY_RISK: [
+        "https://www.bankofengland.co.uk/rss/publications",
+        "https://www.federalreserve.gov/feeds/press_all.xml",
+        "https://www.ecb.europa.eu/rss/press.html",
+    ],
+    FactorTheme.MACRO_CROSS_ASSET: [
+        "https://www.bankofengland.co.uk/rss/publications",
+        "https://www.federalreserve.gov/feeds/press_all.xml",
+        "https://www.ecb.europa.eu/rss/press.html",
+        "https://www.eia.gov/rss/todayinenergy.xml",
+        "https://api.worldbank.org/v2/country/USA/indicator/NY.GDP.MKTP.KD.ZG?format=json&per_page=5",
+    ],
+}
+
 
 def _clean_query_string(query: str) -> str:
     """Format query for arXiv API URL encoding without destructive escaping."""
@@ -154,6 +192,19 @@ def build_thematic_sources(
             "&sortBy=submittedDate&sortOrder=descending"
         )
 
+    # 3. Add diverse research provider source (NBER, SEC, BoE, Quantpedia, Fed, ECB, EIA, World Bank)
+    candidate_providers = THEME_DIVERSE_SOURCES.get(
+        th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL,
+        ["https://www.nber.org/rss/new.xml", "https://quantpedia.com/feed/"],
+    )
+    if candidate_providers:
+        provider_idx = (effective_start // 3) % len(candidate_providers)
+        chosen_provider_url = candidate_providers[provider_idx]
+        provider_host = (urllib.parse.urlparse(chosen_provider_url).hostname or "").lower().rstrip(".")
+        if not normalized_allowed or provider_host in normalized_allowed:
+            if chosen_provider_url not in sources:
+                sources.append(chosen_provider_url)
+
     return sources
 
 
@@ -194,6 +245,77 @@ def parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
         logger.warning("Failed to parse arXiv Atom XML: %s", exc)
 
     return papers
+
+
+def parse_rss_feed(xml_text: str) -> list[dict[str, Any]]:
+    """Parse RSS 2.0 feed response into structured paper/article records."""
+    papers: list[dict[str, Any]] = []
+    if not xml_text or ("<rss" not in xml_text and "<channel" not in xml_text):
+        return papers
+
+    try:
+        root = ET.fromstring(xml_text)
+        items = root.findall(".//item")
+        for item in items:
+            title_node = item.find("title")
+            link_node = item.find("link")
+            desc_node = item.find("{http://purl.org/rss/1.0/modules/content/}encoded")
+            if desc_node is None:
+                desc_node = item.find("description")
+            pub_node = item.find("pubDate")
+
+            title = " ".join(title_node.text.split()) if title_node is not None and title_node.text else ""
+            link = link_node.text.strip() if link_node is not None and link_node.text else ""
+            raw_desc = desc_node.text.strip() if desc_node is not None and desc_node.text else ""
+            summary = re.sub('<[^<]+?>', '', raw_desc).strip()
+            published = pub_node.text.strip() if pub_node is not None and pub_node.text else ""
+
+            if title:
+                papers.append({
+                    "title": title,
+                    "summary": summary,
+                    "published": published,
+                    "link": link,
+                    "categories": ["research-publication"],
+                })
+    except Exception as exc:
+        logger.warning("Failed to parse RSS 2.0 XML: %s", exc)
+
+    return papers
+
+
+def parse_sec_atom(xml_text: str) -> list[dict[str, Any]]:
+    """Parse SEC EDGAR Atom response into structured filing records."""
+    filings: list[dict[str, Any]] = []
+    if not xml_text or "<feed" not in xml_text:
+        return filings
+
+    try:
+        root = ET.fromstring(xml_text)
+        ns = {"atom": "http://www.w3.org/2005/Atom"}
+        for entry in root.findall("atom:entry", ns):
+            title_node = entry.find("atom:title", ns)
+            summary_node = entry.find("atom:summary", ns)
+            updated_node = entry.find("atom:updated", ns)
+            link_node = entry.find("atom:link", ns)
+
+            title = " ".join(title_node.text.split()) if title_node is not None and title_node.text else ""
+            summary = " ".join(summary_node.text.split()) if summary_node is not None and summary_node.text else ""
+            updated = updated_node.text.strip() if updated_node is not None and updated_node.text else ""
+            link = link_node.attrib.get("href", "") if link_node is not None else ""
+
+            if title:
+                filings.append({
+                    "title": title,
+                    "summary": summary,
+                    "published": updated,
+                    "link": link,
+                    "categories": ["sec-corporate-filing"],
+                })
+    except Exception as exc:
+        logger.warning("Failed to parse SEC EDGAR Atom XML: %s", exc)
+
+    return filings
 
 
 def fetch_arxiv_papers(
@@ -421,7 +543,7 @@ def extract_thematic_evidence(
     pub_date: datetime | None = None
 
     # Check 1: arXiv Atom XML
-    if "<feed" in text and "<entry" in text:
+    if "<feed" in text and "<entry" in text and not ("edgar" in uri.lower() or "sec.gov" in uri.lower()):
         papers = parse_arxiv_atom(text)
         if papers:
             lines: list[str] = ["[Academic Quantitative Research via arXiv]"]
@@ -478,6 +600,36 @@ def extract_thematic_evidence(
             )
             return sec_text, patterns, pub_date
 
+    # Check 4: SEC EDGAR 10-K Atom Feed
+    if "<feed" in text and ("edgar" in uri.lower() or "sec.gov" in uri.lower() or "10-k" in text.lower()):
+        filings = parse_sec_atom(text)
+        if filings:
+            lines: list[str] = ["[SEC EDGAR Corporate Filings (10-K)]"]
+            for i, f in enumerate(filings[:3]):
+                lines.append(f"- Filing {i+1}: '{f['title']}'")
+                if f.get("published"):
+                    lines.append(f"  Filed: {f['published']}")
+                    if pub_date is None:
+                        try:
+                            pub_date = datetime.fromisoformat(f["published"].replace("Z", "+00:00"))
+                        except Exception:
+                            pass
+                lines.append(f"  Summary: {f['summary'][:1000]}")
+            return "\n".join(lines), patterns, pub_date
+
+    # Check 5: RSS 2.0 Feed XML (NBER, Bank of England, Quantpedia, Fed Board, ECB, EIA)
+    if "<rss" in text or "<channel" in text:
+        rss_items = parse_rss_feed(text)
+        if rss_items:
+            host_label = urllib.parse.urlparse(uri).hostname or "Research Feed"
+            lines: list[str] = [f"[Research Publications / RSS Feed: {host_label}]"]
+            for i, p in enumerate(rss_items[:3]):
+                lines.append(f"- Article {i+1}: '{p['title']}'")
+                if p.get("published"):
+                    lines.append(f"  Published: {p['published']}")
+                lines.append(f"  Summary: {p['summary'][:1000]}")
+            return "\n".join(lines), patterns, pub_date
+
     # Fallback to general text
     return text, patterns, pub_date
 
@@ -511,10 +663,15 @@ def extract_economic_hypothesis(
     dynamic_keywords: list[str] | None = None,
 ) -> ResearchHypothesisPayload | None:
     """Extract structured economic hypothesis components from academic paper or macro observations."""
-    if "<feed" in text and "<entry" in text:
+    papers: list[dict[str, Any]] = []
+    if "<feed" in text and ("edgar" in uri.lower() or "sec.gov" in uri.lower() or "10-k" in text.lower()):
+        papers = parse_sec_atom(text)
+    elif "<feed" in text and "<entry" in text:
         papers = parse_arxiv_atom(text)
-        if not papers:
-            return None
+    elif "<rss" in text or "<channel" in text:
+        papers = parse_rss_feed(text)
+
+    if papers:
 
         seen_titles_norm = (
             {t.strip().lower() for t in seen_titles if isinstance(t, str)}
@@ -532,29 +689,44 @@ def extract_economic_hypothesis(
         pool = equity_papers if equity_papers else papers
 
         p: dict[str, Any]
+        def _is_paper_seen(cand: dict[str, Any]) -> bool:
+            cand_title = cand.get("title", "").strip().lower()
+            cand_link = cand.get("link", "").strip().lower()
+            cand_id = cand.get("id", "").strip().lower()
+            if cand_link and cand_link in seen_ids_norm:
+                return True
+            if cand_id and cand_id in seen_ids_norm:
+                return True
+            if cand_title and cand_title in seen_titles_norm:
+                return True
+            if cand_title and seen_titles_norm:
+                for st in seen_titles_norm:
+                    if len(st) >= 15 and (cand_title.startswith(st) or st in cand_title):
+                        return True
+            return False
+
         if seen_titles_norm or seen_ids_norm:
             unseen = [
                 cand
                 for cand in pool
-                if cand.get("title", "").strip().lower() not in seen_titles_norm
-                and cand.get("link", "").strip().lower() not in seen_ids_norm
+                if not _is_paper_seen(cand)
             ]
             if unseen:
                 idx = (
-                    selected_index
-                    if (selected_index is not None and 0 <= selected_index < len(unseen))
+                    (selected_index % len(unseen))
+                    if selected_index is not None and len(unseen) > 0
                     else 0
                 )
                 p = unseen[idx]
             else:
                 idx = (
-                    selected_index
-                    if (selected_index is not None and 0 <= selected_index < len(pool))
+                    (selected_index % len(pool))
+                    if selected_index is not None and len(pool) > 0
                     else 0
                 )
                 p = pool[idx]
-        elif selected_index is not None and 0 <= selected_index < len(pool):
-            p = pool[selected_index]
+        elif selected_index is not None and len(pool) > 0:
+            p = pool[selected_index % len(pool)]
         else:
             p = pool[0]
 

@@ -2500,3 +2500,56 @@ def filter_batch_canonical_trap(
         retained.append(expr)
 
     return retained
+
+def _is_already_stabilized_denom(denom_str: str) -> bool:
+    s = denom_str.strip()
+    if any(s.startswith(op) for op in [
+        "add(abs(", "max(abs(", "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "group_neutralize("
+    ]):
+        return True
+    if any(tok in s for tok in ["0.0001", "0.01", "1e-4", "1e-3"]):
+        return True
+    return False
+
+
+def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | None = None) -> str:
+    """Stabilize unconstrained/near-zero denominators in division expressions."""
+    if not expression or ("divide" not in expression and "/" not in expression):
+        return expression
+
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return expression
+
+    def _stabilize_ast(node: ASTNode) -> ASTNode:
+        new_children = [_stabilize_ast(c) for c in (node.children or node.args)]
+        val = node.value or node.name
+
+        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(new_children) == 2:
+            num, denom = new_children[0], new_children[1]
+            denom_str = denom.to_expr().strip()
+            if not _is_already_stabilized_denom(denom_str):
+                val_denom = denom.value or denom.name
+                if val_denom == "abs" and len(denom.children or denom.args) == 1:
+                    inner = (denom.children or denom.args)[0]
+                    abs_node = ASTNode(kind="function", value="abs", children=[inner])
+                else:
+                    abs_node = ASTNode(kind="function", value="abs", children=[denom])
+                const_node = ASTNode(kind="number", value="0.0001")
+                stabilized_denom = ASTNode(kind="function", value="add", children=[abs_node, const_node])
+                return ASTNode(kind="function", value="divide", children=[num, stabilized_denom])
+
+        return ASTNode(kind=node.kind, value=val, children=new_children)
+
+    try:
+        stabilized_ast = _stabilize_ast(ast)
+        res = stabilized_ast.to_expr()
+        if catalog is not None:
+            compiler = ExpressionCompiler(catalog)
+            v = compiler.validate(res)
+            if v.valid:
+                return v.normalized_expression
+        return res
+    except Exception:
+        return expression

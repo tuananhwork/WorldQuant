@@ -186,6 +186,12 @@ def _source_tier(uri: str) -> str:
         "www.nber.org",
         "ssrn.com",
         "papers.ssrn.com",
+        "quantpedia.com",
+        "www.quantpedia.com",
+        "alpha-architect.com",
+        "www.alpha-architect.com",
+        "quantconnect.com",
+        "www.quantconnect.com",
     }:
         return "academic-paper"
     if host in {
@@ -202,6 +208,17 @@ def _source_tier(uri: str) -> str:
         "api.worldbank.org",
         "oecd.org",
         "data.oecd.org",
+        "bankofengland.co.uk",
+        "www.bankofengland.co.uk",
+        "ecb.europa.eu",
+        "www.ecb.europa.eu",
+        "federalreserve.gov",
+        "www.federalreserve.gov",
+        "eia.gov",
+        "www.eia.gov",
+        "api.eia.gov",
+        "usda.gov",
+        "www.usda.gov",
     }:
         return "official-macro"
     return "public-allowlisted"

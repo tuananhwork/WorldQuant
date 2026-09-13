@@ -288,16 +288,38 @@ class AutonomousRunService:
                 t = h.get("title")
                 if t and isinstance(t, str) and t.strip():
                     seen_titles.add(t.strip())
+                anom = h.get("anomaly_name")
+                if anom and isinstance(anom, str) and anom.strip():
+                    seen_titles.add(anom.strip())
+                cit = h.get("source_citation")
+                if cit and isinstance(cit, str) and cit.strip():
+                    seen_titles.add(cit.strip())
                 hid = h.get("hypothesis_id")
                 if hid and isinstance(hid, str) and hid.strip():
                     seen_ids.add(hid.strip())
+                prov = h.get("provenance_refs", [])
+                if isinstance(prov, list):
+                    for p in prov:
+                        if isinstance(p, str) and p.strip():
+                            seen_ids.add(p.strip())
             elif hasattr(h, "title"):
                 t = getattr(h, "title", None)
                 if t and isinstance(t, str) and t.strip():
                     seen_titles.add(t.strip())
+                anom = getattr(h, "anomaly_name", None)
+                if anom and isinstance(anom, str) and anom.strip():
+                    seen_titles.add(anom.strip())
+                cit = getattr(h, "source_citation", None)
+                if cit and isinstance(cit, str) and cit.strip():
+                    seen_titles.add(cit.strip())
                 hid = getattr(h, "hypothesis_id", None)
                 if hid and isinstance(hid, str) and hid.strip():
                     seen_ids.add(hid.strip())
+                prov = getattr(h, "provenance_refs", None)
+                if isinstance(prov, list):
+                    for p in prov:
+                        if isinstance(p, str) and p.strip():
+                            seen_ids.add(p.strip())
 
         for f in memory_data.get("findings", []):
             if isinstance(f, dict):
@@ -307,6 +329,14 @@ class AutonomousRunService:
                 ev = f.get("evidence_summary")
                 if ev and isinstance(ev, str) and ev.strip():
                     seen_titles.add(ev.strip())
+                anom = f.get("anomaly_name")
+                if anom and isinstance(anom, str) and anom.strip():
+                    seen_titles.add(anom.strip())
+                prov = f.get("provenance_refs", [])
+                if isinstance(prov, list):
+                    for p in prov:
+                        if isinstance(p, str) and p.strip():
+                            seen_ids.add(p.strip())
             elif hasattr(f, "hypothesis_statement"):
                 stmt = getattr(f, "hypothesis_statement", None)
                 if stmt and isinstance(stmt, str) and stmt.strip():
@@ -376,6 +406,7 @@ class AutonomousRunService:
                     theme=selected_theme,
                     seen_titles=seen_titles,
                     seen_ids=seen_ids,
+                    selected_index=iter_num,
                     objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
                     lineage_id=f"lineage-{run_id}",
                     call_id=f"research-{run_id}-{iteration_id}",

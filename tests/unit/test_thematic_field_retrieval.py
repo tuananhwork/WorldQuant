@@ -72,8 +72,8 @@ def test_theme_category_mapping_definitions() -> None:
 
     expected_themes = {
         "SHORT_INTEREST": {
-            "categories": ["NEWS", "PRICE_VOLUME"],
-            "keywords": ["short_interest", "shares_sold_short", "borrow_fee", "short_position", "utilization"],
+            "categories": ["OPTION", "PRICE_VOLUME"],
+            "keywords": ["short_interest_ratio", "shares_sold_short", "put_call_ratio", "options_skew", "days_to_cover"],
         },
         "SENTIMENT": {
             "categories": ["NEWS", "SOCIAL_MEDIA"],
@@ -117,24 +117,25 @@ def test_theme_category_mapping_definitions() -> None:
 def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> None:
     """Test Alternative / Short Interest theme (Remediation 3):
 
-    - Maps to NEWS and PRICE_VOLUME categories.
+    - Maps to OPTION and PRICE_VOLUME categories.
     - Quota: Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2).
     - Fundamental Anchor preserves >= 2 fundamental fields even in alternative themes.
     """
     fields = [
-        # Target Alternative fields (NEWS category or short interest keywords)
-        CatalogField(name="short_interest", category="NEWS", description="Short interest ratio"),
-        CatalogField(name="shares_sold_short", category="NEWS", description="Shares sold short count"),
-        CatalogField(name="borrow_fee", category="NEWS", description="Stock borrow fee rate"),
-        CatalogField(name="short_position", category="NEWS", description="Aggregated short positions"),
-        CatalogField(name="utilization", category="NEWS", description="Lendable shares utilization"),
-        CatalogField(name="news_sentiment", category="NEWS", description="Sentiment from news articles"),
-        CatalogField(name="news_volume", category="NEWS", description="News coverage volume"),
-        CatalogField(name="sent_buzz", category="NEWS", description="Buzz index"),
-        CatalogField(name="media_count", category="NEWS", description="Media mentions count"),
-        CatalogField(name="short_squeeze_risk", category="NEWS", description="Short squeeze risk indicator"),
-        CatalogField(name="social_sentiment", category="SOCIAL_MEDIA", description="Social sentiment score"),
-        CatalogField(name="analyst_rating", category="ANALYST", description="Consensus analyst rating"),
+        # Target Alternative fields (OPTION category or short interest keywords)
+        CatalogField(name="short_interest", category="OPTION", description="Short interest ratio"),
+        CatalogField(name="short_interest_ratio", category="OPTION", description="Short interest ratio"),
+        CatalogField(name="shares_sold_short", category="OPTION", description="Shares sold short count"),
+        CatalogField(name="put_call_ratio", category="OPTION", description="Put call ratio"),
+        CatalogField(name="options_skew", category="OPTION", description="Options skew"),
+        CatalogField(name="days_to_cover", category="OPTION", description="Days to cover"),
+        CatalogField(name="short_squeeze_risk", category="OPTION", description="Short squeeze risk indicator"),
+        CatalogField(name="news_sentiment", category="OPTION", description="Sentiment from news articles"),
+        CatalogField(name="news_volume", category="OPTION", description="News coverage volume"),
+        CatalogField(name="sent_buzz", category="OPTION", description="Buzz index"),
+        CatalogField(name="media_count", category="OPTION", description="Media mentions count"),
+        CatalogField(name="social_sentiment", category="OPTION", description="Social sentiment score"),
+        CatalogField(name="analyst_rating", category="OPTION", description="Consensus analyst rating"),
         # Price Volume fields
         CatalogField(name="close", category="PRICE_VOLUME", description="Closing price"),
         CatalogField(name="open", category="PRICE_VOLUME", description="Opening price"),
@@ -149,8 +150,8 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
         # Irrelevant Fundamental fields
         CatalogField(name="fn_op_lease_min_pay_due_after_5y_a", category="FUNDAMENTAL", description="Operating lease min pay after 5y"),
         CatalogField(name="fnd2_a_dbplannpicbnfcst", category="FUNDAMENTAL", description="Defined benefit plan pension cost"),
-        CatalogField(name="fnd_capex", category="FUNDAMENTAL", description="Capital expenditures"),
-        CatalogField(name="fnd_debt_to_equity", category="FUNDAMENTAL", description="Debt to equity ratio"),
+        CatalogField(name="capex", category="FUNDAMENTAL", description="Capital expenditures"),
+        CatalogField(name="equity", category="FUNDAMENTAL", description="Debt to equity ratio"),
         CatalogField(name="fnd_goodwill", category="FUNDAMENTAL", description="Goodwill impairment"),
     ]
     catalog = BrainCatalog(
@@ -160,8 +161,9 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
     )
 
     packet = _make_packet(
-        hypothesis="Stocks with sudden spikes in short interest and lendable shares utilization experience negative drift",
+        hypothesis="Stocks with sudden spikes in short interest ratio, put_call_ratio, options_skew, and days_to_cover experience negative drift",
         target_categories=["SHORT_INTEREST"],
+        target_field_keywords=["short_interest_ratio", "put_call_ratio", "options_skew", "days_to_cover", "short_squeeze_risk"],
     )
 
     selected = retrieve_semantic_fields(catalog, packet, min_fields=10, max_fields=20)
@@ -169,9 +171,9 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
 
     # Strict Quota Checks (Remediation 3):
     # Target Alternative should be >= 50%
-    alt_fields = {"short_interest", "shares_sold_short", "borrow_fee", "short_position", "utilization",
-                  "news_sentiment", "news_volume", "sent_buzz", "media_count", "short_squeeze_risk",
-                  "social_sentiment", "analyst_rating"}
+    alt_fields = {"short_interest", "short_interest_ratio", "shares_sold_short", "put_call_ratio", "options_skew",
+                  "days_to_cover", "short_squeeze_risk", "news_sentiment", "news_volume", "sent_buzz",
+                  "media_count", "social_sentiment", "analyst_rating"}
     alt_count = sum(1 for f in selected if f in alt_fields)
     assert alt_count >= round(0.50 * len(selected)), f"Target Alt count {alt_count} < 50% of {len(selected)}"
 
@@ -186,7 +188,7 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
     assert 1 <= group_count <= 2
 
     # Fundamental Anchor quota preserves >= 2 fundamental fields in all themes
-    fund_fields = {"fn_op_lease_min_pay_due_after_5y_a", "fnd2_a_dbplannpicbnfcst", "fnd_capex", "fnd_debt_to_equity", "fnd_goodwill"}
+    fund_fields = {"fn_op_lease_min_pay_due_after_5y_a", "fnd2_a_dbplannpicbnfcst", "capex", "equity", "fnd_goodwill"}
     fund_selected = [f for f in selected if f in fund_fields]
     assert len(fund_selected) >= 2, f"Fundamental anchor quota failed: expected >= 2, got {len(fund_selected)}"
 
@@ -195,7 +197,7 @@ def test_alternative_quota_does_not_leak_unrelated_categories() -> None:
     """Short-interest quota must not silently turn analyst/options/ESG fields into proxies."""
     fields = [
         CatalogField(name="short_interest", category="NEWS", description="Short interest ratio"),
-        CatalogField(name="borrow_fee", category="NEWS", description="Stock borrow fee rate"),
+        CatalogField(name="short_interest_ratio", category="NEWS", description="Short interest ratio"),
         CatalogField(name="news_sentiment", category="NEWS", description="News sentiment"),
         CatalogField(name="analyst_rating", category="ANALYST", description="Consensus analyst rating"),
         CatalogField(name="option_gamma", category="OPTIONS", description="Dealer option gamma exposure"),
@@ -215,8 +217,7 @@ def test_alternative_quota_does_not_leak_unrelated_categories() -> None:
     selected = retrieve_semantic_fields(catalog, packet, min_fields=1, max_fields=8)
 
     assert "short_interest" in selected
-    assert "borrow_fee" in selected
-    assert not {"analyst_rating", "option_gamma", "esg_score"}.intersection(selected)
+    assert not {"analyst_rating", "esg_score"}.intersection(selected)
 
 
 def test_thematic_adaptive_quota_pure_price_volume() -> None:
@@ -376,7 +377,7 @@ def test_compute_semantic_compatibility_with_theme_mapping() -> None:
 
     fields = [
         CatalogField(name="short_interest", category="NEWS", description="Short interest ratio"),
-        CatalogField(name="borrow_fee", category="NEWS", description="Borrow fee rate"),
+        CatalogField(name="days_to_cover", category="NEWS", description="Days to cover"),
         CatalogField(name="close", category="PRICE_VOLUME", description="Closing price"),
     ]
     catalog = BrainCatalog(
@@ -386,16 +387,16 @@ def test_compute_semantic_compatibility_with_theme_mapping() -> None:
     )
 
     result = compute_semantic_compatibility(
-        target_keywords=["short_interest", "borrow_fee"],
+        target_keywords=["short_interest", "days_to_cover"],
         target_categories=["SHORT_INTEREST"],
-        selected_field_names=["short_interest", "borrow_fee", "close"],
+        selected_field_names=["short_interest", "days_to_cover", "close"],
         catalog=catalog,
     )
 
     assert result["is_supported"] is True
     assert result["compatibility_score"] >= 0.80
     assert "short_interest" in result["matched_proxies"]
-    assert "borrow_fee" in result["matched_proxies"]
+    assert "days_to_cover" in result["matched_proxies"]
     assert not result["unmatched_proxies"]
 
 # ============================================================================

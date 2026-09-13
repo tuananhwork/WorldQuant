@@ -33,23 +33,24 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.SHORT_INTEREST: {
         "description": (
-            "Measure aggregate short selling pressure, borrow fee friction, utilization, "
-            "and short squeeze asymmetry."
+            "Measure aggregate short interest ratio, options put-call asymmetry, "
+            "and price-volume short squeeze momentum."
         ),
-        "target_categories": ["Model", "Option", "Price Volume"],
+        "target_categories": ["Option", "Price Volume"],
         "target_keywords": [
-            "short_interest",
-            "borrow_fee",
+            "short_interest_ratio",
+            "put_call_ratio",
+            "options_skew",
             "days_to_cover",
-            "loan_utilization",
-            "borrow_cost",
+            "volume_imbalance",
         ],
     },
     InvestmentThemeEnum.INSTITUTIONAL_FLOW: {
         "description": (
-            "Capture persistent institutional capital accumulation and insider executive conviction signals."
+            "Capture persistent institutional capital accumulation, insider executive conviction signals, "
+            "analyst revision consensus, and order flow conviction signals."
         ),
-        "target_categories": ["Model", "Fundamental"],
+        "target_categories": ["Model", "Fundamental", "Analyst", "Price Volume"],
         "target_keywords": [
             "institution",
             "insider",
@@ -57,6 +58,11 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
             "fund_flow",
             "13f",
             "concentration",
+            "analyst_consensus",
+            "target_price_revision",
+            "order_flow",
+            "institutional_volume",
+            "recommendation_drift",
         ],
     },
     InvestmentThemeEnum.FOOTNOTES_CONSERVATISM: {

@@ -1184,6 +1184,8 @@ class ResearchHypothesis(StrictModel):
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
     card_hash: str | None = Field(default=None, max_length=64)
+    anomaly_name: str | None = Field(default=None, max_length=512)
+    source_citation: str | None = Field(default=None, max_length=512)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
