@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any, Literal, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -6041,6 +6042,9 @@ def _optimize_agent(
         ):
             return state
 
+        deadline_at = current.started_at + timedelta(
+            seconds=current.policy.limits.max_duration_seconds
+        )
         try:
             result = engine.optimize(
                 candidate=current.candidate,
@@ -6055,6 +6059,7 @@ def _optimize_agent(
                 candidate_gate=lambda candidate: _bind_candidate_to_current_contract(
                     current, candidate
                 ),
+                deadline_at=deadline_at,
             )
         except BrowserOperationTimeoutError as exc:
             output = _with_event(
@@ -6084,6 +6089,37 @@ def _optimize_agent(
                     ),
                 }
             )
+            return output
+
+        if result.deadline_exceeded:
+            output = _with_event(
+                current,
+                "optimize_agent",
+                "OPTIMIZATION_DEADLINE_EXCEEDED",
+                deadline_at=deadline_at.isoformat(),
+                simulations_run=result.simulations_run,
+                variants_skipped=result.variants_skipped,
+                queue_remaining=len(current.candidate_queue),
+            )
+            output["optimization_report"] = result.model_dump(mode="json")
+            output["simulation_count"] = current.simulation_count + max(
+                0, result.simulations_run
+            )
+            output["graph_status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            output["errors"] = bound_errors(
+                [*current.errors, "OPTIMIZER_DEADLINE_EXCEEDED"]
+            )
+            output["terminal_summary"] = make_terminal_summary(
+                current,
+                terminal_gate="optimize_agent",
+                terminal_reason="OPTIMIZER_DEADLINE_EXCEEDED",
+                simulation_attempted=True,
+                submission_attempted=False,
+                submission_status="NOT_SUBMITTED",
+                queue_remaining=len(current.candidate_queue),
+                resumable=bool(current.candidate_queue),
+            ).model_dump(mode="json")
             return output
 
         output = _with_event(
@@ -6862,6 +6898,7 @@ def _route_after_optimize(
         RunStatus.AUTH_REQUIRED.value,
         RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
         RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
     }
     if current.status in terminal_statuses:
         return "persist_memory"

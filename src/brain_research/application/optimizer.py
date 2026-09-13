@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from brain_research.application.contracts import BrowserOperationTimeoutError
@@ -26,6 +27,7 @@ from brain_research.domain.models import (
     SimulationRequest,
     SimulationResult,
     StrictModel,
+    utc_now,
 )
 from brain_research.domain.transformations import (
     TransformationLibrary,
@@ -67,6 +69,10 @@ class OptimizationResult(StrictModel):
     iterations_run: int
     simulations_run: int = 0
     history: list[dict[str, Any]] = []
+    termination_reason: str = "COMPLETED"
+    deadline_exceeded: bool = False
+    variants_skipped: int = 0
+    deadline_at: datetime | None = None
 
 
 class AlphaOptimizerEngine:
@@ -191,6 +197,7 @@ class AlphaOptimizerEngine:
         iteration_id: str = "iter-0",
         max_simulations: int | None = None,
         candidate_gate: Callable[[AlphaCandidate], AlphaCandidate | None] | None = None,
+        deadline_at: datetime | None = None,
     ) -> OptimizationResult:
         """Run iterative Pareto hill-climbing optimization on the candidate."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
@@ -207,6 +214,13 @@ class AlphaOptimizerEngine:
         improved = False
         iterations_run = 0
         simulations_run = 0
+        deadline_exceeded = False
+        variants_skipped = 0
+        termination_reason = "COMPLETED"
+
+        def deadline_reached() -> bool:
+            return deadline_at is not None and utc_now() >= deadline_at
+
         history: list[dict[str, Any]] = [
             {
                 "step": 0,
@@ -240,6 +254,11 @@ class AlphaOptimizerEngine:
             step_best_metrics = best_metrics
 
             for var_idx, var_expr in enumerate(variants):
+                if deadline_reached():
+                    deadline_exceeded = True
+                    termination_reason = "DEADLINE_EXCEEDED"
+                    variants_skipped += len(variants) - var_idx
+                    break
                 if max_simulations is not None and simulations_run >= max_simulations:
                     break
                 var_cand_id = (
@@ -269,6 +288,12 @@ class AlphaOptimizerEngine:
                     var_cand = bound_candidate
                     var_expr = var_cand.expression
 
+                if deadline_reached():
+                    deadline_exceeded = True
+                    termination_reason = "DEADLINE_EXCEEDED"
+                    variants_skipped += len(variants) - var_idx
+                    break
+
                 # Simulate variant
                 req_settings = base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS.copy()
                 req = SimulationRequest(
@@ -287,6 +312,12 @@ class AlphaOptimizerEngine:
                         f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"
                     )
                     continue
+
+                if deadline_reached():
+                    deadline_exceeded = True
+                    termination_reason = "DEADLINE_EXCEEDED"
+                    variants_skipped += len(variants) - var_idx
+                    break
 
                 if sim_res.status != ExternalOperationStatus.SUCCEEDED:
                     continue
@@ -338,6 +369,9 @@ class AlphaOptimizerEngine:
                     step_best_metrics = var_metrics
                     step_improved = True
 
+            if deadline_exceeded:
+                break
+
             if step_improved:
                 best_cand = step_best_cand
                 best_score = step_best_score
@@ -367,4 +401,8 @@ class AlphaOptimizerEngine:
             iterations_run=iterations_run,
             simulations_run=simulations_run,
             history=history,
+            termination_reason=termination_reason,
+            deadline_exceeded=deadline_exceeded,
+            variants_skipped=variants_skipped,
+            deadline_at=deadline_at,
         )
