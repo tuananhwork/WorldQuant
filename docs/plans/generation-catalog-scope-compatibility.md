@@ -1,6 +1,6 @@
 # Kế hoạch remediation tương thích scope catalog ở expression generation
 
-- **Trạng thái:** PROPOSED
+- **Trạng thái:** IN_PROGRESS
 - **Ngày cập nhật:** 2026-09-14
 - **Mục tiêu:** Làm cho expression generation chỉ dùng field/operator phù hợp với
   active catalog scope trước khi gọi LLM và trước khi dựng fallback, để pipeline
@@ -27,6 +27,10 @@
   - 2026-09-14 — trace rejection diagnostics xác định 3 `invalid_syntax` do
     `vec_avg` nhận event fields và 8 `out_of_context` do catalog fallback dùng
     field ngoài active scope. Không có submission operation.
+  - 2026-09-14 — independent audit `01a09cd6-e0f2-7a40-bbfd-f26a48b0ef96`
+    yêu cầu sửa: event-only required intent không được tiếp tục generation,
+    blocked generation phải forward telemetry vào audit, và event allocation
+    field phải được ghi là unresolved thay vì drop im lặng.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -52,6 +56,11 @@ Phạm vi thay đổi:
    `event_field_excluded`, `out_of_context` và `fallback_unavailable`.
 4. Bổ sung unit/contract tests cho event filtering, scope-bounded fallback,
    required intent preservation và fail-closed behavior.
+5. Fail-closed trước provider call khi SUPPORTED intent map chỉ còn event field;
+   giữ reason và incompatible field names trong `GenerationResult`/graph event.
+6. Forward bounded generation scope telemetry cả ở success và
+   `NO_VALID_GENERATION_CANDIDATE` blocked path; allocation event fields phải
+   xuất hiện trong unresolved diagnostics.
 
 Không thay đổi:
 
@@ -67,8 +76,8 @@ Không thay đổi:
 - Catalog retrieval vẫn là nguồn duy nhất; cùng catalog, packet, scope và
   exclusion snapshot phải cho kết quả deterministic.
 - Regular expression prompt không expose event field. Nếu một required intent
-  đã được mapper xác nhận nhưng là event-only, generation phải ghi rõ
-  incompatibility và không tự đổi sang field không có trong map.
+  đã được mapper xác nhận nhưng là event-only, generation phải fail-closed với
+  reason actionable và không tự đổi sang field không có trong map.
 - Fallback expression chỉ được tham chiếu field thuộc
   `allowed_context_fields`, required intent fields đã resolve hoặc group field
   được catalog xác nhận trong cùng scope.
@@ -85,6 +94,11 @@ Không thay đổi:
   filtering và field map/lineage telemetry không bị mất.
 - Có test chứng minh fallback với active scope nhỏ chỉ trả expression trong
   scope; scope rỗng/không đủ thì trả rỗng và reason bounded.
+- Có test chứng minh event-only required intent không gọi provider và trả
+  `incompatible_required_intent_fields`; event allocation field xuất hiện trong
+  `unresolved_allocation_fields`.
+- Graph test chứng minh generation-block audit payload giữ
+  `regular_inputs_only`, excluded/incompatible fields và allocation diagnostics.
 - Focused generation/context/graph tests, Ruff và compileall pass trên file
   thay đổi; không claim full suite xanh nếu còn failure ngoài phạm vi.
 - Independent audit kiểm tra không có catalog hardcode, không nới semantic gate,
