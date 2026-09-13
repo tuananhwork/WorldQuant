@@ -1947,6 +1947,31 @@ class AlphaGenerator:
         )
         if required_intent_fields:
             compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
+            intent_map_status = getattr(field_intent_map, "status", None)
+            if hasattr(intent_map_status, "value"):
+                intent_map_status = intent_map_status.value
+            if isinstance(field_intent_map, dict):
+                intent_map_status = field_intent_map.get("status", intent_map_status)
+            intent_map_status = str(intent_map_status or "").upper()
+            intent_map_is_authoritative = (
+                intent_map_status == "SUPPORTED"
+                and bool(required_intent_fields)
+                and all(name in self.compiler.catalog.field_names for name in required_intent_fields)
+            )
+            if intent_map_is_authoritative:
+                # The raw research keywords are discovery hints, not the
+                # authoritative semantic contract.  FieldIntentMapper has
+                # already resolved them to catalog-backed direct/proxy fields;
+                # carrying that decision across this boundary prevents a
+                # second lexical gate from rejecting valid proxy mappings.
+                compatibility.update(
+                    {
+                        "catalog_supported": True,
+                        "is_supported": True,
+                        "catalog_support_basis": "SUPPORTED_FIELD_INTENT_MAP",
+                        "field_intent_map_status": intent_map_status,
+                    }
+                )
             prompt_fields = CompatibleFieldList(
                 list(dict.fromkeys([*required_intent_fields, *prompt_fields])),
                 compatibility=compatibility,
@@ -2330,6 +2355,8 @@ class AlphaGenerator:
                     "compatibility_score": compat_score,
                     "is_supported": is_supported,
                     "catalog_supported": compat_dict.get("catalog_supported", False),
+                    "catalog_support_basis": compat_dict.get("catalog_support_basis"),
+                    "field_intent_map_status": compat_dict.get("field_intent_map_status"),
                     "mandatory_status": compat_dict.get("mandatory_status", {}),
                     "matched_proxies": compat_dict.get("matched_proxies", []),
                     "unmatched_proxies": compat_dict.get("unmatched_proxies", []),

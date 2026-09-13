@@ -15,10 +15,18 @@ from brain_research.application.context_compiler import (
 from brain_research.application.generation import (
     AlphaGenerator,
     CatalogContextUnsupportedError,
+    GeneratedAlphaBatch,
     _select_prompt_fields,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models import (
+    FieldIntentBinding,
+    FieldIntentMap,
+    IntentMapStatus,
+    MappingKind,
+    ResearchClaim,
+    ResearchPacket,
+)
 
 
 def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
@@ -314,6 +322,75 @@ def test_generation_blocks_llm_when_catalog_cannot_support_requested_theme() -> 
         generator.generate(packet)
 
     mock_client.complete_json.assert_not_called()
+
+
+def test_supported_field_intent_map_authorizes_proxy_keyword_context() -> None:
+    """A resolved proxy map must survive the generator's compatibility boundary."""
+    catalog = _build_mock_catalog(
+        [
+            {
+                "name": "roic",
+                "category": "FUNDAMENTAL",
+                "description": "Return on invested capital",
+            },
+            {
+                "name": "news_sentiment",
+                "category": "NEWS",
+                "description": "Financial news sentiment score",
+            },
+        ]
+    )
+    packet = ResearchPacket(
+        packet_id="pkt-supported-proxy-context",
+        source_manifest=["src-manifest-1"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-supported-proxy-context",
+                text="Capital efficiency predicts returns",
+                source_ids=["src-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Capital efficiency predicts positive returns",
+        target_categories=["Fundamental"],
+        target_field_keywords=["capital_efficiency"],
+        created_at=datetime.now(timezone.utc),
+    )
+    intent_map = FieldIntentMap(
+        hypothesis_id="hyp-supported-proxy-context",
+        card_hash="a" * 64,
+        bindings=[
+            FieldIntentBinding(
+                intent="profitability",
+                selected_fields=["roic"],
+                mapping_kind=MappingKind.APPROVED_PROXY,
+                economic_equivalence_score=0.95,
+                category="FUNDAMENTAL",
+                metadata_authoritative=True,
+            )
+        ],
+        required_intents=["profitability"],
+        covered_intents=["profitability"],
+        status=IntentMapStatus.SUPPORTED,
+    )
+    client = MagicMock()
+    client.current_model_name = "test-model"
+    client.complete_json.return_value = GeneratedAlphaBatch(
+        hypothesis=packet.hypothesis,
+        expressions=["rank(roic)"],
+    )
+
+    result = AlphaGenerator(client=client, catalog=catalog).generate(
+        packet,
+        field_intent_map=intent_map,
+    )
+
+    assert result.candidates
+    metadata = client.complete_json.call_args.kwargs["metadata"]
+    assert metadata["catalog_supported"] is True
+    assert metadata["field_intent_map_status"] == "SUPPORTED"
+    assert metadata["catalog_support_basis"] == "SUPPORTED_FIELD_INTENT_MAP"
 
 
 def test_semantic_compatibility_unsupported_when_zero_matched_proxies_despite_category_overlap() -> None:
