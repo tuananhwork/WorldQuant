@@ -171,7 +171,7 @@ def test_autonomous_screening_block_persists_exclusion_aware_intent_map() -> Non
         _stale_map_blocked_state(catalog).to_state()
     )
 
-    assert output["status"] == "BLOCKED"
+    assert output["status"] == "RUNNING"
     assert output["field_intent_map"]["status"] == "UNSUPPORTED"
     assert browser.simulation_calls == 0
     assert not any(
@@ -188,7 +188,7 @@ def test_autonomous_browser_block_persists_exclusion_aware_intent_map() -> None:
         _stale_map_blocked_state(catalog).to_state()
     )
 
-    assert output["status"] == "BLOCKED"
+    assert output["status"] == "RUNNING"
     assert output["field_intent_map"]["status"] == "UNSUPPORTED"
     assert browser.simulation_calls == 0
     assert not any(
@@ -245,7 +245,7 @@ def test_blocked_autonomous_outputs_round_trip_checkpoint_lineage(
     output = node_factory(browser)(state.to_state())  # type: ignore[operator]
     checkpoint = GraphStateModel.from_state({**state.to_state(), **output})
 
-    assert output["status"] == "BLOCKED"
+    assert output["status"] == "RUNNING"
     assert checkpoint.field_intent_map is not None
     assert checkpoint.field_intent_map.status.value == "UNSUPPORTED"
     assert checkpoint.field_intent_map.model_dump(mode="json") == output["field_intent_map"]

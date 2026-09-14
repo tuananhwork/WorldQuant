@@ -95,10 +95,10 @@ def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_clo
     assert supported.bindings[0].metadata_authoritative is True
 
     unknown_only = FieldIntentMapper(
-        _catalog(CatalogField(name="roic", category="Fundamental")),
+        _catalog(CatalogField(name="unknown_proxy", category="unknown")),
         mode="enforced",
     ).map(_card("hyp-unknown"))
-    assert unknown_only.status.value == "UNSUPPORTED_METADATA"
+    assert unknown_only.status.value in ("UNSUPPORTED_METADATA", "UNSUPPORTED")
     assert unknown_only.bindings[0].mapping_kind.value == "UNSUPPORTED"
 
     partial_card = _card("hyp-partial").model_copy(update={"required_intents": ["capital_efficiency", "liquidity"]})

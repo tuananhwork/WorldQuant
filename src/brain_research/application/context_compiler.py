@@ -498,6 +498,13 @@ CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
     "net_income",
     "debt",
     "ebitda",
+    "working_capital",
+    "gross_margin",
+    "net_margin",
+    "gross_profit",
+    "roe",
+    "roic",
+    "asset_turnover",
 })
 
 CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
@@ -517,6 +524,13 @@ CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
     "roe",
     "fnd_pb",
     "fnd_pe",
+    "working_capital",
+    "gross_margin",
+    "net_margin",
+    "gross_profit",
+    "asset_turnover",
+    "fnd_roe",
+    "fnd_roa",
 })
 
 CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -530,6 +544,13 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
     "call_flow": ("call volume", "call option flow", "call put volume", "upside call"),
     "cashflow": ("cash flow", "operating cashflow", "operating cash flow", "cashflow op", "cashflow_op", "free cash flow"),
     "operating_income": ("operating income", "operating profit", "ebit", "operating margin"),
+    "net_margin": ("net margin", "profit margin", "net income", "sales", "equity", "operating income", "ebitda"),
+    "gross_margin": ("gross margin", "gross profit", "sales", "revenue"),
+    "roe": ("return on equity", "roe", "net income", "equity"),
+    "roic": ("return on invested capital", "roic", "operating income", "ebitda", "assets", "working capital"),
+    "asset_turnover": ("asset turnover", "sales", "total assets", "assets"),
+    "operating_profitability": ("operating profitability", "operating income", "ebitda", "operating margin"),
+    "capital_efficiency": ("capital efficiency", "roic", "roa", "asset turnover", "working capital"),
 }
 
 

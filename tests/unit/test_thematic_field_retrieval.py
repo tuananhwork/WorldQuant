@@ -453,8 +453,9 @@ def test_canonical_fundamental_fields_preserved_over_vendor_estimates() -> None:
 
 def test_fundamental_quota_always_at_least_two_across_all_themes() -> None:
     """AC-3: In all themes (Alternative, PV, Fundamental, General), Fundamental quota is >= 2 fields."""
+    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
     cat = default_catalog()
-    canonical_fund = {"sales", "equity", "assets", "liabilities", "capex", "cashflow_op", "operating_income", "net_income", "debt", "ebitda"}
+    canonical_fund = set(CANONICAL_FUNDAMENTAL_FIELDS)
 
     themes_to_test = [
         ("SHORT_INTEREST", "Short interest spike and utilization dynamics"),

@@ -816,15 +816,18 @@ class AlphaAgent:
                 return False
             return (set(validation.referenced_fields) - auxiliary_fields) <= parent_fields
 
-        # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness failures
-        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE"))
+        # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness / positive candidate optimization
+        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE"))
         if has_low_sharpe:
             if not already_has_group:
                 expr_pool.append(f"group_neutralize({expression}, group=subindustry)")
                 expr_pool.append(f"group_zscore({expression}, group=subindustry)")
             if not already_has_smoothing:
+                expr_pool.append(f"ts_decay_linear({expression}, 5)")
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_zscore({expression}, 20)")
+            if not already_has_group and not already_has_smoothing:
+                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), group=subindustry)")
 
         if has_turnover:
             if not already_has_smoothing:
@@ -845,11 +848,20 @@ class AlphaAgent:
             for m in window_matches:
                 old_val = int(m.group(1))
                 start, end = m.span(1)
-                candidate_windows = (20, 15, 30, 10, 5) if has_turnover else (10, 5, 20, 15)
+                candidate_windows = (20, 15, 30, 10, 5) if (has_turnover or has_low_sharpe) else (10, 5, 20, 15)
                 for w in candidate_windows:
                     if w != old_val:
                         cand = expression[:start] + str(w) + expression[end:]
                         expr_pool.append(cand)
+
+            if has_low_sharpe:
+                if not already_has_group:
+                    expr_pool.append(f"group_neutralize({expression}, group=subindustry)")
+                if not already_has_smoothing:
+                    expr_pool.append(f"ts_decay_linear({expression}, 5)")
+                    expr_pool.append(f"ts_decay_linear({expression}, 10)")
+                if not already_has_group and not already_has_smoothing:
+                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), group=subindustry)")
 
             # 2. Operator perturbation & subtree mutation without increasing depth
             genetic_engine = ASTGeneticEngine(catalog)

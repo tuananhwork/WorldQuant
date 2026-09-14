@@ -806,12 +806,13 @@ class ExperimentPlanner:
                     )
                 )
 
-        # Trigger evolutionary refinement when latest experiment passed evaluation
+        # Trigger evolutionary refinement when latest experiment passed evaluation or showed positive signal without blocking failures
         if latest_exp is not None and target_expr is not None:
             latest_passed = bool(latest_exp.passed)
             latest_sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if latest_exp.metrics else 0.0
             latest_fitness = float(latest_exp.metrics.get("fitness", 0.0) or 0.0) if latest_exp.metrics else 0.0
-            if (latest_passed and not failures) or (latest_sharpe >= 1.0 and latest_fitness >= 0.5 and not failures):
+            latest_pnl = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if latest_exp.metrics else 0.0
+            if (latest_passed and not failures) or (not failures and (latest_sharpe >= 0.40 or latest_pnl > 0.0 or (latest_sharpe >= 1.0 and latest_fitness >= 0.5))):
                 prior_passed = [
                     e for e in prior_experiments
                     if e.experiment_id != latest_exp.experiment_id and (e.passed or (e.metrics and float(e.metrics.get("sharpe", 0.0) or 0.0) >= 1.0))

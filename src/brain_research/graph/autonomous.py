@@ -4897,9 +4897,9 @@ def _screening_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json")
+            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_PREFLIGHT}).model_dump(mode="json")
             output["candidate_batch"] = []
-            output["status"] = RunStatus.BLOCKED.value
+            output["status"] = current.status.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
             output["field_intent_map"] = (
                 intent_map.model_dump(mode="json") if intent_map is not None else None
@@ -5184,9 +5184,9 @@ def _browser_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json")
+            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_PREFLIGHT}).model_dump(mode="json")
             output["candidate_batch"] = []
-            output["status"] = RunStatus.BLOCKED.value
+            output["status"] = current.status.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
             output["field_intent_map"] = (
                 intent_map.model_dump(mode="json") if intent_map is not None else None
@@ -8047,7 +8047,7 @@ def _route_after_persist(
 
     # Nếu candidate bị DUPLICATE, REJECTED_EARLY hoặc BLOCKED:
     # Không được quay lại research_decision cũ nếu không còn candidate trong queue
-    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
         if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
         if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
@@ -8228,6 +8228,7 @@ def _persist_memory(
                 CandidateStatus.DUPLICATE,
                 CandidateStatus.EVALUATED,
                 CandidateStatus.REJECTED_EARLY,
+                CandidateStatus.REJECTED_PREFLIGHT,
             }
             or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
         )
