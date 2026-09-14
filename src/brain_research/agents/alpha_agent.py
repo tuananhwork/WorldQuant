@@ -1025,11 +1025,11 @@ class AlphaAgent:
                 elif "is_sharpe" in metrics:
                     cand_sharpe = float(metrics["is_sharpe"])
 
-        # Root Cause 2: Identify candidates with PnL > $1M or Sharpe >= 0.40 with Turnover < 0.15
+        # Identify candidates with PnL > $500,000 USD or Sharpe >= 0.20 combined with Turnover < 0.15
         is_high_pnl_or_promising_sharpe = (
             (cand_pnl is not None and cand_pnl > 500000.0)
-            or (cand_sharpe is not None and cand_sharpe >= 0.15)
-            or (cand_sharpe is not None and cand_sharpe >= 0.40 and (cand_turnover is None or cand_turnover < 0.15))
+            or (cand_sharpe is not None and cand_sharpe >= 0.20 and (cand_turnover is None or cand_turnover < 0.15))
+            or (cand_sharpe is not None and cand_sharpe >= 0.40)
             or any("HIGH_PNL" in r or "PROMISING_SHARPE" in r for r in mutation_reasons)
         )
 
@@ -1062,22 +1062,25 @@ class AlphaAgent:
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
         ) or is_high_pnl_or_promising_sharpe
 
-        if has_concentrated_weight:
+        if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
             group_candidates = []
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
             for w in (5, 10):
                 if re.search(pattern, candidate.expression):
                     reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", candidate.expression)
                 else:
-                    reduced_expr = f"ts_mean({candidate.expression}, {w})"
+                    reduced_expr = f"ts_decay_linear({candidate.expression}, {w})"
                 group_candidates.append(f"group_neutralize({reduced_expr}, subindustry)")
+                group_candidates.append(f"group_zscore({reduced_expr}, subindustry)")
                 group_candidates.append(f"group_rank({reduced_expr}, subindustry)")
 
             group_candidates.extend([
                 f"group_neutralize({candidate.expression}, subindustry)",
-                f"group_rank({candidate.expression}, subindustry)",
                 f"group_zscore({candidate.expression}, subindustry)",
+                f"group_rank({candidate.expression}, subindustry)",
                 f"group_neutralize(ts_decay_linear({candidate.expression}, 5), subindustry)",
+                f"group_neutralize(ts_decay_linear({candidate.expression}, 10), subindustry)",
+                f"group_zscore(ts_decay_linear({candidate.expression}, 5), subindustry)",
             ])
             for g_expr in group_candidates:
                 if self.compiler:

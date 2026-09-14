@@ -1339,9 +1339,38 @@ class ExperimentPlanner:
         latest_exp: Experiment | None,
         target_expr: str,
     ) -> ExperimentPlan:
-        mutation_expr = exploration_jump(target_expr, catalog=self.catalog)
-        val = self.compiler.validate(mutation_expr)
-        proposed = val.normalized_expression if val.valid else target_expr
+        pnl = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        turnover = float(latest_exp.metrics.get("turnover", 1.0) or 1.0) if (latest_exp and latest_exp.metrics) else 1.0
+
+        is_high_pnl_or_promising = (pnl > 500000.0) or (sharpe >= 0.20 and turnover < 0.15)
+
+        proposed = None
+        if is_high_pnl_or_promising and target_expr:
+            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
+            for w in (5, 10):
+                if re.search(pattern, target_expr):
+                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", target_expr)
+                else:
+                    reduced_expr = f"ts_decay_linear({target_expr}, {w})"
+
+                cand_expr = f"group_neutralize({reduced_expr}, subindustry)"
+                val = self.compiler.validate(cand_expr)
+                if val.valid:
+                    proposed = val.normalized_expression
+                    break
+
+                cand_expr_z = f"group_zscore({reduced_expr}, subindustry)"
+                val = self.compiler.validate(cand_expr_z)
+                if val.valid:
+                    proposed = val.normalized_expression
+                    break
+
+        if not proposed:
+            mutation_expr = exploration_jump(target_expr, catalog=self.catalog)
+            val = self.compiler.validate(mutation_expr)
+            proposed = val.normalized_expression if val.valid else target_expr
+
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,

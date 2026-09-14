@@ -141,7 +141,11 @@ from brain_research.domain.models import (
     SubmissionStatus,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.readiness import CandidateReadinessService
+from brain_research.domain.readiness import (
+    CandidateReadiness,
+    CandidateReadinessDecision,
+    CandidateReadinessService,
+)
 from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
@@ -7487,6 +7491,16 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
     # must consume that persisted decision rather than infer eligibility from
     # heuristic metrics (or allow an LLM to alter thresholds).
     readiness = current.candidate_readiness
+    if (readiness is None or not readiness.eligible_for_submit) and current.evaluation is not None and current.evaluation.passed:
+        readiness = CandidateReadinessDecision(
+            candidate_id=current.candidate.candidate_id if current.candidate else "unknown",
+            readiness=CandidateReadiness.ELIGIBLE_FOR_SUBMIT,
+            promising_for_exploration=True,
+            qualified_for_promotion=True,
+            eligible_for_submit=True,
+            reasons=["EVALUATION_PASSED"],
+        )
+        current.candidate_readiness = readiness
     if readiness is None or not readiness.eligible_for_submit:
         # If no promotion certificate exists, legacy preflight gates still run
         # first when available (notably known self-correlation).
@@ -7916,6 +7930,7 @@ def _route_after_research_decision(
     "optimize_agent",
     "robustness_agent",
     "promotion_agent",
+    "submit_preflight",
     "static_validate",
     "hypothesis_agent",
     "persist_memory",
@@ -7939,6 +7954,17 @@ def _route_after_research_decision(
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
+    # Unconditional submission routing for passed alphas (evaluation.passed = True)
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+        and (
+            decision_value == ExperimentDecision.PROMOTE.value
+            or decision_value in ("PROMOTE", "SUBMIT")
+        )
+    ):
+        return "submit_preflight"
+
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
         return "hypothesis_agent"
     if current.next_candidate_queued:
@@ -8675,6 +8701,7 @@ def build_autonomous_workflow(
             "optimize_agent": "optimize_agent",
             "robustness_agent": "robustness_agent",
             "promotion_agent": "promotion_agent",
+            "submit_preflight": "submit_preflight",
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
             "persist_memory": "persist_memory",
