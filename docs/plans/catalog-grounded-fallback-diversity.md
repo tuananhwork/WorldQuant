@@ -38,6 +38,11 @@
     candidate cuối batch sau khi 3 expression khác bị semantic reject, không
     phải catalog fallback. Vì vậy fallback telemetry rỗng là đúng; residual
     bias nằm ở nhánh giữ lại một LLM candidate hợp lệ nhưng lặp topology.
+  - 2026-09-14 — live run `run-analyst-sentiment-provider-topology-rotation-validation-live`
+    xác nhận fix runtime: 7 `CANDIDATES_GENERATED` events, fallback batches có
+    `-fb-` IDs, pool `128`, selected `4`, required-field preservation `true`,
+    và `structural_repeat` diagnostics. Metrics vẫn fail (max Sharpe `0.52`,
+    Fitness `0.27`), nên quality remediation tiếp theo chưa được coi là đạt.
 
 ## 1. Bằng chứng và phạm vi
 
@@ -57,6 +62,9 @@ Live DB evidence:
   `group_neutralize(ts_decay_linear(group_rank(field,group),5),group)`, nên
   cần diversity selection/novelty handling trên provider batch trước semantic
   admission, không chỉ seeded fallback.
+- Run provider-topology rotation chứng minh seeded fallback đã được gọi trong
+  production-shaped flow; topology thực sự đổi nhưng metrics vẫn yếu, nên
+  novelty không được coi là chất lượng alpha.
 
 Phạm vi thay đổi:
 
