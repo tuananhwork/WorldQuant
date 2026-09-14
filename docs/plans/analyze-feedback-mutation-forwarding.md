@@ -29,6 +29,14 @@ filter rejects any candidate whose root is already a group or smoothing
 operator. The result is feedback present in the trace but no mutation lineage
 to simulate.
 
+After the depth-preserving fix, the live run reached the mutation call but
+still recorded four `MUTATION_EMPTY` events. Local replay shows the remaining
+failure mode: bounded mutation output is filled first by denominator variants
+that introduce `returns`, while the active semantic contract can reject those
+variants before the field-preserving smoothing variants are considered. The
+mutation port therefore needs bounded field-preserving prioritization, not a
+relaxed contract gate.
+
 ## Contract after implementation
 
 1. `_research_decision` passes bounded `reflection_feedback`,
@@ -45,6 +53,9 @@ to simulate.
 6. Deep expressions must retain catalog-valid, depth-preserving
    AST/operator/parameter variants that do not add a redundant outer wrapper;
    the implementation must not admit an invalid or exact-duplicate candidate.
+7. Mutation ordering must prefer variants whose referenced fields are a subset
+   of the parent's fields before bounded cross-field variants, so contract
+   binding gets a viable candidate without weakening semantic gates.
 
 ## Acceptance
 
