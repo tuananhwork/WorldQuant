@@ -5,8 +5,8 @@ indicators tailored to quantitative factor themes and hypotheses.
 """
 
 from __future__ import annotations
-import hashlib
 
+import hashlib
 import json
 import logging
 import re

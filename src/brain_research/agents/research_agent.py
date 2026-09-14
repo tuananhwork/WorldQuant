@@ -6,6 +6,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
+from typing import Any
 from urllib.parse import urlparse
 
 from brain_research.application.artifacts import FileArtifactStore
@@ -37,6 +38,10 @@ class ResearchAgent:
         artifact_store: FileArtifactStore | None = None,
         packet_builder: ResearchPacketBuilder | None = None,
         hypotheses: Mapping[str, str] | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_uris: Iterable[str] | None = None,
+        memory: Any | None = None,
+        load_memory_on_init: bool = True,
     ) -> None:
         self.collector = SourceCollector(
             settings,
@@ -47,6 +52,106 @@ class ResearchAgent:
         self._hypotheses = dict(hypotheses) if hypotheses is not None else {}
         self._seen_uris: set[str] = set()
         self._seen_titles: set[str] = set()
+        self.load_seen_memory(
+            memory=memory,
+            seen_titles=seen_titles,
+            seen_uris=seen_uris,
+            load_db=load_memory_on_init,
+        )
+
+    def load_seen_memory(
+        self,
+        memory: Any | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_uris: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        load_db: bool = True,
+    ) -> None:
+        """Load seen paper titles and URIs from ResearchMemory, explicit iterables, or DB."""
+        if seen_titles:
+            for t in seen_titles:
+                if t and isinstance(t, str) and t.strip():
+                    self._seen_titles.add(t.strip().lower())
+        if seen_uris:
+            for u in seen_uris:
+                if u and isinstance(u, str) and u.strip():
+                    self._seen_uris.add(u.strip().lower())
+        if seen_ids:
+            for s in seen_ids:
+                if s and isinstance(s, str) and s.strip():
+                    if s.strip().startswith("http://") or s.strip().startswith("https://"):
+                        self._seen_uris.add(s.strip().lower())
+                    else:
+                        self._seen_titles.add(s.strip().lower())
+
+        mem_dict: dict[str, Any] | None = None
+        if memory is not None and hasattr(memory, "model_dump"):
+            try:
+                mem_dict = memory.model_dump(mode="json")
+            except Exception:
+                mem_dict = None
+        elif isinstance(memory, dict):
+            mem_dict = memory
+
+        if mem_dict is None and load_db:
+            try:
+                from brain_research.config import load_settings
+                from brain_research.persistence.runtime import (
+                    DomainStateRepository,
+                    create_runtime_engine,
+                )
+
+                settings = load_settings()
+                engine = create_runtime_engine(settings)
+                repo = DomainStateRepository(engine)
+                loaded = repo.load_research_memory(limit=100)
+                if isinstance(loaded, dict):
+                    mem_dict = loaded
+            except Exception as exc:
+                logger.debug("Could not load research memory in ResearchAgent: %s", exc)
+
+        if mem_dict:
+            for h in mem_dict.get("hypotheses", []):
+                if isinstance(h, dict):
+                    for key in ("title", "statement", "anomaly_name", "source_citation"):
+                        val = h.get(key)
+                        if val and isinstance(val, str) and val.strip():
+                            self._seen_titles.add(val.strip().lower())
+                    for ref in h.get("provenance_refs") or []:
+                        if isinstance(ref, str) and ref.strip():
+                            ref_str = ref.strip().lower()
+                            if ref_str.startswith("http://") or ref_str.startswith("https://"):
+                                self._seen_uris.add(ref_str)
+                            else:
+                                self._seen_titles.add(ref_str)
+
+            for f in mem_dict.get("findings", []):
+                if isinstance(f, dict):
+                    for key in ("hypothesis_statement", "evidence_summary", "anomaly_name"):
+                        val = f.get(key)
+                        if val and isinstance(val, str) and val.strip():
+                            self._seen_titles.add(val.strip().lower())
+
+            for exp in mem_dict.get("experiments", []):
+                if isinstance(exp, dict):
+                    pkt = exp.get("research_packet") or exp.get("packet")
+                    if isinstance(pkt, dict):
+                        hyp = pkt.get("hypothesis")
+                        if hyp and isinstance(hyp, str) and hyp.strip():
+                            self._seen_titles.add(hyp[:100].strip().lower())
+                        for claim in pkt.get("claims") or []:
+                            if isinstance(claim, dict):
+                                text = claim.get("text")
+                                if text and isinstance(text, str) and text.strip():
+                                    self._seen_titles.add(text[:100].strip().lower())
+                                for src_id in claim.get("source_ids") or []:
+                                    if isinstance(src_id, str) and src_id.startswith("http"):
+                                        self._seen_uris.add(src_id.strip().lower())
+                        for manifest in pkt.get("source_manifest") or []:
+                            if isinstance(manifest, dict):
+                                uri = manifest.get("uri")
+                                if uri and isinstance(uri, str) and uri.strip():
+                                    self._seen_uris.add(uri.strip().lower())
 
     def get_diverse_hypotheses(
         self,
@@ -189,8 +294,12 @@ class ResearchAgent:
         category: MultiFactorCategory | str | None = None,
         force_refresh: bool = False,
         rejection_reasons: list[str] | None = None,
+        memory: Any | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_uris: Iterable[str] | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
+        self.load_seen_memory(memory=memory, seen_titles=seen_titles, seen_uris=seen_uris)
 
         topic_changed = False
         if existing is not None and topic:

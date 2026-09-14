@@ -448,7 +448,7 @@ class GraphStateModel(StrictModel):
     prompt_hash: str = ""
     budget_usage: dict[str, float] = Field(default_factory=dict)
     simulation_count: int = Field(default=0, ge=0)
-    candidate: AlphaCandidate = Field(
+    candidate: AlphaCandidate | None = Field(
         default_factory=lambda: AlphaCandidate(
             candidate_id="candidate-fixture",
             expression="rank(close)",

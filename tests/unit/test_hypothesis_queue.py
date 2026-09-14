@@ -247,7 +247,11 @@ def test_hypothesis_queue_invalid_item_skips():
 
 
 def test_candidate_queue_resumes_on_simulation_failure() -> None:
-    from brain_research.domain.models import AlphaCandidate, CandidateStatus, ExternalOperationStatus
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        CandidateStatus,
+        ExternalOperationStatus,
+    )
     from brain_research.graph.autonomous import _persist_memory
     from brain_research.graph.state import GraphStateModel, initial_state
 
@@ -287,3 +291,127 @@ def test_candidate_queue_resumes_on_simulation_failure() -> None:
     assert output["next_candidate_queued"] is True
     assert output["candidate_queue"] == []
     assert output["simulation"] is None
+
+def test_hypothesis_queue_pop_populates_supporting_claim_ids():
+    """Verify hypothesis popped from queue with empty claim IDs gets claim lineage from packet."""
+    packet = _make_dummy_packet()
+    hyp_empty_claims = ResearchHypothesis(
+        hypothesis_id="hyp-empty-claims",
+        statement="Hypothesis with empty supporting claim ids",
+        title="Empty Claim IDs",
+        mechanism="Test mechanism",
+        expected_direction="positive",
+        supporting_claim_ids=[],
+    )
+
+    st = initial_state(run_id="run-claim-lineage-test")
+    st["research_packet"] = packet.model_dump(mode="json")
+    st["hypothesis_queue"] = [hyp_empty_claims.model_dump(mode="json")]
+
+    out = _hypothesis_agent(st)
+
+    # Claim lineage should be automatically populated from packet claims
+    assert out["current_hypothesis"]["supporting_claim_ids"] != []
+    assert out["hypothesis_card"]["supporting_claim_ids"] != []
+    # Source gate should NOT be BLOCKED due to missing claim IDs
+    assert out["hypothesis_card"]["transferability_status"] != "BLOCKED"
+
+
+def test_expression_agent_queue_recovery_on_generation_blocked():
+    """Verify _expression_agent pops next queued hypothesis on candidate generation failure."""
+    from brain_research.domain.models import RunStatus
+    from brain_research.graph.autonomous import (
+        _expression_agent,
+        _route_after_expression,
+        _route_after_persist,
+    )
+
+    packet = _make_dummy_packet()
+    hyp1 = ResearchHypothesis(
+        hypothesis_id="hyp-gen-fail-1",
+        statement="First failing generation hypothesis",
+        title="Fail 1",
+        supporting_claim_ids=[packet.claims[0].claim_id],
+    )
+    hyp2 = ResearchHypothesis(
+        hypothesis_id="hyp-gen-queued-2",
+        statement="Second queued hypothesis ready for recovery",
+        title="Queued Recovery 2",
+        target_categories=["PRICE_VOLUME"],
+        target_field_keywords=["open", "close"],
+        target_intents=["close", "open"],
+        supporting_claim_ids=[packet.claims[0].claim_id],
+    )
+
+    st = initial_state(run_id="run-gen-recovery-test")
+    st["research_packet"] = packet.model_dump(mode="json")
+    st["current_hypothesis"] = hyp1.model_dump(mode="json")
+    st["hypotheses"] = [hyp1.model_dump(mode="json")]
+    st["hypothesis_queue"] = [hyp2.model_dump(mode="json")]
+
+    from brain_research.application.generation import GenerationResult
+
+    class DummyFailingGenerator:
+        def generate(self, *args, **kwargs):
+            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64)
+
+    # Invoke node with a generator that returns 0 candidates
+    node_fn = _expression_agent(generator=DummyFailingGenerator())
+    out = node_fn(st)
+
+    # Run status must remain RUNNING, not BLOCKED
+    assert out["status"] == RunStatus.RUNNING.value
+    # Next hypothesis should be popped from queue
+    assert out["current_hypothesis"]["statement"] == hyp2.statement
+    assert out["hypothesis_queue"] == []
+    assert out["candidate"] is None
+
+    # Verify routing functions send state to persist_memory -> expression_agent
+    merged_state = {**st, **out}
+    route_after_expr = _route_after_expression(merged_state)
+    assert route_after_expr == "persist_memory"
+
+    route_after_pers = _route_after_persist(merged_state)
+    assert route_after_pers == "expression_agent"
+
+
+def test_research_agent_cross_run_memory_deduplication():
+    """Verify ResearchAgent loads seen titles/URIs from ResearchMemory for cross-run deduplication."""
+    from brain_research.agents.research_agent import ResearchAgent
+    from brain_research.config import load_settings
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import ResearchFinding, ResearchHypothesis
+
+    settings = load_settings()
+    mem = ResearchMemory(
+        hypotheses=[
+            ResearchHypothesis(
+                hypothesis_id="hyp-old-1",
+                statement="Past academic paper anomaly statement",
+                title="Past Anomaly Paper Title",
+                anomaly_name="Earnings Surprise Drift",
+                provenance_refs=["https://arxiv.org/abs/2301.99999"],
+            )
+        ],
+        findings=[
+            ResearchFinding(
+                finding_id="find-old-1",
+                hypothesis_id="hyp-old-1",
+                hypothesis_statement="Historical finding statement",
+                conclusion="Finding conclusion",
+                evidence_summary="Price Momentum Anomaly evidence",
+            )
+        ],
+    )
+
+    agent = ResearchAgent(
+        settings=settings,
+        allowed_hosts={"arxiv.org", "nber.org"},
+        memory=mem,
+        load_memory_on_init=False,
+    )
+
+    assert "past anomaly paper title" in agent._seen_titles or "earnings surprise drift" in agent._seen_titles
+    assert "historical finding statement" in agent._seen_titles or "price momentum anomaly evidence" in agent._seen_titles
+    assert "https://arxiv.org/abs/2301.99999" in agent._seen_uris
+

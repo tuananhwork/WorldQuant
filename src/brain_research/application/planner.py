@@ -351,6 +351,7 @@ class ResearchPlanner:
         *,
         goal: ResearchGoal,
         opportunity: ResearchOpportunity,
+        supporting_claim_ids: list[str] | None = None,
     ) -> ResearchHypothesis:
         """Formulate a structured ResearchHypothesis directly from an Opportunity."""
         statement = f"{opportunity.title}: {opportunity.economic_rationale}"
@@ -398,6 +399,7 @@ class ResearchPlanner:
             tags=[opportunity.theme.value, "autonomous_opportunity"],
             target_categories=opp_cats,
             target_field_keywords=opp_kws,
+            supporting_claim_ids=list(supporting_claim_ids or []),
             created_at=utc_now(),
             updated_at=utc_now(),
         )

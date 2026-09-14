@@ -504,6 +504,7 @@ def _research_agent(
                 topic=current.research_topic,
                 provider=provider,
                 rejection_reasons=eval_reasons or current.errors,
+                memory=mem_dict or current.research_memory,
             )
         else:
             packet = current.research_packet or seed_packet
@@ -1604,6 +1605,16 @@ def _hypothesis_agent(
             next_hyp_queued = None
 
         if next_hyp_queued is not None:
+            if not next_hyp_queued.supporting_claim_ids and current_packet:
+                packet_claim_ids = [c.claim_id for c in current_packet.claims] if current_packet.claims else list(current_packet.supporting_claim_ids)
+                if not packet_claim_ids and current_packet.claims:
+                    fallback_c = _fallback_packet_claim(current_packet)
+                    if fallback_c:
+                        packet_claim_ids = [fallback_c.claim_id]
+                if packet_claim_ids:
+                    next_hyp_queued = next_hyp_queued.model_copy(
+                        update={"supporting_claim_ids": packet_claim_ids}
+                    )
             hyp = _scope_hypothesis_to_run(
                 next_hyp_queued,
                 run_id=current.run_id,
@@ -2173,6 +2184,11 @@ def _hypothesis_agent(
                                     goal=goal,
                                     opportunity=other_o,
                                 )
+                                extra_claim_ids = [c.claim_id for c in current_packet.claims] if current_packet.claims else list(current_packet.supporting_claim_ids)
+                                if extra_claim_ids:
+                                    extra_o_hyp = extra_o_hyp.model_copy(
+                                        update={"supporting_claim_ids": extra_claim_ids}
+                                    )
                                 extra_hypotheses_to_enqueue.append(extra_o_hyp.model_dump(mode="json"))
                             except Exception:
                                 pass
@@ -2358,6 +2374,11 @@ def _hypothesis_agent(
                                         goal=goal,
                                         opportunity=other_o,
                                     )
+                                    extra_claim_ids = [c.claim_id for c in current_packet.claims] if current_packet.claims else list(current_packet.supporting_claim_ids)
+                                    if extra_claim_ids:
+                                        extra_o_hyp = extra_o_hyp.model_copy(
+                                            update={"supporting_claim_ids": extra_claim_ids}
+                                        )
                                     extra_hypotheses_to_enqueue.append(extra_o_hyp.model_dump(mode="json"))
                                 except Exception:
                                     pass
@@ -2533,6 +2554,11 @@ def _hypothesis_agent(
                                         valid_categories=valid_catalog_categories,
                                         allow_active=current_packet.sufficient_for_promotion,
                                     )
+                                    if not extra_h.supporting_claim_ids and current_packet.claims:
+                                        extra_claim_ids = [c.claim_id for c in current_packet.claims]
+                                        extra_h = extra_h.model_copy(
+                                            update={"supporting_claim_ids": extra_claim_ids}
+                                        )
                                     extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
                                 except Exception:
                                     pass
@@ -2994,7 +3020,7 @@ def _planner_agent(
 
 def _pop_next_supported_hypothesis(
     current: GraphStateModel,
-    effective_mode: WorkflowMode,
+    effective_mode: Any,
     blocked_status: HypothesisStatus = HypothesisStatus.CONTRACT_GATE_BLOCKED,
 ) -> tuple[
     ResearchHypothesis | None,
@@ -3030,6 +3056,17 @@ def _pop_next_supported_hypothesis(
         except Exception as exc:
             logger.warning("Failed to validate hypothesis from hypothesis_queue during recovery: %s", exc)
             continue
+
+        if candidate_hyp is not None and not candidate_hyp.supporting_claim_ids and current.research_packet:
+            packet_claim_ids = [c.claim_id for c in current.research_packet.claims] if current.research_packet.claims else list(current.research_packet.supporting_claim_ids)
+            if not packet_claim_ids and current.research_packet.claims:
+                fallback_c = _fallback_packet_claim(current.research_packet)
+                if fallback_c:
+                    packet_claim_ids = [fallback_c.claim_id]
+            if packet_claim_ids:
+                candidate_hyp = candidate_hyp.model_copy(
+                    update={"supporting_claim_ids": packet_claim_ids}
+                )
 
         scoped_hyp = _scope_hypothesis_to_run(
             candidate_hyp,
@@ -3577,7 +3614,7 @@ def _expression_agent(
                             else:
                                 assert generator is not None
                                 generated = generator.generate(packet_to_use)
-            except (LLMContractError, ValueError, RuntimeError) as exc:
+            except (LLMContractError, ValueError, RuntimeError, Exception) as exc:
                 error_message = str(exc)
                 error_code = error_message.split(":", 1)[0].strip()[:128]
                 if isinstance(exc, GenerationScopeUnsupportedError):
@@ -3591,6 +3628,46 @@ def _expression_agent(
                     blocked_reason = "REGULAR_INPUT_SCOPE_UNSUPPORTED"
                 else:
                     blocked_reason = "LLM_CONTRACT_OR_RUNTIME_ERROR"
+
+                if current.hypothesis_queue:
+                    (
+                        popped_hyp,
+                        new_card,
+                        new_intent_map,
+                        new_packet,
+                        remaining_queue,
+                        updated_hyps_list,
+                    ) = _pop_next_supported_hypothesis(
+                        current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
+                    )
+                    if popped_hyp is not None and new_card is not None:
+                        curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+                        pop_event = _with_event(
+                            current,
+                            "expression_agent",
+                            "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                            unsupported_hypothesis_id=curr_hyp_id,
+                            next_hypothesis_id=popped_hyp.hypothesis_id,
+                            remaining_in_queue=len(remaining_queue),
+                            reason=blocked_reason,
+                            error_code=error_code or type(exc).__name__,
+                            error_type=type(exc).__name__,
+                            error_message=error_message[:2048],
+                        )
+                        pop_event.update({
+                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
+                            "hypothesis_card": new_card.model_dump(mode="json"),
+                            "field_intent_map": new_intent_map.model_dump(mode="json") if new_intent_map else None,
+                            "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
+                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                            "hypothesis_queue": remaining_queue,
+                            "status": RunStatus.RUNNING.value,
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "candidate": None,
+                        })
+                        return pop_event
+
                 output = _with_event(
                     current,
                     "expression_agent",
@@ -3607,9 +3684,10 @@ def _expression_agent(
                     fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
-                output["candidate"] = current.candidate.model_copy(
-                    update={"status": CandidateStatus.BLOCKED}
-                ).model_dump(mode="json")
+                if current.candidate:
+                    output["candidate"] = current.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json")
                 output["errors"] = bound_errors(
                     [
                         *current.errors,
@@ -3809,7 +3887,46 @@ def _expression_agent(
             rejected = []
 
         if not candidates:
-            # When candidate generation produces no valid candidates, cleanly mark candidate as BLOCKED
+            if current.hypothesis_queue:
+                (
+                    popped_hyp,
+                    new_card,
+                    new_intent_map,
+                    new_packet,
+                    remaining_queue,
+                    updated_hyps_list,
+                ) = _pop_next_supported_hypothesis(
+                    current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
+                )
+                if popped_hyp is not None and new_card is not None:
+                    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+                    pop_event = _with_event(
+                        current,
+                        "expression_agent",
+                        "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                        unsupported_hypothesis_id=curr_hyp_id,
+                        next_hypothesis_id=popped_hyp.hypothesis_id,
+                        remaining_in_queue=len(remaining_queue),
+                        reason="NO_VALID_GENERATION_CANDIDATE",
+                        rejected_count=len(rejected),
+                        rejection_reasons=rejection_reasons,
+                        rejection_diagnostics=rejection_diagnostics,
+                    )
+                    pop_event.update({
+                        "current_hypothesis": popped_hyp.model_dump(mode="json"),
+                        "hypothesis_card": new_card.model_dump(mode="json"),
+                        "field_intent_map": new_intent_map.model_dump(mode="json") if new_intent_map else None,
+                        "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
+                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                        "hypothesis_queue": remaining_queue,
+                        "status": RunStatus.RUNNING.value,
+                        "candidate_batch": [],
+                        "candidate_queue": [],
+                        "candidate": None,
+                    })
+                    return pop_event
+
+            # When candidate generation produces no valid candidates and queue is exhausted, cleanly mark candidate as BLOCKED
             output = _with_event(
                 current,
                 "expression_agent",
@@ -7609,11 +7726,10 @@ def _route_after_manager(
 def _route_after_expression(
     state: GraphState,
 ) -> Literal["static_validate", "persist_memory"]:
-    return (
-        "static_validate"
-        if state.get("status") != RunStatus.BLOCKED.value
-        else "persist_memory"
-    )
+    current = GraphStateModel.from_state(state)
+    if state.get("status") == RunStatus.BLOCKED.value or current.candidate is None:
+        return "persist_memory"
+    return "static_validate"
 
 
 def _route_after_static_validate(
@@ -7889,6 +8005,9 @@ def _route_after_persist(
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
 
+    if current.candidate is None and current.current_hypothesis is not None:
+        return "expression_agent"
+
     return END
 
 
@@ -8104,18 +8223,6 @@ def _persist_memory(
             )
         else:
             output["research_decision"] = None
-
-        terminal_statuses = {
-            RunStatus.PAUSED.value,
-            RunStatus.BLOCKED.value,
-            RunStatus.NEEDS_REVIEW.value,
-            RunStatus.FAILED.value,
-            RunStatus.RATE_LIMITED.value,
-            RunStatus.AUTH_REQUIRED.value,
-            RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-            RunStatus.COMPLETED.value,
-            RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-        }
 
         hard_system_stops = {
             RunStatus.PAUSED.value,
