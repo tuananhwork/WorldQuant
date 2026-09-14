@@ -45,6 +45,7 @@ class ResearchAgent:
         )
         self.packet_builder = packet_builder or ResearchPacketBuilder()
         self._hypotheses = dict(hypotheses) if hypotheses is not None else {}
+        self._seen_uris: set[str] = set()
 
     def get_diverse_hypotheses(
         self,
@@ -78,6 +79,20 @@ class ResearchAgent:
         normalized_rejections = tuple(str(reason) for reason in (rejection_reasons or ()) if str(reason).strip())
         if len(normalized_rejections) >= 2 and theme is not None:
             theme = FactorTheme.VOLUME_LIQUIDITY if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value else FactorTheme.QUALITY_PROFITABILITY
+
+        seen_set = {str(s).strip().lower() for s in (seen_ids or ()) if s}
+        seen_set.update(self._seen_uris)
+
+        effective_uris = [
+            uri for uri in (source_uris or [])
+            if str(uri).strip().lower() not in seen_set
+        ]
+        if not effective_uris and source_uris:
+            effective_uris = list(source_uris)
+
+        for u in effective_uris:
+            self._seen_uris.add(str(u).strip().lower())
+
         specs = [
             SourceSpec(
                 source_id=f"source-{index + 1}",
@@ -85,7 +100,7 @@ class ResearchAgent:
                 tier=_source_tier(uri),
                 allowlisted=True,
             )
-            for index, uri in enumerate(source_uris or [])
+            for index, uri in enumerate(effective_uris)
         ]
         has_academic_source = any(spec.tier == "academic-paper" for spec in specs)
         artifacts: list[SourceArtifact] = []

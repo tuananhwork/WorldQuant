@@ -533,6 +533,7 @@ GENERAL_WEB_NOISE_PATTERNS: list[str] = [
     r"Subscribe\s+to[^.\n]*?(?:\.\s|\n|\Z)",
     r"Share\s+this\s+article[^.\n]*?(?:\.\s|\n|\Z)",
     r"Download\s+PDF[^.\n]*?(?:\.\s|\n|\Z)",
+    r"(?:hello\s+all|we\s+hope\s+you\s+had\s+a\s+great|welcome\s+to\s+(?:our|the)\s+newsletter|happy\s+monday|hope\s+everyone\s+is\s+doing\s+well).*?(?:\.\.\.|\.|\n|\Z)",
 ]
 
 ALL_BOILERPLATE_PATTERNS: list[re.Pattern[str]] = [

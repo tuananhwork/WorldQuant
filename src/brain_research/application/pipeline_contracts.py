@@ -287,8 +287,8 @@ class FieldIntentMapper:
         self.mode = normalize_pipeline_mode(mode)
 
     _approved_proxy_names: dict[str, set[str]] = {
-        "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover"},
-        "operating_profitability": {"operating_income", "operating_margin", "ebit", "ebitda", "roic"},
+        "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover", "operating_income", "ebitda", "assets", "working_capital"},
+        "operating_profitability": {"operating_income", "operating_margin", "ebit", "ebitda", "roic", "gross_profit", "sales", "net_income"},
         "sentiment_score": {
             "sent_sentiment_score",
             "news_sentiment",
@@ -301,6 +301,19 @@ class FieldIntentMapper:
         "cross_sectional_factor": {
             "returns", "close", "open", "volume", "vwap", "cap", "market_cap", "adv20", "turnover"
         },
+        "roe": {"equity", "net_income", "roe", "fnd_roe", "operating_income"},
+        "fnd_roe": {"equity", "net_income", "roe", "fnd_roe", "operating_income"},
+        "roa": {"assets", "net_income", "roa", "fnd_roa", "operating_income"},
+        "fnd_roa": {"assets", "net_income", "roa", "fnd_roa", "operating_income"},
+        "roic": {"operating_income", "ebitda", "ebit", "assets", "working_capital", "roic"},
+        "gross_margin": {"gross_profit", "sales", "gross_margin", "operating_income"},
+        "operating_margin": {"operating_income", "ebit", "ebitda", "sales", "operating_margin"},
+        "net_margin": {"net_income", "sales", "net_margin"},
+        "asset_turnover": {"sales", "assets", "asset_turnover", "turnover"},
+        "current_ratio": {"working_capital", "assets", "liabilities", "current_ratio"},
+        "fnd_current_ratio": {"working_capital", "assets", "liabilities", "current_ratio"},
+        "debt_equity": {"liabilities", "equity", "debt", "debt_equity"},
+        "fnd_debt_to_equity": {"liabilities", "equity", "debt", "debt_equity"},
     }
 
     def _candidates(
@@ -323,10 +336,20 @@ class FieldIntentMapper:
             if _norm(field.name) in self._approved_proxy_names.get(intent_key, set()):
                 proxies.append((field, MappingKind.APPROVED_PROXY, 0.85, "field is an explicitly recognized economic proxy"))
                 continue
-            searchable = _tokens(" ".join([field.name, field.field_name or "", field.field_role or "", field.description]))
-            overlap = len(intent_tokens & searchable) / max(1, len(intent_tokens))
-            if overlap >= 0.75:
+            generic_intent_tokens = {"score", "index", "value", "ratio", "factor", "metric", "rate", "level", "derivative", "rank", "type", "data", "fnd"}
+            meaningful_intent_tokens = intent_tokens - generic_intent_tokens
+            searchable = _tokens(" ".join([field.name, field.field_name or "", field.field_role or "", field.category or "", field.description]))
+
+            if meaningful_intent_tokens:
+                overlap = len(meaningful_intent_tokens & searchable) / max(1, len(meaningful_intent_tokens))
+            else:
+                overlap = len(intent_tokens & searchable) / max(1, len(intent_tokens))
+
+            if overlap >= 0.6:
                 proxies.append((field, MappingKind.APPROVED_PROXY, round(min(0.95, overlap), 3), "catalog description/role supports an approved proxy"))
+            elif intent_key in ("fnd_roe", "fnd_roa", "roe", "roa", "roic", "gross_margin", "operating_margin", "net_margin", "asset_turnover"):
+                if str(field.category or "").upper() in ("FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS", "ANALYST_ESTIMATES"):
+                    proxies.append((field, MappingKind.APPROVED_PROXY, 0.70, "fundamental catalog field serves as financial ratio proxy"))
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
         # Event vectors remain available when explicitly requested, but should
         # not win merely because the live endpoint returns them first.

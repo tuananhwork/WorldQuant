@@ -1162,6 +1162,7 @@ class HypothesisStatus(StrEnum):
     ABANDONED = "ABANDONED"
     EXHAUSTED = "EXHAUSTED"
     EXPLORATION_ONLY = "EXPLORATION_ONLY"
+    UNSUPPORTED_CATALOG_GATE = "UNSUPPORTED_CATALOG_GATE"
 
 
 class ResearchHypothesis(StrictModel):

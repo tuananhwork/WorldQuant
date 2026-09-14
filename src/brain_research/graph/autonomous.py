@@ -2012,6 +2012,7 @@ def _hypothesis_agent(
                 "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
                 f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
                 "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
+                "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above (or express them as combinations of fundamental base fields like gross_profit / sales, net_income / equity) so field mapping succeeds.\n"
                 "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
@@ -3127,33 +3128,160 @@ def _expression_agent(
                     and active_intent_map is not None
                     and active_intent_map.status is not IntentMapStatus.SUPPORTED
                 ):
-                    blocked = _with_event(
-                        current,
-                        "expression_agent",
-                        "EXPRESSION_GATE_BLOCKED",
-                        gate="REQUIRED_INTENT_COVERAGE",
-                        field_gate_status=active_intent_map.status.value,
-                        reasons=list(active_intent_map.reasons)
-                        or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"],
-                    )
-                    blocked.update(
-                        {
-                            "status": RunStatus.BLOCKED.value,
-                            "candidate": current.candidate.model_copy(
-                                update={"status": CandidateStatus.BLOCKED}
-                            ).model_dump(mode="json"),
-                            "candidate_batch": [],
-                            "errors": bound_errors(
-                                [
-                                    *current.errors,
-                                    *active_intent_map.reasons,
-                                    "ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED",
-                                ]
-                            ),
-                            "field_intent_map": active_intent_map.model_dump(mode="json"),
-                        }
-                    )
-                    return blocked
+                    current_hyp_obj = current.current_hypothesis
+                    curr_hyp_id = current_hyp_obj.hypothesis_id if current_hyp_obj else None
+                    updated_hyps_list: list[ResearchHypothesis] = []
+                    for h in current.hypotheses:
+                        if curr_hyp_id and h.hypothesis_id == curr_hyp_id:
+                            updated_hyps_list.append(
+                                h.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+                            )
+                        else:
+                            updated_hyps_list.append(h)
+
+                    popped_hyp: ResearchHypothesis | None = None
+                    new_card: CanonicalHypothesisCard | None = None
+                    new_intent_map: Any | None = None
+                    new_packet: ResearchPacket | None = None
+                    unsupp_remaining_queue: list[Any] = list(current.hypothesis_queue or [])
+
+                    while unsupp_remaining_queue:
+                        q_item = unsupp_remaining_queue.pop(0)
+                        try:
+                            if isinstance(q_item, dict):
+                                candidate_hyp = ResearchHypothesis.model_validate(q_item)
+                            elif isinstance(q_item, ResearchHypothesis):
+                                candidate_hyp = q_item
+                            else:
+                                candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
+                        except Exception as exc:
+                            logger.warning("Failed to validate hypothesis from hypothesis_queue during unsupported recovery: %s", exc)
+                            continue
+
+                        scoped_hyp = _scope_hypothesis_to_run(
+                            candidate_hyp,
+                            run_id=current.run_id,
+                            iteration_id=current.iteration_id,
+                        )
+                        target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
+                        target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
+                        cand_packet = current.research_packet.model_copy(
+                            update={
+                                "hypothesis": scoped_hyp.statement[:8192],
+                                "mechanism": scoped_hyp.mechanism,
+                                "expected_direction": scoped_hyp.expected_direction,
+                                "horizon": scoped_hyp.horizon,
+                                "conditioning": list(scoped_hyp.conditioning)[:64],
+                                "falsification_criteria": list(scoped_hyp.falsification_criteria),
+                                "hypothesis_id": scoped_hyp.hypothesis_id,
+                                "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
+                                "target_categories": target_cats[:16],
+                                "target_field_keywords": target_kws[:32],
+                                "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
+                                "target_intents": list(scoped_hyp.target_intents)[:8],
+                                "card_hash": None,
+                            }
+                        )
+                        target_univ = (
+                            (current.simulation_settings.get("universe") if current.simulation_settings else None)
+                            or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+                            or "TOP3000"
+                        )
+                        target_reg = (
+                            (current.simulation_settings.get("region") if current.simulation_settings else None)
+                            or (current.research_goal.target_region if current.research_goal else "USA")
+                            or "USA"
+                        )
+                        cand_goal = current.research_goal or ResearchGoal(
+                            goal_id=f"goal-{current.run_id}",
+                            description=f"Autonomous research for '{current.research_topic}'",
+                            target_universe=target_univ,
+                            target_region=target_reg,
+                        )
+                        cand_card = CanonicalHypothesisCard.from_hypothesis(
+                            scoped_hyp,
+                            packet=cand_packet,
+                            goal=cand_goal,
+                            target_region=target_reg,
+                            target_universe=target_univ,
+                            target_delay=current.simulation_settings.get("delay", "1"),
+                        )
+                        cand_intent_map = FieldIntentMapper(
+                            current.catalog or default_catalog(), mode=effective_mode.value
+                        ).map(
+                            cand_card,
+                            excluded_field_names=current.excluded_field_names,
+                        )
+                        if cand_intent_map.status is IntentMapStatus.SUPPORTED:
+                            popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
+                            cand_card = cand_card.model_copy(update={"card_hash": popped_hyp.card_hash})
+                            cand_packet = cand_packet.model_copy(update={"card_hash": popped_hyp.card_hash})
+                            new_card = cand_card
+                            new_intent_map = cand_intent_map
+                            new_packet = cand_packet
+                            updated_hyps_list.append(popped_hyp)
+                            break
+                        else:
+                            unsupp_hyp = scoped_hyp.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+                            updated_hyps_list.append(unsupp_hyp)
+
+                    if popped_hyp is not None and new_card is not None and new_intent_map is not None and new_packet is not None:
+                        output = _with_event(
+                            current,
+                            "expression_agent",
+                            "EXPRESSION_GATE_UNSUPPORTED_HYPOTHESIS_POPPED_NEXT",
+                            unsupported_hypothesis_id=curr_hyp_id,
+                            next_hypothesis_id=popped_hyp.hypothesis_id,
+                            remaining_in_queue=len(unsupp_remaining_queue),
+                        )
+                        current.current_hypothesis = popped_hyp
+                        current.hypothesis_card = new_card
+                        current.field_intent_map = new_intent_map
+                        current.research_packet = new_packet
+                        current.hypotheses = updated_hyps_list
+                        current.hypothesis_queue = unsupp_remaining_queue
+                        active_intent_map = new_intent_map
+                        packet_to_use = new_packet
+                        output.update({
+                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
+                            "hypothesis_card": new_card.model_dump(mode="json"),
+                            "field_intent_map": new_intent_map.model_dump(mode="json"),
+                            "research_packet": new_packet.model_dump(mode="json"),
+                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                            "hypothesis_queue": unsupp_remaining_queue,
+                        })
+                    else:
+                        unsupp_output = _with_event(
+                            current,
+                            "expression_agent",
+                            "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
+                            gate="REQUIRED_INTENT_COVERAGE",
+                            field_gate_status=active_intent_map.status.value,
+                            reasons=list(active_intent_map.reasons)
+                            or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"],
+                        )
+                        unsupp_output.update(
+                            {
+                                "current_hypothesis": (
+                                    current.current_hypothesis.model_copy(
+                                        update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                                    ).model_dump(mode="json")
+                                    if current.current_hypothesis else None
+                                ),
+                                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                                "candidate": (
+                                    current.candidate.model_copy(
+                                        update={"status": CandidateStatus.BLOCKED}
+                                    ).model_dump(mode="json")
+                                    if current.candidate else None
+                                ),
+                                "candidate_batch": [],
+                                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                                "field_intent_map": active_intent_map.model_dump(mode="json"),
+                                "hypothesis_queue": [],
+                            }
+                        )
+                        return unsupp_output
 
                 parent_candidate = (
                     current.parent_candidate

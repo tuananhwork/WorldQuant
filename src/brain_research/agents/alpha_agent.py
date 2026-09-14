@@ -6,6 +6,9 @@ import hashlib
 import re
 from typing import Any, Literal, Protocol
 
+from brain_research.application.context_compiler import (
+    extract_signal_structural_fingerprint,
+)
 from brain_research.application.generation import (
     CrossDatasetPairingEngine,
     GenerationResult,
@@ -820,6 +823,18 @@ class AlphaAgent:
                 return False
             return (set(validation.referenced_fields) - auxiliary_fields) <= parent_fields
 
+        # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness failures
+        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE"))
+        if has_low_sharpe:
+            if not already_has_group:
+                expr_pool.append(f"group_neutralize({expression}, group=subindustry)")
+                expr_pool.append(f"group_zscore({expression}, group=subindustry)")
+            if not already_has_smoothing:
+                expr_pool.append(f"ts_decay_linear({expression}, 10)")
+                expr_pool.append(f"ts_zscore({expression}, 20)")
+
+        parent_structural_fp = extract_signal_structural_fingerprint(expression)
+
         # Anti-bloat parameter perturbation and genetic subtree mutations
         # When expression is already complex (depth >= 4), mutate parameters or subtrees and return immediately
         if expr_depth >= 4:
@@ -852,20 +867,18 @@ class AlphaAgent:
                     norm_expr = val.normalized_expression
                 else:
                     norm_expr = raw_expr
-                if get_ast_depth(norm_expr) > expr_depth:
-                    continue
-                # Preserve anti-bloat as a depth invariant, while allowing
-                # same-depth operator/parameter perturbations to escape a
-                # failed deep expression. Rejecting every group/smoothing root
-                # here would discard all valid variants when the parent already
-                # contains those operator families.
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
                     valid_exprs.append(norm_expr)
-            valid_exprs.sort(key=lambda item: (not is_aux_preserving(item)))
+            valid_exprs.sort(
+                key=lambda item: (
+                    extract_signal_structural_fingerprint(item) == parent_structural_fp,
+                    not is_aux_preserving(item)
+                )
+            )
             return valid_exprs[: limit * 3]
 
-        # Delegate structural and genetic mutations to ASTGeneticEngine (no mechanical f-string concatenation)
+        # Delegate structural and genetic mutations to ASTGeneticEngine
         genetic_engine = ASTGeneticEngine(catalog)
         expr_pool.extend(
             genetic_engine.structural_mutation(
@@ -916,7 +929,13 @@ class AlphaAgent:
                 seen.add(norm_expr)
                 valid_exprs.append(norm_expr)
 
-        valid_exprs.sort(key=lambda item: (not is_aux_preserving(item)))
+        # Enforce AST Topology Fingerprint Novelty: prioritize novel AST topology over identical parent AST structure
+        valid_exprs.sort(
+            key=lambda item: (
+                extract_signal_structural_fingerprint(item) == parent_structural_fp,
+                not is_aux_preserving(item)
+            )
+        )
         return valid_exprs[: limit * 3]
 
     def mutate(
