@@ -96,7 +96,7 @@ def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
         allocation={"target_categories": ["Analyst", "News"]},
     )
 
-    assert aligned.target_intents == ["analyst_estimates"]
+    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
 
     mapping = FieldIntentMapper(catalog, mode="enforced").map(
         _card(["analyst_estimates", "sentiment_score"])
@@ -104,3 +104,37 @@ def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
     assert mapping.status.value == "PARTIAL"
     assert mapping.missing_intents == ["sentiment_score"]
     assert mapping.bindings[1].selected_fields == []
+
+
+def test_analyst_sentiment_normalizes_news_sentiment_category_alias() -> None:
+    catalog = _catalog(
+        _field(name="broker_revision_signal", role="analyst_estimates", category="ANALYST_ESTIMATES"),
+        _field(name="news_tone_signal", role="sentiment_score", category="NEWS_SENTIMENT"),
+    )
+
+    aligned = _align_hypothesis_to_allocation(
+        _hypothesis(),
+        theme=InvestmentThemeEnum.ANALYST_CONSENSUS,
+        catalog=catalog,
+        allocation={"target_categories": ["Analyst", "NEWS_SENTIMENT"]},
+    )
+
+    assert aligned.target_categories == ["ANALYST_ESTIMATES", "NEWS_SENTIMENT"]
+    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
+
+
+def test_analyst_sentiment_does_not_use_unrelated_catalog_fallback() -> None:
+    catalog = _catalog(
+        _field(name="daily_return_signal", role="returns", category="PRICE_VOLUME"),
+    )
+
+    aligned = _align_hypothesis_to_allocation(
+        _hypothesis(),
+        theme=InvestmentThemeEnum.ANALYST_CONSENSUS,
+        catalog=catalog,
+        allocation={"target_categories": ["Analyst", "News"]},
+    )
+
+    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
+    assert "returns" not in aligned.target_intents
+    assert "volatility" not in aligned.target_intents

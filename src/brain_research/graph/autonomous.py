@@ -852,18 +852,50 @@ def _allocation_contract_targets(
     requested_categories = opportunity_categories or list(
         guidance.get("target_categories", []) or []
     )
-    valid_by_key = {
-        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_"): category
-        for category in valid_categories
-    }
+    def normalize_category(value: object) -> str:
+        return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
+
+    valid_by_key = {normalize_category(category): category for category in valid_categories}
     categories = [
-        valid_by_key[
-            re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-        ]
+        valid_by_key[normalize_category(category)]
         for category in requested_categories
-        if re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-        in valid_by_key
+        if normalize_category(category) in valid_by_key
     ]
+    if theme is InvestmentThemeEnum.ANALYST_CONSENSUS:
+        # Analyst Consensus is an AND contract over two abstract concepts.
+        # Catalogs use several physical category labels for those concepts;
+        # normalize the aliases for routing, while retaining the requested
+        # category when its physical representation is not present so the
+        # downstream field gate can report PARTIAL/UNSUPPORTED.
+        category_aliases = {
+            "analyst": "analyst",
+            "analyst_estimates": "analyst",
+            "analyst_consensus": "analyst",
+            "news": "news",
+            "news_sentiment": "news",
+            "sentiment": "news",
+            "social_media": "news",
+        }
+        categories = []
+        for requested_category in requested_categories:
+            raw_category = str(requested_category).strip()
+            category_key = normalize_category(raw_category)
+            abstract_category = category_aliases.get(category_key)
+            if abstract_category is None:
+                if category_key in valid_by_key and valid_by_key[category_key] not in categories:
+                    categories.append(valid_by_key[category_key])
+                continue
+            matching_category = next(
+                (
+                    valid_category
+                    for valid_category in valid_categories
+                    if category_aliases.get(normalize_category(valid_category))
+                    == abstract_category
+                ),
+                raw_category,
+            )
+            if matching_category not in categories:
+                categories.append(matching_category)
     if not categories:
         # Preserve the allocation intent when the live catalog cannot resolve
         # its abstract category. The active field gate must then fail closed;
@@ -897,10 +929,20 @@ def _allocation_contract_targets(
             "analyst": ("analyst_estimates",),
             "news": ("sentiment_score",),
         }
-        for category in categories:
-            category_key = re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-            requested_intents.extend(category_intent_seeds.get(category_key, ()))
-    intents = _catalog_backed_intents(catalog, requested_intents)[:8]
+        for category in requested_categories:
+            category_key = normalize_category(category)
+            abstract_category = category_aliases.get(category_key)
+            if abstract_category == "analyst":
+                requested_intents.extend(category_intent_seeds["analyst"])
+            elif abstract_category == "news":
+                requested_intents.extend(category_intent_seeds["news"])
+        # Keep the abstract AND contract intact. FieldIntentMapper is the
+        # authoritative gate for missing/unsupported representations; calling
+        # _catalog_backed_intents here would silently drop News or inject the
+        # unrelated global fallback set.
+        intents = list(dict.fromkeys(requested_intents))[:8]
+    else:
+        intents = _catalog_backed_intents(catalog, requested_intents)[:8]
     return categories, keywords, intents
 
 
