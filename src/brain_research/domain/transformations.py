@@ -592,8 +592,21 @@ class TransformationLibrary:
                     )
                 )
 
-        # 2. Promising candidate with Fitness deficit (Sharpe >= 1.25, Fitness < 1.0) -> Double Rank or Volume Weighting or Decay Reduction
-        if (sharpe >= 1.25 and fitness < 1.0) or "LOW_FITNESS" in failure_modes:
+        # 2. Near-pass candidate with Fitness deficit -> Double Rank or
+        # Volume Weighting or Decay Reduction. The graph routes candidates
+        # with Sharpe >= 0.35 and low turnover to local refinement, so the
+        # optimizer must not silently skip a stronger 1.0+ Sharpe candidate
+        # merely because it has not reached the acceptance threshold yet.
+        # Failure labels are often prefixed by the WQ check/threshold layer;
+        # retain the semantic code instead of requiring an exact string.
+        normalized_failure_modes = {
+            str(mode).strip().upper() for mode in failure_modes
+        }
+        has_low_fitness_failure = any(
+            "LOW_FITNESS" in mode or mode.endswith(":FITNESS")
+            for mode in normalized_failure_modes
+        )
+        if (sharpe >= 1.00 and fitness < 1.0) or has_low_fitness_failure:
             # 2b. Decay reduction if turnover allows (turnover < 0.40)
             if turnover < 0.40 and turnover > 0.0:
                 curr_decay = 8

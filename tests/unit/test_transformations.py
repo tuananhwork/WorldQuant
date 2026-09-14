@@ -47,6 +47,21 @@ def test_suggest_transformations_low_fitness():
     assert "DOUBLE_RANK_VOLUME" in names or "DECAY_SMOOTHING_REDUCTION" in names
 
 
+def test_suggest_transformations_handles_near_pass_prefixed_fitness_failure():
+    lib = TransformationLibrary(default_catalog())
+    expr = "group_neutralize(ts_decay_linear(divide(subtract(open, close), subtract(high, low)), 8), subindustry)"
+    suggestions = lib.suggest_transformations(
+        expr,
+        metrics={"sharpe": 1.10, "fitness": 0.52, "turnover": 0.03},
+        failure_modes=[
+            "THRESHOLD_FAILED:fitness",
+            "WQ_CHECK_FAILED:LOW_FITNESS",
+        ],
+    )
+    assert suggestions
+    assert any(item.transformation_name == "VOLATILITY_NORMALIZATION" for item in suggestions)
+
+
 def test_exact_decay_replacement_whitespace_and_nested():
     lib = TransformationLibrary(default_catalog())
 
@@ -327,4 +342,3 @@ def test_exploration_jump_explicit_field_validation_and_config():
     val_conf = compiler.validate(configured_jump)
     assert val_conf.valid
     assert "ts_mean(open,10)" in val_conf.normalized_expression
-
