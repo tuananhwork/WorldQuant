@@ -37,6 +37,13 @@ variants before the field-preserving smoothing variants are considered. The
 mutation port therefore needs bounded field-preserving prioritization, not a
 relaxed contract gate.
 
+The next live trace isolated the contract-side cause: `analyze` adds failed
+candidate fields to `excluded_field_names`, and the active `FieldIntentMap`
+rotates `analyst_estimates` to a different authoritative proxy. Mutation was
+still built from the old field, so `_bind_candidate_to_current_contract`
+correctly rejected every same-field variant. The missing forwarding edge is
+therefore the bounded old-field → current-proxy replacement map.
+
 ## Contract after implementation
 
 1. `_research_decision` passes bounded `reflection_feedback`,
@@ -56,6 +63,11 @@ relaxed contract gate.
 7. Mutation ordering must prefer variants whose referenced fields are a subset
    of the parent's fields before bounded cross-field variants, so contract
    binding gets a viable candidate without weakening semantic gates.
+8. When analyze excludes a field and the active intent map supplies another
+   authoritative field for the same intent, mutation must receive that
+   deterministic replacement map. The replacement must remain compiler-valid,
+   preserve the active card/intent contract, and be rejected if no supported
+   proxy exists.
 
 ## Acceptance
 
