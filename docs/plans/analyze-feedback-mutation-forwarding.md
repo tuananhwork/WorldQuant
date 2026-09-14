@@ -44,6 +44,23 @@ still built from the old field, so `_bind_candidate_to_current_contract`
 correctly rejected every same-field variant. The missing forwarding edge is
 therefore the bounded old-field → current-proxy replacement map.
 
+The field-proxy fix is now live-verified in
+`run-analyst-sentiment-field-proxy-mutation-validation-live`: eight mutation
+decisions persisted `field_replacements`, each generated three candidates and
+rejected zero at the semantic-contract boundary. The replacements reached
+simulation and evaluation, so the previous analyze → mutation field-binding
+disconnect is closed.
+
+The remaining quality blocker is separate from forwarding. A candidate with
+Sharpe 1.10, Fitness 0.52 and turnover 0.03 was rejected only for the metric
+policy gates, but the local-refinement branch produced no transformation: the
+transformation library requires Sharpe >= 1.25 for its Fitness-deficit path,
+while the graph routing threshold already treats Sharpe >= 0.35 with low
+turnover as promising. The decision therefore fell back to field mutation and
+the next candidate dropped to Sharpe 0.63. This leaves a near-pass exploitation
+gap: the graph recognizes a promising candidate, but the optimizer does not
+offer a valid catalog-backed variant for the observed 1.10/0.52 profile.
+
 ## Contract after implementation
 
 1. `_research_decision` passes bounded `reflection_feedback`,
@@ -68,6 +85,10 @@ therefore the bounded old-field → current-proxy replacement map.
    deterministic replacement map. The replacement must remain compiler-valid,
    preserve the active card/intent contract, and be rejected if no supported
    proxy exists.
+9. A promising candidate that fails only metric thresholds must have at least
+   one bounded, catalog-validated local-refinement attempt before unrelated
+   field exploration. The routing threshold and transformation-library gate
+   must not disagree in a way that silently skips near-pass exploitation.
 
 ## Acceptance
 
@@ -79,6 +100,9 @@ therefore the bounded old-field → current-proxy replacement map.
   feedback telemetry; no quality pass is inferred from mutation count alone.
 - The live run must distinguish “feedback forwarded” from “mutation produced”;
   a non-empty feedback payload alone is not an acceptance signal.
+- The field-proxy live run must show `generated_mutation_count > 0` and
+  `rejected_mutation_count == 0` for the repaired contract edge; quality
+  acceptance remains a separate evaluation/submission gate.
 
 ## Non-goals
 
