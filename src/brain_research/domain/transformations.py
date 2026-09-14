@@ -1456,6 +1456,13 @@ class ASTGeneticEngine:
                     c_expr = child.to_expr().strip()
                     if c_expr.lower() not in known_groups:
                         replacement_candidates.append(c_expr)
+            if not replacement_candidates:
+                sub_clean = sub_str.strip()
+                if sub_clean.isdigit():
+                    val = int(sub_clean)
+                    replacement_candidates.extend(str(w) for w in (5, 10, 15, 20, 30, 60) if w != val)
+                elif sub_clean.lower() in self.catalog.field_names:
+                    replacement_candidates.extend([f for f in ("open", "close", "volume", "returns", "vwap") if f in self.catalog.field_names and f != sub_clean.lower()])
 
             for rep_str in replacement_candidates:
                 try:
@@ -1586,8 +1593,6 @@ class ASTGeneticEngine:
             pool = set(allowed_fields) if allowed_fields else self.catalog.field_names
             available_fields = sorted(pool - used_fields)
             if not available_fields:
-                available_fields = sorted(pool)
-            if not available_fields:
                 return clean_expr
             chosen_field = available_fields[0]
 
@@ -1717,8 +1722,9 @@ class ASTGeneticEngine:
 
         # 0. Combined Turnover + Low Fitness: generate smoothed weighted/normalized variants first
         if has_turnover and has_fitness:
+            base_arg = f"{cs_ops[0]}({clean_expr})" if cs_ops else clean_expr
             if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field and smoothing_ops:
-                vol_w = f"multiply({cs_ops[0]}({clean_expr}) if cs_ops else clean_expr, ts_rank({vol_field}, 10))"
+                vol_w = f"multiply({base_arg}, ts_rank({vol_field}, 10))"
                 for s_op in smoothing_ops:
                     for win in (10, 20):
                         candidates.append(f"{s_op}({vol_w}, {win})")
@@ -1743,8 +1749,14 @@ class ASTGeneticEngine:
 
         # 2. Low fitness remediation
         if has_fitness:
+            base_arg = f"{cs_ops[0]}({clean_expr})" if cs_ops else clean_expr
+            for s_op in smoothing_ops:
+                candidates.append(f"{s_op}({clean_expr}, 10)")
+                candidates.append(f"{s_op}({clean_expr}, 20)")
+            if bounding_ops and "winsorize" in bounding_ops:
+                candidates.append(f"winsorize({clean_expr}, 3)")
             if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field:
-                vol_weighted = f"multiply({cs_ops[0]}({clean_expr}) if cs_ops else clean_expr, ts_rank({vol_field}, 10))"
+                vol_weighted = f"multiply({base_arg}, ts_rank({vol_field}, 10))"
                 candidates.append(vol_weighted)
                 for s_op in smoothing_ops:
                     candidates.append(f"{s_op}({vol_weighted}, 10)")
@@ -2185,16 +2197,20 @@ class MCTSMutationEngine:
         else:
             score -= 0.15
 
+        ref_ops = {op.lower(): self.catalog.operator_map.get(op) for op in val.referenced_operators}
+        op_cats = {str(getattr(op, "category", "")).lower() for op in ref_ops.values() if op is not None}
+        op_names = {op.lower() for op in val.referenced_operators}
+
         # Decay / Smoothing filter evaluation
-        if any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+        if "time series" in op_cats or any(s in op_names for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
             score += 0.20
 
         # Sector / Industry Neutralization & Group / Robust transform evaluation
-        if "group_neutralize" in expr:
+        if "group_neutralize" in op_names or any("neutral" in name for name in op_names):
             score += 0.20
-        elif any(op in expr for op in ("group_rank", "group_scale", "group_zscore")):
-            score += 0.18
-        elif any(op in expr for op in ("winsorize", "clip", "bucket")):
+        elif "group" in op_cats or any("group" in name for name in op_names):
+            score += 0.20
+        elif "robust" in op_cats or any(op in op_names for op in ("winsorize", "clip", "bucket")):
             score += 0.15
 
         # Microstructure / Volatility / Volume scaling evaluation

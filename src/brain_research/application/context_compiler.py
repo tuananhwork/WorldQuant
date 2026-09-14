@@ -450,6 +450,19 @@ MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {
     "SHORT_INTEREST": ("short_interest", "borrow_utilization", "days_to_cover", "short_volume_concentration"),
 }
 
+CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
+    "sales",
+    "equity",
+    "assets",
+    "liabilities",
+    "capex",
+    "cashflow_op",
+    "operating_income",
+    "net_income",
+    "debt",
+    "ebitda",
+})
+
 CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
     "sales",
     "equity",
@@ -461,13 +474,12 @@ CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset({
     "net_income",
     "debt",
     "ebitda",
-    "volume",
-    "close",
-    "open",
-    "high",
-    "low",
-    "vwap",
-    "returns",
+    "pb",
+    "pe",
+    "roic",
+    "roe",
+    "fnd_pb",
+    "fnd_pe",
 })
 
 CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -1141,7 +1153,7 @@ def retrieve_semantic_fields(
 
     all_fund_fields = sorted(
         [name for name in available if is_fundamental(name)],
-        key=lambda n: (n.lower() not in CANONICAL_FUNDAMENTAL_FIELDS, -score_field(n), n),
+        key=lambda n: (0 if n.lower() in CORE_CANONICAL_FUNDAMENTAL_FIELDS else (1 if n.lower() in CANONICAL_FUNDAMENTAL_FIELDS else 2), -score_field(n), n),
     )
 
     all_target_fields = sorted(
@@ -1166,11 +1178,22 @@ def retrieve_semantic_fields(
     selected: list[str] = []
     seen_stems: set[str] = set()
     stem_to_field: dict[str, str] = {}
+    simple_stem_counts: dict[str, int] = {}
+
+    def _simple_stem(f: str) -> str:
+        s = f.lower()
+        for p in ["fnd_", "fn_", "anl_", "nws_", "pv_", "opt_", "snt_", "ts_"]:
+            if s.startswith(p):
+                s = s[len(p):]
+        return s.split("_")[0]
 
     def try_add(f: str) -> bool:
         if f in selected:
             return False
         if f.lower() in excluded_set:
+            return False
+        s_stem = _simple_stem(f)
+        if simple_stem_counts.get(s_stem, 0) >= 3:
             return False
         stem = _metric_stem(f)
         is_f_canonical = f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
@@ -1187,6 +1210,7 @@ def retrieve_semantic_fields(
         selected.append(f)
         seen_stems.add(stem)
         stem_to_field[stem] = f
+        simple_stem_counts[s_stem] = simple_stem_counts.get(s_stem, 0) + 1
         return True
 
     # Essential Group Gate: always preserve at least 1-2 Group fields to avoid AST Unit Gate mismatch
@@ -1427,11 +1451,24 @@ def retrieve_semantic_fields(
     if len(selected) < min_fields and available:
         if fallback_path == "none":
             fallback_path = "ranked_candidate_fill"
+        stem_counts6: dict[str, int] = {}
+        for s in selected:
+            st = _metric_stem(s)
+            stem_counts6[st] = stem_counts6.get(st, 0) + 1
         for f in ranked_candidates:
             if f not in selected and f.lower() not in excluded_set:
-                selected.append(f)
+                st = _metric_stem(f)
+                if stem_counts6.get(st, 0) < 3:
+                    stem_counts6[st] = stem_counts6.get(st, 0) + 1
+                    selected.append(f)
             if len(selected) >= min_fields:
                 break
+        if len(selected) < min_fields:
+            for f in ranked_candidates:
+                if f not in selected and f.lower() not in excluded_set:
+                    selected.append(f)
+                if len(selected) >= min_fields:
+                    break
 
     # Keep retrieval relevance order; downstream rendering may group by
     # category, but the list is also consumed as ranked context.

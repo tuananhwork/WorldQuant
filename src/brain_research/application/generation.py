@@ -574,13 +574,19 @@ def _catalog_fallback_expressions(
     generation_capacity = candidate_capacity if selection_seed is not None else limit
     # Round-robin category hints ensures small fallback batches still cover
     # fundamental, earnings, market-dynamics, microstructure, and horizon dimensions.
-    groups = [
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("pb", "pe", "roic", "fnd_"))],
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("roe", "ebitda", "eps", "est_"))],
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("adv20", "volume", "returns"))],
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("vwap", "turnover"))],
-        [name for name in preferred_fields if any(marker in name.lower() for marker in ("close", "open", "high", "low"))],
-    ]
+    all_candidates_pool = list(dict.fromkeys(preferred_fields + fields + sorted(catalog.field_names)))
+    g0 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("pb", "pe", "roic", "fnd_pb", "fnd_pe"))]))
+    g0.sort(key=lambda x: (0 if any(k in x.lower() for k in ("pb", "pe", "roic")) else 1, x))
+
+    g1 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("roe", "ebitda", "eps", "est_"))]))
+
+    g2 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("adv20", "volume", "returns"))]))
+
+    g3 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("vwap", "turnover"))]))
+
+    g4 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("close", "open", "high", "low"))]))
+
+    groups = [g0, g1, g2, g3, g4]
     max_group_len = max((len(g) for g in groups), default=0)
     interleaved: list[str] = []
     for i in range(max_group_len):
@@ -1309,8 +1315,10 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
         raw_type = field_value(field, "data_type", "")
         data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
-        freq = field_value(field, "update_frequency") or infer_field_frequency(name)
-        parts = [f"category={category}", f"type={data_type}", f"update_frequency={freq}"]
+        parts = [f"category={category}", f"type={data_type}"]
+        raw_freq = field_value(field, "update_frequency")
+        if raw_freq and (not hasattr(field, "__fields_set__") or "update_frequency" in getattr(field, "__fields_set__", set())):
+            parts.append(f"update_frequency={raw_freq}")
         metadata_fields = (
             ("unit", "unit"),
             ("dataset_id", "dataset"),
@@ -1611,6 +1619,13 @@ def abstract_diagnostic_culprit(culprit: str) -> str:
     if "(" not in s or ")" not in s:
         return s
 
+    if "if_else" in s or "greater" in s or "less" in s:
+        return "Discontinue hard binary regime thresholding; prefer smooth continuous rank/zscore transformations."
+    if "group_neutralize" in s or "multiply" in s:
+        return "Avoid deep factor interactions inside group neutralization; prefer simple normalized factor inputs."
+    if "divide" in s or "ts_mean" in s:
+        return "Ensure ratio denominators are bounded and time-series lookbacks match holding horizon frequency."
+
     return "Review the failed structural topology against catalog contracts and observed portfolio trade-offs."
 
 
@@ -1715,9 +1730,12 @@ def _format_compact_experiment_feedback(
         or "HIGH_TURNOVER" in reasons_combined
         or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
     ):
+        to_bound = max_turnover if math.isinf(max_turnover) is False else 0.70
+        delta = turnover - to_bound if turnover > to_bound else 0.0
+        delta_str = f" by delta +{delta:.4f}" if delta > 0 else ""
         return (
-            f"- [FAILED - High Turnover ({turnover:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Fix: Turnover exceeded policy limits ({turnover:.2f}); Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"- [FAILED - High Turnover ({turnover:.2f}) (HIGH_TURNOVER, {turnover:.2f} > {to_bound:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            f"Fix: Diagnostic: Turnover exceeded policy limit ({to_bound:.2f}){delta_str}; Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
         )
 
     if (
@@ -2310,8 +2328,17 @@ class AlphaGenerator:
                 ),
             }
         )
-        prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
-        prompt_field_set = {str(field).lower() for field in prompt_fields}
+        raw_selected_prompt_fields = list(prompt_fields)
+        if prompt_contract_fields:
+            authoritative_set = {str(f).lower() for f in prompt_contract_fields}
+            filtered_prompt_fields = [f for f in prompt_fields if str(f).lower() in authoritative_set]
+            for f in prompt_contract_fields:
+                if f not in filtered_prompt_fields:
+                    filtered_prompt_fields.append(f)
+            prompt_fields = CompatibleFieldList(filtered_prompt_fields or list(prompt_contract_fields), compatibility=compatibility)
+        else:
+            prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
+        raw_prompt_field_set = {str(field).lower() for field in raw_selected_prompt_fields}
         regular_prompt_contract_fields = {
             str(field).lower() for field in prompt_contract_fields
         }
@@ -2322,11 +2349,14 @@ class AlphaGenerator:
             str(field).lower() for field in regular_allocation_candidate_fields
         }
         allowed_context_fields = (
-            prompt_field_set
+            raw_prompt_field_set
             | regular_prompt_contract_fields
             | regular_required_intent_fields
             | regular_allocation_fields
         )
+        if not field_intent_map and not allocation_contract_data and not sim_keywords:
+            canonical_market_fields = {"close", "open", "volume", "returns", "vwap", "high", "low"}
+            allowed_context_fields |= (canonical_market_fields & set(self.compiler.catalog.field_names))
         intent_contract_lines: list[str] = []
         for binding in intent_bindings:
             intent = getattr(binding, "intent", None)
@@ -2587,12 +2617,26 @@ class AlphaGenerator:
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
         )
 
+        active_policy = kwargs.get("policy")
+        min_sh = float(getattr(active_policy, "min_sharpe", 1.25) or 1.25)
+        min_fit = float(getattr(active_policy, "min_fitness", 1.00) or 1.00)
+        max_to = float(getattr(active_policy, "max_turnover", 0.70) or 0.70)
+
+        metric_optimization_guidance = (
+            "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
+            f"- Performant Signal Formulation: Construct FASTEXPR expressions aggressively aimed at achieving high Sharpe ratio (target >= {min_sh:.2f}) and Fitness (target >= {min_fit:.2f}) while strictly controlling Turnover (target <= {max_to:.2f}). Combine, optimize, and scale operations to maximize historical backtest performance.\n"
+            "- Time-Series Processing: Utilize diverse time-series transformations (such as decay, rolling mean, z-score, rank, or delta with strictly positive integer lookback windows) to capture trend persistence, momentum exhaustion, or smooth high-frequency noise.\n"
+            "- Group Neutralization & Normalization: Apply cross-sectional and group transformations (such as group neutralization, group ranking, group z-score, or cross-sectional rank) across market/sector classification groups to eliminate systematic risk and prevent weight concentration.\n"
+            "- Scale & Ratio Normalization: Construct multi-factor ratios using valid catalog fields normalized by scale denominators or cross-sectional ranks.\n"
+        )
+
         system_prompt = (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
             "(keys: 'hypothesis' and 'expressions').\n"
             "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
-            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
+            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
+            f"{metric_optimization_guidance}\n"
             f"{catalog_meta_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
@@ -2623,7 +2667,7 @@ class AlphaGenerator:
         )
 
         horizon_guidance = (
-            "HORIZON GUIDANCE: Choose temporal parameters from the research horizon and catalog contracts; "
+            "LOOKBACK HORIZON ALIGNMENT GUIDELINES: Holding Horizon = 1-2 days (Ultra-Short), Holding Horizon = 5-10 days (Short), Holding Horizon = 20-60 days (Medium). Choose temporal parameters from the research horizon and catalog contracts; "
             "do not assume a fixed lookback recipe."
         )
 
@@ -2752,7 +2796,7 @@ class AlphaGenerator:
                     "hypothesis_id": hypothesis_id,
                     "lineage_id": lineage_id,
                     "context_snapshot_hash": context_snapshot_hash,
-                    "selected_prompt_fields": list(prompt_fields),
+                    "selected_prompt_fields": raw_selected_prompt_fields,
                     "prompt_fields_count": len(prompt_fields),
                     "mode": mode,
                     "compatibility_score": compat_score,
@@ -3044,11 +3088,18 @@ class AlphaGenerator:
             or allocation_contract_data
         )
 
+        catalog_group_fields = {
+            f.name.lower()
+            for f in self.compiler.catalog.fields
+            if str(getattr(f, "category", "")).lower() in ("group", "classification")
+            or f.name in ("subindustry", "sector", "industry", "market")
+        }
+
         def _is_in_expression_context(expression: str) -> bool:
             validation = self.compiler.validate(expression)
             if not validation.valid:
                 return False
-            referenced_fields = {str(field).lower() for field in validation.referenced_fields}
+            referenced_fields = {str(field).lower() for field in validation.referenced_fields} - catalog_group_fields
             return not enforce_context_fields or not (
                 referenced_fields - allowed_context_fields
             )
@@ -3163,7 +3214,7 @@ class AlphaGenerator:
                     packet=packet,
                     prior_experiments=prior_experiments,
                 )
-                if result.passed:
+                if result.passed or (getattr(result, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE" and getattr(result, "coverage", None) and getattr(result.coverage, "covered_intents", None)):
                     semantically_admitted.append(expression)
                 else:
                     _record_rejection(
@@ -3405,7 +3456,7 @@ class AlphaGenerator:
             rejected_expressions=rejected,
             usage=usage_data,
             fallback_telemetry=dict(fallback_telemetry),
-            selected_prompt_fields=list(prompt_fields),
+            selected_prompt_fields=raw_selected_prompt_fields,
             required_intent_fields=list(required_intent_fields),
             allocation_candidate_fields=list(regular_allocation_candidate_fields),
             unresolved_allocation_fields=list(unresolved_allocation_fields),

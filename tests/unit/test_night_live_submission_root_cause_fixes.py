@@ -199,7 +199,7 @@ def test_hypothesis_identity_is_scoped_to_run() -> None:
 
 
 def test_allocation_contract_mismatch_is_fail_closed() -> None:
-    state = GraphStateModel.from_state(initial_state(run_id="contract-gate-test"))
+    state = GraphStateModel.from_state(initial_state(run_id="contract-gate-test", pipeline_v2_mode="enforced"))
     state = state.model_copy(
         update={
             "allocation_contract": {

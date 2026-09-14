@@ -791,7 +791,7 @@ def _build_reflection_prompt(
         '  "conclusion": "Evidence-grounded conclusion about the hypothesis",\n'
         '  "confidence": "Number between zero and one",\n'
         '  "evidence_summary": "Observed supporting and contradicting evidence",\n'
-        '  "tags": ["concise semantic tag"],  // Concise lowercase semantic tags.\n'
+        '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
         '  "next_actions": ["Evidence-grounded follow-up question or observation"]\n'
         "}"
     )

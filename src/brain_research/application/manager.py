@@ -186,7 +186,7 @@ class ResearchOpportunityEngine:
                     "Exploiting rate-of-change in broker target prices and estimate "
                     "dispersion ahead of scheduled quarterly updates."
                 ),
-                "target_categories": ["Analyst", "Sentiment"],
+                "target_categories": ["Analyst", "News"],
                 "target_keywords": ["target_price", "revision_velocity", "disagreement", "broker", "dispersion"],
                 "suggested_operators": ["ts_delta", "group_rank", "rank", "divide"],
             },

@@ -1144,7 +1144,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     max_retries,
                 )
                 self._sleep_with_deadline(
-                    2.0 * (attempt + 1),
+                    min(1.0, 0.5 * (attempt + 1)),
                     deadline=deadline,
                     operation_key=operation_key,
                 )

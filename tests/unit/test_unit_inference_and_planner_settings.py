@@ -202,7 +202,7 @@ def test_trace_generation_batch_expressions_validation():
     expr1 = "group_neutralize(multiply(ts_zscore(ts_delta(est_eps, 60), 60), subtract(rank(divide(cashflow_op, debt)), rank(divide(interest_expense, assets)))), subindustry)"
     expr2 = "subtract(group_zscore(ts_delta(est_sales, 60), subindustry), group_zscore(ts_std_dev(returns, 60), subindustry))"
     expr3 = "group_neutralize(multiply(ts_zscore(ts_delta(est_ebitda, 60), 60), ts_zscore(divide(cashflow_op, cap), 60)), subindustry)"
-    expr4 = "group_neutralize(subtract(ts_zscore(ts_delta(est_eps, 60), 60), multiply(ts_zscore(high_price_standard_deviation_excess, 60), rank(divide(debt, assets)))), subindustry)"
+    expr4 = "group_neutralize(subtract(ts_zscore(ts_delta(est_eps, 60), 60), multiply(ts_zscore(high, 60), rank(divide(debt, assets)))), subindustry)"
 
     val1 = compiler.validate(expr1)
     assert val1.valid, f"Expr 1 failed: {val1.errors}"

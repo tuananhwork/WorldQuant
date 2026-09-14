@@ -10,6 +10,7 @@
 - **Câu hỏi mở:** Ngưỡng semantic coverage tối thiểu sẽ nằm trong EvaluationPolicy, PipelineContract hay một policy snapshot riêng?
 - **Người/agent tạo:** Codex
 - **Lịch sử thay đổi:**
+  - 2026-09-14: Cập nhật luồng Phễu Đa Giả Thuyết (Multi-Hypothesis Funnel) với hypothesis_queue (N hypotheses/packet), sinh M candidates/hypothesis, lọc CPU local gate và kích hoạt luồng Tiến hóa (Mutation/Crossover) khi alpha đạt threshold theo Decision 58 và Spec 58.
   - 2026-09-14: ghi nhận remediation plan cho lỗi near-pass phát `PROMOTE` khi evaluation chưa pass, external-unknown thiếu terminal summary, optimizer thiếu deadline cấp node và lifecycle finalization cần bounded timeout; live rerun `run-price-momentum-routing-fixed-live` xác nhận queue còn lại phải được lưu cùng `NEEDS_REVIEW`.
   - 2026-09-13: Khởi tạo contract flow sau audit hai autonomous run 64df2f5e... và e814c24d....
   - 2026-09-14: Bổ sung bounded historical-expression exclusion trước generation sau live run `run-db94203-live`.
@@ -101,7 +102,19 @@ research_agent tạo packet bất biến cho một research turn. Packet phải 
 
 research_manager chỉ được phân bổ theme, budget và opportunity. Allocation contract không được thay thế claim, mechanism hoặc target intent của packet.
 
-### 4.2 Hypothesis card
+### 4.2 Hypothesis card và Hypothesis Queue
+
+hypothesis_agent khi nhận được Research Packet sẽ thực hiện phân tích và sinh ra $N \in [3, 6]$ giả thuyết độc lập kinh tế (đại diện cho các góc nhìn khác nhau như Value, Momentum, Quality, Sentiment, Volatility).
+
+1. Giả thuyết chính được chọn làm Active Hypothesis và đóng gói thành canonical card có:
+   - hypothesis_id, packet_id, lineage_id, card_hash;
+   - statement, mechanism, expected direction và horizon;
+   - supporting claim IDs;
+   - required intents và allowed proxy intents;
+   - falsification criteria;
+   - catalog grounding summary.
+2. Các giả thuyết rảnh rỗi $(N-1)$ còn lại được lưu vào `hypothesis_queue` thuộc `GraphStateModel`.
+3. Trong các vòng lặp tiếp theo, `hypothesis_agent` ưu tiên rút giả thuyết rảnh rỗi từ `hypothesis_queue` ra xử lý trước khi cần re-ingest hoặc re-crawl bài báo/tài liệu mới.
 
 hypothesis_agent phải tạo canonical card có:
 
@@ -153,7 +166,22 @@ expression_coverage=PARTIAL hoặc UNSUPPORTED không được đi qua browser_s
 
 ## 5. Candidate lifecycle
 
-### 5.1 Generation và validation
+### 5.1 Generation, Local CPU Gate và Evolutionary Refinement
+
+expression_agent tạo batch $M \in [4, 6]$ candidate alphas cho mỗi giả thuyết (điều khiển bởi `research_max_candidates`).
+
+Tất cả candidate alphas phải trải qua **Bộ Lọc Local CPU (Fast Local Gate)** trước khi gửi đi Simulation:
+1. `StrictAstPreflightValidator`: Kiểm tra cú pháp AST, số lượng đối số operator, lookback positive constraint, giới hạn lồng ghép.
+2. `ExpressionFeasibilityGate`: Kiểm tra đơn vị và tương thích catalog.
+3. `semantic_signature`: Kiểm tra deduplication ngữ nghĩa (intra-run & cross-run).
+
+Chỉ những candidate $K$ đạt chuẩn local CPU mới được gửi đi WorldQuant Simulation API.
+
+**Luồng Tiến Hóa Đột Phá (Evolutionary Refinement Loop)**:
+Khi một candidate alpha qua mô phỏng đạt kết quả `PASSED` (Sharpe $\ge 1.25$, Fitness $\ge 1.0$), candidate đó trở thành `Parent Alpha`. `_analyze_node` và `ExperimentPlanner` sẽ tự động chuyển `workflow_mode` sang `exploitation`, kích hoạt luồng đột phá:
+- `MUTATION`: Biến đổi operator, cửa sổ time-series, smoothing.
+- `CROSSOVER`: Lai tạo cây AST giữa 2 parent candidates thành công.
+- `NEUTRALIZATION` & `SMOOTHING`: Tối ưu turnover và trung hòa rủi ro.
 
 expression_agent tạo batch bounded. Mỗi batch phải ghi audit:
 

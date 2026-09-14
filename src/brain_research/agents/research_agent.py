@@ -161,8 +161,25 @@ class ResearchAgent:
         topic: str,
         provider: Callable[[str], ResearchPacket] | None = None,
         category: MultiFactorCategory | str | None = None,
+        force_refresh: bool = False,
+        rejection_reasons: list[str] | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
+
+        topic_changed = False
+        if existing is not None and topic:
+            existing_hyp = str(getattr(existing, "hypothesis", "") or "").strip().lower()
+            top_lower = topic.strip().lower()
+            if existing_hyp and top_lower and top_lower not in existing_hyp and existing_hyp not in top_lower:
+                topic_changed = True
+
+        has_rejections = bool(rejection_reasons)
+        should_refresh = existing is None or force_refresh or topic_changed or has_rejections
+
+        if should_refresh and provider is not None:
+            fresh_packet = provider(topic)
+            if fresh_packet is not None:
+                return fresh_packet
 
         if existing is not None:
             return existing

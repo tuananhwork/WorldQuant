@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 from datetime import datetime
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from pydantic import Field
 
@@ -132,9 +132,11 @@ class GraphState(TypedDict, total=False):
     experiment_directive: dict[str, Any]
     terminal_summary: dict[str, Any]
     pipeline_v2_mode: str
+    hypothesis_queue: NotRequired[list[dict[str, Any]]]
+    parent_candidate: NotRequired[dict[str, Any] | None]
 
 
-MAX_STATE_AUDIT_EVENTS: int = 50
+MAX_STATE_AUDIT_EVENTS: int = 40
 MAX_STATE_EXPERIMENTS: int = 20
 MAX_STATE_HYPOTHESES: int = 20
 MAX_STATE_FINDINGS: int = 20
@@ -374,6 +376,13 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
         )
     if "hypotheses" in bounded and isinstance(bounded["hypotheses"], list):
         bounded["hypotheses"] = bound_list(bounded["hypotheses"], MAX_STATE_HYPOTHESES)
+    if "hypothesis_queue" in bounded and isinstance(bounded["hypothesis_queue"], list):
+        if not bounded["hypothesis_queue"]:
+            bounded.pop("hypothesis_queue", None)
+        else:
+            bounded["hypothesis_queue"] = bound_list(
+                bounded["hypothesis_queue"], MAX_STATE_HYPOTHESES
+            )
     if "findings" in bounded and isinstance(bounded["findings"], list):
         bounded["findings"] = bound_list(bounded["findings"], MAX_STATE_FINDINGS)
     if "errors" in bounded and isinstance(bounded["errors"], list):
@@ -514,6 +523,9 @@ class GraphStateModel(StrictModel):
     experiment_directive: ExperimentDirective | None = None
     terminal_summary: TerminalSummary | None = None
     pipeline_v2_mode: PipelineV2Mode = PipelineV2Mode.ENFORCED
+    hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
+    parent_candidate: AlphaCandidate | dict[str, Any] | None = None
+    fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":
@@ -541,6 +553,7 @@ def initial_state(
     pipeline_v2_mode: str | PipelineV2Mode | None = None,
     adapter_mode: str = "fixture",
     research_topic: str | None = None,
+    parent_candidate: AlphaCandidate | dict[str, Any] | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -579,6 +592,7 @@ def initial_state(
         workflow_mode=workflow_mode,
         research_topic=research_topic or "market-neutral price signal",
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
+        parent_candidate=parent_candidate,
         research_budget=ResearchBudget(
             max_total_experiments=20,
             experiments_consumed=0,

@@ -49,7 +49,7 @@ def _make_packet(packet_id: str = "pkt-1", hypothesis: str = "Test hypothesis") 
             )
         ],
         hypothesis=hypothesis,
-        target_field_keywords=["close", "open"],
+        target_field_keywords=["close", "open", "volume"],
         target_categories=["PRICE VOLUME"],
         created_at=datetime.now(timezone.utc),
     )

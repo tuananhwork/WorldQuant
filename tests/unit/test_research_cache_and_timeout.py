@@ -91,9 +91,10 @@ def test_research_agent_passes_theme_to_packet(tmp_path: Path) -> None:
     assert packet.theme == FactorTheme.FUNDAMENTAL_VALUATION.value
 
 
-def test_source_timeout_default_is_short() -> None:
+def test_source_timeout_default_is_short(monkeypatch: Any) -> None:
     """AC-2: Default source timeout is 8.0s."""
-    settings = Settings()
+    monkeypatch.delenv("SOURCE_TIMEOUT_SECONDS", raising=False)
+    settings = Settings(_env_file=None)
     assert settings.source_timeout_seconds == 8.0
     assert settings.research_cache_enabled is True
 

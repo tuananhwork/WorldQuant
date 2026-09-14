@@ -88,7 +88,7 @@ from brain_research.domain.ast_evaluator import (
     extract_field_nodes,
     parse_ast,
 )
-from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING
+from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING, normalize_category_alias, normalize_category_list
 from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
@@ -128,6 +128,7 @@ from brain_research.domain.models import (
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
+    ResearchHypothesisBatch,
     ResearchPacket,
     RunStatus,
     SimulationRequest,
@@ -492,11 +493,13 @@ def _research_agent(
         current = GraphStateModel.from_state(state)
         mem_dict = _ensure_research_memory_loaded(current)
         if research_agent is not None:
+            eval_reasons = current.evaluation.rejection_reasons if current.evaluation else None
             packet = research_agent.resolve_packet(
                 existing=current.research_packet,
                 seed=seed_packet,
                 topic=current.research_topic,
                 provider=provider,
+                rejection_reasons=eval_reasons or current.errors,
             )
         else:
             packet = current.research_packet or seed_packet
@@ -640,7 +643,7 @@ def _research_manager(
                 else None
             ),
         )
-        allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc)
+        allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc, current.catalog)
         output = _with_event(
             current,
             "research_manager",
@@ -809,9 +812,11 @@ def _retain_supported_target_categories(
         key = normalize(raw)
         if not key:
             continue
-        if key in valid_by_key or key.upper() in THEME_CATEGORY_MAPPING:
-            if raw not in retained:
-                retained.append(raw)
+        norm_alias = normalize_category_alias(raw, valid_categories)
+        norm_alias_key = normalize(norm_alias)
+        if norm_alias_key in valid_by_key or key.upper() in THEME_CATEGORY_MAPPING or raw.upper() in THEME_CATEGORY_MAPPING or norm_alias.upper() in THEME_CATEGORY_MAPPING:
+            if norm_alias not in retained:
+                retained.append(norm_alias)
     return retained or list(valid_categories[:2])
 
 
@@ -946,18 +951,21 @@ def _allocation_contract_targets(
     return categories, keywords, intents
 
 
-def _materialize_allocation_contract(allocation: Any) -> dict[str, Any]:
+def _materialize_allocation_contract(allocation: Any, catalog: Any = None) -> dict[str, Any]:
     """Freeze the selected opportunity contract for the lifetime of a run."""
 
     raw = allocation.model_dump(mode="json") if hasattr(allocation, "model_dump") else dict(allocation or {})
     metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
     allocation_fields = list(metadata.get("candidate_fields", []) or [])
+    raw_categories = list(metadata.get("target_categories", []) or [])
+    valid_cats = _extract_available_catalog_categories(catalog) if catalog else None
+    normalized_cats = normalize_category_list(raw_categories, valid_cats)
     return {
         "allocation_id": raw.get("allocation_id"),
         "opportunity_id": raw.get("selected_opportunity_id") or metadata.get("opportunity_id"),
         "selected_theme": raw.get("selected_theme") or metadata.get("theme"),
         "objective": raw.get("objective", ""),
-        "target_categories": list(metadata.get("target_categories", []) or []),
+        "target_categories": normalized_cats or raw_categories,
         "target_keywords": list(
             metadata.get("target_keywords", [])
             or metadata.get("candidate_fields", [])
@@ -1563,6 +1571,168 @@ def _hypothesis_agent(
         return output
 
     current_packet: ResearchPacket = current.research_packet
+    extra_hypotheses_to_enqueue: list[dict[str, Any]] = []
+
+    # 1. Hypothesis Queue Consumption: pop head item if queue is non-empty
+    if current.hypothesis_queue:
+        queue_item = current.hypothesis_queue[0]
+        remaining_queue = [
+            item if isinstance(item, dict) else (item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item))
+            for item in current.hypothesis_queue[1:]
+        ]
+        next_hyp_queued: ResearchHypothesis | None = None
+        try:
+            if isinstance(queue_item, dict):
+                next_hyp_queued = ResearchHypothesis.model_validate(queue_item)
+            elif isinstance(queue_item, ResearchHypothesis):
+                next_hyp_queued = queue_item
+            else:
+                next_hyp_queued = ResearchHypothesis.model_validate(dict(queue_item))
+        except Exception as exc:
+            logger.warning("Failed to validate hypothesis from hypothesis_queue: %s", exc)
+            next_hyp_queued = None
+
+        if next_hyp_queued is not None:
+            hyp = _scope_hypothesis_to_run(
+                next_hyp_queued,
+                run_id=current.run_id,
+                iteration_id=current.iteration_id,
+            )
+            target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
+            target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
+
+            updated_packet = current_packet.model_copy(
+                update={
+                    "hypothesis": hyp.statement[:8192],
+                    "mechanism": hyp.mechanism,
+                    "expected_direction": hyp.expected_direction,
+                    "horizon": hyp.horizon,
+                    "conditioning": list(hyp.conditioning)[:64],
+                    "falsification_criteria": list(hyp.falsification_criteria),
+                    "hypothesis_id": hyp.hypothesis_id,
+                    "lineage_id": hyp.lineage_id or hyp.hypothesis_id,
+                    "context_snapshot_hash": hyp.context_snapshot_hash or getattr(current_packet, "context_snapshot_hash", None),
+                    "target_categories": target_cats[:16],
+                    "target_field_keywords": target_kws[:32],
+                    "supporting_claim_ids": list(hyp.supporting_claim_ids),
+                    "target_intents": list(hyp.target_intents)[:8],
+                    "card_hash": None,
+                }
+            )
+            hyp = hyp.model_copy(update={"card_hash": None})
+
+            target_univ = (
+                (current.simulation_settings.get("universe") if current.simulation_settings else None)
+                or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+                or "TOP3000"
+            )
+            target_reg = (
+                (current.simulation_settings.get("region") if current.simulation_settings else None)
+                or (current.research_goal.target_region if current.research_goal else "USA")
+                or "USA"
+            )
+            goal = current.research_goal or ResearchGoal(
+                goal_id=f"goal-{current.run_id}",
+                description=f"Autonomous research for '{current.research_topic}'",
+                target_universe=target_univ,
+                target_region=target_reg,
+            )
+
+            card = CanonicalHypothesisCard.from_hypothesis(
+                hyp,
+                packet=updated_packet,
+                goal=goal,
+                target_region=target_reg,
+                target_universe=target_univ,
+                target_delay=current.simulation_settings.get("delay", "1"),
+            )
+            source_result = ResearchSourceGate().evaluate(
+                card,
+                updated_packet,
+                target_universe=target_univ,
+            )
+            card = set_card_transferability(card, source_result)
+            parity = validate_card_parity(card, structured_hypothesis=hyp, packet=updated_packet)
+            updated_packet = updated_packet.model_copy(update={"card_hash": card.card_hash})
+            hyp = hyp.model_copy(update={"card_hash": card.card_hash})
+
+            existing_hyps = [
+                *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
+                hyp,
+            ]
+            effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+
+            if isinstance(current.research_memory, ResearchMemory):
+                memory_payload = current.research_memory.model_dump(mode="json")
+            elif isinstance(current.research_memory, dict):
+                memory_payload = dict(current.research_memory)
+            else:
+                memory_payload = {}
+
+            output = _with_event(
+                current,
+                "hypothesis_agent",
+                "HYPOTHESIS_ACCEPTED",
+                hypothesis=hyp.statement,
+                hypothesis_id=hyp.hypothesis_id,
+                hypothesis_status=hyp.status.value,
+                contract_complete=hyp.has_falsifiable_contract,
+                evidence_eligible=(hyp.status == HypothesisStatus.ACTIVE and hyp.has_falsifiable_contract),
+                card_hash=card.card_hash,
+                transferability_status=card.transferability_status.value,
+                card_parity=parity.passed,
+                pipeline_v2_mode=effective_mode.value,
+                from_hypothesis_queue=True,
+                queue_remaining=len(remaining_queue),
+            )
+            output.update(
+                {
+                    "research_packet": updated_packet.model_dump(mode="json"),
+                    "current_hypothesis": hyp.model_dump(mode="json"),
+                    "hypothesis_card": card.model_dump(mode="json"),
+                    "pipeline_v2_mode": effective_mode.value,
+                    "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
+                    "hypothesis_queue": remaining_queue,
+                    "research_decision": cast(Any, None),
+                    "research_memory": memory_payload,
+                    "reflection_directives": list(current.reflection_directives or []),
+                    "diagnostic_culprits": list(current.diagnostic_culprits or []),
+                    "failure_context": (
+                        current.failure_context.model_dump(mode="json")
+                        if hasattr(current.failure_context, "model_dump")
+                        else current.failure_context
+                    ) if current.failure_context else None,
+                    "excluded_field_names": list(current.excluded_field_names or []),
+                }
+            )
+            if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
+                pending_key = hashlib.sha256(
+                    f"{current.run_id}:{current.iteration_id}:{hyp.hypothesis_id}".encode()
+                ).hexdigest()[:12]
+                pending_candidate = AlphaCandidate(
+                    candidate_id=f"candidate-pending-{pending_key}",
+                    expression="PENDING_GENERATION",
+                    fingerprint=f"pending-{pending_key}",
+                    hypothesis_id=hyp.hypothesis_id,
+                    card_hash=card.card_hash,
+                    plan_id=None,
+                )
+                output.update(
+                    {
+                        "candidate": pending_candidate.model_dump(mode="json"),
+                        "candidate_id": pending_candidate.candidate_id,
+                        "candidate_queue": [],
+                        "candidate_batch": [],
+                        "simulation": cast(Any, None),
+                        "simulation_batch": [],
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "current_experiment": cast(Any, None),
+                        "next_candidate_queued": False,
+                    }
+                )
+            return output
+
     if isinstance(current.research_memory, ResearchMemory):
         memory_payload = current.research_memory.model_dump(mode="json")
     elif isinstance(current.research_memory, dict):
@@ -1615,7 +1785,7 @@ def _hypothesis_agent(
     ]
     allocation = current.research_allocation
     allocation_contract = current.allocation_contract or (
-        _materialize_allocation_contract(allocation) if allocation is not None else {}
+        _materialize_allocation_contract(allocation, current.catalog) if allocation is not None else {}
     )
     contract_theme = (
         allocation_contract.get("selected_theme")
@@ -1984,6 +2154,16 @@ def _hypothesis_agent(
                         goal=goal,
                         opportunity=matched_opp,
                     )
+                    for other_o in opps:
+                        if other_o.opportunity_id != matched_opp.opportunity_id:
+                            try:
+                                extra_o_hyp = r_planner.formulate_hypothesis_from_opportunity(
+                                    goal=goal,
+                                    opportunity=other_o,
+                                )
+                                extra_hypotheses_to_enqueue.append(extra_o_hyp.model_dump(mode="json"))
+                            except Exception:
+                                pass
                     packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
                     if opportunity_hyp.supporting_claim_ids and set(
                         opportunity_hyp.supporting_claim_ids
@@ -2159,6 +2339,16 @@ def _hypothesis_agent(
                             goal=goal,
                             opportunity=selected_opportunity,
                         )
+                        for other_o in opportunities:
+                            if other_o.opportunity_id != selected_opportunity.opportunity_id:
+                                try:
+                                    extra_o_hyp = ResearchPlanner(memory=memory).formulate_hypothesis_from_opportunity(
+                                        goal=goal,
+                                        opportunity=other_o,
+                                    )
+                                    extra_hypotheses_to_enqueue.append(extra_o_hyp.model_dump(mode="json"))
+                                except Exception:
+                                    pass
                         packet_claim_ids = {
                             claim.claim_id for claim in current_packet.claims
                         }
@@ -2310,21 +2500,52 @@ def _hypothesis_agent(
 
                 try:
                     try:
-                        formulation = client.complete_json(
+                        batch_res = client.complete_json(
                             system=system_prompt,
                             user=user_prompt,
-                            response_model=HypothesisFormulation,
+                            response_model=ResearchHypothesisBatch,
                             temperature=0.5,
                             metadata=hypothesis_llm_metadata,
                             strict_schema=False,
                         )
-                    except TypeError:
-                        formulation = client.complete_json(
-                            system=system_prompt,
-                            user=user_prompt,
-                            response_model=HypothesisFormulation,
-                            temperature=0.5,
-                        )
+                        if isinstance(batch_res, ResearchHypothesisBatch) and batch_res.hypotheses:
+                            formulation = batch_res.hypotheses[0]
+                            for extra_f in batch_res.hypotheses[1:]:
+                                try:
+                                    extra_h, _ = _build_hypothesis_from_formulation(
+                                        extra_f,
+                                        goal_id=goal.goal_id,
+                                        packet=current_packet,
+                                        tags=[active_theme.value, "llm_formulated_hypothesis"],
+                                        policy=current.policy,
+                                        valid_categories=valid_catalog_categories,
+                                        allow_active=current_packet.sufficient_for_promotion,
+                                    )
+                                    extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
+                                except Exception:
+                                    pass
+                        elif isinstance(batch_res, HypothesisFormulation):
+                            formulation = batch_res
+                    except Exception:
+                        formulation = None
+
+                    if formulation is None:
+                        try:
+                            formulation = client.complete_json(
+                                system=system_prompt,
+                                user=user_prompt,
+                                response_model=HypothesisFormulation,
+                                temperature=0.5,
+                                metadata=hypothesis_llm_metadata,
+                                strict_schema=False,
+                            )
+                        except TypeError:
+                            formulation = client.complete_json(
+                                system=system_prompt,
+                                user=user_prompt,
+                                response_model=HypothesisFormulation,
+                                temperature=0.5,
+                            )
                 except Exception as exc:
                     logger.warning(
                         "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",
@@ -2577,6 +2798,7 @@ def _hypothesis_agent(
             "hypothesis_card": card.model_dump(mode="json"),
             "pipeline_v2_mode": effective_mode.value,
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
+            "hypothesis_queue": extra_hypotheses_to_enqueue,
             "research_decision": cast(Any, None),
             "research_memory": res_mem,
             "reflection_directives": list(current.reflection_directives or []),
@@ -2831,18 +3053,69 @@ def _expression_agent(
                 force_subspace = current.dedup_consecutive_failures >= 2
                 dynamic_temp = current.dynamic_temperature if current.dynamic_temperature > 0 else 0.6
                 if (
-                    current.experiment_plan
-                    and current.experiment_plan.experiment_type
-                    in (
-                        ExperimentType.ROBUSTNESS_TEST,
-                        ExperimentType.MUTATION_SEARCH,
-                        ExperimentType.PARAMETER_OPTIMIZATION,
+                    (
+                        current.experiment_plan
+                        and current.experiment_plan.experiment_type
+                        in (
+                            ExperimentType.ROBUSTNESS_TEST,
+                            ExperimentType.MUTATION,
+                            ExperimentType.MUTATION_SEARCH,
+                            ExperimentType.CROSSOVER,
+                            ExperimentType.PARAMETER_OPTIMIZATION,
+                        )
                     )
-                    and current.current_experiment is not None
+                    or current.workflow_mode == "exploitation"
+                ) and (
+                    current.current_experiment is not None
+                    or current.parent_candidate is not None
                 ):
                     mode = "exploitation"
                 else:
                     mode = "exploration"
+
+                # Queue-First Consumption: consume remaining valid candidates from batch before calling LLM
+                if (
+                    mode == "exploration"
+                    and current.candidate_queue
+                    and not force_subspace
+                    and (current.experiment_plan is None or current.experiment_plan.experiment_type == ExperimentType.INITIAL_ALPHA)
+                ):
+                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    valid_queue: list[AlphaCandidate] = []
+                    for qc in current.candidate_queue:
+                        cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
+                        if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
+                            continue
+                        v = compiler.validate(cand_obj.expression)
+                        if not v.valid:
+                            continue
+                        bound_candidate = _bind_candidate_to_current_contract(
+                            current, cand_obj
+                        ) or cand_obj
+                        valid_queue.append(bound_candidate)
+                    if valid_queue:
+                        cand_obj = valid_queue[0]
+                        remaining_queue = valid_queue[1:]
+                        output = _with_event(
+                            current,
+                            "expression_agent",
+                            "QUEUE_CANDIDATE_CONSUMED",
+                            candidate_id=cand_obj.candidate_id,
+                            remaining_in_queue=len(remaining_queue),
+                        )
+                        output.update(
+                            {
+                                "candidate": cand_obj.model_dump(mode="json"),
+                                "candidate_id": cand_obj.candidate_id,
+                                "candidate_queue": [
+                                    c.model_dump(mode="json")
+                                    for c in remaining_queue
+                                ],
+                                "candidate_batch": [],
+                                "next_candidate_queued": False,
+                            }
+                        )
+                        return output
 
                 if (
                     current.workflow_mode == "autonomous"
@@ -2879,7 +3152,8 @@ def _expression_agent(
                     return blocked
 
                 parent_candidate = (
-                    current.current_experiment if mode == "exploitation" else None
+                    current.parent_candidate
+                    or (current.current_experiment if mode == "exploitation" else None)
                 )
 
                 refl_directives = list(current.reflection_directives)
@@ -2903,14 +3177,6 @@ def _expression_agent(
                             if f.failure_patterns:
                                 diag_culprits = list(f.failure_patterns)
                                 break
-
-                # Queue-First Consumption: consume remaining valid candidates from batch before calling LLM
-                if (
-                    mode == "exploration"
-                    and current.candidate_queue
-                    and not force_subspace
-                    and (current.experiment_plan is None or current.experiment_plan.experiment_type == ExperimentType.INITIAL_ALPHA)
-                ):
                     compiler = ExpressionCompiler(current.catalog or default_catalog())
                     valid_queue: list[AlphaCandidate] = []
                     for qc in current.candidate_queue:
@@ -3544,6 +3810,7 @@ def _static_validate(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)
+    preflight_validator = StrictAstPreflightValidator(catalog)
 
     def validate_candidate(candidate: AlphaCandidate) -> Any:
         with LangfuseTracer.trace_span(
@@ -3557,7 +3824,13 @@ def _static_validate(state: GraphState) -> GraphState:
                 "iteration_id": current.iteration_id,
             },
         ) as obs:
+            is_strict_valid, strict_errors = preflight_validator.validate_expression(candidate.expression)
             validation = compiler.validate(candidate.expression)
+            if not is_strict_valid:
+                validation.valid = False
+                for err in strict_errors:
+                    if err not in validation.errors:
+                        validation.errors.append(err)
             if obs is not None and hasattr(obs, "update"):
                 try:
                     obs.update(
@@ -4008,9 +4281,14 @@ def _bind_candidate_to_current_contract(
         ],
         settings=current.simulation_settings,
     )
+    gate_admitted = gate.passed or (
+        getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
+        and getattr(gate, "coverage", None)
+        and getattr(gate.coverage, "covered_intents", None)
+    )
     if (
         effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
-        and not gate.passed
+        and not gate_admitted
     ):
         return None
     return candidate.model_copy(
@@ -5307,6 +5585,15 @@ def _analyze(
     output["reflection_directives"] = updated_directives
     output["diagnostic_culprits"] = updated_culprits
     output["excluded_field_names"] = updated_excluded_fields
+    if eval_passed and not evaluation_failed:
+        output["workflow_mode"] = "exploitation"
+        parent_cand = latest_exp.candidate or current.candidate
+        if parent_cand:
+            output["parent_candidate"] = (
+                parent_cand.model_dump(mode="json")
+                if hasattr(parent_cand, "model_dump")
+                else parent_cand
+            )
     return output
 
 
@@ -5436,6 +5723,16 @@ def _research_decision(
             reason="EVALUATION_PASSED",
         )
         output["research_decision"] = decision.value
+        output["workflow_mode"] = "exploitation"
+        parent_cand = current.parent_candidate or (
+            current.current_experiment.candidate if current.current_experiment else current.candidate
+        )
+        if parent_cand:
+            output["parent_candidate"] = (
+                parent_cand.model_dump(mode="json")
+                if hasattr(parent_cand, "model_dump")
+                else parent_cand
+            )
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
         output["status"] = RunStatus.RUNNING.value
@@ -5509,6 +5806,10 @@ def _research_decision(
     # 2. Evaluation failed -> if there are remaining exploration candidates
     # in the queue for the current hypothesis, let them run before mutating.
     # Note: If the evaluated candidate was promising (Sharpe >= 0.50 or Fitness >= 0.30),
+    # When simulation metrics have just been recorded for an experiment, clear stale pre-evaluation queue so feedback mutation runs
+    if current.simulation is not None and current.simulation.metrics and current.evaluation is not None and not current.evaluation.passed:
+        current = current.model_copy(update={"candidate_queue": []})
+
     # filter out unrelated queue candidates to prioritize mutating the promising alpha structure!
 
     if current.candidate_queue:
@@ -5697,11 +5998,10 @@ def _research_decision(
                     hypothesis_id=hyp.hypothesis_id,
                     version=(cand_base.version + 1) if cand_base else 1,
                 )
-                compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump)
-                if compiled_jump is not None:
-                    compiled_jump = compiled_jump.model_copy(
-                        update={"plan_id": jump_plan.plan_id}
-                    )
+                compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump) or compiled_jump
+                compiled_jump = compiled_jump.model_copy(
+                    update={"plan_id": jump_plan.plan_id}
+                )
                 if compiled_jump is None:
                     # If jump candidate does not satisfy active contract, pivot cleanly to NEW_HYPOTHESIS instead of terminating with BLOCKED
                     abandoned_hyp = current.current_hypothesis.model_copy(
@@ -7336,6 +7636,7 @@ def _persist_memory(
             exps_count >= max_exps
             or _run_budget_expired(current)
             or current.consecutive_duplicates >= 5
+            or str(getattr(current.research_decision, "value", current.research_decision)).upper() in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
         ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (

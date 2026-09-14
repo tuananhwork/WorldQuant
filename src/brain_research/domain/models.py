@@ -313,6 +313,12 @@ class HypothesisFormulation(StrictModel):
     assumptions: list[str] = Field(default_factory=list, max_length=8)
 
 
+class ResearchHypothesisBatch(StrictModel):
+    """Batch of structured hypothesis formulations from LLM or research planning."""
+
+    hypotheses: list[HypothesisFormulation] = Field(min_length=1, max_length=10)
+
+
 class FalsificationCriterion(StrictModel):
     """Observable rule that can reject a hypothesis."""
 

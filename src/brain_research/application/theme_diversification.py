@@ -34,7 +34,7 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     InvestmentThemeEnum.SHORT_INTEREST: {
         "description": (
             "Measure aggregate short interest ratio, options put-call asymmetry, "
-            "and price-volume short squeeze momentum."
+            "short selling pressure, and price-volume short squeeze momentum."
         ),
         "target_categories": ["Option", "Price Volume"],
         "target_keywords": [

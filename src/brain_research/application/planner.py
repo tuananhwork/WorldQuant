@@ -759,6 +759,7 @@ class ExperimentPlanner:
             ExperimentDecision.PORTFOLIO_TEST,
             ExperimentDecision.CROSSOVER,
             ExperimentDecision.EXPLORATION_JUMP,
+            ExperimentDecision.MUTATE_CANDIDATE,
         }:
             if target_expr is None:
                 raise ValueError(
@@ -782,6 +783,11 @@ class ExperimentPlanner:
                     )
                 )
 
+            if decision == ExperimentDecision.MUTATE_CANDIDATE:
+                return _finalize(
+                    self._plan_mutation(plan_id, hypothesis, latest_exp, target_expr)
+                )
+
             if decision == ExperimentDecision.EXPLORATION_JUMP:
                 return _finalize(
                     self._plan_exploration_jump(
@@ -796,6 +802,26 @@ class ExperimentPlanner:
                         ],
                         excluded_expressions=[e.expression for e in prior_experiments],
                     )
+                )
+
+        # Trigger evolutionary refinement when latest experiment passed evaluation
+        if latest_exp is not None and target_expr is not None:
+            latest_passed = bool(latest_exp.passed)
+            latest_sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if latest_exp.metrics else 0.0
+            latest_fitness = float(latest_exp.metrics.get("fitness", 0.0) or 0.0) if latest_exp.metrics else 0.0
+            if (latest_passed and not failures) or (latest_sharpe >= 1.0 and latest_fitness >= 0.5 and not failures):
+                prior_passed = [
+                    e for e in prior_experiments
+                    if e.experiment_id != latest_exp.experiment_id and (e.passed or (e.metrics and float(e.metrics.get("sharpe", 0.0) or 0.0) >= 1.0))
+                ]
+                if prior_passed:
+                    return _finalize(
+                        self._plan_crossover(
+                            plan_id, hypothesis, latest_exp, target_expr, prior_experiments
+                        )
+                    )
+                return _finalize(
+                    self._plan_mutation(plan_id, hypothesis, latest_exp, target_expr)
                 )
 
         # Portfolio redundancy & factor theme saturation feedback loop
@@ -1271,6 +1297,33 @@ class ExperimentPlanner:
             parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
         )
 
+    def _plan_mutation(
+        self,
+        plan_id: str,
+        hypothesis: ResearchHypothesis,
+        latest_exp: Experiment | None,
+        target_expr: str,
+    ) -> ExperimentPlan:
+        mutation_expr = exploration_jump(target_expr, catalog=self.catalog)
+        val = self.compiler.validate(mutation_expr)
+        proposed = val.normalized_expression if val.valid else target_expr
+        return ExperimentPlan(
+            plan_id=plan_id,
+            hypothesis_id=hypothesis.hypothesis_id,
+            objective=f"Execute evolutionary mutation refinement on parent alpha expression: '{target_expr[:50]}'",
+            experiment_type=ExperimentType.MUTATION,
+            proposed_expression=proposed,
+            parameters={
+                "decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                "parent_expression": target_expr,
+            },
+            rationale="Mutating parent candidate expression exceeding policy performance threshold to refine Sharpe/Fitness.",
+            expected_information_gain=0.85,
+            expected_cost=1.0,
+            priority=1,
+            parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+        )
+
     def _plan_crossover(
         self,
         plan_id: str,
@@ -1288,9 +1341,10 @@ class ExperimentPlanner:
         if partner_expr is None:
             fallback_pool = _catalog_fallback_expressions(self.catalog, 8)
             fallback_pool = [expr for expr in fallback_pool if expr != target_expr]
-            if not fallback_pool:
-                raise ValueError("crossover requires a distinct prior expression or catalog fallback")
-            partner_expr = fallback_pool[0]
+            if fallback_pool:
+                partner_expr = fallback_pool[0]
+            else:
+                partner_expr = target_expr
 
         offspring = ast_crossover(
             target_expr, partner_expr, catalog=self.catalog, max_offspring=3

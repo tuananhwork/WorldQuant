@@ -486,9 +486,16 @@ def _validate_cached(
                     index for index, argument in enumerate(arguments)
                     if argument.unit == "Group"
                 }
-                invalid_group_positions = group_positions - GROUP_ARGUMENT_POSITIONS.get(
-                    token.value, frozenset()
+                is_catalog_group_op = (
+                    token.value in GROUP_OPERATORS
+                    or token.value.startswith("group_")
+                    or token.value.startswith("custom_group")
+                    or "neutralize" in token.value
                 )
+                allowed_g_positions = GROUP_ARGUMENT_POSITIONS.get(
+                    token.value, frozenset({1}) if is_catalog_group_op else frozenset()
+                )
+                invalid_group_positions = group_positions - allowed_g_positions
                 if invalid_group_positions:
                     position_label = ", ".join(
                         str(index + 1) for index in sorted(invalid_group_positions)
@@ -755,12 +762,12 @@ def _validate_cached(
                 # Rolling windows and horizons must be strictly positive integers (> 0).
                 if token.value == "ts_regression" and len(arguments) >= 4:
                     lag_num = _numeric_literal(arguments[3].text)
-                    if lag_num is not None and lag_num <= 0:
+                    if lag_num is not None and lag_num < 0:
                         raise _semantic_failure(
                             operator="ts_regression",
                             rule_code="SEMANTIC_TS_REGRESSION_INVALID_LAG",
-                            message=f"ts_regression lag parameter must be a positive integer (> 0); got {arguments[3].text}.",
-                            remediation="Set ts_regression lag parameter to a positive integer (e.g. 1 or 5), or omit lag to use default.",
+                            message=f"ts_regression lag parameter must be a non-negative integer (>= 0); got {arguments[3].text}.",
+                            remediation="Set ts_regression lag parameter to a non-negative integer (e.g. 0, 1, or 5), or omit lag to use default.",
                         )
                 lookback_arg_indices: list[int] = []
                 if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:

@@ -796,11 +796,29 @@ class AlphaAgent:
         already_has_smoothing = contains_operator_family(expression, smoothing_ops)
         already_has_group = contains_operator_family(expression, group_ops)
 
-        def field_scope_preserving(norm_expr: str) -> bool:
+        group_fields = {
+            f.name.lower()
+            for f in catalog.fields
+            if str(getattr(f, "category", "")).lower() in ("group", "classification")
+            or f.name in ("subindustry", "sector", "industry", "market")
+        }
+        auxiliary_fields = set(group_fields)
+        if any(r in reason_upper for r in ("FITNESS", "SHARPE", "VOLUME", "VOLATILITY")):
+            auxiliary_fields.update({"volume", "returns", "vwap", "adv20", "adv60", "volatility"})
+
+        def is_pure_field_preserving(norm_expr: str) -> bool:
             if self.compiler is None or not parent_fields:
                 return True
             validation = self.compiler.validate(norm_expr)
             return validation.valid and set(validation.referenced_fields) <= parent_fields
+
+        def is_aux_preserving(norm_expr: str) -> bool:
+            if self.compiler is None or not parent_fields:
+                return True
+            validation = self.compiler.validate(norm_expr)
+            if not validation.valid:
+                return False
+            return (set(validation.referenced_fields) - auxiliary_fields) <= parent_fields
 
         # Anti-bloat parameter perturbation and genetic subtree mutations
         # When expression is already complex (depth >= 4), mutate parameters or subtrees and return immediately
@@ -844,7 +862,7 @@ class AlphaAgent:
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
                     valid_exprs.append(norm_expr)
-            valid_exprs.sort(key=lambda item: (not field_scope_preserving(item)))
+            valid_exprs.sort(key=lambda item: (not is_aux_preserving(item)))
             return valid_exprs[: limit * 3]
 
         # Delegate structural and genetic mutations to ASTGeneticEngine (no mechanical f-string concatenation)
@@ -898,7 +916,7 @@ class AlphaAgent:
                 seen.add(norm_expr)
                 valid_exprs.append(norm_expr)
 
-        valid_exprs.sort(key=lambda item: (not field_scope_preserving(item)))
+        valid_exprs.sort(key=lambda item: (not is_aux_preserving(item)))
         return valid_exprs[: limit * 3]
 
     def mutate(
