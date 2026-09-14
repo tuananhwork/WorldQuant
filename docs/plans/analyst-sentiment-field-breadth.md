@@ -50,3 +50,6 @@
   - 2026-09-14 — SQLite state cho thấy Analyst/News card vẫn chỉ có
     `required_intents=["analyst_estimates"]`; 8 simulation đầu của live trace
     dùng cùng analyst-estimate family, bổ sung plan trước implementation.
+  - 2026-09-14 — bounded implementation commit `6bc55cd` bổ sung intent
+    `sentiment_score` khi allocation có category News và catalog resolver xác
+    nhận mapping regular authoritative; independent audit đang chờ handoff.
