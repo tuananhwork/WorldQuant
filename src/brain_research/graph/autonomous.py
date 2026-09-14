@@ -230,9 +230,9 @@ def _graph_lineage_payload(state: GraphStateModel) -> dict[str, str]:
         "plan_id": (
             state.experiment_plan.plan_id
             if state.experiment_plan is not None
-            else state.candidate.plan_id
+            else (state.candidate.plan_id if state.candidate is not None else None)
         ),
-        "candidate_id": state.candidate.candidate_id,
+        "candidate_id": state.candidate.candidate_id if state.candidate is not None else None,
     }
     return {
         key: str(value)
@@ -3763,7 +3763,11 @@ def _expression_agent(
                     allocation_diagnostics=allocation_diagnostics,
                     fallback_telemetry=fallback_telemetry,
                 )
-                output["status"] = RunStatus.BLOCKED.value
+                output["status"] = (
+                    RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+                    if not current.hypothesis_queue
+                    else RunStatus.BLOCKED.value
+                )
                 if current.candidate:
                     output["candidate"] = current.candidate.model_copy(
                         update={"status": CandidateStatus.BLOCKED}
@@ -3919,7 +3923,7 @@ def _expression_agent(
                 return output
         else:
             candidate = current.candidate
-            if current.current_hypothesis is not None:
+            if candidate is not None and current.current_hypothesis is not None:
                 if candidate.hypothesis_id is None:
                     candidate = candidate.model_copy(
                         update={
@@ -3944,7 +3948,11 @@ def _expression_agent(
                                 "GENERATION_BLOCKED",
                                 reason="planned expression is invalid for active catalog",
                             )
-                            output["status"] = RunStatus.BLOCKED.value
+                            output["status"] = (
+                                RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+                                if not current.hypothesis_queue
+                                else RunStatus.BLOCKED.value
+                            )
                             return output
                         expr = val.normalized_expression
                     else:
@@ -3954,14 +3962,18 @@ def _expression_agent(
                             "GENERATION_BLOCKED",
                             reason="hypothesis switch requires a new catalog-valid expression",
                         )
-                        output["status"] = RunStatus.BLOCKED.value
+                        output["status"] = (
+                            RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+                            if not current.hypothesis_queue
+                            else RunStatus.BLOCKED.value
+                        )
                         return output
                     candidate = compiler.compile(
                         candidate_id=f"cand-{current.current_hypothesis.hypothesis_id[:8]}",
                         expression=expr,
                         hypothesis_id=current.current_hypothesis.hypothesis_id,
                     )
-            candidates = [candidate]
+            candidates = [candidate] if candidate is not None else []
             prompt_model = current.prompt_model_version
             prompt_hash = current.prompt_hash
             rejected = []
@@ -4154,7 +4166,11 @@ def _expression_agent(
             )
             blocked.update(
                 {
-                    "status": RunStatus.BLOCKED.value,
+                    "status": (
+                        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+                        if not current.hypothesis_queue
+                        else RunStatus.BLOCKED.value
+                    ),
                     "candidate_batch": [],
                     "candidate_queue": [],
                     "fallback_telemetry": fallback_telemetry,

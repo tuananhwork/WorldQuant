@@ -267,7 +267,7 @@ def make_terminal_summary(
             )
         ),
         field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
-        candidate_disposition=candidate_disposition or state.candidate.status.value,
+        candidate_disposition=candidate_disposition or (state.candidate.status.value if state.candidate else "NO_CANDIDATE"),
         history_count=len(state.experiments),
         decision=decision or decision_value,
         simulation_attempted=simulation_attempted,
@@ -438,7 +438,7 @@ class GraphStateModel(StrictModel):
     selection_audit: list[dict[str, Any]] = Field(default_factory=list)
     trace_context: dict[str, str] | None = None
     started_at: datetime = Field(default_factory=utc_now)
-    candidate_id: str = Field(default="candidate-fixture", min_length=1, max_length=128)
+    candidate_id: str | None = Field(default="candidate-fixture", max_length=128)
     policy: PolicySnapshot = Field(
         default_factory=lambda: PolicySnapshot(version="policy-fixture")
     )

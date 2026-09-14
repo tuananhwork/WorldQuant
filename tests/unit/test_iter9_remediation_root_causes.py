@@ -1,19 +1,20 @@
-import pytest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
-from brain_research.domain.alpha import AlphaCandidate, CandidateStatus, default_catalog, ExpressionCompiler
-from brain_research.domain.models import (
-    RunStatus,
-    ResearchHypothesis,
-    HypothesisCard,
-    FieldIntentMap,
-)
-from brain_research.graph.state import GraphStateModel, initial_state
+
 from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.application.pipeline_contracts import FieldIntentMapper
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.models import (
+    CanonicalHypothesisCard,
+    ResearchHypothesis,
+    RunStatus,
+)
 from brain_research.graph.autonomous import (
     _expression_agent,
-    _route_after_expression,
     _persist_memory,
+    _route_after_expression,
 )
+from brain_research.graph.state import initial_state
 
 
 def test_root_cause_1_expression_agent_exhausted_queue_sets_completed_without_submission():
@@ -27,37 +28,37 @@ def test_root_cause_1_expression_agent_exhausted_queue_sets_completed_without_su
         target_field_keywords=["close", "open"],
         target_intents=["close"],
     )
-    card = HypothesisCard(
+    card = CanonicalHypothesisCard(
         hypothesis_id=hyp.hypothesis_id,
+        lineage_id="lin-iter9-test",
         statement=hyp.statement,
-        target_categories=hyp.target_categories,
-        target_field_keywords=hyp.target_field_keywords,
-        target_intents=hyp.target_intents,
+        required_intents=["close"],
     )
-    intent_map = FieldIntentMap(
-        hypothesis_id=hyp.hypothesis_id,
-        primary_intent_fields={"close": "close"},
-    )
+    catalog = default_catalog()
+    intent_map = FieldIntentMapper(catalog).map(card)
     st["current_hypothesis"] = hyp.model_dump(mode="json")
     st["hypothesis_card"] = card.model_dump(mode="json")
     st["field_intent_map"] = intent_map.model_dump(mode="json")
     st["hypotheses"] = [hyp.model_dump(mode="json")]
     st["hypothesis_queue"] = []
+    st["candidate_queue"] = []
+    st["candidate_batch"] = []
+    st["candidate"] = None
 
     from brain_research.application.generation import GenerationResult
 
-    class FailingGenerator:
-        def generate(self, *args, **kwargs):
-            return GenerationResult(
-                candidates=[],
-                prompt_version="v1",
-                model_name="mock",
-                prompt_hash="a" * 64,
-                rejected_expressions=["expr_fail"],
-                rejection_reasons={"semantic_fallback_rejection": 1},
-            )
+    mock_agent = MagicMock()
+    mock_agent.generate.return_value = GenerationResult(
+        candidates=[],
+        prompt_version="v1",
+        model_name="mock",
+        prompt_hash="a" * 64,
+        generated_at=datetime.now(timezone.utc),
+        rejected_expressions=["expr_fail"],
+        rejection_reasons={"semantic_fallback_rejection": 1},
+    )
 
-    node_fn = _expression_agent(generator=FailingGenerator())
+    node_fn = _expression_agent(generator=None, alpha_agent=mock_agent)
     out = node_fn(st)
 
     # Status must be COMPLETED_WITHOUT_SUBMISSION, NOT BLOCKED!
@@ -81,7 +82,7 @@ def test_root_cause_2_alpha_agent_group_neutralization_for_high_pnl_or_sharpe():
     compiler = ExpressionCompiler(catalog)
     agent = AlphaAgent(generator=MagicMock(), catalog=catalog)
 
-    expr = "multiply(ts_delta(beta_last_30_days_spy,20),divide(ts_mean(returns,20),rank(cap)))"
+    expr = "multiply(ts_delta(close,20),divide(ts_mean(returns,20),rank(cap)))"
     candidate = compiler.compile(
         candidate_id="cand-iter9-high-pnl",
         expression=expr,
@@ -109,14 +110,14 @@ def test_root_cause_3_mutation_preserves_required_intent_coverage():
     compiler = ExpressionCompiler(catalog)
     agent = AlphaAgent(generator=MagicMock(), catalog=catalog)
 
-    expr = "multiply(ts_delta(beta_last_30_days_spy,20),divide(ts_mean(returns,20),rank(cap)))"
+    expr = "multiply(ts_delta(close,20),divide(ts_mean(returns,20),rank(cap)))"
     candidate = compiler.compile(
         candidate_id="cand-iter9-intent-preservation",
         expression=expr,
         hypothesis_id="hyp-iter9-macro",
         lineage=["initial"],
     )
-    candidate = candidate.model_copy(update={"field_intents": ["beta_last_30_days_spy", "returns", "cap"]})
+    candidate = candidate.model_copy(update={"field_intents": ["close", "returns", "cap"]})
 
     mutations = agent.mutate(
         candidate,
@@ -126,7 +127,7 @@ def test_root_cause_3_mutation_preserves_required_intent_coverage():
         limit=3,
     )
 
-    parent_fields = {"beta_last_30_days_spy", "returns", "cap"}
+    parent_fields = {"close", "returns", "cap"}
     for mut in mutations:
         val = compiler.validate(mut.expression)
         assert val.valid

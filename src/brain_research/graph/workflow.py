@@ -189,7 +189,7 @@ def _with_event(
         "current_node": node,
         "audit_events": events,
         "simulation_count": state.simulation_count,
-        "candidate_id": state.candidate.candidate_id,
+        "candidate_id": state.candidate.candidate_id if state.candidate is not None else getattr(state, "candidate_id", None),
     }
     trace_context = dict(state.trace_context or {})
     if not trace_context or "trace_id" not in trace_context:

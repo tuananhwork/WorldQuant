@@ -320,7 +320,7 @@ def test_generation_scope_block_event_preserves_incompatible_and_allocation_tele
     output = _expression_agent(generator)(state.to_state())
     event_payload = output["audit_events"][-1]["payload"]
 
-    assert output["status"] == "BLOCKED"
+    assert output["status"] == "COMPLETED_WITHOUT_SUBMISSION"
     assert event_payload["reason"] == "REGULAR_INPUT_SCOPE_UNSUPPORTED"
     assert event_payload["regular_inputs_only"] is True
     assert event_payload["excluded_field_names"] == ["excluded_signal"]
