@@ -887,10 +887,20 @@ def _allocation_contract_targets(
     # contract is explicitly Price Volume / Technical.  Keep the required
     # intent set anchored to the theme's explicit seeds and preserve keywords
     # separately for retrieval and prompt alignment.
-    intents = _catalog_backed_intents(
-        catalog,
-        list(intent_seeds.get(theme, [])),
-    )[:8]
+    requested_intents = list(intent_seeds.get(theme, []))
+    if theme is InvestmentThemeEnum.ANALYST_CONSENSUS:
+        # Allocation categories are routing evidence, not field names.  Add
+        # only the abstract intent associated with a requested category; the
+        # active catalog resolver below decides whether a regular authoritative
+        # representation actually exists.
+        category_intent_seeds = {
+            "analyst": ("analyst_estimates",),
+            "news": ("sentiment_score",),
+        }
+        for category in categories:
+            category_key = re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+            requested_intents.extend(category_intent_seeds.get(category_key, ()))
+    intents = _catalog_backed_intents(catalog, requested_intents)[:8]
     return categories, keywords, intents
 
 
