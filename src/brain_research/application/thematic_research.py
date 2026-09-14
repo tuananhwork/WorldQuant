@@ -38,13 +38,13 @@ THEME_ARXIV_QUERIES: dict[FactorTheme, str] = {
 
 # Mapping from FactorTheme to FRED macro series
 THEME_FRED_SERIES: dict[FactorTheme, list[str]] = {
-    FactorTheme.MACRO_CROSS_ASSET: ["T10Y2Y", "FEDFUNDS"],
-    FactorTheme.VOLATILITY_RISK: ["VIXCLS", "T10Y2Y"],
-    FactorTheme.PRICE_MOMENTUM_REVERSAL: ["T10Y2Y"],
-    FactorTheme.VOLUME_LIQUIDITY: ["VIXCLS"],
-    FactorTheme.FUNDAMENTAL_VALUATION: ["T10Y2Y"],
-    FactorTheme.QUALITY_PROFITABILITY: ["T10Y2Y"],
-    FactorTheme.ANALYST_SENTIMENT: ["T10Y2Y"],
+    FactorTheme.PRICE_MOMENTUM_REVERSAL: ["DTWEXBGS", "BAMLH0A0HYM2", "VIXCLS", "T10Y2Y"],
+    FactorTheme.VOLUME_LIQUIDITY: ["RRPONTSYD", "COMPAPER", "TEDRATE", "WALCL", "VIXCLS"],
+    FactorTheme.FUNDAMENTAL_VALUATION: ["BAMLH0A0HYM2", "BAA10Y", "ISRATIO", "CP", "T10Y2Y"],
+    FactorTheme.QUALITY_PROFITABILITY: ["A939RX0Q048SBEA", "A068RC1Q027SBEA", "CP", "PCE", "T10Y2Y"],
+    FactorTheme.ANALYST_SENTIMENT: ["UMCSENT", "PPIACO", "M2SL", "BUSLOANS", "T10Y2Y"],
+    FactorTheme.VOLATILITY_RISK: ["VIXCLS", "VXNCLS", "OVXCLS", "GVZCLS", "T10Y2Y"],
+    FactorTheme.MACRO_CROSS_ASSET: ["T10Y2Y", "T10Y3M", "FEDFUNDS", "CPIAUCSL", "DGS10"],
 }
 
 # Diverse research providers per FactorTheme (NBER, SEC, BoE, Quantpedia, Fed, ECB, EIA, World Bank)
@@ -175,9 +175,10 @@ def build_thematic_sources(
         and any("macro" in str(r).lower() or "t10y2y" in str(r).lower() for r in rejection_reasons)
     )
     if (not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed) and not has_macro_rejection:
-        fred_series = THEME_FRED_SERIES.get(th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL, ["T10Y2Y"])
-        for sid in fred_series[:1]:
-            sources.append(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}")
+        fred_series = THEME_FRED_SERIES.get(th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL, ["DTWEXBGS", "T10Y2Y"])
+        series_idx = (effective_start // 3) % len(fred_series)
+        chosen_series = fred_series[series_idx]
+        sources.append(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={chosen_series}")
     elif not normalized_allowed or "export.arxiv.org" in normalized_allowed:
         # Add a second academic query from a distinct category for diversity when macro is rejected
         secondary_theme = (
@@ -854,7 +855,14 @@ def extract_economic_hypothesis(
             "academic", "market", "anomaly", "paper", "abstract", "study", "results",
             "finding", "findings", "authors", "model", "using", "used", "shows",
             "show", "table", "data", "period", "sample", "cross", "sectional", "return",
-            "returns", "stock", "stocks", "firm", "firms", "price", "prices", "evidence"
+            "returns", "stock", "stocks", "firm", "firms", "price", "prices", "evidence",
+            "under", "extend", "framework", "atmaz", "incorporate", "based", "further",
+            "which", "their", "these", "those", "there", "where", "after", "before",
+            "during", "first", "second", "third", "higher", "lower", "significant",
+            "statistically", "empirical", "analysis", "test", "tests", "tested", "author",
+            "article", "method", "methods", "summary", "conclusion", "propose", "proposes",
+            "proposed", "investigate", "investigates", "examine", "examines", "demonstrate",
+            "demonstrates", "shown", "find", "finds", "found", "approach", "between", "through"
         }
         for term in paper_terms:
             if term not in stopwords and len(proxies) < 16:
