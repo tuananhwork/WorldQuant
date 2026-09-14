@@ -53,3 +53,27 @@
   - 2026-09-14 — bounded implementation commit `6bc55cd` bổ sung intent
     `sentiment_score` khi allocation có category News và catalog resolver xác
     nhận mapping regular authoritative; independent audit đang chờ handoff.
+  - 2026-09-14 — independent audit phát hiện ba P1: unsupported News intent
+    bị lọc trước card, taxonomy `NEWS_SENTIMENT` không match exact `News`, và
+    fallback chung có thể đưa intent unrelated; commit chưa được live-accept.
+
+## Audit findings và follow-up contract
+
+Follow-up phải giữ abstract intent chưa được catalog hỗ trợ trong card để
+`FieldIntentMapper` trả `PARTIAL`/`UNSUPPORTED` và graph dừng trước simulation.
+Không được biến thiếu News coverage thành Analyst-only `SUPPORTED`, cũng không
+được gọi fallback generalization (`returns`, `volatility`, ...) cho allocation
+đã có category Analyst/News. Category matching phải chuẩn hóa alias như
+`News`, `NEWS_SENTIMENT`, `Sentiment` và `Social Media` theo mapping intent,
+nhưng vẫn phải fail-closed nếu resolver không tìm được field regular
+authoritative.
+
+Follow-up acceptance:
+
+1. Catalog đủ coverage trả cả hai intent và map `SUPPORTED`.
+2. Catalog thiếu News vẫn giữ `sentiment_score` trong card/map, trả
+   `PARTIAL`/`UNSUPPORTED`, không rút gọn card và không thêm intent unrelated.
+3. Alias category `NEWS_SENTIMENT`/`Social Media` được kiểm thử bằng catalog
+   thật nhỏ có field authoritative regular.
+4. Graph/round-trip test chứng minh card hash, intent list và field-gate status
+   được giữ nguyên qua checkpoint; không có external simulation khi gate fail.
