@@ -126,7 +126,7 @@ def _select_decay_window(
             return 8
 
     if is_high_turnover:
-        return 8
+        return 5
 
     return 10
 

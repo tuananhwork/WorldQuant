@@ -989,6 +989,46 @@ def _materialize_allocation_contract(allocation: Any, catalog: Any = None) -> di
     }
 
 
+def _sync_allocation_contract_with_hypothesis(
+    allocation_contract: dict[str, Any] | None,
+    hypothesis: Any | None = None,
+    packet: Any | None = None,
+) -> dict[str, Any]:
+    """Update allocation contract categories and keywords when switching to a new hypothesis."""
+    contract = dict(allocation_contract or {})
+    target_cats: list[str] = []
+    target_kws: list[str] = []
+
+    if hypothesis is not None:
+        if isinstance(hypothesis, dict):
+            target_cats = [str(v).strip() for v in hypothesis.get("target_categories", []) if str(v).strip()]
+            target_kws = [str(v).strip() for v in hypothesis.get("target_field_keywords", []) if str(v).strip()]
+        else:
+            target_cats = [str(v).strip() for v in (getattr(hypothesis, "target_categories", []) or []) if str(v).strip()]
+            target_kws = [str(v).strip() for v in (getattr(hypothesis, "target_field_keywords", []) or []) if str(v).strip()]
+
+    if not target_cats and packet is not None:
+        if isinstance(packet, dict):
+            target_cats = [str(v).strip() for v in packet.get("target_categories", []) if str(v).strip()]
+        else:
+            target_cats = [str(v).strip() for v in (getattr(packet, "target_categories", []) or []) if str(v).strip()]
+
+    if not target_kws and packet is not None:
+        if isinstance(packet, dict):
+            target_kws = [str(v).strip() for v in packet.get("target_field_keywords", []) if str(v).strip()]
+        else:
+            target_kws = [str(v).strip() for v in (getattr(packet, "target_field_keywords", []) or []) if str(v).strip()]
+
+    if target_cats:
+        contract["target_categories"] = target_cats
+    if target_kws:
+        contract["target_keywords"] = target_kws
+        contract["candidate_fields"] = target_kws
+        contract["allocation_candidate_fields"] = target_kws
+
+    return contract
+
+
 def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     """Return contract violations that must block an external simulation."""
 
@@ -1691,6 +1731,9 @@ def _hypothesis_agent(
             else:
                 memory_payload = {}
 
+            updated_contract = _sync_allocation_contract_with_hypothesis(
+                current.allocation_contract, hyp, updated_packet
+            )
             output = _with_event(
                 current,
                 "hypothesis_agent",
@@ -1713,6 +1756,7 @@ def _hypothesis_agent(
                     "current_hypothesis": hyp.model_dump(mode="json"),
                     "hypothesis_card": card.model_dump(mode="json"),
                     "pipeline_v2_mode": effective_mode.value,
+                    "allocation_contract": updated_contract,
                     "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
                     "hypothesis_queue": remaining_queue,
                     "research_decision": cast(Any, None),
@@ -2829,12 +2873,16 @@ def _hypothesis_agent(
             else "INCOMPLETE_OR_UNVERIFIED_HYPOTHESIS"
         )} if hyp.status != HypothesisStatus.ACTIVE else {}),
     )
+    updated_contract = _sync_allocation_contract_with_hypothesis(
+        current.allocation_contract, hyp, updated_packet
+    )
     output.update(
         {
             "research_packet": updated_packet.model_dump(mode="json"),
             "current_hypothesis": hyp.model_dump(mode="json"),
             "hypothesis_card": card.model_dump(mode="json"),
             "pipeline_v2_mode": effective_mode.value,
+            "allocation_contract": updated_contract,
             "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
             "hypothesis_queue": extra_hypotheses_to_enqueue,
             "research_decision": cast(Any, None),
@@ -3397,6 +3445,10 @@ def _expression_agent(
                         current.field_intent_map = new_intent_map
                         current.research_packet = new_packet
                         current.hypotheses = updated_hyps_list
+                        updated_contract = _sync_allocation_contract_with_hypothesis(
+                            current.allocation_contract, popped_hyp, new_packet
+                        )
+                        current.allocation_contract = updated_contract
                         current.hypothesis_queue = unsupp_remaining_queue
                         active_intent_map = new_intent_map
                         packet_to_use = new_packet
@@ -3404,6 +3456,7 @@ def _expression_agent(
                             "current_hypothesis": popped_hyp.model_dump(mode="json"),
                             "hypothesis_card": new_card.model_dump(mode="json"),
                             "field_intent_map": new_intent_map.model_dump(mode="json"),
+                            "allocation_contract": updated_contract,
                             "research_packet": new_packet.model_dump(mode="json"),
                             "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
                             "hypothesis_queue": unsupp_remaining_queue,
@@ -6804,7 +6857,10 @@ def _research_decision(
         current.research_decision in {ExperimentDecision.MUTATE_CANDIDATE, ExperimentDecision.MUTATE_CANDIDATE.value}
     )
     if current.evaluation is not None or decision_is_mutate:
-        reasons = current.evaluation.rejection_reasons if current.evaluation else []
+        reasons = list(current.evaluation.rejection_reasons) if current.evaluation and current.evaluation.rejection_reasons else []
+        if current.simulation and current.simulation.metrics and float(current.simulation.metrics.get("turnover", 0.0) or 0.0) > 0.70:
+            if "HIGH_TURNOVER" not in reasons:
+                reasons.append("HIGH_TURNOVER")
         reflection_feedback = (
             build_evaluation_reflection_feedback(
                 current.candidate.expression if current.candidate else "",

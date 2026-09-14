@@ -826,6 +826,15 @@ class AlphaAgent:
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_zscore({expression}, 20)")
 
+        if has_turnover:
+            if not already_has_smoothing:
+                expr_pool.append(f"ts_decay_linear({expression}, 5)")
+                expr_pool.append(f"ts_decay_linear({expression}, 10)")
+                expr_pool.append(f"ts_mean({expression}, 5)")
+            if not already_has_group:
+                expr_pool.append(f"group_rank({expression}, group=sector)")
+                expr_pool.append(f"group_rank({expression}, group=subindustry)")
+
         parent_structural_fp = extract_signal_structural_fingerprint(expression)
 
         # Anti-bloat parameter perturbation and genetic subtree mutations
@@ -865,6 +874,7 @@ class AlphaAgent:
                     valid_exprs.append(norm_expr)
             valid_exprs.sort(
                 key=lambda item: (
+                    not (has_turnover and any(item.startswith(f"{op}(") for op in ("ts_decay_linear", "ts_mean", "group_rank"))),
                     extract_signal_structural_fingerprint(item) == parent_structural_fp,
                     not is_aux_preserving(item)
                 )
@@ -885,7 +895,7 @@ class AlphaAgent:
 
         valid_exprs = []
         seen = set()
-        max_allowed_depth = max(4, expr_depth)
+        max_allowed_depth = max(6, expr_depth + 2) if has_turnover else max(4, expr_depth)
 
         for raw_expr in expr_pool:
             if len(valid_exprs) >= max(limit * 8, 24):
@@ -925,6 +935,7 @@ class AlphaAgent:
         # Enforce AST Topology Fingerprint Novelty: prioritize novel AST topology over identical parent AST structure
         valid_exprs.sort(
             key=lambda item: (
+                not (has_turnover and any(item.startswith(f"{op}(") for op in ("ts_decay_linear", "ts_mean", "group_rank"))),
                 extract_signal_structural_fingerprint(item) == parent_structural_fp,
                 not is_aux_preserving(item)
             )
@@ -992,6 +1003,25 @@ class AlphaAgent:
 
         mutated_exprs: list[str] = []
         seen_mutated_exprs: set[str] = set()
+
+        has_turnover_failure = any("HIGH_TURNOVER" in r or "TURNOVER" in r for r in mutation_reasons)
+        if has_turnover_failure:
+            turnover_candidates = [
+                f"ts_decay_linear({candidate.expression}, 5)",
+                f"ts_decay_linear({candidate.expression}, 10)",
+                f"ts_mean({candidate.expression}, 5)",
+                f"group_rank({candidate.expression}, group=sector)",
+                f"group_rank({candidate.expression}, group=subindustry)",
+            ]
+            for t_expr in turnover_candidates:
+                if self.compiler:
+                    val = self.compiler.validate(t_expr)
+                    if val.valid:
+                        norm = val.normalized_expression
+                        if norm not in seen_mutated_exprs and norm != candidate.expression:
+                            mutated_exprs.append(norm)
+                            seen_mutated_exprs.add(norm)
+
         for mutation_base in mutation_bases:
             if mutation_base != candidate.expression:
                 mutated_exprs.append(mutation_base)
