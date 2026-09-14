@@ -1,10 +1,11 @@
 # Plan: forward analyze feedback into candidate mutation
 
-- **Status:** PROPOSED
+- **Status:** IN_PROGRESS
 - **Date:** 2026-09-14
 - **Scope:** `analyze → research_decision → AlphaAgent.mutate`
-- **Evidence:** SQLite run
-  `run-analyst-sentiment-provider-topology-rotation-validation-live`
+- **Evidence:** SQLite runs
+  `run-analyst-sentiment-provider-topology-rotation-validation-live` and
+  `run-analyst-sentiment-analyze-feedback-forwarding-validation-live`
 - **Goal:** Preserve the structured diagnostic culprit and reflection directives
   produced by `analyze` when the decision node asks for a candidate mutation.
 
@@ -19,6 +20,15 @@ updates `reflection_directives` and `diagnostic_culprits`, but
 `rejection_reasons`. The analysis feedback is therefore not part of the
 mutation input contract.
 
+The forwarding fix is now live-verified: the second run persisted
+`mutation_feedback` with the analyzer's bounded culprits and directives in
+three `MUTATION_EMPTY` events. That exposed the next blocker. The runtime
+catalog produced valid AST variants, but `AlphaAgent.mutate_expression`
+discarded every variant for already-deep expressions because its anti-bloat
+filter rejects any candidate whose root is already a group or smoothing
+operator. The result is feedback present in the trace but no mutation lineage
+to simulate.
+
 ## Contract after implementation
 
 1. `_research_decision` passes bounded `reflection_feedback`,
@@ -32,6 +42,9 @@ mutation input contract.
 5. If no valid mutation remains, `MUTATION_EMPTY` stays fail-closed and the
    decision node may pivot; the fix must not force a weak candidate into
    simulation.
+6. Deep expressions must retain catalog-valid, depth-preserving
+   AST/operator/parameter variants that do not add a redundant outer wrapper;
+   the implementation must not admit an invalid or exact-duplicate candidate.
 
 ## Acceptance
 
@@ -41,6 +54,8 @@ mutation input contract.
 - Focused tests, Ruff, compileall, and diff-check pass.
 - A subsequent direct-API run is inspected in SQLite for mutation lineage and
   feedback telemetry; no quality pass is inferred from mutation count alone.
+- The live run must distinguish “feedback forwarded” from “mutation produced”;
+  a non-empty feedback payload alone is not an acceptance signal.
 
 ## Non-goals
 
