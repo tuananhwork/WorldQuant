@@ -128,8 +128,11 @@ def test_mutation_empty_preserves_non_turnover_reflection_feedback():
         rejection_reasons=["THRESHOLD_FAILED:sharpe"],
     )
 
+    received_kwargs: dict[str, object] = {}
+
     class EmptyMutationAgent:
         def mutate(self, *_args: object, **_kwargs: object) -> list[AlphaCandidate]:
+            received_kwargs.update(_kwargs)
             return []
 
     state = GraphStateModel(
@@ -139,6 +142,8 @@ def test_mutation_empty_preserves_non_turnover_reflection_feedback():
         simulation=simulation,
         evaluation=evaluation,
         reflection_feedback="Reassess the empirical mechanism after the low Sharpe result.",
+        diagnostic_culprits=["rank(close) is too reactive"],
+        reflection_directives=["Use a slower, orthogonal construction."],
     )
 
     output = _research_decision(state.to_state(), alpha_agent=EmptyMutationAgent())
@@ -150,6 +155,70 @@ def test_mutation_empty_preserves_non_turnover_reflection_feedback():
     ]
     assert mutation_events
     assert mutation_events[-1]["payload"]["reflection_feedback"]
+    assert received_kwargs["reflection_feedback"]
+    assert received_kwargs["diagnostic_culprits"] == ["rank(close) is too reactive"]
+    assert received_kwargs["reflection_directives"] == ["Use a slower, orthogonal construction."]
+
+
+def test_research_decision_forwards_analyze_feedback_to_mutation_and_audit():
+    """Mutation receives bounded analyze context and records the same bounded payload."""
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-forward",
+        goal_id="goal-forward",
+        title="Feedback forwarding",
+        statement="Analysis diagnostics must inform the next mutation.",
+    )
+    candidate = AlphaCandidate(
+        candidate_id="cand-forward",
+        expression="rank(close)",
+        fingerprint="fp-forward",
+        status=CandidateStatus.EVALUATED,
+    )
+    evaluation = EvaluationDecision(
+        candidate_id=candidate.candidate_id,
+        policy_version="policy-forward",
+        passed=False,
+        scorecard={"sharpe": -0.4},
+        rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+    )
+
+    class RecordingMutationAgent:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def mutate(self, candidate, **kwargs):
+            self.calls.append(kwargs)
+            return []
+
+    mutation_agent = RecordingMutationAgent()
+    state = GraphStateModel(
+        run_id="run-forward",
+        current_hypothesis=hypothesis,
+        candidate=candidate,
+        evaluation=evaluation,
+        reflection_directives=["directive-" + "d" * 10_000],
+        diagnostic_culprits=["culprit-" + "c" * 10_000],
+    )
+
+    output = _research_decision(state.to_state(), alpha_agent=mutation_agent)
+
+    assert len(mutation_agent.calls) == 1
+    call = mutation_agent.calls[0]
+    assert call["rejection_reasons"] == ["THRESHOLD_FAILED:sharpe"]
+    assert "Candidate evaluation failed" in call["reflection_feedback"]
+    assert len(call["diagnostic_culprits"]) == 1
+    assert len(call["diagnostic_culprits"][0]) <= 256
+    assert len(call["reflection_directives"]) == 1
+    assert len(call["reflection_directives"][0]) <= 256
+
+    empty_event = next(
+        event for event in output["audit_events"] if event.get("event_type") == "MUTATION_EMPTY"
+    )
+    feedback_payload = empty_event["payload"]["mutation_feedback"]
+    assert len(feedback_payload["reflection_feedback"]) <= 2048
+    assert len(feedback_payload["diagnostic_culprits"]) == 1
+    assert len(feedback_payload["diagnostic_culprits"][0]) <= 256
+    assert len(feedback_payload["reflection_directives"][0]) <= 256
 
 
 def test_allocation_contract_plan_fields_missing_prevented_in_plan():

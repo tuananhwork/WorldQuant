@@ -130,6 +130,45 @@ def test_ast_fingerprint_uniqueness_and_validity() -> None:
         assert mut.status == CandidateStatus.STATIC_VALID
 
 
+def test_alpha_agent_mutation_includes_analyze_feedback() -> None:
+    """Analysis context must reach the existing metric-driven mutation engine."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    candidate = compiler.compile(
+        candidate_id="cand-feedback-mutation",
+        expression="rank(close)",
+    )
+    agent = AlphaAgent(generator=DummyGenerator(), catalog=catalog)
+    captured: dict[str, object] = {}
+
+    def capture_mutation(
+        _expression: str,
+        *,
+        rejection_reasons: list[str],
+        limit: int = 3,
+    ) -> list[str]:
+        captured["rejection_reasons"] = rejection_reasons
+        captured["limit"] = limit
+        return ["ts_decay_linear(rank(close), 10)"]
+
+    agent.mutate_expression = capture_mutation  # type: ignore[method-assign]
+    mutations = agent.mutate(
+        candidate,
+        rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        reflection_feedback="High turnover suggests a slower signal.",
+        diagnostic_culprits=["rank(close) is too reactive"],
+        reflection_directives=["Use a longer lookback and preserve the mechanism."],
+    )
+
+    reasons = captured["rejection_reasons"]
+    assert mutations
+    assert isinstance(reasons, list)
+    assert "THRESHOLD_FAILED:sharpe" in reasons
+    assert any(reason.startswith("ANALYZE_FEEDBACK:") for reason in reasons)
+    assert any(reason.startswith("DIAGNOSTIC_CULPRIT:") for reason in reasons)
+    assert any(reason.startswith("REFLECTION_DIRECTIVE:") for reason in reasons)
+
+
 def test_evaluation_agent_extract_failure_reasons() -> None:
     """Test EvaluationAgent extraction of standardized failure codes."""
     policy = EvaluationPolicy(version="v1", min_sharpe=1.25, max_turnover=0.70)

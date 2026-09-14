@@ -111,6 +111,46 @@ EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
     }
 )
 
+_MUTATION_FEEDBACK_MAX_CHARS = 2048
+_MUTATION_FEEDBACK_MAX_ITEMS = 8
+_MUTATION_FEEDBACK_ITEM_MAX_CHARS = 256
+
+
+def _bound_feedback_items(values: list[str] | None) -> list[str]:
+    """Normalize analysis feedback before it reaches mutation heuristics."""
+
+    if not values:
+        return []
+    bounded: list[str] = []
+    for value in values:
+        item = str(value).strip()[:_MUTATION_FEEDBACK_ITEM_MAX_CHARS]
+        if item and item not in bounded:
+            bounded.append(item)
+        if len(bounded) >= _MUTATION_FEEDBACK_MAX_ITEMS:
+            break
+    return bounded
+
+
+def _bound_mutation_feedback(
+    reflection_feedback: str | None,
+    diagnostic_culprits: list[str] | None,
+    reflection_directives: list[str] | None,
+) -> tuple[str | None, list[str], list[str]]:
+    """Build a small, deterministic context for existing mutation logic."""
+
+    feedback = str(reflection_feedback).strip()[:_MUTATION_FEEDBACK_MAX_CHARS] if reflection_feedback else ""
+    culprits = _bound_feedback_items(diagnostic_culprits)
+    directives = _bound_feedback_items(reflection_directives)
+    sections = []
+    if feedback:
+        sections.append(f"reflection_feedback: {feedback}")
+    if culprits:
+        sections.append(f"diagnostic_culprits: {', '.join(culprits)}")
+    if directives:
+        sections.append(f"reflection_directives: {', '.join(directives)}")
+    context = "\n".join(sections)[:_MUTATION_FEEDBACK_MAX_CHARS]
+    return (context or None), culprits, directives
+
 
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
     """Return informational field and structural diversity metrics, not a gate."""
@@ -835,6 +875,9 @@ class AlphaAgent:
         candidate: AlphaCandidate,
         *,
         rejection_reasons: list[str],
+        reflection_feedback: str | None = None,
+        diagnostic_culprits: list[str] | None = None,
+        reflection_directives: list[str] | None = None,
         limit: int = 3,
         max_mutation_depth: int = 2,
     ) -> list[AlphaCandidate]:
@@ -849,12 +892,27 @@ class AlphaAgent:
         if self.compiler is None or current_depth >= max_mutation_depth:
             return []
 
-        reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
+        mutation_context, bounded_culprits, bounded_directives = _bound_mutation_feedback(
+            reflection_feedback,
+            diagnostic_culprits,
+            reflection_directives,
+        )
+        mutation_reasons = [
+            str(reason).strip()[:256]
+            for reason in rejection_reasons
+            if str(reason).strip()
+        ]
+        mutation_reasons.extend(f"DIAGNOSTIC_CULPRIT:{value}" for value in bounded_culprits)
+        mutation_reasons.extend(f"REFLECTION_DIRECTIVE:{value}" for value in bounded_directives)
+        if mutation_context:
+            mutation_reasons.append(f"ANALYZE_FEEDBACK:{mutation_context}")
+        mutation_reasons = list(dict.fromkeys(mutation_reasons))[:24]
+        reason = ",".join(sorted(set(mutation_reasons))) or "evaluation_failed"
         candidate_limit = max(1, min(limit, 3))
 
         mutated_exprs = self.mutate_expression(
             candidate.expression,
-            rejection_reasons=rejection_reasons,
+            rejection_reasons=mutation_reasons,
             limit=candidate_limit,
         )
 

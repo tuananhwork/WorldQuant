@@ -6,6 +6,7 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
+from brain_research.domain.transformations import ASTGeneticEngine
 from brain_research.graph.autonomous import build_evaluation_reflection_feedback
 
 
@@ -64,6 +65,41 @@ def test_mutate_expression_self_correlation_decorrelation() -> None:
     assert len(mutated) > 0
     for m in mutated:
         assert not m.startswith("group_neutralize(ts_decay_linear(")
+
+
+def test_mutate_forwards_bounded_analysis_feedback_to_ast_mutation(monkeypatch) -> None:
+    """Analysis feedback reaches the existing AST path without unbounded context."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    agent = AlphaAgent(generator=DummyGenerator(catalog), catalog=catalog)  # type: ignore[arg-type]
+    candidate = compiler.compile(candidate_id="cand-feedback", expression="rank(close)")
+    captured: dict[str, object] = {}
+
+    def structural_mutation(_engine, expression, *, failure_reasons, max_variants):
+        captured["expression"] = expression
+        captured["failure_reasons"] = list(failure_reasons or [])
+        captured["max_variants"] = max_variants
+        return ["rank(volume)"]
+
+    monkeypatch.setattr(ASTGeneticEngine, "structural_mutation", structural_mutation)
+
+    mutations = agent.mutate(
+        candidate,
+        rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        reflection_feedback="feedback-" + "x" * 10_000,
+        diagnostic_culprits=["culprit-" + "y" * 10_000],
+        reflection_directives=["directive-" + "z" * 10_000],
+    )
+
+    assert mutations
+    failure_reasons = captured["failure_reasons"]
+    assert isinstance(failure_reasons, list)
+    assert len(failure_reasons) <= 24
+    joined = "\n".join(failure_reasons)
+    assert "DIAGNOSTIC_CULPRIT:culprit-" in joined
+    assert "REFLECTION_DIRECTIVE:directive-" in joined
+    assert "ANALYZE_FEEDBACK:reflection_feedback: feedback-" in joined
+    assert len(joined) < 3_000
 
 
 def test_build_evaluation_reflection_feedback_high_turnover_guidance() -> None:
