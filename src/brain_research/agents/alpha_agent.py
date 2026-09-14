@@ -16,6 +16,11 @@ from brain_research.application.generation import (
     run_multi_generation_evolution_cycle,
     synthesize_remediation_directives,
 )
+from brain_research.application.pipeline_contracts import (
+    CanonicalHypothesisCard,
+    ExpressionFeasibilityGate,
+    FieldIntentMapper,
+)
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -1010,6 +1015,7 @@ class AlphaAgent:
 
         cand_pnl = pnl
         cand_sharpe = sharpe
+        cand_turnover = float(metrics["turnover"]) if (metrics and "turnover" in metrics and metrics["turnover"] is not None) else None
         if metrics:
             if cand_pnl is None and "pnl" in metrics:
                 cand_pnl = float(metrics["pnl"])
@@ -1019,9 +1025,11 @@ class AlphaAgent:
                 elif "is_sharpe" in metrics:
                     cand_sharpe = float(metrics["is_sharpe"])
 
+        # Root Cause 2: Identify candidates with PnL > $1M or Sharpe >= 0.40 with Turnover < 0.15
         is_high_pnl_or_promising_sharpe = (
             (cand_pnl is not None and cand_pnl > 500000.0)
             or (cand_sharpe is not None and cand_sharpe >= 0.15)
+            or (cand_sharpe is not None and cand_sharpe >= 0.40 and (cand_turnover is None or cand_turnover < 0.15))
             or any("HIGH_PNL" in r or "PROMISING_SHARPE" in r for r in mutation_reasons)
         )
 
@@ -1055,12 +1063,22 @@ class AlphaAgent:
         ) or is_high_pnl_or_promising_sharpe
 
         if has_concentrated_weight:
-            group_candidates = [
+            group_candidates = []
+            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
+            for w in (5, 10):
+                if re.search(pattern, candidate.expression):
+                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", candidate.expression)
+                else:
+                    reduced_expr = f"ts_mean({candidate.expression}, {w})"
+                group_candidates.append(f"group_neutralize({reduced_expr}, subindustry)")
+                group_candidates.append(f"group_rank({reduced_expr}, subindustry)")
+
+            group_candidates.extend([
                 f"group_neutralize({candidate.expression}, subindustry)",
                 f"group_rank({candidate.expression}, subindustry)",
                 f"group_zscore({candidate.expression}, subindustry)",
                 f"group_neutralize(ts_decay_linear({candidate.expression}, 5), subindustry)",
-            ]
+            ])
             for g_expr in group_candidates:
                 if self.compiler:
                     val = self.compiler.validate(g_expr)
@@ -1104,6 +1122,11 @@ class AlphaAgent:
             if len(mutated_exprs) >= candidate_limit * 3:
                 break
 
+        card: CanonicalHypothesisCard | None = kwargs.get("hypothesis_card") or kwargs.get("card")
+        intent_map = None
+        if card is not None and self.compiler is not None:
+            intent_map = FieldIntentMapper(self.compiler.catalog).map(card)
+
         mutations: list[AlphaCandidate] = []
         seen: set[str] = set()
         for expr in mutated_exprs:
@@ -1114,8 +1137,18 @@ class AlphaAgent:
                 continue
 
             # Root Cause 3: Required Intent Preservation
-            # Ensure mutated candidate preserves 100% of required fields/intents from parent candidate
-            if expected_required_fields and not expected_required_fields.issubset(set(val.referenced_fields)):
+            # Ensure mutated candidate preserves 100% of required fields/intents from hypothesis_card
+            if card is not None and intent_map is not None:
+                gate_check = ExpressionFeasibilityGate(self.compiler.catalog).check(
+                    card,
+                    val.normalized_expression,
+                    field_intent_map=intent_map,
+                )
+                if gate_check.coverage and gate_check.coverage.missing_intents:
+                    continue
+                if any("EXPRESSION_MISSING_INTENT" in str(r) for r in gate_check.reasons):
+                    continue
+            elif expected_required_fields and not expected_required_fields.issubset(set(val.referenced_fields)):
                 continue
 
             mutated = self.compiler.compile(

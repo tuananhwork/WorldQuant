@@ -974,11 +974,17 @@ class ExperimentPlanner:
 
         latest_pnl_val = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
         latest_sharpe_val = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        latest_turnover_val = float(latest_exp.metrics.get("turnover", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        is_high_pnl_or_promising_low_turnover = (
+            latest_pnl_val >= 1_000_000.0
+            or (latest_sharpe_val >= 0.40 and latest_turnover_val < 0.15 and latest_turnover_val > 0.0)
+        )
         has_conc_weight_or_high_pnl = (
             "CONCENTRATED_WEIGHT" in combined_failure_str
             or "SUB_UNIVERSE" in combined_failure_str
             or "WEIGHT CONCENTRATION" in combined_failure_str
             or "WEIGHT_CONCENTRATION" in combined_failure_str
+            or is_high_pnl_or_promising_low_turnover
             or (
                 target_expr is not None
                 and (latest_pnl_val > 500000.0 or latest_sharpe_val >= 1.0)
@@ -987,12 +993,22 @@ class ExperimentPlanner:
         )
         if has_conc_weight_or_high_pnl:
             clean_target = (target_expr or "close").strip()
-            subind_cands = [
+            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
+            reduced_5 = re.sub(pattern, r"(, 5)", clean_target)
+            reduced_10 = re.sub(pattern, r"(, 10)", clean_target)
+            subind_cands = []
+            if reduced_5 != clean_target:
+                subind_cands.append(f"group_neutralize({reduced_5}, subindustry)")
+                subind_cands.append(f"group_rank({reduced_5}, subindustry)")
+            if reduced_10 != clean_target:
+                subind_cands.append(f"group_neutralize({reduced_10}, subindustry)")
+                subind_cands.append(f"group_rank({reduced_10}, subindustry)")
+            subind_cands.extend([
                 f"group_neutralize({clean_target}, subindustry)",
                 f"group_rank({clean_target}, subindustry)",
                 f"group_zscore({clean_target}, subindustry)",
                 f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
-            ]
+            ])
             prop = None
             chosen_op = "group_neutralize"
             chosen_params = {"operator": "group_neutralize", "group": "subindustry"}

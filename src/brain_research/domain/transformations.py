@@ -570,6 +570,41 @@ class TransformationLibrary:
         fitness = metrics.get("fitness", 0.0)
         turnover = metrics.get("turnover", 0.0)
 
+        pnl = metrics.get("pnl", 0.0)
+        normalized_failure_modes = {
+            str(mode).strip().upper() for mode in failure_modes
+        }
+        has_sub_universe_failure = any(
+            "SUB_UNIVERSE" in mode for mode in normalized_failure_modes
+        )
+        is_high_pnl_or_promising_low_turnover = (
+            pnl >= 1_000_000.0
+            or (sharpe >= 0.40 and turnover < 0.15 and turnover > 0.0)
+            or has_sub_universe_failure
+        )
+        if is_high_pnl_or_promising_low_turnover:
+            from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+            cat = self.catalog or default_catalog()
+            comp = ExpressionCompiler(cat)
+            smooth_call = _find_smoothing_call(expression)
+            for w in (5, 10):
+                if smooth_call is not None:
+                    t_decay = self.apply_decay_tuning(expression, w)
+                else:
+                    t_decay = f"ts_mean({expression}, {w})"
+                t_neutral = f"group_neutralize({t_decay}, subindustry)"
+                val = comp.validate(t_neutral)
+                if val.valid and val.normalized_expression != expression:
+                    results.append(
+                        TransformationResult(
+                            transformation_name="GROUP_NEUTRALIZATION_REDUCED_DECAY",
+                            original_expression=expression,
+                            transformed_expression=val.normalized_expression,
+                            valid=True,
+                            rationale=f"High PnL (${pnl:,.0f}) / Low Turnover ({turnover:.4f}) candidate -> Reduce smooth window to {w} combined with group_neutralize(..., subindustry) to eliminate latency and sector risk.",
+                        )
+                    )
+
         # 1. High Turnover diagnosis -> Increase decay smoothing
         if turnover > 0.60 or "HIGH_TURNOVER" in failure_modes:
             curr_decay = 5

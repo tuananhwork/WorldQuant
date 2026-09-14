@@ -4502,7 +4502,13 @@ def _dedupe(
                 }
                 or (
                     current.experiment_plan
-                    and current.experiment_plan.experiment_type == ExperimentType.ROBUSTNESS_TEST
+                    and current.experiment_plan.experiment_type in {
+                        ExperimentType.ROBUSTNESS_TEST,
+                        ExperimentType.PARAMETER_TUNING,
+                        ExperimentType.PARAMETER_OPTIMIZATION,
+                        ExperimentType.DECAY_TEST,
+                        ExperimentType.SMOOTHING,
+                    }
                 )
             ):
                 return False
@@ -6885,6 +6891,7 @@ def _research_decision(
             "diagnostic_culprits": mutation_feedback_payload["diagnostic_culprits"],
             "reflection_directives": mutation_feedback_payload["reflection_directives"],
             "field_replacements": field_replacements,
+            "hypothesis_card": current.hypothesis_card,
         }
         # A few narrow test/dummy ports still expose the pre-feedback method
         # signature. Inspect the port before dispatching so an internal

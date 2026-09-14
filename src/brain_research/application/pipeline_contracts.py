@@ -691,7 +691,7 @@ def semantic_signature(
         try:
             from brain_research.domain.portfolio import ASTDistanceCalculator
 
-            normalized = ASTDistanceCalculator._parse_and_canonicalize(normalized)
+            normalized = ASTDistanceCalculator._parse_and_canonicalize(normalized, abstract_constants=False)
         except Exception:
             # The compiler-normalized expression is still deterministic when a
             # legacy expression falls outside the portfolio parser subset.
