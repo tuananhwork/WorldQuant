@@ -981,7 +981,7 @@ class ExperimentPlanner:
             or "WEIGHT_CONCENTRATION" in combined_failure_str
             or (
                 target_expr is not None
-                and (latest_pnl_val > 0.0 or latest_sharpe_val >= 1.0)
+                and (latest_pnl_val > 500000.0 or latest_sharpe_val >= 1.0)
                 and not any(g_op in target_expr for g_op in ("group_neutralize", "group_rank", "group_zscore"))
             )
         )

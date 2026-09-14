@@ -965,6 +965,10 @@ class AlphaAgent:
         field_replacements: dict[str, str] | None = None,
         limit: int = 3,
         max_mutation_depth: int = 2,
+        metrics: dict[str, float] | None = None,
+        pnl: float | None = None,
+        sharpe: float | None = None,
+        **kwargs,
     ) -> list[AlphaCandidate]:
         """Create bounded variants tailored to evaluation failure modes."""
 
@@ -1004,6 +1008,33 @@ class AlphaAgent:
         reason = ",".join(sorted(set(mutation_reasons))) or "evaluation_failed"
         candidate_limit = max(1, min(limit, 3))
 
+        cand_pnl = pnl
+        cand_sharpe = sharpe
+        if metrics:
+            if cand_pnl is None and "pnl" in metrics:
+                cand_pnl = float(metrics["pnl"])
+            if cand_sharpe is None:
+                if "sharpe" in metrics:
+                    cand_sharpe = float(metrics["sharpe"])
+                elif "is_sharpe" in metrics:
+                    cand_sharpe = float(metrics["is_sharpe"])
+
+        is_high_pnl_or_promising_sharpe = (
+            (cand_pnl is not None and cand_pnl > 500000.0)
+            or (cand_sharpe is not None and cand_sharpe >= 0.15)
+            or any("HIGH_PNL" in r or "PROMISING_SHARPE" in r for r in mutation_reasons)
+        )
+
+        parent_fields: set[str] = set()
+        if self.compiler:
+            parent_val = self.compiler.validate(candidate.expression)
+            if parent_val.valid:
+                parent_fields = set(parent_val.referenced_fields)
+
+        expected_required_fields = {
+            bounded_replacements.get(f, f) for f in parent_fields
+        }
+
         mutation_bases = [candidate.expression]
         replacement_expression = _replace_expression_fields(
             candidate.expression,
@@ -1021,7 +1052,8 @@ class AlphaAgent:
             term in r
             for r in mutation_reasons
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
-        )
+        ) or is_high_pnl_or_promising_sharpe
+
         if has_concentrated_weight:
             group_candidates = [
                 f"group_neutralize({candidate.expression}, subindustry)",
@@ -1080,6 +1112,12 @@ class AlphaAgent:
             val = self.compiler.validate(expr)
             if not val.valid:
                 continue
+
+            # Root Cause 3: Required Intent Preservation
+            # Ensure mutated candidate preserves 100% of required fields/intents from parent candidate
+            if expected_required_fields and not expected_required_fields.issubset(set(val.referenced_fields)):
+                continue
+
             mutated = self.compiler.compile(
                 candidate_id=f"{candidate.candidate_id}-mut-{current_depth + 1}-{len(mutations) + 1}",
                 expression=val.normalized_expression,
@@ -1090,6 +1128,9 @@ class AlphaAgent:
                     reason,
                 ],
             )
+            if candidate.field_intents:
+                mutated = mutated.model_copy(update={"field_intents": list(candidate.field_intents)})
+
             if (
                 mutated.fingerprint in seen
                 or mutated.fingerprint == candidate.fingerprint

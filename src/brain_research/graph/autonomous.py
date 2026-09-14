@@ -4004,7 +4004,7 @@ def _expression_agent(
                 allocation_diagnostics=allocation_diagnostics,
                 fallback_telemetry=fallback_telemetry,
             )
-            output["status"] = RunStatus.BLOCKED.value
+            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
             if current.candidate:
                 blocked_cand = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED})
                 output["candidate"] = blocked_cand.model_dump(mode="json")
@@ -7769,7 +7769,10 @@ def _route_after_expression(
     state: GraphState,
 ) -> Literal["static_validate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if state.get("status") == RunStatus.BLOCKED.value or current.candidate is None:
+    if (
+        state.get("status") in {RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
+        or current.candidate is None
+    ):
         return "persist_memory"
     return "static_validate"
 
@@ -8103,6 +8106,16 @@ def _persist_memory(
             or _run_budget_expired(current)
             or current.consecutive_duplicates >= 5
             or str(getattr(current.research_decision, "value", current.research_decision)).upper() in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
+        ):
+            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+        if (
+            (status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value} or str(status) == "BLOCKED")
+            and not current.hypothesis_queue
+            and any(
+                (isinstance(evt, dict) and evt.get("event_type") == "GENERATION_BLOCKED")
+                or getattr(evt, "event_type", None) == "GENERATION_BLOCKED"
+                for evt in (current.audit_events or [])
+            )
         ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (
