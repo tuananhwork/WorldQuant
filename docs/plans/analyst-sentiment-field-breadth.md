@@ -77,3 +77,10 @@ Follow-up acceptance:
    thật nhỏ có field authoritative regular.
 4. Graph/round-trip test chứng minh card hash, intent list và field-gate status
    được giữ nguyên qua checkpoint; không có external simulation khi gate fail.
+
+Independent audit `c3d4b8a` xác nhận allocation-level behavior và scope, nhưng
+đánh dấu graph/round-trip acceptance là P1 còn thiếu; live acceptance cũng chưa
+được chứng minh. Follow-up test phải kiểm tra state serialization/gate ở graph
+boundary, không chỉ gọi helper `_align_hypothesis_to_allocation` trực tiếp.
+Alias `Sentiment` và `Social Media` cũng cần có case riêng để tránh test chỉ
+đạt với `NEWS_SENTIMENT`.
