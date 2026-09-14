@@ -3191,6 +3191,59 @@ def _pop_next_supported_hypothesis(
     return popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list
 
 
+def _handle_hypothesis_queue_fallback(
+    current: GraphStateModel,
+    effective_mode: Any,
+    blocked_status: HypothesisStatus = HypothesisStatus.CONTRACT_GATE_BLOCKED,
+    event_type: str = "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+    reason: str = "NO_VALID_GENERATION_CANDIDATE",
+    **extra_event_payload,
+) -> dict[str, Any] | None:
+    if not current.hypothesis_queue:
+        return None
+    (
+        popped_hyp,
+        new_card,
+        new_intent_map,
+        new_packet,
+        remaining_queue,
+        updated_hyps_list,
+    ) = _pop_next_supported_hypothesis(
+        current, effective_mode, blocked_status
+    )
+    if popped_hyp is None or new_card is None:
+        return None
+
+    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    pop_event = _with_event(
+        current,
+        "expression_agent",
+        event_type,
+        unsupported_hypothesis_id=curr_hyp_id,
+        next_hypothesis_id=popped_hyp.hypothesis_id,
+        remaining_in_queue=len(remaining_queue),
+        reason=reason,
+        **extra_event_payload,
+    )
+    updated_contract = _sync_allocation_contract_with_hypothesis(
+        current.allocation_contract, popped_hyp, new_packet or current.research_packet
+    )
+    pop_event.update({
+        "current_hypothesis": popped_hyp.model_dump(mode="json"),
+        "hypothesis_card": new_card.model_dump(mode="json"),
+        "field_intent_map": new_intent_map.model_dump(mode="json") if new_intent_map else None,
+        "allocation_contract": updated_contract,
+        "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
+        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+        "hypothesis_queue": remaining_queue,
+        "status": RunStatus.RUNNING.value,
+        "candidate_batch": [],
+        "candidate_queue": [],
+        "candidate": None,
+    })
+    return pop_event
+
+
 def _expression_agent(
     generator: AlphaGenerator | None,
     alpha_agent: AlphaAgent | None = None,
@@ -3682,44 +3735,18 @@ def _expression_agent(
                 else:
                     blocked_reason = "LLM_CONTRACT_OR_RUNTIME_ERROR"
 
-                if current.hypothesis_queue:
-                    (
-                        popped_hyp,
-                        new_card,
-                        new_intent_map,
-                        new_packet,
-                        remaining_queue,
-                        updated_hyps_list,
-                    ) = _pop_next_supported_hypothesis(
-                        current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
-                    )
-                    if popped_hyp is not None and new_card is not None:
-                        curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
-                        pop_event = _with_event(
-                            current,
-                            "expression_agent",
-                            "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                            unsupported_hypothesis_id=curr_hyp_id,
-                            next_hypothesis_id=popped_hyp.hypothesis_id,
-                            remaining_in_queue=len(remaining_queue),
-                            reason=blocked_reason,
-                            error_code=error_code or type(exc).__name__,
-                            error_type=type(exc).__name__,
-                            error_message=error_message[:2048],
-                        )
-                        pop_event.update({
-                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
-                            "hypothesis_card": new_card.model_dump(mode="json"),
-                            "field_intent_map": new_intent_map.model_dump(mode="json") if new_intent_map else None,
-                            "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
-                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-                            "hypothesis_queue": remaining_queue,
-                            "status": RunStatus.RUNNING.value,
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                            "candidate": None,
-                        })
-                        return pop_event
+                pop_res = _handle_hypothesis_queue_fallback(
+                    current,
+                    effective_mode,
+                    blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                    event_type="GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                    reason=blocked_reason,
+                    error_code=error_code or type(exc).__name__,
+                    error_type=type(exc).__name__,
+                    error_message=error_message[:2048],
+                )
+                if pop_res is not None:
+                    return pop_res
 
                 output = _with_event(
                     current,
@@ -3940,44 +3967,18 @@ def _expression_agent(
             rejected = []
 
         if not candidates:
-            if current.hypothesis_queue:
-                (
-                    popped_hyp,
-                    new_card,
-                    new_intent_map,
-                    new_packet,
-                    remaining_queue,
-                    updated_hyps_list,
-                ) = _pop_next_supported_hypothesis(
-                    current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
-                )
-                if popped_hyp is not None and new_card is not None:
-                    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
-                    pop_event = _with_event(
-                        current,
-                        "expression_agent",
-                        "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                        unsupported_hypothesis_id=curr_hyp_id,
-                        next_hypothesis_id=popped_hyp.hypothesis_id,
-                        remaining_in_queue=len(remaining_queue),
-                        reason="NO_VALID_GENERATION_CANDIDATE",
-                        rejected_count=len(rejected),
-                        rejection_reasons=rejection_reasons,
-                        rejection_diagnostics=rejection_diagnostics,
-                    )
-                    pop_event.update({
-                        "current_hypothesis": popped_hyp.model_dump(mode="json"),
-                        "hypothesis_card": new_card.model_dump(mode="json"),
-                        "field_intent_map": new_intent_map.model_dump(mode="json") if new_intent_map else None,
-                        "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
-                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-                        "hypothesis_queue": remaining_queue,
-                        "status": RunStatus.RUNNING.value,
-                        "candidate_batch": [],
-                        "candidate_queue": [],
-                        "candidate": None,
-                    })
-                    return pop_event
+            pop_res = _handle_hypothesis_queue_fallback(
+                current,
+                effective_mode,
+                blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                event_type="GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                reason="NO_VALID_GENERATION_CANDIDATE",
+                rejected_count=len(rejected),
+                rejection_reasons=rejection_reasons,
+                rejection_diagnostics=rejection_diagnostics,
+            )
+            if pop_res is not None:
+                return pop_res
 
             # When candidate generation produces no valid candidates and queue is exhausted, cleanly mark candidate as BLOCKED
             output = _with_event(
@@ -4085,41 +4086,16 @@ def _expression_agent(
                 )
                 output["expression_coverage"] = passed_coverage_result.coverage.model_dump(mode="json")
             else:
-                if current.hypothesis_queue:
-                    (
-                        popped_hyp,
-                        new_card,
-                        new_intent_map,
-                        new_packet,
-                        remaining_queue,
-                        updated_hyps_list,
-                    ) = _pop_next_supported_hypothesis(
-                        current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
-                    )
-                    if popped_hyp is not None and new_card is not None and new_intent_map is not None:
-                        curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
-                        pop_event = _with_event(
-                            current,
-                            "expression_agent",
-                            "EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                            unsupported_hypothesis_id=curr_hyp_id,
-                            next_hypothesis_id=popped_hyp.hypothesis_id,
-                            remaining_in_queue=len(remaining_queue),
-                            gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
-                            reasons=last_coverage_result.reasons if last_coverage_result else [],
-                        )
-                        pop_event.update({
-                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
-                            "hypothesis_card": new_card.model_dump(mode="json"),
-                            "field_intent_map": new_intent_map.model_dump(mode="json"),
-                            "research_packet": (new_packet or current.research_packet).model_dump(mode="json"),
-                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-                            "hypothesis_queue": remaining_queue,
-                            "status": RunStatus.RUNNING.value,
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                        })
-                        return pop_event
+                pop_res = _handle_hypothesis_queue_fallback(
+                    current,
+                    effective_mode,
+                    blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                    event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                    gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
+                    reasons=last_coverage_result.reasons if last_coverage_result else [],
+                )
+                if pop_res is not None:
+                    return pop_res
 
                 blocked = _with_event(
                     current,
@@ -4159,6 +4135,16 @@ def _expression_agent(
                 rebound_candidates.append(bound_candidate)
         candidates = rebound_candidates
         if not candidates:
+            pop_res = _handle_hypothesis_queue_fallback(
+                current,
+                effective_mode,
+                blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                event_type="GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                reason="all generated candidates failed active contract rebinding",
+            )
+            if pop_res is not None:
+                return pop_res
+
             blocked = _with_event(
                 current,
                 "expression_agent",

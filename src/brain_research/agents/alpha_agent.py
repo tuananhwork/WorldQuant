@@ -817,17 +817,17 @@ class AlphaAgent:
             return (set(validation.referenced_fields) - auxiliary_fields) <= parent_fields
 
         # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness / positive candidate optimization
-        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE"))
+        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE", "CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL"))
         if has_low_sharpe:
             if not already_has_group:
-                expr_pool.append(f"group_neutralize({expression}, group=subindustry)")
-                expr_pool.append(f"group_zscore({expression}, group=subindustry)")
+                expr_pool.append(f"group_neutralize({expression}, subindustry)")
+                expr_pool.append(f"group_zscore({expression}, subindustry)")
             if not already_has_smoothing:
                 expr_pool.append(f"ts_decay_linear({expression}, 5)")
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_zscore({expression}, 20)")
             if not already_has_group and not already_has_smoothing:
-                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), group=subindustry)")
+                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
 
         if has_turnover:
             if not already_has_smoothing:
@@ -835,8 +835,8 @@ class AlphaAgent:
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_mean({expression}, 5)")
             if not already_has_group:
-                expr_pool.append(f"group_rank({expression}, group=sector)")
-                expr_pool.append(f"group_rank({expression}, group=subindustry)")
+                expr_pool.append(f"group_rank({expression}, sector)")
+                expr_pool.append(f"group_rank({expression}, subindustry)")
 
         parent_structural_fp = extract_signal_structural_fingerprint(expression)
 
@@ -856,12 +856,12 @@ class AlphaAgent:
 
             if has_low_sharpe:
                 if not already_has_group:
-                    expr_pool.append(f"group_neutralize({expression}, group=subindustry)")
+                    expr_pool.append(f"group_neutralize({expression}, subindustry)")
                 if not already_has_smoothing:
                     expr_pool.append(f"ts_decay_linear({expression}, 5)")
                     expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 if not already_has_group and not already_has_smoothing:
-                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), group=subindustry)")
+                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
 
             # 2. Operator perturbation & subtree mutation without increasing depth
             genetic_engine = ASTGeneticEngine(catalog)
@@ -1017,13 +1017,34 @@ class AlphaAgent:
         seen_mutated_exprs: set[str] = set()
 
         has_turnover_failure = any("HIGH_TURNOVER" in r or "TURNOVER" in r for r in mutation_reasons)
+        has_concentrated_weight = any(
+            term in r
+            for r in mutation_reasons
+            for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
+        )
+        if has_concentrated_weight:
+            group_candidates = [
+                f"group_neutralize({candidate.expression}, subindustry)",
+                f"group_rank({candidate.expression}, subindustry)",
+                f"group_zscore({candidate.expression}, subindustry)",
+                f"group_neutralize(ts_decay_linear({candidate.expression}, 5), subindustry)",
+            ]
+            for g_expr in group_candidates:
+                if self.compiler:
+                    val = self.compiler.validate(g_expr)
+                    if val.valid:
+                        norm = val.normalized_expression
+                        if norm not in seen_mutated_exprs and norm != candidate.expression:
+                            mutated_exprs.append(norm)
+                            seen_mutated_exprs.add(norm)
+
         if has_turnover_failure:
             turnover_candidates = [
                 f"ts_decay_linear({candidate.expression}, 5)",
                 f"ts_decay_linear({candidate.expression}, 10)",
                 f"ts_mean({candidate.expression}, 5)",
-                f"group_rank({candidate.expression}, group=sector)",
-                f"group_rank({candidate.expression}, group=subindustry)",
+                f"group_rank({candidate.expression}, sector)",
+                f"group_rank({candidate.expression}, subindustry)",
             ]
             for t_expr in turnover_candidates:
                 if self.compiler:

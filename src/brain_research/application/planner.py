@@ -972,42 +972,38 @@ class ExperimentPlanner:
                 )
             )
 
-        if (
+        latest_pnl_val = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        latest_sharpe_val = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        has_conc_weight_or_high_pnl = (
             "CONCENTRATED_WEIGHT" in combined_failure_str
             or "SUB_UNIVERSE" in combined_failure_str
             or "WEIGHT CONCENTRATION" in combined_failure_str
             or "WEIGHT_CONCENTRATION" in combined_failure_str
-        ):
-            clean_target = (target_expr or "close").strip()
-            supported_weights = self._get_catalog_weight_candidates(clean_target)
-            fresh_weights = [
-                cand for cand in supported_weights if cand[0] not in clean_target
-            ]
-            w_pool = fresh_weights or supported_weights
-            h_seed = int(
-                hashlib.md5(f"{clean_target}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
-                16,
+            or (
+                target_expr is not None
+                and (latest_pnl_val > 0.0 or latest_sharpe_val >= 1.0)
+                and not any(g_op in target_expr for g_op in ("group_neutralize", "group_rank", "group_zscore"))
             )
-            if not w_pool:
-                prop = f"group_rank({clean_target}, subindustry)"
-                chosen_op = "group_rank"
-                chosen_params = {"operator": "group_rank", "group": "subindustry"}
-            else:
-                start_idx = h_seed % len(w_pool)
-                ordered_w = w_pool[start_idx:] + w_pool[:start_idx]
-
-                chosen_op, prop, chosen_params = ordered_w[0][0], None, ordered_w[0][3]
-                for op, c_expr, f_expr, p_dict in ordered_w:
-                    val = self.compiler.validate(c_expr)
-                    if val.valid:
-                        chosen_op, prop, chosen_params = op, val.normalized_expression, p_dict
-                        break
-                    val_fb = self.compiler.validate(f_expr)
-                    if val_fb.valid:
-                        chosen_op, prop, chosen_params = op, val_fb.normalized_expression, p_dict
-                        break
-                if prop is None:
-                    prop = ordered_w[0][1]
+        )
+        if has_conc_weight_or_high_pnl:
+            clean_target = (target_expr or "close").strip()
+            subind_cands = [
+                f"group_neutralize({clean_target}, subindustry)",
+                f"group_rank({clean_target}, subindustry)",
+                f"group_zscore({clean_target}, subindustry)",
+                f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
+            ]
+            prop = None
+            chosen_op = "group_neutralize"
+            chosen_params = {"operator": "group_neutralize", "group": "subindustry"}
+            for cand in subind_cands:
+                val = self.compiler.validate(cand)
+                if val.valid:
+                    prop = val.normalized_expression
+                    chosen_op = cand.split("(")[0]
+                    break
+            if prop is None:
+                prop = f"group_neutralize({clean_target}, subindustry)"
 
             obj = (
                 "Eliminate sub-universe concentration risk via winsorization"
@@ -1207,9 +1203,16 @@ class ExperimentPlanner:
             and "group" in f"{op_name} {op.category or ''} {op.description or ''}".lower()
         ]
         group_fields = sorted(
-            field.name
-            for field in self.catalog.fields
-            if (field.data_type or '').lower() in {'group', 'classification'}
+            list(dict.fromkeys([
+                "subindustry", "industry", "sector",
+                *[
+                    field.name
+                    for field in self.catalog.fields
+                    if (field.data_type or '').lower() in {'group', 'classification'}
+                    or (field.category or '').lower() in {'group', 'classification'}
+                ]
+            ])),
+            key=lambda g: (0 if g == "subindustry" else (1 if g == "industry" else 2), g),
         )
         if not group_fields:
             return candidates
@@ -1230,9 +1233,16 @@ class ExperimentPlanner:
         """Derive compatible cross-sectional weight/distribution candidates from catalog."""
         candidates: list[tuple[str, str, str, dict[str, Any]]] = []
         group_fields = sorted(
-            field.name
-            for field in self.catalog.fields
-            if (field.data_type or '').lower() in {'group', 'classification'}
+            list(dict.fromkeys([
+                "subindustry", "industry", "sector",
+                *[
+                    field.name
+                    for field in self.catalog.fields
+                    if (field.data_type or '').lower() in {'group', 'classification'}
+                    or (field.category or '').lower() in {'group', 'classification'}
+                ]
+            ])),
+            key=lambda g: (0 if g == "subindustry" else (1 if g == "industry" else 2), g),
         )
         group_ops = [
             name
@@ -1240,6 +1250,12 @@ class ExperimentPlanner:
             if op.min_args <= 2 <= op.max_args
             and 'group' in f"{name} {op.category or ''} {op.description or ''}".lower()
         ]
+        group_ops.sort(
+            key=lambda op: (
+                0 if op in ('group_neutralize', 'group_rank', 'group_zscore', 'group_scale') else 1,
+                op,
+            )
+        )
         for g_op in group_ops:
             for group in group_fields:
                 raw = f"{g_op}({clean_target}, {group})"

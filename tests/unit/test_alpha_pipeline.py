@@ -1125,7 +1125,7 @@ def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
     )
     assert len(fitness_exprs) > 0
     assert any(
-        "volume" in expr or "ts_std_dev" in expr or "vwap" in expr
+        "group_neutralize" in expr or "group_zscore" in expr or "ts_zscore" in expr or "volume" in expr or "vwap" in expr
         for expr in fitness_exprs
     )
 

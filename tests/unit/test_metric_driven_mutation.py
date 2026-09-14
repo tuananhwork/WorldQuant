@@ -192,8 +192,9 @@ def test_alpha_agent_prioritizes_field_preserving_mutations() -> None:
 
     parent_fields = set(compiler.validate(candidate.expression).referenced_fields)
     assert mutations
+    group_fields = {"subindustry", "sector", "industry"}
     assert all(
-        set(compiler.validate(mutation.expression).referenced_fields) <= parent_fields
+        (set(compiler.validate(mutation.expression).referenced_fields) - group_fields) <= parent_fields
         for mutation in mutations
     )
 
