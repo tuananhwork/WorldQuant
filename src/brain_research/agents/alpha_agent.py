@@ -682,6 +682,9 @@ class AlphaAgent:
             if not val.valid:
                 return []
             expression = val.normalized_expression
+            parent_fields = set(val.referenced_fields)
+        else:
+            parent_fields = set()
 
         rejection_reasons = rejection_reasons or []
         if explicit_candidates is not None:
@@ -773,6 +776,12 @@ class AlphaAgent:
         already_has_smoothing = contains_operator_family(expression, smoothing_ops)
         already_has_group = contains_operator_family(expression, group_ops)
 
+        def field_scope_preserving(norm_expr: str) -> bool:
+            if self.compiler is None or not parent_fields:
+                return True
+            validation = self.compiler.validate(norm_expr)
+            return validation.valid and set(validation.referenced_fields) <= parent_fields
+
         # Anti-bloat parameter perturbation and genetic subtree mutations
         # When expression is already complex (depth >= 4), mutate parameters or subtrees and return immediately
         if expr_depth >= 4:
@@ -796,7 +805,7 @@ class AlphaAgent:
             valid_exprs: list[str] = []
             seen: set[str] = set()
             for raw_expr in expr_pool:
-                if len(valid_exprs) >= limit * 3:
+                if len(valid_exprs) >= max(limit * 8, 24):
                     break
                 if self.compiler is not None:
                     val = self.compiler.validate(raw_expr)
@@ -815,7 +824,8 @@ class AlphaAgent:
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
                     valid_exprs.append(norm_expr)
-            return valid_exprs
+            valid_exprs.sort(key=lambda item: (not field_scope_preserving(item)))
+            return valid_exprs[: limit * 3]
 
         # Delegate structural and genetic mutations to ASTGeneticEngine (no mechanical f-string concatenation)
         genetic_engine = ASTGeneticEngine(catalog)
@@ -834,7 +844,7 @@ class AlphaAgent:
         max_allowed_depth = max(4, expr_depth)
 
         for raw_expr in expr_pool:
-            if len(valid_exprs) >= limit * 3:
+            if len(valid_exprs) >= max(limit * 8, 24):
                 break
             # raw_expr root wrappers are sanitized in compile_plan, preserve expression here
             if self.compiler is not None:
@@ -867,7 +877,8 @@ class AlphaAgent:
                 seen.add(norm_expr)
                 valid_exprs.append(norm_expr)
 
-        return valid_exprs
+        valid_exprs.sort(key=lambda item: (not field_scope_preserving(item)))
+        return valid_exprs[: limit * 3]
 
     def mutate(
         self,

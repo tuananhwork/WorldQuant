@@ -169,6 +169,35 @@ def test_alpha_agent_mutation_includes_analyze_feedback() -> None:
     assert any(reason.startswith("REFLECTION_DIRECTIVE:") for reason in reasons)
 
 
+def test_alpha_agent_prioritizes_field_preserving_mutations() -> None:
+    """Bounded mutation output must leave contract-compatible variants first."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    candidate = compiler.compile(
+        candidate_id="cand-field-scope",
+        expression="scale(close)",
+    )
+    agent = AlphaAgent(generator=DummyGenerator(), catalog=catalog)
+
+    mutations = agent.mutate(
+        candidate,
+        rejection_reasons=[
+            "THRESHOLD_FAILED:fitness",
+            "THRESHOLD_FAILED:sharpe",
+            "WQ_CHECK_FAILED:LOW_FITNESS",
+            "WQ_CHECK_FAILED:LOW_SHARPE",
+        ],
+        reflection_feedback="Candidate evaluation failed.",
+    )
+
+    parent_fields = set(compiler.validate(candidate.expression).referenced_fields)
+    assert mutations
+    assert all(
+        set(compiler.validate(mutation.expression).referenced_fields) <= parent_fields
+        for mutation in mutations
+    )
+
+
 def test_evaluation_agent_extract_failure_reasons() -> None:
     """Test EvaluationAgent extraction of standardized failure codes."""
     policy = EvaluationPolicy(version="v1", min_sharpe=1.25, max_turnover=0.70)
