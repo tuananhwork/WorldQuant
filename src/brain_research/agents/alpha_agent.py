@@ -861,16 +861,17 @@ class AlphaAgent:
 
             # Keep the historical shallow-expression wrapper guard: these
             # checks prevent adding redundant outer layers while still letting
-            # unsmoothed/simple expressions receive remediation wrappers.
+            # same-depth operator replacements and field-preserving wrappers
+            # escape a failed composed expression.
             if already_has_smoothing and any(
                 norm_expr.startswith(f"{op}(")
                 for op in ("ts_decay_linear", "ts_decay_exp_window")
-            ):
+            ) and cand_depth > expr_depth:
                 continue
             if already_has_group and any(
                 norm_expr.startswith(f"{op}(")
                 for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
-            ):
+            ) and cand_depth > expr_depth:
                 continue
 
             if norm_expr not in seen and norm_expr != expression:
