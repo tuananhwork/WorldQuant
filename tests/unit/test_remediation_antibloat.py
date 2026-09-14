@@ -84,3 +84,19 @@ def test_mutate_expression_still_smooths_simple_expression(
     )
     assert len(mutations) > 0
     assert any("ts_decay_linear" in m or "ts_mean" in m for m in mutations)
+
+
+def test_deep_expression_keeps_depth_preserving_operator_mutations(
+    alpha_agent: AlphaAgent,
+) -> None:
+    """Composed parents must not lose all mutations to the anti-bloat guard."""
+    expr = "group_neutralize(ts_decay_linear(group_rank(close, subindustry), 5), subindustry)"
+    mutations = alpha_agent.mutate_expression(
+        expr,
+        rejection_reasons=["LOW_SHARPE", "HIGH_TURNOVER"],
+        limit=3,
+    )
+
+    assert mutations
+    assert all(get_ast_depth(mutation) <= get_ast_depth(expr) for mutation in mutations)
+    assert all(alpha_agent.compiler.validate(mutation).valid for mutation in mutations)

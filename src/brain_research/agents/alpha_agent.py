@@ -712,9 +712,11 @@ class AlphaAgent:
             expr_pool.extend(remediation)
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
-        avail_ops = catalog.operator_map
 
-        # Available smoothing operators in catalog
+        # Available smoothing and group families are only used for the
+        # shallow-expression wrapper guard below. Deep expressions use the
+        # stricter depth-preserving path above.
+        avail_ops = catalog.operator_map
         smoothing_ops = [
             op for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
             if op in avail_ops
@@ -722,10 +724,10 @@ class AlphaAgent:
         if not smoothing_ops:
             smoothing_ops = [
                 op.name for op in catalog.operators
-                if op.category and "time" in op.category.lower() and any(k in op.name for k in ("decay", "mean", "smooth"))
+                if op.category
+                and "time" in op.category.lower()
+                and any(k in op.name for k in ("decay", "mean", "smooth"))
             ]
-
-        # Group operators in catalog
         group_ops = [
             op for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
             if op in avail_ops
@@ -805,16 +807,11 @@ class AlphaAgent:
                     norm_expr = raw_expr
                 if get_ast_depth(norm_expr) > expr_depth:
                     continue
-                if already_has_smoothing and any(
-                    norm_expr.startswith(f"{op}(")
-                    for op in ("ts_decay_linear", "ts_decay_exp_window")
-                ):
-                    continue
-                if already_has_group and any(
-                    norm_expr.startswith(f"{op}(")
-                    for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
-                ):
-                    continue
+                # Preserve anti-bloat as a depth invariant, while allowing
+                # same-depth operator/parameter perturbations to escape a
+                # failed deep expression. Rejecting every group/smoothing root
+                # here would discard all valid variants when the parent already
+                # contains those operator families.
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
                     valid_exprs.append(norm_expr)
@@ -852,7 +849,9 @@ class AlphaAgent:
             if cand_depth > max_allowed_depth:
                 continue
 
-            # Anti-bloat guard: prevent adding redundant outer wrappers if expression already had them
+            # Keep the historical shallow-expression wrapper guard: these
+            # checks prevent adding redundant outer layers while still letting
+            # unsmoothed/simple expressions receive remediation wrappers.
             if already_has_smoothing and any(
                 norm_expr.startswith(f"{op}(")
                 for op in ("ts_decay_linear", "ts_decay_exp_window")
