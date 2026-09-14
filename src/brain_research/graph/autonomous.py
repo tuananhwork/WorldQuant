@@ -122,6 +122,7 @@ from brain_research.domain.models import (
     HypothesisStatus,
     IntentMapStatus,
     InvestmentThemeEnum,
+    MappingKind,
     PipelineV2Mode,
     ResearchDecision,
     ResearchFinding,
@@ -260,6 +261,7 @@ def _bounded_mutation_feedback_payload(
     reflection_feedback: str | None,
     diagnostic_culprits: list[str] | None,
     reflection_directives: list[str] | None,
+    field_replacements: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Expose only bounded analyze feedback in mutation audit events."""
 
@@ -282,7 +284,48 @@ def _bounded_mutation_feedback_payload(
         ),
         "diagnostic_culprits": bounded_items(diagnostic_culprits),
         "reflection_directives": bounded_items(reflection_directives),
+        "field_replacements": {
+            str(source)[:128]: str(target)[:128]
+            for source, target in sorted((field_replacements or {}).items())[:8]
+        },
     }
+
+
+def _mutation_field_replacements(current: GraphStateModel) -> dict[str, str]:
+    """Map excluded parent fields to the active proxy for the same intent."""
+
+    if current.candidate is None or current.hypothesis_card is None:
+        return {}
+    previous_map = current.field_intent_map
+    active_map = _field_intent_map_for_state(current)
+    if previous_map is None or active_map is None:
+        return {}
+    excluded = {
+        str(value).strip()
+        for value in (current.excluded_field_names or [])
+        if str(value).strip()
+    }
+    if not excluded or active_map.status is not IntentMapStatus.SUPPORTED:
+        return {}
+    active_by_intent = {
+        binding.intent: binding
+        for binding in active_map.bindings
+        if binding.mapping_kind is not MappingKind.UNSUPPORTED
+        and binding.metadata_authoritative
+        and binding.selected_fields
+    }
+    replacements: dict[str, str] = {}
+    for binding in previous_map.bindings:
+        if binding.intent not in active_by_intent:
+            continue
+        replacement = active_by_intent[binding.intent].selected_fields[0]
+        for source in binding.selected_fields:
+            if source in excluded and source != replacement and re.search(
+                rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
+                current.candidate.expression,
+            ):
+                replacements[source] = replacement
+    return dict(sorted(replacements.items())[:8])
 
 
 def _research_memory_from_payload(payload: Any) -> ResearchMemory:
@@ -5997,47 +6040,46 @@ def _research_decision(
             if current.evaluation is not None and not current.evaluation.passed
             else current.reflection_feedback
         )
+        field_replacements = _mutation_field_replacements(current)
         mutation_feedback_payload = _bounded_mutation_feedback_payload(
             reflection_feedback,
             current.diagnostic_culprits,
             current.reflection_directives,
+            field_replacements,
         )
         mutation_kwargs = {
             "rejection_reasons": reasons,
             "reflection_feedback": mutation_feedback_payload["reflection_feedback"] or None,
             "diagnostic_culprits": mutation_feedback_payload["diagnostic_culprits"],
             "reflection_directives": mutation_feedback_payload["reflection_directives"],
+            "field_replacements": field_replacements,
         }
         # A few narrow test/dummy ports still expose the pre-feedback method
         # signature. Inspect the port before dispatching so an internal
         # TypeError from the real mutation implementation is never swallowed.
         try:
             mutate_signature = inspect.signature(mutation_agent.mutate)
-            accepts_feedback = (
-                any(
-                    parameter.kind == inspect.Parameter.VAR_KEYWORD
-                    for parameter in mutate_signature.parameters.values()
-                )
-                or all(
-                    name in mutate_signature.parameters
-                    for name in (
-                        "reflection_feedback",
-                        "diagnostic_culprits",
-                        "reflection_directives",
-                    )
-                )
+            accepts_kwargs = any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in mutate_signature.parameters.values()
             )
         except (TypeError, ValueError):
-            accepts_feedback = True
-        if accepts_feedback:
+            accepts_kwargs = True
+        if accepts_kwargs:
             mutations = mutation_agent.mutate(current.candidate, **mutation_kwargs)
         else:
-            # Preserve compatibility with narrow ports that predate the
-            # analysis-feedback arguments.
+            # Preserve compatibility with narrow ports while forwarding every
+            # argument explicitly supported by the port.
+            supported_kwargs = {
+                name: value
+                for name, value in mutation_kwargs.items()
+                if name in mutate_signature.parameters
+            }
             mutations = mutation_agent.mutate(
                 current.candidate,
-                rejection_reasons=reasons,
+                **supported_kwargs,
             )
+        generated_mutation_count = len(mutations)
         contract_mutations: list[AlphaCandidate] = []
         rejected_mutations: list[dict[str, Any]] = []
         for mutation in mutations:
@@ -6077,6 +6119,7 @@ def _research_decision(
                 rejection_reasons=reasons,
                 reflection_feedback=reflection_feedback,
                 mutation_feedback=mutation_feedback_payload,
+                generated_mutation_count=generated_mutation_count,
                 rejected_mutation_count=len(rejected_mutations),
             )
             output.update(
@@ -6119,6 +6162,8 @@ def _research_decision(
             candidate_id=current.candidate.candidate_id,
             reflection_feedback=reflection_feedback,
             mutation_feedback=mutation_feedback_payload,
+            generated_mutation_count=generated_mutation_count,
+            rejected_mutation_count=len(rejected_mutations),
         )
         current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
 

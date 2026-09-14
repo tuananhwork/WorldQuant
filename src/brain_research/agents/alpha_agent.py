@@ -152,6 +152,26 @@ def _bound_mutation_feedback(
     return (context or None), culprits, directives
 
 
+def _replace_expression_fields(
+    expression: str,
+    replacements: dict[str, str] | None,
+) -> str:
+    """Apply bounded token-safe field proxy replacements to an expression."""
+
+    replaced = expression
+    for source, target in sorted((replacements or {}).items(), key=lambda item: -len(item[0]))[:8]:
+        source_name = str(source).strip()
+        target_name = str(target).strip()
+        if not source_name or not target_name or source_name == target_name:
+            continue
+        replaced = re.sub(
+            rf"(?<![A-Za-z0-9_]){re.escape(source_name)}(?![A-Za-z0-9_])",
+            target_name,
+            replaced,
+        )
+    return replaced
+
+
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
     """Return informational field and structural diversity metrics, not a gate."""
     if not expressions:
@@ -889,6 +909,7 @@ class AlphaAgent:
         reflection_feedback: str | None = None,
         diagnostic_culprits: list[str] | None = None,
         reflection_directives: list[str] | None = None,
+        field_replacements: dict[str, str] | None = None,
         limit: int = 3,
         max_mutation_depth: int = 2,
     ) -> list[AlphaCandidate]:
@@ -917,15 +938,46 @@ class AlphaAgent:
         mutation_reasons.extend(f"REFLECTION_DIRECTIVE:{value}" for value in bounded_directives)
         if mutation_context:
             mutation_reasons.append(f"ANALYZE_FEEDBACK:{mutation_context}")
+        bounded_replacements = {
+            str(source).strip()[:128]: str(target).strip()[:128]
+            for source, target in (field_replacements or {}).items()
+            if str(source).strip() and str(target).strip() and str(source).strip() != str(target).strip()
+        }
+        mutation_reasons.extend(
+            f"FIELD_PROXY_REPLACEMENT:{source}->{target}"
+            for source, target in sorted(bounded_replacements.items())[:8]
+        )
         mutation_reasons = list(dict.fromkeys(mutation_reasons))[:24]
         reason = ",".join(sorted(set(mutation_reasons))) or "evaluation_failed"
         candidate_limit = max(1, min(limit, 3))
 
-        mutated_exprs = self.mutate_expression(
+        mutation_bases = [candidate.expression]
+        replacement_expression = _replace_expression_fields(
             candidate.expression,
-            rejection_reasons=mutation_reasons,
-            limit=candidate_limit,
+            bounded_replacements,
         )
+        if replacement_expression != candidate.expression:
+            if self.compiler is None or self.compiler.validate(replacement_expression).valid:
+                mutation_bases.insert(0, replacement_expression)
+
+        mutated_exprs: list[str] = []
+        seen_mutated_exprs: set[str] = set()
+        for mutation_base in mutation_bases:
+            if mutation_base != candidate.expression:
+                mutated_exprs.append(mutation_base)
+                seen_mutated_exprs.add(mutation_base)
+            for mutated_expr in self.mutate_expression(
+                mutation_base,
+                rejection_reasons=mutation_reasons,
+                limit=candidate_limit,
+            ):
+                if mutated_expr not in seen_mutated_exprs:
+                    mutated_exprs.append(mutated_expr)
+                    seen_mutated_exprs.add(mutated_expr)
+                if len(mutated_exprs) >= candidate_limit * 3:
+                    break
+            if len(mutated_exprs) >= candidate_limit * 3:
+                break
 
         mutations: list[AlphaCandidate] = []
         seen: set[str] = set()

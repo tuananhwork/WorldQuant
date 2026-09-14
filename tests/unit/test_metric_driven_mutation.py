@@ -198,6 +198,27 @@ def test_alpha_agent_prioritizes_field_preserving_mutations() -> None:
     )
 
 
+def test_alpha_agent_applies_bounded_field_proxy_replacement() -> None:
+    """A rotated proxy can replace an excluded field before AST mutation."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    candidate = compiler.compile(
+        candidate_id="cand-proxy-replacement",
+        expression="scale(close)",
+    )
+    agent = AlphaAgent(generator=DummyGenerator(), catalog=catalog)
+
+    mutations = agent.mutate(
+        candidate,
+        rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        field_replacements={"close": "open"},
+    )
+
+    assert mutations
+    assert any("open" in mutation.expression for mutation in mutations)
+    assert all(compiler.validate(mutation.expression).valid for mutation in mutations)
+
+
 def test_evaluation_agent_extract_failure_reasons() -> None:
     """Test EvaluationAgent extraction of standardized failure codes."""
     policy = EvaluationPolicy(version="v1", min_sharpe=1.25, max_turnover=0.70)
