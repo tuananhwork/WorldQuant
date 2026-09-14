@@ -88,7 +88,11 @@ from brain_research.domain.ast_evaluator import (
     extract_field_nodes,
     parse_ast,
 )
-from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING, normalize_category_alias, normalize_category_list
+from brain_research.domain.catalog_data import (
+    THEME_CATEGORY_MAPPING,
+    normalize_category_alias,
+    normalize_category_list,
+)
 from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
