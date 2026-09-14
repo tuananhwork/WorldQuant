@@ -100,3 +100,18 @@ def test_dynamic_thematic_sources_rotation():
     assert len(sources_idx1) > 0
     # Different iteration index should result in different arXiv start offset or query parameters
     assert sources_idx0 != sources_idx1
+
+
+def test_thematic_sources_query_and_offset_rotation():
+    from brain_research.application.thematic_research import build_thematic_sources
+    from brain_research.domain.cartography import FactorTheme
+
+    sources_0 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=0)
+    sources_1 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=1)
+    sources_2 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=2)
+
+    arxiv_0 = [s for s in sources_0 if "export.arxiv.org" in s][0]
+    arxiv_1 = [s for s in sources_1 if "export.arxiv.org" in s][0]
+    arxiv_2 = [s for s in sources_2 if "export.arxiv.org" in s][0]
+
+    assert arxiv_0 != arxiv_1 or arxiv_1 != arxiv_2

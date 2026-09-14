@@ -532,10 +532,24 @@ class ResearchOpportunityEngine:
             else:
                 from brain_research.domain.alpha import default_catalog
 
-                default_descriptors = default_catalog().fields
+                cat_obj = default_catalog()
+                default_descriptors = cat_obj.fields
                 cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, default_descriptors)
                 if not cand_fields:
                     cand_fields = list(meta.get("target_keywords", []))
+
+            # Filter/resolve candidate_fields against official catalog field names to prevent unresolved_catalog_field
+            cat_avail = set(avail_fields)
+            if not cat_avail and catalog is None:
+                from brain_research.domain.alpha import default_catalog
+                cat_avail = set(default_catalog().field_names)
+            if cat_avail and cand_fields:
+                valid_cand = [f for f in cand_fields if f in cat_avail]
+                if valid_cand:
+                    cand_fields = valid_cand
+                elif matched_descriptors:
+                    desc_valid = [getattr(d, "name", None) or (d.get("name") if isinstance(d, dict) else str(d)) for d in matched_descriptors]
+                    cand_fields = [f for f in desc_valid if f and f in cat_avail] or cand_fields
 
             if not cand_fields:
                 continue

@@ -1423,16 +1423,19 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     return existing
                 if existing.status in {ExternalOperationStatus.FAILED, "FAILED"}:
                     return existing
-                updated_existing = existing.model_copy(
-                    update={
-                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
-                        "settings": request.settings,
-                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
-                    }
-                )
-                self.simulation_store.complete_simulation(updated_existing)
-                return updated_existing
+                if existing.status in {ExternalOperationStatus.PENDING, "PENDING"}:
+                    pass
+                else:
+                    updated_existing = existing.model_copy(
+                        update={
+                            "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                            "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                            "settings": request.settings,
+                            "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                        }
+                    )
+                    self.simulation_store.complete_simulation(updated_existing)
+                    return updated_existing
 
         # Check AST fingerprint cache before reserving quota or calling API
         ast_fp = compute_ast_fingerprint(request.expression)
@@ -1486,15 +1489,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     return reserved
                 if reserved.status in {ExternalOperationStatus.FAILED, "FAILED"}:
                     return reserved
-                updated_reserved = reserved.model_copy(
-                    update={
-                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
-                        "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
-                    }
-                )
-                self.simulation_store.complete_simulation(updated_reserved)
-                return updated_reserved
+                if reserved.status in {ExternalOperationStatus.PENDING, "PENDING"}:
+                    pass
+                else:
+                    updated_reserved = reserved.model_copy(
+                        update={
+                            "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                            "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                            "error_code": "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION",
+                        }
+                    )
+                    self.simulation_store.complete_simulation(updated_reserved)
+                    return updated_reserved
 
         client_ctx = self._client()
         sim_id: str | None = None
@@ -1649,7 +1655,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         evidence_refs=evidence,
                         observed_at=datetime.now(timezone.utc),
                     )
-                    if self.simulation_store is not None and reservation_created:
+                    if self.simulation_store is not None:
                         self.simulation_store.complete_simulation(simulation_res)
 
                     if ast_fp:
@@ -1682,7 +1688,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         evidence_refs=evidence,
                         observed_at=datetime.now(timezone.utc),
                     )
-                    if self.simulation_store is not None and reservation_created:
+                    if self.simulation_store is not None:
                         self.simulation_store.complete_simulation(failed_res)
                     return failed_res
 
@@ -1715,7 +1721,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 ),
                 observed_at=datetime.now(timezone.utc),
             )
-            if self.simulation_store is not None and reservation_created:
+            if self.simulation_store is not None:
                 self.simulation_store.complete_simulation(unknown_res)
             raise
         except BrowserAuthenticationRequiredError:
@@ -1742,7 +1748,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 ),
                 observed_at=datetime.now(timezone.utc),
             )
-            if self.simulation_store is not None and reservation_created:
+            if self.simulation_store is not None:
                 self.simulation_store.complete_simulation(failed_res)
             return failed_res
         finally:

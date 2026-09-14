@@ -1340,3 +1340,64 @@ def test_adapter_uses_custom_settings_defaults(tmp_path):
     )
     adapter = BrainDirectApiAdapter(settings)
     assert adapter.submit_delay_seconds == 15.0
+
+
+def test_direct_api_http_429_retry_preserves_pending_reservation(tmp_path: Path):
+    db_path = tmp_path / "test_429_retry.sqlite"
+    settings = Settings(
+        database_url=f"sqlite:///{db_path}",
+        wqb_api_base_url="https://api.worldquantbrain.com",
+        wqb_cookie_string=SecretStr("mock_cookie=1"),
+        wqb_browser_automation_enabled=True,
+        wqb_simulation_poll_interval_seconds=0.01,
+        wqb_simulation_poll_timeout_seconds=5.0,
+    )
+    engine = create_runtime_engine(settings)
+    initialize_database(engine)
+    repo = DomainStateRepository(engine)
+
+    post_count = 0
+
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal post_count
+        if request.method == "POST" and request.url.path.endswith("/simulations"):
+            post_count += 1
+            if post_count == 1:
+                return httpx.Response(429, json={"message": "Too Many Requests - rate limit"})
+            return httpx.Response(201, headers={"Location": "/simulations/sim-retry-123"}, json={"id": "sim-retry-123"})
+        if request.method == "GET" and "/simulations/sim-retry-123" in request.url.path:
+            return httpx.Response(200, json={"status": "COMPLETED", "alpha": "alpha-retry-999", "metrics": {"sharpe": 1.5}})
+        if request.method == "GET":
+            return httpx.Response(200, json={"id": "alpha-retry-999", "is": {"sharpe": 1.5}, "results": [{"id": "alpha-retry-999"}]})
+        return httpx.Response(404)
+
+    adapter = BrainDirectApiAdapter(
+        settings=settings,
+        auth_session=BrainAuthSession(settings),
+        http_client=httpx.Client(transport=httpx.MockTransport(mock_handler)),
+        simulation_store=repo,
+    )
+
+    req = SimulationRequest(
+        operation_key="run-429:iter-1:cand-retry-123",
+        candidate_id="cand-retry-123",
+        expression="rank(close)",
+        settings={"universe": "TOP3000"},
+    )
+
+    try:
+        adapter.simulate(req)
+    except QuotaExceededError:
+        pass
+
+    pending_rec = repo.get_simulation(req.operation_key)
+    assert pending_rec is not None
+    assert pending_rec.status == ExternalOperationStatus.PENDING
+
+    res = adapter.simulate(req)
+    assert res.status == ExternalOperationStatus.SUCCEEDED
+    assert res.alpha_id == "alpha-retry-999"
+
+    final_rec = repo.get_simulation(req.operation_key)
+    assert final_rec is not None
+    assert final_rec.status == ExternalOperationStatus.SUCCEEDED

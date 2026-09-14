@@ -37,6 +37,44 @@ THEME_ARXIV_QUERIES: dict[FactorTheme, str] = {
     FactorTheme.MACRO_CROSS_ASSET: 'cat:q-fin.PM AND (macro OR "yield curve" OR inflation)',
 }
 
+THEME_ARXIV_QUERIES_ROTATION: dict[FactorTheme, list[str]] = {
+    FactorTheme.PRICE_MOMENTUM_REVERSAL: [
+        'cat:q-fin.PM AND (momentum OR reversal OR "trend following")',
+        'cat:q-fin.PM AND ("cross-sectional momentum" OR "time series momentum" OR "residual momentum")',
+        'cat:q-fin.PM AND ("short-term reversal" OR "medium-term momentum" OR "moving average cross")',
+    ],
+    FactorTheme.VOLUME_LIQUIDITY: [
+        'cat:q-fin.TR AND (liquidity OR "order flow" OR microstructure)',
+        'cat:q-fin.TR AND ("volume anomaly" OR "illiquidity premium" OR "bid-ask spread")',
+        'cat:q-fin.TR AND ("turnover anomaly" OR "short interest" OR "borrow fee")',
+    ],
+    FactorTheme.FUNDAMENTAL_VALUATION: [
+        'cat:q-fin.PM AND (valuation OR "earnings quality" OR "book to market" OR "free cash flow" OR "enterprise value")',
+        'cat:q-fin.PM AND ("book to price" OR "sales to price" OR "cash flow yield" OR "dividend yield")',
+        'cat:q-fin.PM AND ("asset growth" OR "working capital" OR "earnings yield" OR "ebitda to ev")',
+    ],
+    FactorTheme.QUALITY_PROFITABILITY: [
+        'cat:q-fin.PM AND (profitability OR "capital expenditure" OR roic OR "accruals anomaly" OR "operating leverage")',
+        'cat:q-fin.PM AND ("gross profitability" OR "return on equity" OR "return on assets" OR "capital efficiency")',
+        'cat:q-fin.PM AND ("operating margin" OR "cash flow quality" OR "payout ratio" OR "leverage ratio")',
+    ],
+    FactorTheme.ANALYST_SENTIMENT: [
+        'cat:q-fin.PM AND (sentiment OR "analyst recommendation" OR "target price" OR "earnings surprise")',
+        'cat:q-fin.PM AND ("forecast dispersion" OR "earnings revision" OR "analyst disagreement" OR "recommendation change")',
+        'cat:q-fin.PM AND ("earnings announcement" OR "post-earnings announcement drift" OR "PEAD" OR "revenue surprise")',
+    ],
+    FactorTheme.VOLATILITY_RISK: [
+        'cat:q-fin.RM AND (volatility OR skewness OR "tail risk")',
+        'cat:q-fin.RM AND ("idiosyncratic volatility" OR "volatility risk premium" OR "downside risk")',
+        'cat:q-fin.RM AND ("realized volatility" OR "implied volatility" OR "var risk")',
+    ],
+    FactorTheme.MACRO_CROSS_ASSET: [
+        'cat:q-fin.PM AND (macro OR "yield curve" OR inflation)',
+        'cat:q-fin.PM AND ("cross-asset momentum" OR "interest rate risk" OR "exchange rate")',
+        'cat:q-fin.PM AND ("macroeconomic surprise" OR "monetary policy" OR "credit spread")',
+    ],
+}
+
 # Mapping from FactorTheme to FRED macro series
 THEME_FRED_SERIES: dict[FactorTheme, list[str]] = {
     FactorTheme.PRICE_MOMENTUM_REVERSAL: ["DTWEXBGS", "BAMLH0A0HYM2", "VIXCLS", "T10Y2Y"],
@@ -128,8 +166,12 @@ def build_thematic_sources(
 
     sources: list[str] = []
 
-    # 1. Determine arXiv quantitative query (supports flexible dynamic paper keyword mapping)
-    if custom_queries and theme and theme in custom_queries:
+    # 1. Determine arXiv quantitative query (supports flexible dynamic paper keyword mapping & rotation)
+    rot_list = THEME_ARXIV_QUERIES_ROTATION.get(th_enum) if th_enum else None
+    if rot_list:
+        query_idx = (effective_start // 5 + int(iteration_index or 0) + int(start_index or 0)) % len(rot_list)
+        arxiv_q = rot_list[query_idx]
+    elif custom_queries and theme and theme in custom_queries:
         arxiv_q = custom_queries[theme]
     elif custom_queries and th_enum and th_enum in custom_queries:
         arxiv_q = custom_queries[th_enum]
@@ -397,7 +439,7 @@ def fetch_arxiv_papers(
         if p.get("title", "").strip().lower() not in seen_titles_norm
         and p.get("link", "").strip().lower() not in seen_ids_norm
     ]
-    return filtered if filtered else raw_papers
+    return filtered
 
 
 def fetch_thematic_papers(

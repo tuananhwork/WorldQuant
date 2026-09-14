@@ -244,3 +244,46 @@ def test_hypothesis_queue_invalid_item_skips():
     # The corrupt item is skipped; valid_hyp becomes active or fallback succeeds
     assert "current_hypothesis" in out
     assert out["current_hypothesis"] is not None
+
+
+def test_candidate_queue_resumes_on_simulation_failure() -> None:
+    from brain_research.domain.models import AlphaCandidate, CandidateStatus, ExternalOperationStatus
+    from brain_research.graph.autonomous import _persist_memory
+    from brain_research.graph.state import GraphStateModel, initial_state
+
+    cand1 = AlphaCandidate(
+        candidate_id="cand-fail-1", fingerprint="fp1",
+        hypothesis_id="hyp-1",
+        expression="rank(close)",
+        status=CandidateStatus.REJECTED_EARLY,
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand-queued-2", fingerprint="fp2",
+        hypothesis_id="hyp-1",
+        expression="rank(open)",
+        status=CandidateStatus.GENERATED,
+    )
+
+    state = initial_state(run_id="run-cand-queue", iteration_id="iteration-1")
+    model = GraphStateModel.from_state(state)
+    model = model.model_copy(
+        update={
+            "candidate": cand1,
+            "candidate_id": cand1.candidate_id,
+            "candidate_queue": [cand2],
+            "simulation": {
+                "operation_key": "op-1",
+                "candidate_id": "cand-fail-1",
+                "status": ExternalOperationStatus.FAILED,
+                "execution_mode": "REAL",
+            },
+        }
+    )
+
+    node = _persist_memory(persist=None)
+    output = node(model.to_state())
+
+    assert output["candidate_id"] == "cand-queued-2"
+    assert output["next_candidate_queued"] is True
+    assert output["candidate_queue"] == []
+    assert output["simulation"] is None

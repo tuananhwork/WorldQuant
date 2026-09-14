@@ -960,7 +960,14 @@ def _materialize_allocation_contract(allocation: Any, catalog: Any = None) -> di
 
     raw = allocation.model_dump(mode="json") if hasattr(allocation, "model_dump") else dict(allocation or {})
     metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
-    allocation_fields = list(metadata.get("candidate_fields", []) or [])
+    raw_fields = list(metadata.get("candidate_fields", []) or [])
+    if catalog and hasattr(catalog, "field_names"):
+        cat_fields_set = set(catalog.field_names)
+        allocation_fields = [f for f in raw_fields if f in cat_fields_set]
+        if not allocation_fields and raw_fields:
+            allocation_fields = raw_fields
+    else:
+        allocation_fields = raw_fields
     raw_categories = list(metadata.get("target_categories", []) or [])
     valid_cats = _extract_available_catalog_categories(catalog) if catalog else None
     normalized_cats = normalize_category_list(raw_categories, valid_cats)
@@ -8047,7 +8054,7 @@ def _persist_memory(
                 CandidateStatus.EVALUATED,
                 CandidateStatus.REJECTED_EARLY,
             }
-            or sim_status == ExternalOperationStatus.FAILED
+            or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
         )
         decision_value = (
             current.research_decision.value
@@ -8110,11 +8117,25 @@ def _persist_memory(
             RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
         }
 
-        if is_cand_done and not current.next_candidate_queued and current.candidate_queue and status.value not in terminal_statuses:
+        hard_system_stops = {
+            RunStatus.PAUSED.value,
+            RunStatus.BLOCKED.value,
+            RunStatus.RATE_LIMITED.value,
+            RunStatus.AUTH_REQUIRED.value,
+        }
+        if (
+            is_cand_done
+            and not current.next_candidate_queued
+            and current.candidate_queue
+            and status.value not in hard_system_stops
+        ):
             next_cand = current.candidate_queue[0]
             remaining_queue = current.candidate_queue[1:]
+            status = RunStatus.RUNNING
             output.update(
                 {
+                    "status": RunStatus.RUNNING.value,
+                    "graph_status": RunStatus.RUNNING.value,
                     "candidate": next_cand.model_dump(mode="json"),
                     "candidate_id": next_cand.candidate_id,
                     "candidate_batch": [],
