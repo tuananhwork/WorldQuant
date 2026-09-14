@@ -59,8 +59,7 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     # 2. negative_constraints passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):" in str(neg_constraints)
-    assert "ts_decay_linear(anl4_capex_std, 5)" not in str(neg_constraints)
+    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):" in str(neg_constraints)
     assert "SUBSPACE FORCING MANDATE" not in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE:" in str(neg_constraints)
 

@@ -111,7 +111,7 @@ def test_thematic_research_ingestor_class():
 def test_paper_rotation_and_seen_filtering():
     """Verify extracting hypothesis filters out seen titles and IDs to rotate papers."""
     # Default without filters: selects paper 0
-    payload_0 = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML)
+    payload_0 = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, selected_index=0)
     assert payload_0 is not None
     assert payload_0.anomaly_name == "Paper 1: Operating Profitability and Asset Growth"
 
@@ -122,7 +122,7 @@ def test_paper_rotation_and_seen_filtering():
 
     # Filter out paper 1 by seen_titles -> automatically rotates to paper 2
     seen_titles = ["Paper 1: Operating Profitability and Asset Growth"]
-    payload_rotated = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=seen_titles)
+    payload_rotated = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=seen_titles, selected_index=0)
     assert payload_rotated is not None
     assert payload_rotated.anomaly_name == "Paper 2: Microstructure and Order Flow Imbalance"
 
@@ -138,7 +138,7 @@ def test_paper_rotation_and_seen_filtering():
         "Paper 2: Microstructure and Order Flow Imbalance",
         "Paper 3: Analyst Recommendation Revisions and Earnings Surprises",
     ]
-    payload_all_seen = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=all_seen)
+    payload_all_seen = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=all_seen, selected_index=0)
     assert payload_all_seen is not None
     assert payload_all_seen.anomaly_name == "Paper 1: Operating Profitability and Asset Growth"
 

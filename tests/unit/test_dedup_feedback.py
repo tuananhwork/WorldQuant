@@ -137,5 +137,5 @@ def test_alpha_agent_injects_negative_constraints_and_temperature() -> None:
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
     assert "STRICT NEGATIVE CONSTRAINTS" in str(neg_constraints)
-    assert "structural fingerprint" in str(neg_constraints)
+    assert "AVOID PRIOR MATHEMATICAL MOTIFS" in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE" in str(neg_constraints)

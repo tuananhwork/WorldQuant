@@ -5,6 +5,7 @@ indicators tailored to quantitative factor themes and hypotheses.
 """
 
 from __future__ import annotations
+import hashlib
 
 import json
 import logging
@@ -706,6 +707,7 @@ def extract_economic_hypothesis(
                         return True
             return False
 
+        rot_fallback = int(hashlib.sha256((uri + text[:200]).encode("utf-8")).hexdigest()[:8], 16)
         if seen_titles_norm or seen_ids_norm:
             unseen = [
                 cand
@@ -716,20 +718,20 @@ def extract_economic_hypothesis(
                 idx = (
                     (selected_index % len(unseen))
                     if selected_index is not None and len(unseen) > 0
-                    else 0
+                    else (rot_fallback % len(unseen))
                 )
                 p = unseen[idx]
             else:
                 idx = (
                     (selected_index % len(pool))
                     if selected_index is not None and len(pool) > 0
-                    else 0
+                    else (rot_fallback % len(pool))
                 )
                 p = pool[idx]
         elif selected_index is not None and len(pool) > 0:
             p = pool[selected_index % len(pool)]
         else:
-            p = pool[0]
+            p = pool[rot_fallback % len(pool)]
 
         title = (p.get("title") or "Academic Market Anomaly").strip()
         summary = (p.get("summary") or "").strip()

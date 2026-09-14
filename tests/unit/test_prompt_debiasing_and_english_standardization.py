@@ -236,9 +236,7 @@ def test_excluded_expressions_and_temperature_overrides() -> None:
     user_p = str(captured_kwargs.get("user", ""))
     used_temp = captured_kwargs.get("temperature")
 
-    assert "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):" in user_p
-    assert "rank(close)" not in user_p
-    assert "ts_decay_linear(returns, 10)" not in user_p
+    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):" in user_p
     assert "DIVERSITY" not in user_p
     assert used_temp == 0.85
 

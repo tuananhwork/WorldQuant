@@ -97,6 +97,43 @@ def truncate_at_sentence_boundary(
     return sub
 
 
+KNOWN_OPERATORS_MOTIF = {
+    "ts_zscore", "ts_delta", "ts_delay", "ts_std_dev", "ts_rank", "ts_mean",
+    "ts_decay_linear", "ts_decay_exp_window", "ts_product", "ts_sum",
+    "rank", "group_rank", "group_neutralize", "zscore", "ts_scale",
+    "divide", "multiply", "add", "subtract", "trade_when", "ts_regression",
+    "ts_corr", "ts_covariance", "ts_skewness", "ts_kurtosis", "ts_min", "ts_max",
+}
+
+
+def summarize_expression_semantic_motif(expr: str) -> str:
+    """Summarize an expression into a qualitative semantic motif directive for LLM prompts."""
+    if not expr or not isinstance(expr, str):
+        return "Empty or invalid expression"
+    expr_str = expr.strip()
+    tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
+    ops = [t for t in tokens if t in KNOWN_OPERATORS_MOTIF or t.startswith("ts_") or t.startswith("group_")]
+    fields = [
+        t for t in tokens
+        if t not in KNOWN_OPERATORS_MOTIF
+        and not t.startswith("ts_")
+        and not t.startswith("group_")
+        and not t.isdigit()
+    ]
+
+    unique_ops = list(dict.fromkeys(ops))
+    unique_fields = list(dict.fromkeys(fields))
+
+    if len(unique_fields) <= 1:
+        field_desc = f"field '{unique_fields[0]}'" if unique_fields else "single field"
+        ops_desc = f" [{', '.join(unique_ops)}]" if unique_ops else ""
+        return f"Avoid single-variable time-series momentum/stats{ops_desc} on {field_desc}; combine required fields (formula: {expr_str[:80]})"
+    else:
+        fields_desc = ", ".join(unique_fields[:4])
+        ops_desc = f" [{', '.join(unique_ops[:4])}]" if unique_ops else ""
+        return f"Multi-field motif combining [{fields_desc}] using operators{ops_desc} (formula: {expr_str[:80]})"
+
+
 def extract_signal_structural_fingerprint(expr: str) -> str:
     """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers.
 

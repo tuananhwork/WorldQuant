@@ -8,6 +8,7 @@ from typing import Any, Literal, Protocol
 
 from brain_research.application.context_compiler import (
     extract_signal_structural_fingerprint,
+    summarize_expression_semantic_motif,
 )
 from brain_research.application.generation import (
     CrossDatasetPairingEngine,
@@ -547,20 +548,13 @@ class AlphaAgent:
         if excluded_expressions:
             recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
             if recent:
-                # Keep prior candidates out of the LLM context while preserving a
-                # deterministic structural signal for novelty checking.
-                fingerprints: list[str] = []
-                for expression in recent:
-                    normalized = re.sub(r"\s+", "", expression.lower())
-                    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
-                    token_count = len(re.findall(r"[a-z_][a-z0-9_]*", normalized))
-                    fingerprints.append(f"- structural fingerprint {digest}; token_count={token_count}")
+                motifs = [summarize_expression_semantic_motif(expr) for expr in recent]
                 negative_constraints.append(
-                    "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):\n"
-                    "Prior candidates are represented only by opaque structural fingerprints. "
-                    "Do not reproduce or make trivial variations of those prior structures.\n"
-                    + "\n".join(fingerprints)
-                    + "\nExplore any catalog-supported fields and mathematical structures that preserve the economic hypothesis."
+                    "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):\n"
+                    "Prior evaluated candidates to avoid:\n"
+                    + "\n".join(f"- {m}" for m in motifs)
+                    + "\nDirective: Do not reproduce or make trivial variations of these prior mathematical motifs. "
+                    "Combine required economic intents across mapped fields instead of using single-variable time-series momentum."
                 )
         if force_subspace:
             negative_constraints.append(

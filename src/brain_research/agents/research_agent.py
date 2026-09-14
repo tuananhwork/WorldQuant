@@ -46,6 +46,7 @@ class ResearchAgent:
         self.packet_builder = packet_builder or ResearchPacketBuilder()
         self._hypotheses = dict(hypotheses) if hypotheses is not None else {}
         self._seen_uris: set[str] = set()
+        self._seen_titles: set[str] = set()
 
     def get_diverse_hypotheses(
         self,
@@ -113,14 +114,19 @@ class ResearchAgent:
                     "Skipping source %s due to fetch error: %s", spec.uri, exc
                 )
 
+        effective_seen_titles = list(set(seen_titles or ()) | self._seen_titles)
+        if selected_index is None:
+            seed_key = f"{packet_id}:{hypothesis_id}:{call_id}:{iteration_id}:{hypothesis}:{len(self._seen_titles)}"
+            selected_index = int(hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:8], 16)
+
         if artifacts:
             academic_success = any(a.tier == "academic-paper" for a in artifacts)
             try:
-                return self.packet_builder.build(
+                packet = self.packet_builder.build(
                     artifacts,
                     hypothesis=hypothesis,
                     contract=contract,
-                    seen_titles=seen_titles,
+                    seen_titles=effective_seen_titles,
                     seen_ids=seen_ids,
                     selected_index=selected_index,
                     requested_sources_count=len(specs),
@@ -134,6 +140,11 @@ class ResearchAgent:
                     call_id=call_id,
                     iteration_id=iteration_id,
                 )
+                if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
+                    self._seen_titles.add(packet.hypothesis_payload.anomaly_name.strip().lower())
+                elif packet.hypothesis:
+                    self._seen_titles.add(packet.hypothesis[:100].strip().lower())
+                return packet
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 

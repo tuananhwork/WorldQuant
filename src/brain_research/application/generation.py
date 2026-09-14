@@ -21,6 +21,7 @@ from brain_research.application.context_compiler import (
     compress_research_evidence,
     extract_signal_structural_fingerprint,
     retrieve_semantic_fields,
+    summarize_expression_semantic_motif,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_contracts import (
@@ -2378,10 +2379,17 @@ class AlphaGenerator:
             )
         intent_contract_section = ""
         if intent_contract_lines:
+            if len(intent_contract_lines) > 1:
+                intent_contract_instruction = (
+                    "Each generated candidate expression MUST combine and incorporate ALL required economic intents listed below using their mapped fields (e.g. via ratios, spreads, differences, products, or multi-field operations) so that each individual candidate satisfies the feasibility contract. Do not generate single-intent expressions when multiple intents are required. Keep AST depth <= 8.\n"
+                )
+            else:
+                intent_contract_instruction = (
+                    "Ensure generated candidate expressions incorporate the required economic intent using its mapped fields. Keep AST depth <= 8.\n"
+                )
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
-                "Across the batch of generated expressions, ensure all required economic intents below are represented using their mapped fields. "
-                "Individual expressions should be focused and parsimonious. Do not force every single intent into a single expression. Avoid duplicating the same subtree, and keep AST depth <= 8.\n"
+                + intent_contract_instruction
                 + "\n".join(intent_contract_lines)
             )
         intent_contract_text = " ".join(intent_contract_lines).lower()
@@ -2717,16 +2725,13 @@ class AlphaGenerator:
         elif excluded_expressions:
             clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
             if clean_excluded:
-                fingerprints = []
-                for expression in clean_excluded:
-                    normalized = re.sub(r"\s+", "", expression.lower())
-                    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
-                    token_count = len(re.findall(r"[a-z_][a-z0-9_]*", normalized))
-                    fingerprints.append(f"{digest}:{token_count}")
+                motifs = [summarize_expression_semantic_motif(e) for e in clean_excluded[-10:]]
                 neg_directives.append(
-                    "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY): "
-                    "Avoid prior structural fingerprints without reproducing their formulas: "
-                    + ", ".join(fingerprints)
+                    "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):\n"
+                    "Prior evaluated candidates to avoid:\n"
+                    + "\n".join(f"- {m}" for m in motifs)
+                    + "\nDirective: Do not reproduce or make trivial variations of these prior mathematical motifs. "
+                    "Combine required economic intents across mapped fields instead of using single-variable time-series momentum."
                 )
 
         if neg_directives:

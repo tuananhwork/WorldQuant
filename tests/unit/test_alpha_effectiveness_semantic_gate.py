@@ -409,7 +409,4 @@ def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
 
     user_p = str(captured_kwargs.get("user", ""))
     assert "SEMANTIC INTENT CONTRACT:" in user_p
-    assert "Across the batch of generated expressions, ensure all required economic intents below are represented" in user_p
-    assert "Individual expressions should be focused and parsimonious" in user_p
-    assert "Do not force every single intent into a single expression." in user_p
-    assert "hard per-expression rule" not in user_p
+    assert "Ensure generated candidate expressions incorporate the required economic intent" in user_p

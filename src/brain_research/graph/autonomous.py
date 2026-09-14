@@ -2985,6 +2985,120 @@ def _planner_agent(
     return node
 
 
+def _pop_next_supported_hypothesis(
+    current: GraphStateModel,
+    effective_mode: WorkflowMode,
+    blocked_status: HypothesisStatus = HypothesisStatus.CONTRACT_GATE_BLOCKED,
+) -> tuple[
+    ResearchHypothesis | None,
+    CanonicalHypothesisCard | None,
+    Any | None,
+    ResearchPacket | None,
+    list[Any],
+    list[ResearchHypothesis],
+]:
+    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    updated_hyps_list: list[ResearchHypothesis] = []
+    for h in current.hypotheses:
+        if curr_hyp_id and h.hypothesis_id == curr_hyp_id:
+            updated_hyps_list.append(h.model_copy(update={"status": blocked_status}))
+        else:
+            updated_hyps_list.append(h)
+
+    popped_hyp: ResearchHypothesis | None = None
+    new_card: CanonicalHypothesisCard | None = None
+    new_intent_map: Any | None = None
+    new_packet: ResearchPacket | None = None
+    remaining_queue: list[Any] = list(current.hypothesis_queue or [])
+
+    while remaining_queue:
+        q_item = remaining_queue.pop(0)
+        try:
+            if isinstance(q_item, dict):
+                candidate_hyp = ResearchHypothesis.model_validate(q_item)
+            elif isinstance(q_item, ResearchHypothesis):
+                candidate_hyp = q_item
+            else:
+                candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
+        except Exception as exc:
+            logger.warning("Failed to validate hypothesis from hypothesis_queue during recovery: %s", exc)
+            continue
+
+        scoped_hyp = _scope_hypothesis_to_run(
+            candidate_hyp,
+            run_id=current.run_id,
+            iteration_id=current.iteration_id,
+        )
+        target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
+        target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
+        cand_packet = (
+            current.research_packet.model_copy(
+                update={
+                    "hypothesis": scoped_hyp.statement[:8192],
+                    "mechanism": scoped_hyp.mechanism,
+                    "expected_direction": scoped_hyp.expected_direction,
+                    "horizon": scoped_hyp.horizon,
+                    "conditioning": list(scoped_hyp.conditioning)[:64],
+                    "falsification_criteria": list(scoped_hyp.falsification_criteria),
+                    "hypothesis_id": scoped_hyp.hypothesis_id,
+                    "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
+                    "target_categories": target_cats[:16],
+                    "target_field_keywords": target_kws[:32],
+                    "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
+                    "target_intents": list(scoped_hyp.target_intents)[:8],
+                    "card_hash": None,
+                }
+            )
+            if current.research_packet
+            else None
+        )
+        target_univ = (
+            (current.simulation_settings.get("universe") if current.simulation_settings else None)
+            or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+            or "TOP3000"
+        )
+        target_reg = (
+            (current.simulation_settings.get("region") if current.simulation_settings else None)
+            or (current.research_goal.target_region if current.research_goal else "USA")
+            or "USA"
+        )
+        cand_goal = current.research_goal or ResearchGoal(
+            goal_id=f"goal-{current.run_id}",
+            description=f"Autonomous research for '{current.research_topic}'",
+            target_universe=target_univ,
+            target_region=target_reg,
+        )
+        cand_card = CanonicalHypothesisCard.from_hypothesis(
+            scoped_hyp,
+            packet=cand_packet,
+            goal=cand_goal,
+            target_region=target_reg,
+            target_universe=target_univ,
+            target_delay=current.simulation_settings.get("delay", "1"),
+        )
+        cand_intent_map = FieldIntentMapper(
+            current.catalog or default_catalog(), mode=effective_mode.value
+        ).map(
+            cand_card,
+            excluded_field_names=current.excluded_field_names,
+        )
+        if cand_intent_map.status is IntentMapStatus.SUPPORTED:
+            popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
+            cand_card = cand_card.model_copy(update={"card_hash": popped_hyp.card_hash})
+            if cand_packet:
+                cand_packet = cand_packet.model_copy(update={"card_hash": popped_hyp.card_hash})
+            new_card = cand_card
+            new_intent_map = cand_intent_map
+            new_packet = cand_packet
+            updated_hyps_list.append(popped_hyp)
+            break
+        else:
+            unsupp_hyp = scoped_hyp.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+            updated_hyps_list.append(unsupp_hyp)
+
+    return popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list
+
+
 def _expression_agent(
     generator: AlphaGenerator | None,
     alpha_agent: AlphaAgent | None = None,
@@ -3756,45 +3870,97 @@ def _expression_agent(
             allocation_diagnostics=allocation_diagnostics,
             fallback_telemetry=fallback_telemetry,
         )
-        if current.hypothesis_card is not None:
+        if current.hypothesis_card is not None and candidates:
             gate = ExpressionFeasibilityGate(
                 current.catalog or default_catalog(), mode=effective_mode.value
             )
-            coverage_result = gate.check(
-                current.hypothesis_card,
-                candidates[0].expression,
-                field_intent_map=active_intent_map,
-                structured_hypothesis=current.current_hypothesis,
-                packet=current.research_packet,
-                prior_experiments=current.experiments,
-                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
-            )
-            candidates[0] = candidates[0].model_copy(
-                update={
-                    "card_hash": current.hypothesis_card.card_hash,
-                    "semantic_signature": coverage_result.semantic_signature,
-                    "field_intents": coverage_result.coverage.covered_intents,
-                }
-            )
-            output["expression_coverage"] = coverage_result.coverage.model_dump(mode="json")
-            if not coverage_result.simulation_allowed:
+            passed_idx: int | None = None
+            passed_coverage_result = None
+            last_coverage_result = None
+
+            for idx, candidate_item in enumerate(candidates):
+                cov_result = gate.check(
+                    current.hypothesis_card,
+                    candidate_item.expression,
+                    field_intent_map=active_intent_map,
+                    structured_hypothesis=current.current_hypothesis,
+                    packet=current.research_packet,
+                    prior_experiments=current.experiments,
+                    prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                )
+                last_coverage_result = cov_result
+                if cov_result.simulation_allowed:
+                    passed_idx = idx
+                    passed_coverage_result = cov_result
+                    break
+
+            if passed_idx is not None and passed_coverage_result is not None:
+                if passed_idx > 0:
+                    valid_cand = candidates.pop(passed_idx)
+                    candidates.insert(0, valid_cand)
+
+                candidates[0] = candidates[0].model_copy(
+                    update={
+                        "card_hash": current.hypothesis_card.card_hash,
+                        "semantic_signature": passed_coverage_result.semantic_signature,
+                        "field_intents": passed_coverage_result.coverage.covered_intents,
+                    }
+                )
+                output["expression_coverage"] = passed_coverage_result.coverage.model_dump(mode="json")
+            else:
+                if current.hypothesis_queue:
+                    (
+                        popped_hyp,
+                        new_card,
+                        new_intent_map,
+                        new_packet,
+                        remaining_queue,
+                        updated_hyps_list,
+                    ) = _pop_next_supported_hypothesis(
+                        current, effective_mode, HypothesisStatus.CONTRACT_GATE_BLOCKED
+                    )
+                    if popped_hyp is not None and new_card is not None and new_intent_map is not None:
+                        curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+                        pop_event = _with_event(
+                            current,
+                            "expression_agent",
+                            "EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                            unsupported_hypothesis_id=curr_hyp_id,
+                            next_hypothesis_id=popped_hyp.hypothesis_id,
+                            remaining_in_queue=len(remaining_queue),
+                            gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
+                            reasons=last_coverage_result.reasons if last_coverage_result else [],
+                        )
+                        pop_event.update({
+                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
+                            "hypothesis_card": new_card.model_dump(mode="json"),
+                            "field_intent_map": new_intent_map.model_dump(mode="json"),
+                            "research_packet": (new_packet or current.research_packet).model_dump(mode="json"),
+                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                            "hypothesis_queue": remaining_queue,
+                            "status": RunStatus.RUNNING.value,
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                        })
+                        return pop_event
+
                 blocked = _with_event(
                     current,
                     "expression_agent",
                     "EXPRESSION_GATE_BLOCKED",
-                    gate=coverage_result.blocking_gate,
-                    reasons=coverage_result.reasons,
+                    gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
+                    reasons=last_coverage_result.reasons if last_coverage_result else [],
                     card_hash=current.hypothesis_card.card_hash,
                     fallback_telemetry=fallback_telemetry,
                 )
                 blocked.update(
                     {
-                        "expression_coverage": coverage_result.coverage.model_dump(mode="json"),
+                        "expression_coverage": last_coverage_result.coverage.model_dump(mode="json") if last_coverage_result else {},
                         "status": RunStatus.BLOCKED.value,
-                        "candidate": candidates[0].model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json"),
+                        "candidate": candidates[0].model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json") if candidates else None,
                         "candidate_batch": [],
                         "fallback_telemetry": fallback_telemetry,
-                        "errors": bound_errors([*current.errors, *coverage_result.reasons]),
+                        "errors": bound_errors([*current.errors, *(last_coverage_result.reasons if last_coverage_result else ["EXPRESSION_GATE_BLOCKED"])]),
                     }
                 )
                 if active_intent_map is not None:
