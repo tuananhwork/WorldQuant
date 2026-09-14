@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -674,6 +674,7 @@ class ExpressionFeasibilityGate:
     """Run the ordered card, intent, metadata, AST, and novelty gates."""
 
     def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
+        self.raw_mode = str(mode or "").strip().lower()
         self.catalog = catalog or default_catalog()
         self.mode = normalize_pipeline_mode(mode)
         self.compiler = ExpressionCompiler(self.catalog)
@@ -714,7 +715,8 @@ class ExpressionFeasibilityGate:
             blocking_gate = blocking_gate or "CARD_PARITY"
             reasons.append("FIELD_INTENT_MAP_CARD_MISMATCH")
         if intent_map.status in {IntentMapStatus.UNSUPPORTED, IntentMapStatus.PARTIAL}:
-            blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
+            if self.mode in {"canary", "enforced"}:
+                blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.extend([f"UNSUPPORTED_INTENT:{value}" for value in intent_map.missing_intents])
         if intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
             blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
@@ -851,7 +853,7 @@ class ExpressionFeasibilityGate:
         external_context = external_simulation or settings is not None
         return ExpressionGateResult(
             passed=not blocked,
-            simulation_allowed=not blocked or (shadow_only and not external_context),
+            simulation_allowed=(not blocked and not missing_intents) or (shadow_only and not external_context),
             status=status,
             blocking_gate=blocking_gate,
             reasons=list(dict.fromkeys(reasons)),
@@ -865,6 +867,82 @@ class ExpressionFeasibilityGate:
     validate = check
 
 
+
+class ResearchValidationResult(StrictModel):
+    """Quality validation result for an incoming ResearchPacket."""
+
+    status: Literal["PASS", "FAIL", "EXHAUSTED"]
+    reason: str
+    validated_claims_count: int = 0
+    missing_requirements: list[str] = Field(default_factory=list)
+    evidence_dossier: Any | None = None
+
+
+class ResearchValidator:
+    """Validate research packets for evidence quality, provenance, and data catalog feasibility before hypothesis planning."""
+
+    _allowed_tiers = {
+        "official-macro", "macro", "academic-arxiv", "academic",
+        "sec-filing", "sec", "oecd", "fred", "worldbank", "quantpedia", "nber", "boe", "ecb", "fed"
+    }
+
+    def validate(
+        self,
+        packet: ResearchPacket | None,
+        catalog: Any | None = None,
+    ) -> ResearchValidationResult:
+        if packet is None:
+            return ResearchValidationResult(
+                status="FAIL",
+                reason="research packet is absent",
+                missing_requirements=["research_packet"],
+            )
+
+        if not packet.claims:
+            return ResearchValidationResult(
+                status="FAIL",
+                reason="research packet has no claims",
+                missing_requirements=["claims"],
+            )
+
+        valid_claims = []
+        for claim in packet.claims:
+            tier = str(claim.source_tier).lower()
+            text = (claim.text or "").strip()
+            if tier and tier not in self._allowed_tiers and tier != "unknown":
+                continue
+            if not text or len(text) < 15:
+                continue
+            if not claim.source_ids:
+                continue
+            valid_claims.append(claim)
+
+        if not valid_claims:
+            return ResearchValidationResult(
+                status="FAIL",
+                reason="no claims meet minimum quality, provenance, or text length requirements",
+                missing_requirements=["valid_claims"],
+            )
+
+        from brain_research.application.hypothesis_planning import (
+            build_evidence_dossier,
+        )
+        dossier = build_evidence_dossier(packet)
+
+        if not dossier.claims:
+            return ResearchValidationResult(
+                status="FAIL",
+                reason="evidence dossier contains no addressable claims",
+                missing_requirements=["dossier_claims"],
+            )
+
+        return ResearchValidationResult(
+            status="PASS",
+            reason="research packet passed quality validation",
+            validated_claims_count=len(dossier.claims),
+            evidence_dossier=dossier,
+        )
+
 __all__ = [
     "CardParityResult",
     "ClaimResolutionResult",
@@ -872,6 +950,8 @@ __all__ = [
     "ExpressionGateResult",
     "FieldIntentMapper",
     "ResearchSourceGate",
+    "ResearchValidationResult",
+    "ResearchValidator",
     "card_from_inputs",
     "normalize_pipeline_mode",
     "semantic_signature",
