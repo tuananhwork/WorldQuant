@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Callable
-from typing import cast
+from typing import Any, cast
 
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
@@ -209,6 +209,39 @@ def _metric_quality_issue(simulation: SimulationResult) -> str | None:
     return None
 
 
+def _build_evaluation_failure_context(
+    current: GraphStateModel,
+    rejection_reasons: list[str],
+    metrics: dict[str, Any] | None,
+    checks: list[dict[str, Any]] | None,
+) -> Any:
+    failure_code = rejection_reasons[0] if rejection_reasons else "EVALUATION_FAILED"
+    sim_metrics = dict(metrics or {})
+    pol_thresholds: dict[str, float] = {}
+    if current.evaluation_policy:
+        ep = current.evaluation_policy
+        for field in ("min_sharpe", "max_turnover", "min_fitness", "min_margin"):
+            val = getattr(ep, field, None)
+            if val is not None:
+                key = field.replace("min_", "").replace("max_", "")
+                try:
+                    pol_thresholds[key] = float(val)
+                except (ValueError, TypeError):
+                    pass
+    quality_flags = tuple(
+        str(chk.get("name", ""))
+        for chk in (checks or [])
+        if isinstance(chk, dict) and chk.get("result") == "FAIL"
+    )
+    return make_failure_context(
+        current,
+        failure_code,
+        observed_metrics={k: float(v) for k, v in sim_metrics.items() if isinstance(v, (int, float)) and v is not None},
+        active_policy_thresholds=pol_thresholds,
+        quality_flags=quality_flags,
+    )
+
+
 def _evaluate_impl(
     state: GraphState, evaluation_agent: EvaluationAgent | None = None
 ) -> GraphState:
@@ -389,6 +422,20 @@ def _evaluate_impl(
         output["evaluation"] = best_dec.model_dump(mode="json")
         output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
         output["reflection_feedback"] = batch_feedback
+        if not best_dec.passed:
+            best_fc = best_dec.failure_context or _build_evaluation_failure_context(
+                current, best_dec.rejection_reasons, best_sim.metrics, best_sim.checks
+            )
+            output["failure_context"] = best_fc.model_dump(mode="json")
+            culprits = list(current.diagnostic_culprits or [])
+            for r in best_dec.rejection_reasons:
+                if r not in culprits:
+                    culprits.append(r)
+            if best_dec.diagnostic_feedback and getattr(best_dec.diagnostic_feedback, "fault_culprit", None):
+                fc_val = getattr(best_dec.diagnostic_feedback, "fault_culprit")
+                if fc_val and fc_val not in culprits:
+                    culprits.append(fc_val)
+            output["diagnostic_culprits"] = culprits
         output["current_experiment"] = best_exp.model_dump(mode="json")
         output["experiments"] = [
             *[e.model_dump(mode="json") for e in current.experiments],
@@ -554,6 +601,11 @@ def _evaluate_impl(
         )
     if single_diagnostics:
         decision = decision.model_copy(update={"diagnostic_feedback": single_diagnostics})
+    if not decision.passed and decision.failure_context is None:
+        fc = _build_evaluation_failure_context(
+            current, decision.rejection_reasons, current.simulation.metrics if current.simulation else {}, current.simulation.checks if current.simulation else []
+        )
+        decision = decision.model_copy(update={"failure_context": fc})
     output = _with_event(
         current,
         "evaluate",
@@ -565,8 +617,18 @@ def _evaluate_impl(
     output["evaluation"] = decision.model_dump(mode="json")
     output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
     output["reflection_feedback"] = single_feedback
-    if not decision.passed and decision.failure_context is not None:
-        output["failure_context"] = decision.failure_context.model_dump(mode="json")
+    if not decision.passed:
+        if decision.failure_context is not None:
+            output["failure_context"] = decision.failure_context.model_dump(mode="json")
+        culprits = list(current.diagnostic_culprits or [])
+        for r in decision.rejection_reasons:
+            if r not in culprits:
+                culprits.append(r)
+        if decision.diagnostic_feedback and getattr(decision.diagnostic_feedback, "fault_culprit", None):
+            fc_val = getattr(decision.diagnostic_feedback, "fault_culprit")
+            if fc_val and fc_val not in culprits:
+                culprits.append(fc_val)
+        output["diagnostic_culprits"] = culprits
     evaluated_candidate = current.candidate.model_copy(
         update={"status": CandidateStatus.EVALUATED}
     )

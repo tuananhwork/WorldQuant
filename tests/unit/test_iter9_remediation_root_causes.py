@@ -58,8 +58,10 @@ def test_root_cause_1_expression_agent_exhausted_queue_sets_completed_without_su
         rejection_reasons={"semantic_fallback_rejection": 1},
     )
 
-    node_fn = _expression_agent(generator=None, alpha_agent=mock_agent)
-    out = node_fn(st)
+    from unittest.mock import patch
+    with patch("brain_research.graph.nodes.expression_nodes._recover_fallback_candidates", return_value=[]):
+        node_fn = _expression_agent(generator=None, alpha_agent=mock_agent)
+        out = node_fn(st)
 
     # Status must be COMPLETED_WITHOUT_SUBMISSION, NOT BLOCKED!
     assert out["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value

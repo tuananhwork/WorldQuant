@@ -132,7 +132,9 @@ def _research_decision_impl(
         cast(Any, None), catalog=current.catalog or default_catalog()
     )
 
-    # Escalation: For candidates with PnL > $200k, low turnover (< 0.10), or CONCENTRATED_WEIGHT, escalate universe to TOP3000
+    # Escalation: For near-pass candidates with PnL > $200k, low turnover (< 0.10), or CONCENTRATED_WEIGHT/SUB_UNIVERSE check failure:
+    # Retain candidate as parent_candidate, clear raw un-evaluated candidate_queue, update settings to universe=TOP3000 and decay=4,
+    # and trigger AST mutation/optimization directly on this near-pass candidate.
     eval_metrics_map = current.simulation.metrics if current.simulation else {}
     cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
     cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
@@ -145,15 +147,19 @@ def _research_decision_impl(
     is_high_pnl_or_low_turnover = (
         cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc
     )
-    if is_high_pnl_or_low_turnover:
+    if is_high_pnl_or_low_turnover and current.candidate:
         base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        curr_u = str(base_settings.get("universe", "")).upper()
-        if curr_u in ("TOP500", "TOP1000", ""):
-            new_settings = dict(base_settings)
-            new_settings["universe"] = "TOP3000"
-            if cand_turnover_val < 0.10 or cand_pnl_val > 200000.0:
-                new_settings["decay"] = "4"
-            current = current.model_copy(update={"simulation_settings": new_settings})
+        new_settings = dict(base_settings)
+        new_settings["universe"] = "TOP3000"
+        new_settings["decay"] = "4"
+        parent_cand = current.candidate or current.parent_candidate
+        current = current.model_copy(
+            update={
+                "simulation_settings": new_settings,
+                "candidate_queue": [],
+                "parent_candidate": parent_cand,
+            }
+        )
     # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
     if current.evaluation is not None and current.evaluation.passed:
         is_robustness_mode = current.workflow_mode == "robustness_test"
@@ -610,7 +616,7 @@ def _research_decision_impl(
     # abandons the mechanism. Evaluation/submission gates remain unchanged.
     is_promising = (sharpe >= 0.35 and turnover <= 0.70) or (
         sharpe >= 1.00 and fitness >= 0.70
-    )
+    ) or (cand_pnl_val > 200000.0) or has_conc
     max_exps = (
         current.research_goal.max_experiments_per_hypothesis
         if current.research_goal
@@ -1128,9 +1134,34 @@ def _research_decision(
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
     output = _research_decision_impl(state, alpha_agent=alpha_agent, planner=planner)
+    current_input = GraphStateModel.from_state(state)
+    parent_cand = state.get("parent_candidate") or (
+        current_input.candidate.model_dump(mode="json") if current_input.candidate else None
+    )
+    eval_metrics_map = current_input.simulation.metrics if current_input.simulation else {}
+    cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+    cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
+    eval_reasons = current_input.evaluation.rejection_reasons if current_input.evaluation else []
+    failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current_input.simulation.checks if current_input.simulation and current_input.simulation.checks else []) if chk.get("result") == "FAIL"]
+    has_conc = any(
+        term in str(r).upper() for r in (eval_reasons + failed_checks_list)
+        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    )
+    is_high_pnl_or_low_turnover = (
+        cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc
+    )
+    if is_high_pnl_or_low_turnover and parent_cand and isinstance(output, dict) and "parent_candidate" not in output:
+        output["parent_candidate"] = parent_cand
+
     merged = GraphStateModel.from_state(cast(GraphState, {**state, **output}))
     if merged.simulation_settings and isinstance(output, dict):
         output["simulation_settings"] = merged.simulation_settings
+    if merged.parent_candidate and isinstance(output, dict) and "parent_candidate" not in output:
+        output["parent_candidate"] = (
+            merged.parent_candidate.model_dump(mode="json")
+            if hasattr(merged.parent_candidate, "model_dump")
+            else merged.parent_candidate
+        )
     return output
 
 
