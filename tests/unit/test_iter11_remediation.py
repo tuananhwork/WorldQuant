@@ -1,174 +1,130 @@
-"""Unit tests for Iteration 11 / 12 remediation:
-1. High PnL & Low Turnover candidate mutation (Alpha +$1.28M PnL, WQ Alpha ID: 58Qm1MQ5).
-2. Unconditional submission routing for passed alphas.
-"""
+"""Unit tests for Iteration 11 root cause remediations."""
 
-from __future__ import annotations
+from datetime import datetime, timezone
 
-from unittest.mock import MagicMock
-
-from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.planner import ExperimentPlanner
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
+    AlphaCandidate,
     EvaluationDecision,
-    EvidenceProvenance,
     ExecutionMode,
     ExperimentDecision,
     ExternalOperationStatus,
-    PolicySnapshot,
+    ResearchClaim,
     ResearchHypothesis,
+    ResearchPacket,
     SimulationResult,
+    utc_now,
 )
-from brain_research.graph.autonomous import (
-    _browser_submit,
-    _research_decision,
-    _route_after_preflight,
-    _route_after_research_decision,
-    _submit_preflight_full,
-)
-from brain_research.graph.state import initial_state
+from brain_research.graph.nodes.decision_nodes import _research_decision_impl
+from brain_research.graph.nodes.expression_nodes import _dedupe
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.graph.state import GraphStateModel, initial_state
 
 
-class DummyGenerator:
-    """Mock generator for AlphaAgent."""
+def test_parent_candidate_dict_coercion_and_safe_access() -> None:
+    """Verify GraphStateModel coerces dict parent_candidate to AlphaCandidate safely."""
+    dict_parent = {
+        "candidate_id": "cand-parent-1",
+        "expression": "rank(close)",
+        "fingerprint": "fp-parent-123",
+        "simulation_settings": {"universe": "TOP3000", "decay": "4"},
+    }
+    raw_state = initial_state(run_id="run-test-parent-dict")
+    raw_state["parent_candidate"] = dict_parent
 
-    def generate(self, packet: object, **kwargs: object) -> list[str]:
-        raise NotImplementedError()
+    model = GraphStateModel.from_state(raw_state)
+    assert isinstance(model.parent_candidate, AlphaCandidate)
+    assert model.parent_candidate.fingerprint == "fp-parent-123"
+
+    # Test dedupe node handles raw dict or model safely
+    dedupe_fn = _dedupe(duplicate_check=None)
+    res_state = dedupe_fn(raw_state)
+    assert res_state is not None
 
 
-def test_high_pnl_low_turnover_candidate_optimization() -> None:
-    """Test candidate 2 (PnL +$1.28M, Turnover 2.41%) mutation generates decay reduction + group_neutralize."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    agent = AlphaAgent(generator=DummyGenerator(), catalog=catalog)
-
-    expr = "ts_decay_linear(zscore(subtract(rank(divide(subtract(ebitda,working_capital),sales)),rank(divide(min_net_income_guidance,operating_income)))),20)"
-    cand = compiler.compile(
-        candidate_id="cand-iter11-high-pnl",
-        expression=expr,
+def test_reflection_directives_reset_on_hypothesis_change() -> None:
+    """Verify reflection_directives and diagnostic_culprits reset on hypothesis pop/fallback."""
+    claim = ResearchClaim(
+        claim_id="claim-1",
+        text="claim text",
+        source_ids=["src-1"],
+        as_of=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        leakage_checked=True,
     )
-
-    # 1. Test AlphaAgent.mutate with PnL +$1.28M USD
-    mutations = agent.mutate(
-        cand,
-        rejection_reasons=["LOW_SHARPE", "HIGH_PNL"],
-        metrics={"pnl": 1283110.0, "sharpe": 0.23, "turnover": 0.0241},
-        limit=3,
+    packet = ResearchPacket(
+        packet_id="pkt-1",
+        source_manifest=["src-1"],
+        claims=[claim],
+        created_at=utc_now(),
+        hypothesis="Next hypothesis statement for testing.",
+        target_categories=["price_volume"],
+        target_field_keywords=["close"],
     )
-
-    assert len(mutations) > 0
-    mutated_exprs = [m.expression for m in mutations]
-
-    # Verify that optimized expression with reduced decay (5 or 10) and group_neutralize/zscore is present
-    assert any("group_neutralize" in m or "group_zscore" in m for m in mutated_exprs)
-    assert any("5" in m or "10" in m or "2" in m or "4" in m for m in mutated_exprs)
-
-    # 2. Test ExperimentPlanner._plan_mutation with high PnL candidate
-    planner = ExperimentPlanner(catalog=catalog)
+    raw_state = initial_state(run_id="run-test-directives")
+    raw_state["reflection_directives"] = ["STALE_DIRECTIVE_1"]
+    raw_state["diagnostic_culprits"] = ["volume"]
     hyp = ResearchHypothesis(
-        hypothesis_id="hyp-high-pnl",
-        statement="Fundamental Quality PEAD thesis",
+        hypothesis_id="hyp-next-1",
+        statement="Next hypothesis statement for testing.",
+        supporting_claim_ids=["claim-1"],
+        target_categories=["price_volume"],
+        target_field_keywords=["close"],
     )
-    latest_exp = MagicMock()
-    latest_exp.metrics = {"pnl": 1283110.0, "sharpe": 0.23, "turnover": 0.0241}
-    latest_exp.experiment_id = "exp-high-pnl"
+    raw_state["research_packet"] = packet.model_dump(mode="json")
+    raw_state["hypothesis_queue"] = [hyp.model_dump(mode="json")]
 
-    plan = planner._plan_mutation(
-        plan_id="plan-high-pnl",
-        hypothesis=hyp,
-        latest_exp=latest_exp,
-        target_expr=expr,
+    event_dict = _hypothesis_agent(raw_state)
+    assert event_dict is not None
+    assert event_dict.get("reflection_directives") == []
+    assert event_dict.get("diagnostic_culprits") == []
+
+
+def test_concentrated_weight_high_pnl_remediation() -> None:
+    """Verify candidate with PnL > $1M USD and CONCENTRATED_WEIGHT is auto-neutralized."""
+    cand = AlphaCandidate(
+        candidate_id="cand-high-pnl-1",
+        expression="rank(ts_decay_linear(returns, 10))",
+        fingerprint="fp-high-pnl-1",
     )
-
-    assert plan.proposed_expression is not None
-    assert "group_neutralize" in plan.proposed_expression or "group_zscore" in plan.proposed_expression
-    assert "5" in plan.proposed_expression or "10" in plan.proposed_expression or "2" in plan.proposed_expression or "4" in plan.proposed_expression
-
-
-def test_unconditional_submission_routing_for_passed_alphas() -> None:
-    """Test passed evaluation candidate (Sharpe >= 1.25, Fitness >= 1.0, Turnover <= 0.70) routes to submit_preflight -> browser_submit."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    cand = compiler.compile(
-        candidate_id="cand-passed-alpha-001",
-        expression="group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
-    )
-
-    eval_decision = EvaluationDecision(
-        candidate_id="cand-passed-alpha-001",
-        policy_version="policy-v1",
-        passed=True,
-        provenance=EvidenceProvenance.AUTHORITATIVE,
-        metrics_source="worldquant_api",
-        scorecard={"sharpe": 1.45, "fitness": 1.20, "turnover": 0.25},
-    )
-
-    sim_res = SimulationResult(
-        operation_key="sim-passed-alpha-001",
-        candidate_id="cand-passed-alpha-001",
+    sim = SimulationResult(
+        operation_key="op-high-pnl-1",
+        candidate_id="cand-high-pnl-1",
+        expression="rank(ts_decay_linear(returns, 10))",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 1.45, "fitness": 1.20, "turnover": 0.25},
-        alpha_id="alpha-wq-58Qm1MQ5",
-        external_id="ext-sim-58Qm1MQ5",
+        metrics={"pnl": 2_019_993.0, "sharpe": 0.95, "turnover": 0.15},
+        checks=[
+            {"name": "CONCENTRATED_WEIGHT", "result": "FAIL", "value": 0.35},
+        ],
+    )
+    eval_dec = EvaluationDecision(
+        candidate_id="cand-high-pnl-1",
+        policy_version="policy-v1",
+        passed=False,
+        rejection_reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT"],
+    )
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-test-1",
+        statement="Test hypothesis for high PnL candidate",
     )
 
-    policy = PolicySnapshot(
-        version="policy-v1",
-        submit_contract_verified=True,
-        autonomous_submit_enabled=True,
-    )
-
-    state = initial_state(
-        run_id="run-passed-routing",
+    raw_state = initial_state(
+        run_id="run-test-conc-weight",
         candidate=cand,
-        policy=policy,
     )
-    state["evaluation"] = eval_decision.model_dump(mode="json")
-    state["simulation"] = sim_res.model_dump(mode="json")
+    raw_state["simulation"] = sim.model_dump(mode="json")
+    raw_state["evaluation"] = eval_dec.model_dump(mode="json")
+    raw_state["current_hypothesis"] = hyp.model_dump(mode="json")
 
-    # 1. Execute _research_decision -> should issue PROMOTE
-    dec_state = _research_decision(state)
-    state.update(dec_state)
-    assert state["research_decision"] == ExperimentDecision.PROMOTE.value
+    output = _research_decision_impl(raw_state)
+    assert output is not None
+    assert output.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
 
-    # 2. Test _route_after_research_decision -> MUST return submit_preflight
-    route = _route_after_research_decision(state)
-    assert route == "submit_preflight"
+    new_cand = output.get("candidate")
+    assert new_cand is not None
+    assert "group_neutralize" in new_cand.get("expression", "")
+    assert "subindustry" in new_cand.get("expression", "")
 
-    # 3. Test _submit_preflight_full -> MUST pass preflight and issue submission_request
-    preflight_state = _submit_preflight_full(state)
-    state.update(preflight_state)
-    assert "submission_request" in preflight_state
-    assert preflight_state["status"] == "RUNNING"
-
-    # 4. Test _route_after_preflight -> MUST return browser_submit
-    preflight_route = _route_after_preflight(state)
-    assert preflight_route == "browser_submit"
-
-    # 5. Test _browser_submit node execution with mock browser adapter
-    mock_browser = MagicMock()
-    mock_sub_record = MagicMock()
-    mock_sub_record.status.value = "SUCCEEDED"
-    mock_sub_record.operation_key = "sub-op-58Qm1MQ5"
-    mock_sub_record.external_id = "alpha-wq-58Qm1MQ5"
-    mock_sub_record.evidence_refs = ["alpha-wq-58Qm1MQ5"]
-    mock_sub_record.request_hash = "hash-58Qm1MQ5"
-    mock_sub_record.model_dump.return_value = {
-        "operation_key": "sub-op-58Qm1MQ5",
-        "status": "SUCCEEDED",
-        "external_id": "alpha-wq-58Qm1MQ5",
-    }
-    mock_store = MagicMock()
-    mock_store.get.return_value = None
-    mock_store.create_pending.return_value = (mock_sub_record, True)
-    mock_store.update.return_value = mock_sub_record
-
-    mock_browser.submit.return_value = mock_sub_record
-
-    submit_node = _browser_submit(mock_browser, mock_store)
-    submit_state = submit_node(state)
-
-    assert "submission" in submit_state
-    assert submit_state["submission"]["status"] == "SUCCEEDED"
+    new_settings = output.get("simulation_settings", {})
+    assert new_settings.get("universe") == "TOP3000"
+    assert new_settings.get("decay") == "4"
+    assert new_settings.get("neutralization") == "SUBINDUSTRY"

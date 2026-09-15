@@ -746,8 +746,14 @@ def _analyze(
                 findings.append(new_finding)
 
     # Extract reflection directives and diagnostic culprits to close the feedback loop
-    updated_directives = list(current.reflection_directives)
-    updated_culprits = list(current.diagnostic_culprits)
+    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    exp_hyp_id = getattr(latest_exp, "hypothesis_id", None)
+    if curr_hyp_id and exp_hyp_id and curr_hyp_id != exp_hyp_id:
+        updated_directives = []
+        updated_culprits = []
+    else:
+        updated_directives = list(current.reflection_directives)
+        updated_culprits = list(current.diagnostic_culprits)
 
     extracted_directives: list[str] = []
     if synthesizer is not None and synthesizer.last_reflection is not None:

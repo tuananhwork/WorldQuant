@@ -230,6 +230,95 @@ def _research_decision_impl(
         output["consecutive_jump_failures"] = 0
         return output
 
+    # Remediation: For high PnL candidates (> $1M USD or > $200k) or candidates failing CONCENTRATED_WEIGHT check,
+    # automatically neutralize signal via group_neutralize(group_rank(expression, subindustry), subindustry)
+    # and update simulation settings to universe="TOP3000", decay="4", neutralization="SUBINDUSTRY".
+    if (
+        (cand_pnl_val > 200000.0 or has_conc)
+        and current.candidate
+        and (current.evaluation is None or not current.evaluation.passed)
+    ):
+        has_tried_conc_mut = any(
+            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item)
+            for item in getattr(current.candidate, "lineage", [])
+        )
+        if not has_tried_conc_mut:
+            base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+            new_settings = dict(base_settings)
+            new_settings["universe"] = "TOP3000"
+            new_settings["decay"] = "4"
+            new_settings["neutralization"] = "SUBINDUSTRY"
+
+            expr = current.candidate.expression
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            if "group_rank" not in expr and "group_zscore" not in expr:
+                rank_neut_expr = f"group_neutralize(group_rank({expr}, subindustry), subindustry)"
+                val_rn = compiler.validate(rank_neut_expr)
+                if val_rn.valid:
+                    expr = val_rn.normalized_expression
+                elif "group_neutralize" not in expr:
+                    neut_expr = f"group_neutralize({expr}, subindustry)"
+                    val_neut = compiler.validate(neut_expr)
+                    if val_neut.valid:
+                        expr = val_neut.normalized_expression
+            elif "group_neutralize" not in expr:
+                neut_expr = f"group_neutralize({expr}, subindustry)"
+                val_neut = compiler.validate(neut_expr)
+                if val_neut.valid:
+                    expr = val_neut.normalized_expression
+
+            val = compiler.validate(expr)
+            if val.valid:
+                compiled_smut = compiler.compile(
+                    candidate_id=safe_candidate_id(
+                        base_id=current.candidate.candidate_id,
+                        action="smut",
+                        extra="settings_mutation",
+                    ),
+                    expression=val.normalized_expression,
+                    lineage=[
+                        *(getattr(current.candidate, "lineage", []) or []),
+                        current.candidate.candidate_id,
+                        "settings_mutation",
+                    ],
+                    hypothesis_id=current.candidate.hypothesis_id
+                    or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
+                    version=getattr(current.candidate, "version", 1) + 1,
+                )
+                compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
+                if compiled_smut is not None:
+                    output = _with_event(
+                        current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                        reason="CONCENTRATED_WEIGHT_HIGH_PNL_NEUTRALIZATION",
+                        original_candidate_id=current.candidate.candidate_id,
+                        universe="TOP3000",
+                        decay="4",
+                        neutralization="SUBINDUSTRY",
+                    )
+                    output.update({
+                        "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                        "candidate": compiled_smut.model_dump(mode="json"),
+                        "candidate_id": compiled_smut.candidate_id,
+                        "candidate_batch": [],
+                        "candidate_queue": [],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "simulation_settings": new_settings,
+                        "parent_candidate": (
+                            current.candidate.model_dump(mode="json")
+                            if hasattr(current.candidate, "model_dump")
+                            else current.candidate
+                        ),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                        "consecutive_jump_failures": 0,
+                    })
+                    return output
+
     # A strong signal can fail only WQ's concentration check because its raw
     # distribution is sparse.  Stabilize that exact candidate before asking
     # the LLM to explore a different hypothesis; this keeps the observed

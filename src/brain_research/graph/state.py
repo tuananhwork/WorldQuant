@@ -7,7 +7,7 @@ import os
 from datetime import datetime
 from typing import Any, NotRequired, TypedDict
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from brain_research.application.pipeline_contracts import normalize_pipeline_mode
 from brain_research.domain.alpha import BrainCatalog
@@ -526,6 +526,18 @@ class GraphStateModel(StrictModel):
     hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
     parent_candidate: AlphaCandidate | dict[str, Any] | None = None
     fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("parent_candidate", mode="before")
+    @classmethod
+    def _validate_parent_candidate(cls, v: Any) -> Any:
+        if isinstance(v, dict):
+            try:
+                valid_fields = AlphaCandidate.model_fields.keys()
+                filtered = {k: val for k, val in v.items() if k in valid_fields}
+                return AlphaCandidate.model_validate(filtered)
+            except Exception:
+                return v
+        return v
 
     @classmethod
     def from_state(cls, state: GraphState) -> "GraphStateModel":

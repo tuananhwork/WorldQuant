@@ -1434,8 +1434,13 @@ def _dedupe(
             if any(isinstance(x, str) and ("smut" in x or "settings_mutation" in x) for x in lineage):
                 return True
             set_hash = compute_settings_hash(current.simulation_settings)
-            if current.parent_candidate is not None and cand.fingerprint == current.parent_candidate.fingerprint:
-                parent_settings = getattr(current.parent_candidate, "simulation_settings", None)
+            parent_fp = getattr(current.parent_candidate, "fingerprint", None) if current.parent_candidate is not None else None
+            if parent_fp is None and isinstance(current.parent_candidate, dict):
+                parent_fp = current.parent_candidate.get("fingerprint")
+            if parent_fp is not None and cand.fingerprint == parent_fp:
+                parent_settings = getattr(current.parent_candidate, "simulation_settings", None) if current.parent_candidate is not None else None
+                if parent_settings is None and isinstance(current.parent_candidate, dict):
+                    parent_settings = current.parent_candidate.get("simulation_settings")
                 if parent_settings and compute_settings_hash(parent_settings) != set_hash:
                     return True
             for exp in current.experiments:

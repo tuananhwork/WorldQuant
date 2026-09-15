@@ -1474,6 +1474,7 @@ def _handle_hypothesis_queue_fallback(
         "hypothesis_queue": remaining_queue,
         "excluded_field_names": [],
         "reflection_directives": [],
+        "diagnostic_culprits": [],
         "status": RunStatus.RUNNING.value,
         "candidate_batch": [],
         "candidate_queue": [],

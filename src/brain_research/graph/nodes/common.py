@@ -506,10 +506,14 @@ def _rank_stabilization_is_warranted(current: GraphStateModel) -> bool:
     if not concentration_failed:
         return False
 
+    metrics = simulation.metrics
+    pnl = float(metrics.get("pnl", 0.0) or 0.0)
+    if pnl > 200000.0:
+        return True
+
     # Do not spend another remote simulation on a candidate that still fails
     # the core policy metrics; rank is intended only to reshape a near-pass.
     policy = current.evaluation_policy
-    metrics = simulation.metrics
     if policy.min_sharpe is not None and (
         metrics.get("sharpe") is None or metrics["sharpe"] < policy.min_sharpe
     ):
