@@ -53,6 +53,8 @@ def test_auth_session_missing_cookie_raises(tmp_path: Path):
         _env_file=None,
         wqb_cookie_string=None,
         wqb_cookie_file=None,
+        wqb_email=None,
+        wqb_password=None,
         wqb_cdp_url=None,
         wqb_cookie_cache_path=tmp_path / "cache.txt",
         emergency_stop_path=tmp_path / "stop",
