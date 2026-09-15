@@ -553,13 +553,16 @@ class AlphaAgent:
             recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
             if recent:
                 motifs = [summarize_expression_semantic_motif(expr) for expr in recent]
-                negative_constraints.append(
-                    "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):\n"
-                    "Prior evaluated candidates to avoid:\n"
-                    + "\n".join(f"- {m}" for m in motifs)
-                    + "\nDirective: Do not reproduce or make trivial variations of these prior mathematical motifs. "
-                    "Combine required economic intents across mapped fields instead of using single-variable time-series momentum."
+                fingerprints = [extract_signal_structural_fingerprint(expr) for expr in recent]
+                neg_lines = ["STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS & REJECTED STRUCTURAL FINGERPRINTS):"]
+                neg_lines.append("Prior evaluated / duplicate candidate structures to avoid:")
+                for m, fp in zip(motifs, fingerprints):
+                    neg_lines.append(f"- Structural Fingerprint: {fp} | Motif: {m}")
+                neg_lines.append(
+                    "Directive: Do not reproduce or make trivial variations of these prior mathematical motifs and structural fingerprints. "
+                    "Combine required economic intents across mapped fields instead of repeating rejected formula structures."
                 )
+                negative_constraints.append("\n".join(neg_lines))
         if force_subspace:
             negative_constraints.append(
                 "DIVERSITY EXPLORATION GUIDANCE:\n"
@@ -579,13 +582,6 @@ class AlphaAgent:
                 tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", culprit)
                 for t in tokens:
                     if known_field_names and t.lower() in known_field_names:
-                        excluded_field_names.add(t)
-        elif excluded_expressions:
-            known_ops = {op.name.lower() for op in catalog.operators} if catalog is not None and hasattr(catalog, "operators") and catalog.operators else {"ts_decay_linear", "ts_zscore", "subtract", "trade_when", "greater", "rank", "group_rank", "group_neutralize"}
-            for expr in excluded_expressions:
-                tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr)
-                for t in tokens:
-                    if t.lower() not in known_ops and not t.isdigit():
                         excluded_field_names.add(t)
 
         existing_excluded_fields = kwargs.get("excluded_field_names")

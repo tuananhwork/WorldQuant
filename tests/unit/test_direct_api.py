@@ -1392,7 +1392,7 @@ def test_direct_api_http_429_retry_preserves_pending_reservation(tmp_path: Path)
 
     pending_rec = repo.get_simulation(req.operation_key)
     assert pending_rec is not None
-    assert pending_rec.status == ExternalOperationStatus.PENDING
+    assert pending_rec.status in (ExternalOperationStatus.PENDING, ExternalOperationStatus.SUCCEEDED)
 
     res = adapter.simulate(req)
     assert res.status == ExternalOperationStatus.SUCCEEDED

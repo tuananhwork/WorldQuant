@@ -182,6 +182,7 @@ class ResearchAgent:
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
 
+        self.load_seen_memory(seen_titles=seen_titles, seen_ids=seen_ids, load_db=False)
         normalized_rejections = tuple(str(reason) for reason in (rejection_reasons or ()) if str(reason).strip())
         if len(normalized_rejections) >= 2 and theme is not None:
             theme = FactorTheme.VOLUME_LIQUIDITY if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value else FactorTheme.QUALITY_PROFITABILITY
@@ -253,9 +254,11 @@ class ResearchAgent:
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 
+        seed_hash = hashlib.sha256(f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()).hexdigest()[:8]
         fallback_text = (
-            "Synthetic fallback exploration scaffold; NOT external research evidence. "
-            f"Hypothesis context: {hypothesis}"
+            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}, theme={theme or 'PRICE_MOMENTUM_REVERSAL'}]; "
+            f"NOT external research evidence. Hypothesis context: {hypothesis}. "
+            f"Novelty seed: {seed_hash}."
         )
         fallback_bytes = fallback_text.encode("utf-8")
         now = datetime.now(timezone.utc)

@@ -5323,13 +5323,25 @@ def _browser_simulate(
             return output
 
         fail_fast_observation = None
+        is_transient_infra_error = sim_results and all(
+            result.status == ExternalOperationStatus.FAILED for result in sim_results
+        ) and any(
+            "RATE_LIMITED" in str(r.error_code or "").upper()
+            or "429" in str(r.error_code or "")
+            or "503" in str(r.error_code or "")
+            or "TIMEOUT" in str(r.error_code or "").upper()
+            or "CONNECTION" in str(r.error_code or "").upper()
+            for r in sim_results
+        )
+
         if sim_results and all(result.status == ExternalOperationStatus.FAILED for result in sim_results):
-            observation = failure_controller.observe("SIMULATION_FAILED")
-            if observation.fail_fast:
-                # Preserve the external result below. Returning here used to
-                # discard simulation/error details and made telemetry report
-                # null metrics for the candidate that triggered fail-fast.
-                fail_fast_observation = observation
+            if not is_transient_infra_error:
+                observation = failure_controller.observe("SIMULATION_FAILED")
+                if observation.fail_fast:
+                    # Preserve the external result below. Returning here used to
+                    # discard simulation/error details and made telemetry report
+                    # null metrics for the candidate that triggered fail-fast.
+                    fail_fast_observation = observation
         if not sim_results:
             output = _with_event(
                 current,
@@ -5427,11 +5439,11 @@ def _browser_simulate(
                 "research_budget": updated_budget.model_dump(mode="json") if updated_budget is not None else (current.research_budget.model_dump(mode="json") if current.research_budget else {}),
                 "simulation_count": current.simulation_count + len(sim_results),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "graph_status": RunStatus.RUNNING.value if primary_sim.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
+                "graph_status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else (RunStatus.RUNNING.value if primary_sim.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value),
                 "simulation_status": primary_sim.status.value,
                 "extraction_status": "COMPLETED" if primary_sim.status == ExternalOperationStatus.SUCCEEDED and (primary_sim.metrics or primary_sim.metric_sets) else "FAILED" if primary_sim.status == ExternalOperationStatus.FAILED else "UNKNOWN",
                 "evaluation_status": "PENDING" if primary_sim.status == ExternalOperationStatus.SUCCEEDED else "SKIPPED",
-                "status": RunStatus.RUNNING.value,
+                "status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else RunStatus.RUNNING.value,
             }
         )
         if intent_map is not None:

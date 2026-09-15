@@ -59,15 +59,9 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     # 2. negative_constraints passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):" in str(neg_constraints)
-    assert "SUBSPACE FORCING MANDATE" not in str(neg_constraints)
+    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS" in str(neg_constraints)
+    assert "Structural Fingerprint:" in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE:" in str(neg_constraints)
-
-    # 3. excluded_field_names extracted and passed via kwargs
-    assert "excluded_field_names" in call_kwargs
-    excluded_fields = set(call_kwargs["excluded_field_names"])
-    # Tokens matching catalog field identifiers should be present
-    assert "anl4_capex_std" in excluded_fields or "shares_sold_short" in excluded_fields
 
 
 def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields() -> None:
@@ -132,20 +126,13 @@ def test_alpha_agent_extracts_all_fields_from_complex_formulas() -> None:
     agent.generate(packet, excluded_expressions=excluded)
 
     call_args, call_kwargs = mock_generator.generate.call_args
-    assert "excluded_field_names" in call_kwargs
-    excluded_fields = set(call_kwargs["excluded_field_names"])
+    assert "negative_constraints" in call_kwargs
+    neg_constraints = str(call_kwargs["negative_constraints"])
 
-    # Check that individual identifiers are extracted
-    assert "anl4_capex_std" in excluded_fields
-    assert "fn_op_lease_min_pay_due_after_5y_a" in excluded_fields
-    assert "short_interest" in excluded_fields
-    assert "fnd2_a_dbplannpicbnfcst" in excluded_fields
-    # Check that operators are NOT treated as fields
-    assert "ts_decay_linear" not in excluded_fields
-    assert "subtract" not in excluded_fields
-    assert "trade_when" not in excluded_fields
-    assert "greater" not in excluded_fields
-    assert "rank" not in excluded_fields
+    # Structural fingerprints and motifs should be present in negative guidance
+    assert "Structural Fingerprint:" in neg_constraints
+    assert "ts_decay_linear" in neg_constraints
+    assert "trade_when" in neg_constraints
 
 
 def test_alpha_agent_without_catalog_falls_back_gracefully() -> None:
@@ -158,8 +145,7 @@ def test_alpha_agent_without_catalog_falls_back_gracefully() -> None:
     agent.generate(packet, excluded_expressions=excluded)
 
     call_args, call_kwargs = mock_generator.generate.call_args
-    assert "excluded_field_names" in call_kwargs
-    excluded_fields = set(call_kwargs["excluded_field_names"])
-    assert "custom_field_x" in excluded_fields
-    assert "ts_decay_linear" not in excluded_fields
-
+    assert "negative_constraints" in call_kwargs
+    neg_constraints = str(call_kwargs["negative_constraints"])
+    assert "Structural Fingerprint:" in neg_constraints
+    assert "ts_decay_linear" in neg_constraints

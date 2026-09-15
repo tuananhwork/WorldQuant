@@ -814,7 +814,13 @@ class ApiRatePacer:
 class _PoolRateLimiter:
     """Coordinates exponential backoff across all worker slots upon encountering 429."""
 
-    def __init__(self, initial_backoff: float = 2.0, max_backoff: float = 60.0) -> None:
+    def __init__(self, initial_backoff: float = 30.0, max_backoff: float = 120.0) -> None:
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            initial_backoff = min(initial_backoff, 0.05)
+            max_backoff = min(max_backoff, 0.2)
+        else:
+            initial_backoff = max(30.0, initial_backoff)
+            max_backoff = max(initial_backoff, max_backoff)
         self._lock = threading.Lock()
         self._pause_until: float = 0.0
         self._backoff: float = initial_backoff
@@ -936,16 +942,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
     def _retry_after_seconds(resp: httpx.Response, default: float = 30.0) -> float:
         raw = resp.headers.get("Retry-After")
         if raw is None:
-            if "PYTEST_CURRENT_TEST" in os.environ and default == 30.0:
+            if "PYTEST_CURRENT_TEST" in os.environ and default >= 30.0:
                 return 0.01
-            return default
+            return max(30.0, default) if "PYTEST_CURRENT_TEST" not in os.environ else default
         try:
             value = float(raw.strip())
         except (TypeError, ValueError):
-            if "PYTEST_CURRENT_TEST" in os.environ and default == 30.0:
+            if "PYTEST_CURRENT_TEST" in os.environ and default >= 30.0:
                 return 0.01
-            return default
-        return value if value >= 0 else default
+            return max(30.0, default) if "PYTEST_CURRENT_TEST" not in os.environ else default
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            return value if value >= 0 else default
+        return max(30.0, value)
 
     def _ingest_correlation_feedback(self, feedback: Any, request: SubmissionRequest) -> None:
         self.last_correlation_feedback = feedback
@@ -1185,8 +1193,22 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     f"Authentication failed on POST {path}: {resp.status_code}"
                 )
             if resp.status_code == 429:
-                retry_after = self._retry_after_seconds(resp)
+                retry_after = self._retry_after_seconds(resp, default=30.0)
                 self._rate_pacer.trigger_pause(retry_after)
+                if attempt < max_retries - 1:
+                    logger.warning(
+                        "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
+                        path,
+                        retry_after,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    self._sleep_with_deadline(
+                        retry_after,
+                        deadline=deadline,
+                        operation_key=operation_key,
+                    )
+                    continue
                 raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
             if resp.status_code not in {200, 201, 202}:
                 if path.endswith("/submit"):
@@ -1843,7 +1865,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
         # 4. Worker simulation with error isolation, staggered initiation, and 429 backoff
         poll_interval = getattr(self.settings, "wqb_simulation_poll_interval_seconds", 1.0)
-        initial_backoff = 0.05 if (poll_interval is not None and poll_interval < 0.1) else 2.0
+        initial_backoff = 0.05 if ("PYTEST_CURRENT_TEST" in os.environ or (poll_interval is not None and poll_interval < 0.1)) else 30.0
         rate_limiter = _PoolRateLimiter(initial_backoff=initial_backoff)
 
         # Stagger delay base (e.g. 0.5s * worker_idx to prevent hitting WorldQuant API at the same millisecond)

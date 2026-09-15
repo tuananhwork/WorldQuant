@@ -1131,7 +1131,7 @@ def _resolve_catalog_fields(
     catalog: BrainCatalog | Any,
     field_names: Any,
 ) -> tuple[list[str], list[str]]:
-    """Resolve field hints to exact active-catalog names without guessing aliases."""
+    """Resolve field hints and intent keywords to exact active-catalog names using case-folding, proxy mapping, and catalog matching."""
 
     if isinstance(field_names, str):
         field_names = [field_names]
@@ -1142,18 +1142,69 @@ def _resolve_catalog_fields(
         available = {str(name) for name in (raw_available or [])}
     except TypeError:
         available = set()
+
+    lower_map = {name.lower(): name for name in available}
     resolved: list[str] = []
     unresolved: list[str] = []
     raw_names = [field_names] if isinstance(field_names, str) else (field_names or [])
+
+    proxy_map = FieldIntentMapper._approved_proxy_names
+
+    catalog_fields = getattr(catalog, "fields", [])
+
     for raw_name in raw_names:
         name = str(raw_name).strip()
         if not name:
             continue
+        # 1. Exact match
         if name in available:
             if name not in resolved:
                 resolved.append(name)
-        elif name not in unresolved:
+            continue
+        # 2. Case-insensitive match
+        name_lower = name.lower()
+        if name_lower in lower_map:
+            canon = lower_map[name_lower]
+            if canon not in resolved:
+                resolved.append(canon)
+            continue
+        # 3. Mapped intent or proxy pool match
+        mapped_proxies = proxy_map.get(name_lower)
+        if mapped_proxies:
+            matched_any = False
+            for p in mapped_proxies:
+                if p in available and p not in resolved:
+                    resolved.append(p)
+                    matched_any = True
+                elif p.lower() in lower_map and lower_map[p.lower()] not in resolved:
+                    resolved.append(lower_map[p.lower()])
+                    matched_any = True
+            if matched_any:
+                continue
+
+        # 4. Partial concept / description / role match against catalog fields
+        matched_field_names: list[str] = []
+        clean_name = re.sub(r"[^a-z0-9]", "", name_lower)
+        for f in catalog_fields:
+            fname = str(getattr(f, "name", "") or "")
+            fdesc = str(getattr(f, "description", "") or "").lower()
+            fcat = str(getattr(f, "category", "") or "").lower()
+            frole = str(getattr(f, "field_role", "") or "").lower()
+            clean_fname = re.sub(r"[^a-z0-9]", "", fname.lower())
+
+            if fname in available and clean_name:
+                if clean_name in clean_fname or clean_name in fdesc or clean_name in fcat or clean_name in frole:
+                    matched_field_names.append(fname)
+
+        if matched_field_names:
+            for fn in matched_field_names[:3]:
+                if fn not in resolved:
+                    resolved.append(fn)
+            continue
+
+        if name not in unresolved:
             unresolved.append(name)
+
     return resolved, unresolved
 
 

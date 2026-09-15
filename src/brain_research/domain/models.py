@@ -900,6 +900,22 @@ class SimulationResult(StrictModel):
     observed_at: datetime = Field(default_factory=utc_now)
     failure_context: FailureContext | None = None
 
+    @field_validator("checks", mode="before")
+    @classmethod
+    def sanitize_checks(cls, value: Any) -> list[dict[str, Any]]:
+        """Sanitize checks field so string lists auto-convert to dicts with UNKNOWN result."""
+        if not isinstance(value, list):
+            return []
+        sanitized: list[dict[str, Any]] = []
+        for item in value:
+            if isinstance(item, str):
+                sanitized.append({"name": item, "result": "UNKNOWN"})
+            elif isinstance(item, dict):
+                sanitized.append(item)
+            else:
+                sanitized.append({"name": str(item), "result": "UNKNOWN"})
+        return sanitized
+
     @field_validator("metrics")
     @classmethod
     def metrics_are_finite(cls, value: dict[str, float]) -> dict[str, float]:
@@ -1000,6 +1016,22 @@ class SubmissionRecord(StrictModel):
     raw_payload: dict[str, Any] = Field(default_factory=dict)
     pnl_series: list[float] = Field(default_factory=list)
     failure_context: FailureContext | None = None
+
+    @field_validator("checks", mode="before")
+    @classmethod
+    def sanitize_checks(cls, value: Any) -> list[dict[str, Any]]:
+        """Sanitize checks field so string lists auto-convert to dicts with UNKNOWN result."""
+        if not isinstance(value, list):
+            return []
+        sanitized: list[dict[str, Any]] = []
+        for item in value:
+            if isinstance(item, str):
+                sanitized.append({"name": item, "result": "UNKNOWN"})
+            elif isinstance(item, dict):
+                sanitized.append(item)
+            else:
+                sanitized.append({"name": str(item), "result": "UNKNOWN"})
+        return sanitized
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

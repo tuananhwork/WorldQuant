@@ -543,10 +543,16 @@ class ResearchOpportunityEngine:
             if not cat_avail and catalog is None:
                 from brain_research.domain.alpha import default_catalog
                 cat_avail = set(default_catalog().field_names)
-            if cat_avail and cand_fields:
-                valid_cand = [f for f in cand_fields if f in cat_avail]
-                if valid_cand:
-                    cand_fields = valid_cand
+            if cand_fields:
+                from brain_research.application.generation import (
+                    _resolve_catalog_fields,
+                )
+                from brain_research.domain.alpha import default_catalog
+
+                target_cat = catalog if catalog is not None else default_catalog()
+                resolved_cands, _ = _resolve_catalog_fields(target_cat, cand_fields)
+                if resolved_cands:
+                    cand_fields = resolved_cands
                 elif matched_descriptors:
                     desc_valid = [getattr(d, "name", None) or (d.get("name") if isinstance(d, dict) else str(d)) for d in matched_descriptors]
                     cand_fields = [f for f in desc_valid if f and f in cat_avail] or cand_fields
