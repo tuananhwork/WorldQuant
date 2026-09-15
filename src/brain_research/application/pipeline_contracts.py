@@ -507,10 +507,18 @@ class FieldIntentMapper:
         *,
         excluded_field_names: Iterable[str] | None = None,
     ) -> FieldIntentMap:
+        required = list(dict.fromkeys(card.required_intents))
+        required_intent_fields_set = set()
+        for intent in required:
+            raw_cands = self._candidates(intent)
+            auth_cands = self._authoritative_regular_candidates(card, raw_cands)
+            for f in auth_cands:
+                required_intent_fields_set.add(_norm(f))
+
         excluded_field_keys = frozenset(
             normalized
             for value in (excluded_field_names or ())
-            if (normalized := _norm(value))
+            if (normalized := _norm(value)) and normalized not in required_intent_fields_set
         )
         exclusion_snapshot = tuple(sorted(excluded_field_keys))
         required = list(dict.fromkeys(card.required_intents))

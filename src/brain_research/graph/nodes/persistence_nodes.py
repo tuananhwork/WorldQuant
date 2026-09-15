@@ -259,7 +259,9 @@ def _route_after_research_decision(
         return "submit_preflight"
 
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
-        return "hypothesis_agent"
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
+        return "research_agent"
     if current.next_candidate_queued:
         return "persist_memory"
     # Unconditional submission routing for passed alphas (evaluation.passed = True)
@@ -274,7 +276,9 @@ def _route_after_research_decision(
         return "submit_preflight"
 
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
-        return "hypothesis_agent"
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
+        return "research_agent"
     if current.next_candidate_queued:
         return "persist_memory"
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
@@ -308,6 +312,31 @@ def _route_after_optimize(
     if current.status in terminal_statuses:
         return "persist_memory"
     return "robustness_agent"
+
+
+def _should_refresh_packet_for_queue(current: GraphStateModel) -> bool:
+    if not current.hypothesis_queue:
+        return True
+    if current.research_packet is None:
+        return True
+    next_item = current.hypothesis_queue[0]
+    next_theme = ""
+    next_cats: set[str] = set()
+    if isinstance(next_item, dict):
+        next_theme = str(next_item.get("theme") or next_item.get("selected_theme") or (next_item.get("tags", [None])[0] if next_item.get("tags") else "") or "").strip().lower()
+        next_cats = {str(c).strip().lower() for c in (next_item.get("target_categories") or [])}
+    else:
+        next_theme = str(getattr(next_item, "theme", None) or getattr(next_item, "selected_theme", None) or (getattr(next_item, "tags", [None])[0] if getattr(next_item, "tags", None) else "") or "").strip().lower()
+        next_cats = {str(c).strip().lower() for c in (getattr(next_item, "target_categories", []) or [])}
+
+    packet_theme = str(getattr(current.research_packet, "theme", "") or "").strip().lower()
+    packet_cats = {str(c).strip().lower() for c in (getattr(current.research_packet, "target_categories", []) or [])}
+
+    if next_theme and packet_theme and next_theme != packet_theme:
+        return True
+    if next_cats and packet_cats and not next_cats.intersection(packet_cats):
+        return True
+    return False
 
 
 def _route_after_persist(
@@ -359,7 +388,7 @@ def _route_after_persist(
 
     # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
     if current.consecutive_duplicates >= 3:
-        if current.hypothesis_queue or not hyps_exhausted:
+        if (current.hypothesis_queue or not hyps_exhausted) and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 
@@ -373,7 +402,7 @@ def _route_after_persist(
     )
 
     if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
-        if current.hypothesis_queue or not hyps_exhausted:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 
@@ -384,7 +413,7 @@ def _route_after_persist(
         return END
 
     if decision_val == ExperimentDecision.ABANDON.value:
-        if current.hypothesis_queue or not hyps_exhausted:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 
@@ -410,12 +439,12 @@ def _route_after_persist(
         if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
             return "expression_agent"
         # Hàng đợi trống sau khi duplicate / rejected early / failed sim -> chuyển sang sinh giả thuyết mới
-        if current.hypothesis_queue or not hyps_exhausted:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
-        if current.hypothesis_queue or not hyps_exhausted:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 

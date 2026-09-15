@@ -391,7 +391,7 @@ def _validate_cached(
     field_metadata: tuple[tuple[Any, ...], ...],
     operators_frozen: tuple[tuple[str, int, int, tuple[str, ...], str | None], ...],
     expression: str,
-    max_depth: int = 8,
+    max_depth: int = 10,
     max_rank_nesting: int = 3,
 ) -> ExpressionValidation:
     normalized = " ".join(expression.strip().split())
@@ -1002,7 +1002,7 @@ class ExpressionCompiler:
         self,
         expression: str,
         *,
-        max_depth: int = 8,
+        max_depth: int = 10,
         max_rank_nesting: int = 3,
     ) -> ExpressionValidation:
         field_names_frozen = frozenset(self.catalog.field_names)

@@ -823,6 +823,7 @@ def retrieve_semantic_fields(
     target_keywords: list[str] | None = None,
     target_categories: list[str] | None = None,
     excluded_field_names: list[str] | set[str] | None = None,
+    required_intent_fields: list[str] | set[str] | None = None,
     expected_lineage_id: str | None = None,
     expected_context_snapshot_hash: str | None = None,
     regular_inputs_only: bool = False,
@@ -867,7 +868,8 @@ def retrieve_semantic_fields(
         metadata[name] = None
 
     # Stage 1: Hard Metadata Scope Gate (Decision 36)
-    excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
+    req_intent_set = {str(f).lower() for f in (required_intent_fields or [])}
+    excluded_set = {str(f).lower() for f in (excluded_field_names or [])} - req_intent_set
     available: set[str] = set()
     event_fields_excluded: list[str] = []
     for name in all_names:

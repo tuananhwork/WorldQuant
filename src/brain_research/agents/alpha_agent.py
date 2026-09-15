@@ -820,6 +820,13 @@ class AlphaAgent:
         # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness / positive candidate optimization
         has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE", "CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL"))
         if has_low_sharpe:
+            try:
+                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.transformations import unwrap_outer_groups
+                core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
+            except Exception:
+                core_expr = expression
+            expr_pool.append(f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)")
             if not already_has_group:
                 expr_pool.append(f"group_neutralize({expression}, subindustry)")
                 expr_pool.append(f"group_zscore({expression}, subindustry)")
@@ -1061,9 +1068,21 @@ class AlphaAgent:
 
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
             group_candidates = []
+            from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
+                unwrap_outer_groups,
             )
+            try:
+                core_expr = unwrap_outer_groups(parse_fast_expr(candidate.expression)).to_expr()
+            except Exception:
+                core_expr = candidate.expression
+
+            # Mandatory Neutralization Wrapping for concentrated weight / high PnL candidates
+            group_candidates.append(f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)")
+            group_candidates.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 4), subindustry), subindustry)")
+            group_candidates.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)")
+
             for w in (10, 4, 5, 2):
                 transformed_high_pnl = transform_high_pnl_expression(
                     candidate.expression, window=w, group="subindustry", catalog=self.compiler.catalog if self.compiler else None
@@ -1072,24 +1091,25 @@ class AlphaAgent:
                     group_candidates.append(transformed_high_pnl)
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
             for w in (5, 4, 2, 10):
-                if re.search(pattern, candidate.expression):
-                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", candidate.expression)
+                if re.search(pattern, core_expr):
+                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", core_expr)
                 else:
-                    reduced_expr = f"ts_decay_linear({candidate.expression}, {w})"
+                    reduced_expr = f"ts_decay_linear({core_expr}, {w})"
+                group_candidates.append(f"group_neutralize(group_rank({reduced_expr}, subindustry), subindustry)")
                 group_candidates.append(f"group_neutralize({reduced_expr}, subindustry)")
                 group_candidates.append(f"group_zscore({reduced_expr}, subindustry)")
                 group_candidates.append(f"group_rank({reduced_expr}, subindustry)")
 
             group_candidates.extend([
                 f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)",
-                f"group_neutralize({candidate.expression}, subindustry)",
-                f"group_zscore({candidate.expression}, subindustry)",
-                f"group_rank({candidate.expression}, subindustry)",
-                f"group_neutralize(ts_decay_linear({candidate.expression}, 2), subindustry)",
-                f"group_neutralize(ts_decay_linear({candidate.expression}, 4), subindustry)",
-                f"group_neutralize(ts_decay_linear({candidate.expression}, 5), subindustry)",
-                f"group_neutralize(ts_decay_linear({candidate.expression}, 10), subindustry)",
-                f"group_zscore(ts_decay_linear({candidate.expression}, 4), subindustry)",
+                f"group_neutralize({core_expr}, subindustry)",
+                f"group_zscore({core_expr}, subindustry)",
+                f"group_rank({core_expr}, subindustry)",
+                f"group_neutralize(ts_decay_linear({core_expr}, 2), subindustry)",
+                f"group_neutralize(ts_decay_linear({core_expr}, 4), subindustry)",
+                f"group_neutralize(ts_decay_linear({core_expr}, 5), subindustry)",
+                f"group_neutralize(ts_decay_linear({core_expr}, 10), subindustry)",
+                f"group_zscore(ts_decay_linear({core_expr}, 4), subindustry)",
             ])
             for g_expr in group_candidates:
                 if self.compiler:

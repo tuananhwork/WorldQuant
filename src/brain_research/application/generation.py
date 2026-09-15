@@ -2282,6 +2282,20 @@ class AlphaGenerator:
         if negative_constraints is None:
             negative_constraints = kwargs.get("negative_constraints")
 
+        pre_field_intent_map = kwargs.get("field_intent_map")
+        pre_req_fields: list[str] = []
+        if pre_field_intent_map is not None:
+            bindings = getattr(pre_field_intent_map, "bindings", None)
+            if bindings is None and isinstance(pre_field_intent_map, dict):
+                bindings = pre_field_intent_map.get("bindings", [])
+            for b in (bindings or []):
+                selected = getattr(b, "selected_fields", None) if not isinstance(b, dict) else b.get("selected_fields")
+                for f in (selected or []):
+                    pre_req_fields.append(str(f))
+
+        if sim_excluded_fields and pre_req_fields:
+            sim_excluded_fields = [f for f in sim_excluded_fields if str(f).lower() not in {p.lower() for p in pre_req_fields}]
+
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog,
             packet,

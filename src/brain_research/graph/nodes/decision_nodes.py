@@ -111,6 +111,9 @@ def _research_decision_impl(
         new_settings = dict(base_settings)
         new_settings["universe"] = "TOP3000"
         new_settings["decay"] = "4"
+        new_settings["neutralization"] = "SUBINDUSTRY"
+        new_settings["truncation"] = "0.05"
+        new_settings["pasteurization"] = "ON"
         parent_cand = current.candidate or current.parent_candidate
         current = current.model_copy(
             update={
@@ -248,11 +251,15 @@ def _research_decision_impl(
             new_settings["universe"] = "TOP3000"
             new_settings["decay"] = "4"
             new_settings["neutralization"] = "SUBINDUSTRY"
+            new_settings["truncation"] = "0.05"
+            new_settings["pasteurization"] = "ON"
 
             expr = current.candidate.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
+            from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
+                unwrap_outer_groups,
             )
             transformed_expr = transform_high_pnl_expression(
                 expr, window=10, group="subindustry", catalog=current.catalog or default_catalog()
@@ -261,18 +268,16 @@ def _research_decision_impl(
                 val_trans = compiler.validate(transformed_expr)
                 if val_trans.valid:
                     expr = val_trans.normalized_expression
-            if "group_rank" not in expr and "group_zscore" not in expr:
-                rank_neut_expr = f"group_neutralize(group_rank({expr}, subindustry), subindustry)"
-                val_rn = compiler.validate(rank_neut_expr)
-                if val_rn.valid:
-                    expr = val_rn.normalized_expression
-                elif "group_neutralize" not in expr:
-                    neut_expr = f"group_neutralize({expr}, subindustry)"
-                    val_neut = compiler.validate(neut_expr)
-                    if val_neut.valid:
-                        expr = val_neut.normalized_expression
+            try:
+                core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
+            except Exception:
+                core_expr = expr
+            rank_neut_expr = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
+            val_rn = compiler.validate(rank_neut_expr)
+            if val_rn.valid:
+                expr = val_rn.normalized_expression
             elif "group_neutralize" not in expr:
-                neut_expr = f"group_neutralize({expr}, subindustry)"
+                neut_expr = f"group_neutralize({core_expr}, subindustry)"
                 val_neut = compiler.validate(neut_expr)
                 if val_neut.valid:
                     expr = val_neut.normalized_expression
@@ -1150,21 +1155,23 @@ def _research_decision_impl(
             curr_decay = str(base_settings.get("decay", "10"))
             new_settings["decay"] = "4" if curr_decay != "4" else "6"
             new_settings["neutralization"] = "SUBINDUSTRY"
+            new_settings["truncation"] = "0.05"
+            new_settings["pasteurization"] = "ON"
 
             expr = target_cand.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
-            if "group_rank" not in expr and "group_zscore" not in expr:
-                rank_neut_expr = f"group_neutralize(group_rank({expr}, subindustry), subindustry)"
-                val_rn = compiler.validate(rank_neut_expr)
-                if val_rn.valid:
-                    expr = val_rn.normalized_expression
-                elif "group_neutralize" not in expr:
-                    neut_expr = f"group_neutralize({expr}, subindustry)"
-                    val_neut = compiler.validate(neut_expr)
-                    if val_neut.valid:
-                        expr = val_neut.normalized_expression
+            from brain_research.application.context_compiler import parse_fast_expr
+            from brain_research.domain.transformations import unwrap_outer_groups
+            try:
+                core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
+            except Exception:
+                core_expr = expr
+            rank_neut_expr = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
+            val_rn = compiler.validate(rank_neut_expr)
+            if val_rn.valid:
+                expr = val_rn.normalized_expression
             elif "group_neutralize" not in expr:
-                neut_expr = f"group_neutralize({expr}, subindustry)"
+                neut_expr = f"group_neutralize({core_expr}, subindustry)"
                 val_neut = compiler.validate(neut_expr)
                 if val_neut.valid:
                     expr = val_neut.normalized_expression

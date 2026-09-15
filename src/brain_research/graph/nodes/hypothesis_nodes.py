@@ -161,6 +161,7 @@ def _hypothesis_agent(
             )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
+            hyp_theme = getattr(hyp, "theme", None) or (getattr(hyp, "tags", [None])[0] if getattr(hyp, "tags", None) else None)
 
             updated_packet = current_packet.model_copy(
                 update={
@@ -178,6 +179,7 @@ def _hypothesis_agent(
                     "supporting_claim_ids": list(hyp.supporting_claim_ids),
                     "target_intents": list(hyp.target_intents)[:8],
                     "card_hash": None,
+                    **({"theme": hyp_theme} if hyp_theme else {}),
                 }
             )
             hyp = hyp.model_copy(update={"card_hash": None})

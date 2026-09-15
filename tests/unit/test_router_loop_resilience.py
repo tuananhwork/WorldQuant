@@ -137,7 +137,7 @@ def test_evaluate_preserves_candidate_queue() -> None:
 
 
 def test_route_after_persist_breaks_loop_on_duplicate_empty_queue() -> None:
-    """_route_after_persist must route to hypothesis_agent when candidate is DUPLICATE and queue is empty."""
+    """_route_after_persist must route to research_agent when candidate is DUPLICATE and queue is empty."""
     cand = AlphaCandidate(
         candidate_id="cand-dup-1",
         expression="rank(close)",
@@ -155,11 +155,11 @@ def test_route_after_persist_breaks_loop_on_duplicate_empty_queue() -> None:
     }
 
     route = _route_after_persist(state)
-    assert route == "hypothesis_agent"
+    assert route == "research_agent"
 
 
 def test_circuit_breaker_triggers_on_3_consecutive_duplicates() -> None:
-    """When consecutive_duplicates >= 3, _route_after_persist routes to hypothesis_agent."""
+    """When consecutive_duplicates >= 3, _route_after_persist routes to research_agent."""
     cand = AlphaCandidate(
         candidate_id="cand-dup-3",
         expression="rank(close)",
@@ -177,7 +177,7 @@ def test_circuit_breaker_triggers_on_3_consecutive_duplicates() -> None:
     }
 
     route = _route_after_persist(state)
-    assert route == "hypothesis_agent"
+    assert route == "research_agent"
 
 
 def test_circuit_breaker_halts_on_5_consecutive_duplicates() -> None:

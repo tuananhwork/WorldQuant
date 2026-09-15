@@ -179,7 +179,7 @@ def test_new_hypothesis_does_not_route_through_persist_memory() -> None:
     state = initial_state(run_id="new-hypothesis-route")
     state["research_decision"] = "NEW_HYPOTHESIS"
 
-    assert _route_after_research_decision(state) == "hypothesis_agent"
+    assert _route_after_research_decision(state) == "research_agent"
 
 
 def test_hypothesis_identity_is_scoped_to_run() -> None:

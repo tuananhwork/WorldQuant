@@ -157,6 +157,22 @@ def _expression_agent(
         historical_exclusion_count = 0
         fallback_telemetry: dict[str, Any] = {}
         if current.hypothesis_card is not None:
+            if current.excluded_field_names:
+                card_intents = list(dict.fromkeys(current.hypothesis_card.required_intents))
+                temp_mapper = FieldIntentMapper(current.catalog or default_catalog(), mode=effective_mode.value)
+                req_fields_set = set()
+                for intent in card_intents:
+                    raw_cands = temp_mapper._candidates(intent)
+                    auth_cands = temp_mapper._authoritative_regular_candidates(current.hypothesis_card, raw_cands)
+                    for f in auth_cands:
+                        req_fields_set.add(f.lower())
+                if req_fields_set:
+                    cleaned_excluded = [
+                        f for f in current.excluded_field_names
+                        if str(f).lower() not in req_fields_set
+                    ]
+                    current = current.model_copy(update={"excluded_field_names": cleaned_excluded})
+                    excluded_field_names = cleaned_excluded
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
             ).map(
