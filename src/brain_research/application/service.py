@@ -1244,7 +1244,7 @@ class AutonomousRunService:
                     if state.audit_events
                     else "RUN_TERMINAL"
                 ),
-                candidate_id=state.candidate.candidate_id,
+                candidate_id=state.candidate.candidate_id if state.candidate is not None else None,
             )
 
 
