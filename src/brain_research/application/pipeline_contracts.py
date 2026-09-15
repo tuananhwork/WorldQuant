@@ -37,6 +37,10 @@ from brain_research.domain.models import (
     StrictModel,
     TransferabilityStatus,
 )
+from brain_research.application.ast_validator import (
+    check_add_accumulation,
+    check_group_logical_operators,
+)
 from brain_research.domain.transformations import has_unconstrained_divide
 
 
@@ -860,6 +864,14 @@ class ExpressionFeasibilityGate:
         if has_unconstrained_divide(expression):
             blocking_gate = blocking_gate or "UNCONSTRAINED_DIVIDE"
             reasons.append("UNCONSTRAINED_DIVIDE: division operation requires denominator protection")
+        has_add_trap, add_err = check_add_accumulation(expression)
+        if has_add_trap and add_err:
+            blocking_gate = blocking_gate or "ADDITIVE_ACCUMULATION_TRAP"
+            reasons.append(add_err)
+        has_grp_err, grp_err = check_group_logical_operators(expression, self.catalog)
+        if has_grp_err and grp_err:
+            blocking_gate = blocking_gate or "SEMANTIC_LOGICAL_GROUP_MISMATCH"
+            reasons.append(grp_err)
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

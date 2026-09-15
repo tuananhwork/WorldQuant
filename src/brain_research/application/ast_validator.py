@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
@@ -126,6 +128,79 @@ def validate_event_compatibility(
     return True, None
 
 
+LOGICAL_COMPARISON_OPS: frozenset[str] = frozenset({
+    "and", "or", "equal", "not", "less", "greater", "not_equal", "less_equal", "greater_equal"
+})
+
+
+def check_add_accumulation(expression: str) -> tuple[bool, str | None]:
+    """Reject expressions with 3 or more nested raw 'add' operators."""
+    add_matches = re.findall(r'\badd\s*\(', expression, flags=re.IGNORECASE)
+    if len(add_matches) >= 3:
+        return True, (
+            f"ADDITIVE_ACCUMULATION_TRAP: expression contains {len(add_matches)} 'add' operators "
+            "(limit is < 3 raw accumulated additions)"
+        )
+    return False, None
+
+
+def check_group_logical_operators(
+    expression: str,
+    catalog: BrainCatalog | None = None,
+) -> tuple[bool, str | None]:
+    """Reject logical/comparison operators operating directly on group/industry fields."""
+    group_fields_set = set(GROUP_FIELDS_ALLOWLIST)
+    active_catalog = catalog if catalog is not None else default_catalog()
+    if active_catalog and hasattr(active_catalog, "fields"):
+        for f in active_catalog.fields:
+            dt = str(getattr(f, "data_type", "") or "").lower()
+            u = str(getattr(f, "unit", "") or "").lower()
+            cat = str(getattr(f, "category", "") or "").lower()
+            if dt in {"group", "classification"} or u == "group" or cat in {"group", "classification"}:
+                group_fields_set.add(f.name)
+                if getattr(f, "field_name", None):
+                    group_fields_set.add(f.field_name)
+
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|[(),]", expression)
+    for i, tok in enumerate(tokens):
+        if tok.lower() in LOGICAL_COMPARISON_OPS and i + 1 < len(tokens) and tokens[i + 1] == "(":
+            depth = 1
+            j = i + 2
+            current_arg_tokens = []
+            args_tokens_list = []
+            while j < len(tokens) and depth > 0:
+                t = tokens[j]
+                if t == "(":
+                    depth += 1
+                    current_arg_tokens.append(t)
+                elif t == ")":
+                    depth -= 1
+                    if depth > 0:
+                        current_arg_tokens.append(t)
+                elif t == "," and depth == 1:
+                    args_tokens_list.append(current_arg_tokens)
+                    current_arg_tokens = []
+                else:
+                    current_arg_tokens.append(t)
+                j += 1
+            if current_arg_tokens:
+                args_tokens_list.append(current_arg_tokens)
+
+            for arg_toks in args_tokens_list:
+                if len(arg_toks) == 1 and arg_toks[0].lower() in group_fields_set:
+                    return True, (
+                        f"SEMANTIC_LOGICAL_GROUP_MISMATCH: Group input '{arg_toks[0]}' cannot be used as logical input in '{tok}'"
+                    )
+                elif len(arg_toks) <= 2 and any(t.lower() in group_fields_set for t in arg_toks):
+                    for t in arg_toks:
+                        if t.lower() in group_fields_set:
+                            return True, (
+                                f"SEMANTIC_LOGICAL_GROUP_MISMATCH: Group input '{t}' cannot be used as logical input in '{tok}'"
+                            )
+
+    return False, None
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -140,6 +215,15 @@ class StrictAstPreflightValidator:
         """
         if has_unconstrained_divide(expression):
             return False, ["UNCONSTRAINED_DIVIDE: division operation requires denominator protection (e.g. add(abs(denom), 0.0001) or rank/zscore scaling)"]
+
+        has_add_trap, add_err = check_add_accumulation(expression)
+        if has_add_trap and add_err:
+            return False, [add_err]
+
+        has_grp_err, grp_err = check_group_logical_operators(expression, self.catalog)
+        if has_grp_err and grp_err:
+            return False, [grp_err]
+
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:
             errors = [err.message for err in validation.error_details]

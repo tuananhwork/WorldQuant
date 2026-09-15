@@ -1765,7 +1765,7 @@ def _hypothesis_agent(
                     "hypothesis_queue": remaining_queue,
                     "research_decision": cast(Any, None),
                     "research_memory": memory_payload,
-                    "reflection_directives": list(current.reflection_directives or []),
+                    "reflection_directives": [],
                     "diagnostic_culprits": list(current.diagnostic_culprits or []),
                     "failure_context": (
                         current.failure_context.model_dump(mode="json")
@@ -2891,7 +2891,7 @@ def _hypothesis_agent(
             "hypothesis_queue": extra_hypotheses_to_enqueue,
             "research_decision": cast(Any, None),
             "research_memory": res_mem,
-            "reflection_directives": list(current.reflection_directives or []),
+            "reflection_directives": [],
             "diagnostic_culprits": list(current.diagnostic_culprits or []),
             "failure_context": (
                 current.failure_context.model_dump(mode="json")
@@ -3176,7 +3176,7 @@ def _pop_next_supported_hypothesis(
             current.catalog or default_catalog(), mode=effective_mode.value
         ).map(
             cand_card,
-            excluded_field_names=current.excluded_field_names,
+            excluded_field_names=[],
         )
         if cand_intent_map.status is IntentMapStatus.SUPPORTED:
             popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
@@ -3241,6 +3241,7 @@ def _handle_hypothesis_queue_fallback(
         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
         "hypothesis_queue": remaining_queue,
         "excluded_field_names": [],
+        "reflection_directives": [],
         "status": RunStatus.RUNNING.value,
         "candidate_batch": [],
         "candidate_queue": [],
@@ -3549,6 +3550,7 @@ def _expression_agent(
                                 "field_intent_map": active_intent_map.model_dump(mode="json"),
                                 "hypothesis_queue": [],
                                 "excluded_field_names": [],
+                                "reflection_directives": [],
                             }
                         )
                         return unsupp_output
@@ -6482,6 +6484,7 @@ def _research_decision_impl(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                     "excluded_field_names": [],
+                    "reflection_directives": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -6502,6 +6505,7 @@ def _research_decision_impl(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                     "excluded_field_names": [],
+                    "reflection_directives": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -6588,6 +6592,8 @@ def _research_decision_impl(
                     )
                     output.update({
                         "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "excluded_field_names": [],
+                        "reflection_directives": [],
                         "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
                         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
                         "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
@@ -7118,6 +7124,7 @@ def _research_decision_impl(
             {
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "excluded_field_names": [],
+                "reflection_directives": [],
                 "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
                 "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
 
@@ -8175,6 +8182,8 @@ def _route_after_persist(
     )
 
     if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
+        if current.hypothesis_queue:
+            return "hypothesis_agent"
         return "research_agent"
 
     if decision_val in {
@@ -8413,15 +8422,17 @@ def _persist_memory(
             else current.research_decision
         )
         can_finish_without_submission = (
-            is_cand_done
+            (is_cand_done or current.candidate is None)
             and not current.candidate_queue
             and not current.next_candidate_queued
-            and decision_value
-            in {
-                ExperimentDecision.PROMOTE.value,
-                ExperimentDecision.PORTFOLIO_TEST.value,
-                ExperimentDecision.ABANDON.value,
-            }
+            and (
+                not current.hypothesis_queue
+                or decision_value in {
+                    ExperimentDecision.PROMOTE.value,
+                    ExperimentDecision.PORTFOLIO_TEST.value,
+                    ExperimentDecision.ABANDON.value,
+                }
+            )
             and (
                 current.submission is None
                 or current.submission.status != SubmissionStatus.SUCCEEDED
