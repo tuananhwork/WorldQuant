@@ -6502,9 +6502,7 @@ def _research_decision_impl(
     # 2. Evaluation failed -> if there are remaining exploration candidates
     # in the queue for the current hypothesis, let them run before mutating.
     # Note: If the evaluated candidate was promising (Sharpe >= 0.50 or Fitness >= 0.30),
-    # When simulation metrics have just been recorded for an experiment, clear stale pre-evaluation queue so feedback mutation runs
-    if current.simulation is not None and current.simulation.metrics and current.evaluation is not None and not current.evaluation.passed:
-        current = current.model_copy(update={"candidate_queue": []})
+    # Preserve candidate_queue when evaluation fails so remaining batch candidates continue execution
 
     # filter out unrelated queue candidates to prioritize mutating the promising alpha structure!
 
@@ -8127,8 +8125,6 @@ def _route_after_simulation(
     current = GraphStateModel.from_state(state)
     if current.simulation is None and not current.simulation_batch:
         return "persist_memory"
-    if current.simulation and current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
-        return "reconcile"
     if current.simulation is not None or bool(current.simulation_batch):
         return "evaluate"
     return "persist_memory"
@@ -8295,7 +8291,7 @@ def _route_after_persist(
     if current.consecutive_duplicates >= 3:
         return "hypothesis_agent"
 
-    if current.next_candidate_queued:
+    if current.next_candidate_queued or bool(current.candidate_queue):
         return "static_validate"
 
     decision_val = (

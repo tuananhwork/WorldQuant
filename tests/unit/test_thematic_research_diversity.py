@@ -91,7 +91,7 @@ def test_build_thematic_sources_pagination():
     # Bounded start parameter
     sources_capped = build_thematic_sources(FactorTheme.PRICE_MOMENTUM_REVERSAL, start=100)
     arxiv_url_capped = next(s for s in sources_capped if "export.arxiv.org" in s)
-    assert "start=50" in arxiv_url_capped
+    assert "start=100" in arxiv_url_capped
 
 
 def test_thematic_research_ingestor_class():

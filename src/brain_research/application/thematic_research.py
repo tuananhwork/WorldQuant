@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import random
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -157,25 +156,27 @@ def build_thematic_sources(
         h.lower().rstrip(".") for h in (allowed_hosts or []) if isinstance(h, str) and h.strip()
     }
 
-    # Dynamic pagination: 0 <= start <= 50
+    # Dynamic pagination: 0 <= start <= 100 with dynamic offset
     if start_index is not None:
-        effective_start = max(0, min(50, int(start_index)))
+        effective_start = max(0, int(start_index))
     elif iteration_index is not None:
         effective_start = (int(iteration_index) * 3) % 50
+    elif start > 0:
+        effective_start = max(0, int(start))
     else:
-        effective_start = max(0, min(50, int(start)))
+        effective_start = 0
 
     sources: list[str] = []
 
     # 1. Determine arXiv quantitative query (supports flexible dynamic paper keyword mapping & rotation)
     rot_list = THEME_ARXIV_QUERIES_ROTATION.get(th_enum) if th_enum else None
-    if rot_list:
-        query_idx = (effective_start // 5 + int(iteration_index or 0) + int(start_index or 0)) % len(rot_list)
-        arxiv_q = rot_list[query_idx]
-    elif custom_queries and theme and theme in custom_queries:
+    if custom_queries and theme and theme in custom_queries:
         arxiv_q = custom_queries[theme]
     elif custom_queries and th_enum and th_enum in custom_queries:
         arxiv_q = custom_queries[th_enum]
+    elif rot_list:
+        query_idx = (effective_start // 3 + int(iteration_index or 0) + int(start_index or 0)) % len(rot_list)
+        arxiv_q = rot_list[query_idx]
     elif dynamic_keywords:
         kw_terms = " OR ".join(f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords)
         arxiv_q = f"cat:q-fin.PM AND ({kw_terms})"

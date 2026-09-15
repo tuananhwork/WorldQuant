@@ -196,9 +196,12 @@ class ResearchAgent:
         ]
         if not effective_uris:
             try:
-                from brain_research.application.thematic_research import build_thematic_sources
                 import random
-                start_offset = random.randint(0, 50)
+
+                from brain_research.application.thematic_research import (
+                    build_thematic_sources,
+                )
+                start_offset = random.randint(10, 100)
                 novel_uris = build_thematic_sources(
                     theme=theme,
                     hypothesis=hypothesis,

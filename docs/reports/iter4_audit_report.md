@@ -1,210 +1,234 @@
-# Báo cáo Audit Iteration 4 - Autonomous Alpha Research Platform
+# Báo cáo Audit Chi tiết Lượt chạy Autonomous Research (Run ID: run-7f64bde0-907f-486c-88ec-b3e0d8083b23)
 
 - **Trạng thái**: Hoàn thành (Finalized Audit Report)
 - **Ngày cập nhật**: 2026-09-15
-- **Mục tiêu**: Audit toàn diện lượt chạy Iteration 4 (`run_id: run-3fbdb529-4ea9-4495-bdd2-4feb65a464c0`), đối soát bằng bằng chứng thực tế từ cơ sở dữ liệu (`.local/brain-research.db`), cấu hình hệ thống, và dấu vết thực thi trên WorldQuant Brain Direct API. Báo cáo tập trung phân tích dữ liệu luồng, nguyên nhân Candidate PnL cao nhưng Sharpe thấp, lý do chưa áp dụng `TOP3000` và `decay: 4`, đánh giá khả năng chuyển đổi công thức (Formula Optimization Archetype), và kiểm soát cổng Submit.
-- **Tác giả/Agent**: Subagent Auditor (Autonomous Alpha Research Platform)
+- **Mục tiêu**: Audit toàn diện lượt chạy autonomous research `run-7f64bde0-907f-486c-88ec-b3e0d8083b23`, đối soát bằng chứng thực tế từ cơ sở dữ liệu SQLite tại `.local/brain-research.db`, đối chiếu với hợp đồng luồng kỳ vọng tại `docs/specs/expected-autonomous-alpha-flow-after-remediation.md`.
+- **Nguồn tham chiếu**:
+  - `docs/specs/expected-autonomous-alpha-flow-after-remediation.md`
+  - `.local/brain-research.db` (các bảng: `runs`, `iterations`, `research_packets`, `research_hypotheses`, `candidates`, `simulations`, `evaluations`, `audit_events`, `research_findings`)
+  - Codebase: `src/brain_research/graph/autonomous.py`, `src/brain_research/agents/research_agent.py`, `src/brain_research/application/thematic_research.py`.
+- **Giả định**: Auditor chỉ thực hiện truy vấn dữ liệu, đọc log/codebase và lập báo cáo tài liệu; KHÔNG ĐƯỢC SỬA BẤT KỲ FILE CODE NÀO (`.py`, `.ts`, v.v.).
+- **Tác giả/Agent**: Auditor Subagent
 - **Lịch sử thay đổi**:
-  - `2026-09-15`: Khởi tạo báo cáo audit chi tiết cho Iteration 4.
+  - `2026-09-15`: Khởi tạo và cập nhật báo cáo audit toàn diện cho lượt chạy `run-7f64bde0-907f-486c-88ec-b3e0d8083b23`.
 
 ---
 
-## 1. Tổng quan Lượt chạy Iteration 4
+## 1. Tổng quan Lượt chạy `run-7f64bde0-907f-486c-88ec-b3e0d8083b23`
 
-Lượt chạy `run-3fbdb529-4ea9-4495-bdd2-4feb65a464c0` thuộc Iteration 4 được khởi chạy và thực thi thành công với kết quả tổng quan như sau:
+### 1.1 Bằng chứng Thực tế từ Database SQLite (`.local/brain-research.db`)
 
-- **Tổng số Mô phỏng (Simulations)**: 7/7 (100% mô phỏng thành công trên môi trường **WorldQuant Brain Direct API** thực tế, chế độ `execution_mode = REAL`).
-- **Trạng thái Lượt chạy (Run Status)**: `COMPLETED_WITHOUT_SUBMISSION`.
-- **Tổng số Candidate được khởi tạo & đánh giá**: 7 candidates.
-- **Tỷ lệ vượt qua Cổng Kiểm duyệt (Evaluation Gate)**: 0/7 candidate đạt tiêu chuẩn in-sample (Sharpe Ratio $\ge 1.25$, Fitness $\ge 1.0$).
-- **Số lượng Alpha Nộp thực tế (Real Submissions)**: 0 alphas (Hệ thống kích hoạt cơ chế bảo vệ, ngăn chặn tuyệt đối việc gửi alpha chưa đạt chất lượng lên WorldQuant Brain).
+Dữ liệu truy vấn trực tiếp từ bảng cơ sở dữ liệu xác nhận trạng thái thực tế của lượt chạy như sau:
+
+- **Run ID**: `run-7f64bde0-907f-486c-88ec-b3e0d8083b23`
+- **Trạng thái lưu trong DB (`runs.status`)**: `RUNNING` (Lượt chạy chưa bao giờ chuyển sang `COMPLETED` hay `COMPLETED_WITHOUT_SUBMISSION`, bị kẹt lại ở node `persist_memory`).
+- **Policy Version**: `runtime-2026-09-15`
+- **Số lượng Iterations trong DB (`iterations`)**: 1 iteration (`run-7f64bde0-907f-486c-88ec-b3e0d8083b23:iteration-1`).
+- **Số lượng Research Packets (`research_packets`)**: 1 packet (`dd716250-c16e-41bc-8794-c0cd539ab420`).
+- **Số lượng Hypotheses (`research_hypotheses`)**: 1 active hypothesis (`hyp-bcc918ade3e4e99e83db8e2d` - *"Analyst Consensus Revisions & Estimate Drift"*) và 6 giả thuyết rảnh rỗi trong `hypothesis_queue`.
+- **Số lượng Candidate Alphas được sinh ra (`expression_agent`)**: 5 biểu thức thô (3 bị lọc ở CPU local gate, 2 biểu thức hợp lệ: `candidate-...--1-589fc6` và `candidate-...--2-68bbcb`).
+- **Số lượng Candidates ghi nhận trong DB (`candidates`)**: Chỉ có 1 candidate (`candidate-dd716250-c16e-41bc-8794--2-68bbcb`) với trạng thái `STATIC_VALID`. Candidate 1 (`--1-589fc6`) đi vào simulation nhưng không được chèn dòng record vào bảng `candidates`.
+- **Số lượng Simulation Operations (`simulations`)**: 1 record với `status = UNKNOWN_EXTERNAL_RESULT` và `error_code = SIMULATION_RESERVATION_REQUIRES_RECONCILIATION` (Execution mode: `UNKNOWN_EXTERNAL_RESULT`).
+- **Số lượng Evaluations (`evaluations`)**: 0 record (Bảng `evaluations` rỗng 100%).
+- **Số lượng Findings (`research_findings`)**: 0 record (Bảng `research_findings` rỗng 100%).
+- **Số lượng Audit Events (`audit_events`)**: 11 sự kiện lưu theo hash chain.
+
+### 1.2 Dấu vết Luồng Thực thi qua Chuỗi Audit Events (Hash Chain)
+
+| # | Thời gian (UTC) | Node | Loại sự kiện (Event Type) | Payload ghi nhận |
+|---|---|---|---|---|
+| 1 | 13:03:14.668 | `load_policy` | `POLICY_LOADED` | Nạp thành công policy version `runtime-2026-09-15`, `pipeline_v2_mode = enforced`. |
+| 2 | 13:03:14.670 | `load_catalog` | `CATALOG_LOADED` | Nạp catalog version `live-rich-2026-09-10` (4367 fields, 66 operators). |
+| 3 | 13:03:14.704 | `research_agent` | `RESEARCH_PACKET_ACCEPTED` | Tạo Packet ID `dd716250...` gồm 3 nguồn (arXiv, FRED, RSS Feed). |
+| 4 | 13:03:14.778 | `research_manager` | `RESEARCH_ALLOCATED` | Chọn theme `ANALYST_SENTIMENT`, tạo allocation contract `alloc-cf3e1adf`. |
+| 5 | 13:03:15.892 | `hypothesis_agent` | `HYPOTHESIS_ACCEPTED` | Tạo active hypothesis ID `hyp-bcc918ade3e4e99e83db8e2d`, card hash `129c639c...`. |
+| 6 | 13:03:16.156 | `planner_agent` | `EXPERIMENT_PLANNED` | Tạo plan ID `plan-eb5b9ee5`, field gate status `SUPPORTED`. |
+| 7 | 13:03:37.474 | `expression_agent` | `CANDIDATES_GENERATED` | Sinh 2 candidates hợp lệ (`--1-589fc6`, `--2-68bbcb`), reject 3 (1 hygiene, 2 structural_repeat). |
+| 8 | 13:03:38.172 | `static_validate` | `STATIC_VALIDATION_PASSED` | Candidate 1 (`--1-589fc6`) vượt qua kiểm duyệt AST và catalog. |
+| 9 | 13:03:38.218 | `dedupe` | `CANDIDATE_UNIQUE` | Candidate 1 xác nhận không trùng lặp AST fingerprint. |
+| 10 | 13:03:56.406 | `browser_simulate` | `EXTERNAL_RESULT_RECONCILED` | Candidate 1 gặp lỗi simulation (`status: FAILED` sau reconciliation). |
+| 11 | 13:03:56.446 | `persist_memory` | `MEMORY_PERSISTED` | Đồng bộ hóa state vào DB với `status: RUNNING`. Tiến trình kết thúc tại đây. |
 
 ---
 
-## 2. Đối soát Luồng Dữ liệu & Trạng thái giữa các Node trong Iteration 4
+## 2. Phân tích Chi tiết Flow & State Flow trong GraphState
 
-### 2.1. Luồng thực thi cấp kiến trúc (Data & State Flow)
+### 2.1 Truyền dẫn Dữ liệu (Data Forwarding) giữa các Node
+- **Các trường Identifier thành công**: `packet_id` (`dd716250-c16e-41bc-8794-c0cd539ab420`), `hypothesis_id` (`hyp-bcc918ade3e4e99e83db8e2d`), `card_hash` (`129c639c7fa49b7fc39dffc918720a8dc78bb50e6795fd82880906c566cc61f1`), `plan_id` (`plan-eb5b9ee5`) được chuyển tiếp xuyên suốt từ `research_agent` đến `persist_memory`.
+- **Lỗi đứt gãy luồng xử lý Candidate Queue**:
+  `expression_agent` tạo ra 2 candidate hợp lệ: Candidate 1 (`--1-589fc6`) và Candidate 2 (`--2-68bbcb`).
+  Candidate 1 được gửi tới `browser_simulate` nhưng bị lỗi (status `FAILED`). Do `simulation` bị lỗi/rỗng, hàm điều hướng `_route_after_simulation` chuyển trực tiếp tới `persist_memory`, **bỏ qua hoàn toàn hai node `evaluate` và `analyze`**.
+  Tại `persist_memory`, hai trường `candidate_queue` và `candidate_batch` trong `state_json` bị xoá sạch về danh sách rỗng (`[]`). Dù Candidate 2 đã có sẵn trạng thái `STATIC_VALID` và `next_candidate_queued = True`, lượt chạy kết thúc ngay tại `persist_memory` mà không bao giờ đưa Candidate 2 vào mô phỏng.
 
+### 2.2 Kiểm tra Trạng thái các Remediation đã triển khai
+1. **Persistence Complete**: Tầng lưu trữ SQLite hoạt động đầy đủ, tạo checkpoint và ghi nhật ký audit event hash chain sau mỗi bước. Tuy nhiên, logic ghi nhận candidate vào bảng `candidates` bị sót Candidate 1 (chỉ ghi Candidate 2).
+2. **Failure Feedback Closed Loop**: **BỊ ĐỨT GÃY TOÀN BỘ**. Khi `browser_simulate` gặp lỗi, Graph nhảy cóc qua `evaluate` và `analyze`. Do đó, `failure_context` = `None`, `reflection_directives` = `[]`, `diagnostic_culprits` = `[]`. Không có thông tin chẩn đoán lỗi nào được đưa vào bộ nhớ phản hồi cho các lượt chạy sau.
+3. **Dynamic Universe Escalation**: Chưa được kích hoạt do không có candidate nào vượt qua bước simulation để đi vào evaluation.
+4. **ArXiv Pagination & Query Rotation**: **BỊ KẸT BẪY DỮ LIỆU TĨNH**. `research_agent` không nhận chỉ số phân trang động, dẫn đến việc crawl đi crawl lại đúng 3 bài báo ở vị trí `start=0` qua 10 lượt chạy liên tiếp.
+
+---
+
+## 3. Chất lượng Context & Prompt của các LLM Nodes
+
+### 3.1 `research_agent` & `research_manager`
+- `research_agent` thu thập bài báo định lượng từ arXiv về *Tin tức tin tưởng/tâm lý trên Russell 2000*, *Topological Data Analysis (TDA)*, và *Asymmetric Return Extrapolation*.
+- Tuy nhiên, `research_manager` chọn theme `ANALYST_SENTIMENT` và định hướng sang giả thuyết *"Analyst Consensus Revisions & Estimate Drift"*. Nội dung bài báo nghiên cứu gốc bị bỏ qua hoàn toàn.
+
+### 3.2 `hypothesis_agent`
+- Prompt tạo giả thuyết không kế thừa các cơ chế định lượng từ bài báo arXiv. `supporting_claim_ids` được gán bằng `["ffe106a1-270f-4fef-b3e1-c58ea11ff50d"]` - đây là Claim 3 (bài viết RSS từ Quantpedia bàn về trung bình hiệu suất chiến lược), hoàn toàn không liên quan đến bài báo khoa học về tin tức hay dự báo chuyên gia.
+- `assumptions` trong hypothesis card fallback về 6 chuỗi đếm lỗi lịch sử tĩnh (`Past Failure Pattern: THRESHOLD_FAILED:sharpe (count=47)`), phản ánh việc thiếu context chẩn đoán thực tế từ các lượt chạy trước.
+
+### 3.3 `planner_agent` & `expression_agent`
+- `hypothesis_agent` yêu cầu 2 intent: `analyst_estimates` và `sentiment_score`.
+- `planner_agent` thực hiện ánh xạ (field binding):
+  - `analyst_estimates` -> `sales_estimate_count_2` (Số lượng chuyên gia dự báo doanh số - một biến số lượng giao dịch/theo dõi, không phản ánh đà thay đổi hay điều chỉnh dự báo).
+  - `sentiment_score` -> `snt_buzz_ret` (Lợi nhuận từ lượng thảo luận tin tức mạng xã hội).
+- Biểu thức sinh ra bởi LLM: `zscore(add(ts_zscore(sales_estimate_count_2,20),ts_decay_linear(snt_buzz_ret,5)))` là sự kết hợp giữa biến đếm chuyên gia và thảo luận mạng xã hội. Sự trật hướng ngữ nghĩa từ giả thuyết ("Analyst Revision Drift") sang trường dữ liệu làm giảm chất lượng alpha ngay từ bước sinh biểu thức.
+
+---
+
+## 4. Hardcode, Assumption, Bias, Bottleneck & Redundant Work
+
+1. **Trộn lẫn Dữ liệu Nhiễu vào Prompt Sinh Alpha (`selected_prompt_fields`)**:
+   In `expression_agent`, 20 trường dữ liệu được đưa vào prompt LLM. Chỉ có 2 trường matching intent (`sales_estimate_count_2`, `snt_buzz_ret`), 18 trường còn lại là các trường tài chính chung chung (`ebitda`, `operating_income`, `return_equity`, `net_income_total_2`, `forward_price_1080`, `equity`). Việc đưa quá nhiều trường nhiễu không liên quan làm phân tâm LLM context (context dilution).
+2. **Trường Dữ liệu Không Ánh xạ được (`unresolved_catalog_field`)**:
+   Event #7 ghi nhận hai trường quan trọng đối với ý định chuyên gia là `target_price` và `earnings_drift` bị đánh dấu lỗi `unresolved_catalog_field` do không có trong bảng danh mục được phê duyệt.
+3. **Giả định Hạn ngạch & Cấu hình Cố định**:
+   Falsification criteria bị hardcode cố định trong giả thuyết (`sharpe < 1.25`, `turnover > 0.7`). Simulation settings bị cố định mặc định (`region: USA`, `universe: TOP500`, `delay: 1`, `decay: 10`, `neutralization: SUBINDUSTRY`, `truncation: 0.08`).
+
+---
+
+## 5. Candidate Repetition, Generation Trap & Candidate Queue
+
+1. **Hiệu quả của Bộ Lọc Loại trừ Lịch sử (Historical Exclusion Gate)**:
+   Trong lượt chạy này, `expression_agent` nhận danh sách exclusion gồm 245 biểu thức cũ. Bộ lọc đã chặn thành công 2 biểu thức vi phạm `structural_repeat` (trùng cấu trúc cây AST với các alpha lịch sử) và 1 biểu thức vi phạm `hygiene` (lồng ghép quá nhiều toán tử `rank`).
+2. **Bẫy Lặp Biểu thức (Generation Trap)**:
+   Dù đã chặn được 2 cấu trúc lặp, 2 biểu thức vượt qua gate vẫn chỉ quanh quẩn sử dụng các toán tử kết hợp tuyến tính đơn giản (`add`, `zscore`, `rank`, `ts_decay_linear`) trên cùng 2 trường dữ liệu (`sales_estimate_count_2`, `snt_buzz_ret`).
+3. **Bỏ rơi Candidate trong Hàng đợi**:
+   Candidate 2 (`zscore(add(ts_zscore(sales_estimate_count_2,20),ts_decay_linear(snt_buzz_ret,5)))`) vượt qua CPU local gate và static validation (`STATIC_VALID`) nhưng bị bỏ rơi hoàn toàn do lượt chạy bị ngừng đột ngột sau khi Candidate 1 thất bại.
+
+---
+
+## 6. Phân tích ĐẶC BIỆT cho `research_agent`
+
+### 6.1 Bằng chứng 100% Trùng lặp Nghiên cứu giữa các Iteration/Run
+Truy vấn trực tiếp bảng `research_packets` trên 10 lượt chạy gần đây nhất trong cơ sở dữ liệu xác nhận một thực trạng nghiêm trọng:
+
+```text
+Run 1 (run-7f64bde0...): arXiv LLM Small-Cap Trading | FRED UMCSENT 55.2 | Quantpedia Aug 2026
+Run 2 (run-dbeb7e5c...): arXiv LLM Small-Cap Trading | FRED UMCSENT 55.2 | Quantpedia Aug 2026
+Run 3 (run-3fbdb529...): arXiv LLM Small-Cap Trading | FRED UMCSENT 55.2 | Quantpedia Aug 2026
+Run 4 (run-2a611fbb...): arXiv LLM Small-Cap Trading | FRED UMCSENT 55.2 | Quantpedia Aug 2026
+Run 5 (run-64fb6e94...): arXiv LLM Small-Cap Trading | FRED UMCSENT 55.2 | Quantpedia Aug 2026
+... (Tất cả 10 run đều lưu nội dung packet giống hệt nhau 100%)
 ```
-[Research Agent] -> Ingest Data & Dynamic Intent Mapping
-       │
-       ▼
-[Planner Agent]  -> Formulate Hypotheses & Experiment Plans
-       │
-       ▼
-[Alpha Agent]    -> FastExpr Syntax Construction & Deduplication
-       │
-       ▼
-[Brain Browser]  -> WorldQuant Brain Direct API Simulation (7/7 REAL)
-       │
-       ▼
-[Evaluator]      -> Multi-Dimensional Policy Check (Sharpe, Turnover, Fitness, Weight)
-       │
-       ▼
-[Research Manager] -> Terminal Status: COMPLETED_WITHOUT_SUBMISSION
-```
 
-### 2.2. Kiểm tra tính toàn vẹn trạng thái (State Integrity)
-1. **Dữ liệu Đã xác minh**: Cả 7 request gửi tới WorldQuant Brain API đều nhận được phản hồi chính thức với `external_id` và `alpha_id` hợp lệ (ví dụ: `alpha_id: P0ZVa2VM`, `rK5xgVvj`, `le8mOwr5`, `XgW05ggm`, `XgW05ggm`, `le8mOwr5`).
-2. **Persistence Integrity**: Mọi sự kiện mô phỏng và đánh giá đều được lưu vết đầy đủ trong các bảng DB `runs`, `iterations`, `candidates`, `simulations`, `evaluations`, `experiments`, và `audit_events`.
-3. **An toàn Hệ thống**: Không phát sinh ngoại lệ unhandled, không vi phạm Quota Limit hay khôi phục khẩn cấp (Emergency Stop clear).
-
----
-
-## 3. Phân tích Chi tiết Candidate Metrics trong Iteration 4
-
-Dưới đây là bảng đối soát chi tiết chỉ số PnL, Returns, Sharpe, Fitness, Turnover và Margin của 7 candidates trong lượt chạy:
-
-| Candidate ID | Công thức (Expression Excerpt) | PnL (USD) | Returns (%) | Sharpe | Fitness | Turnover | Margin (bps) | WQ Check Status |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `candidate6b-jump-bb269f98` | `multiply(multiply(multiply(sales_min_guidance_quarterly,...), equity), ebit)` | **+$2,125,356** | **+4.30%** | 0.24 | 0.14 | **0.0167** | **51.48** | FAIL (Low Sharpe, Low Fitness) |
-| `candidate-6bbe38ad...--1-26e49b` | `zscore(multiply(ts_delta(anl4_fs...eps_number, 5), ts_zscore(snt_buzz_ret, 10)))` | **+$1,296,768** | **+2.62%** | 0.29 | 0.08 | 0.3906 | 1.34 | FAIL (Low Sharpe, Concentrated) |
-| `candidate-6bbe38ad...--1-4104ea` | `group_zscore(divide(divide(rank(sales),...zscore(ebitda)), subindustry)` | **+$887,758** | **+1.79%** | 0.40 | 0.15 | **0.0410** | 8.76 | FAIL (Low Sharpe, Low Fitness) |
-| `candidate6b-cr1-1b80aaea` | `zscore(group_zscore(divide(divide(rank(sales),...zscore(assets)), subindustry))` | **+$887,556** | **+1.79%** | 0.40 | 0.15 | **0.0410** | 8.76 | FAIL (Low Sharpe, Low Fitness) |
-| `candidate6b-cr1-1b80aaea-mut-1-1` | `abs(group_zscore(divide(divide(rank(sales),...zscore(assets)), subindustry))` | +$489,533 | +0.99% | 0.18 | 0.05 | 0.0458 | 4.32 | FAIL (Low Sub-Universe Sharpe) |
-| `candidate6b-jump-7d62b218` | `add(add(add(zscore(sales_max_guidance_value),...zscore(ebit)), zscore(ebit))` | -$51,076 | -0.10% | -0.01 | -0.00 | 0.0244 | -0.85 | FAIL (Negative Return) |
-| `candidate-6bbe38ad...--1-6b321c` | `rank(multiply(subtract(rank(divide(cap,pv13...)), ts_decay_linear(returns,10)))` | -$2,099,675 | -4.24% | -0.52 | -0.19 | 0.3110 | -2.73 | FAIL (Severe Drawdown) |
-
-### Nhận xét Chuyên sâu về Candidate PnL Khủng:
-
-1. **Candidate `candidate6b-jump-bb269f98`**:
-   - **Thành tựu xuất sắc**: Đạt lợi nhuận gộp **+$2.125M USD** (+4.30% return), Margin cực kỳ ấn tượng **51.48 bps** (gấp 5 lần mức kỳ vọng 10 bps), Turnover cực kỳ thấp **0.0167** (1.67%/ngày, chứng tỏ tín hiệu cực kỳ bền vững, không bị churn vị thế).
-   - **Điểm nghẽn**: Sharpe chỉ đạt **0.24** và Fitness đạt **0.14**. Nguyên nhân là công thức hoàn toàn là các tích nhân liên tiếp (`multiply`) các trường tài chính căn bản mà **KHÔNG CÓ** toán tử trung hòa nhóm `group_neutralize(..., subindustry)` và không có làm mượt thời gian `ts_decay_linear`. Do chạy trên vũ trụ hẹp `TOP500`, biến động phi hệ thống (idiosyncratic risk) của các cổ phiếu lớn làm kéo tụt Sharpe Ratio dù PnL tổng thể cực lớn.
-2. **Candidate `candidate-6bbe38ad-ad23-4132-8744--1-4104ea` & `candidate6b-cr1-1b80aaea`**:
-   - **Thành tựu**: Đạt PnL **+$887k USD**, Return +1.79%, Turnover rất thấp **0.0410** (4.10%), Margin **8.76 bps**.
-   - **Điểm nghẽn**: Công thức đã áp dụng `group_zscore(..., subindustry)` nhưng vẫn sử dụng phân số biến phân liên tiếp mà thiếu trần/sàn epsilon cho mẫu số, dẫn đến nhiễu đột biến và Sharpe dừng ở mức **0.40**.
-
----
-
-## 4. Kiểm tra Cấu hình Mô phỏng (Simulation Matrix Profile Audit)
-
-### 4.1. Thực trạng Phát hiện
-Trong Iteration 4, toàn bộ 7 mô phỏng đều được thực thi với thông số request gửi sang WorldQuant Brain API là:
-```json
-{
-  "region": "USA",
-  "universe": "TOP500",
-  "delay": "1",
-  "decay": "10",
-  "neutralization": "SUBINDUSTRY",
-  "truncation": "0.08",
-  "instrumentType": "EQUITY"
-}
-```
-Mặc dù mục tiêu thiết kế của hệ thống là ưu tiên chạy trên `TOP3000` và áp dụng `decay: 4` để tối ưu hóa Sharpe.
-
-### 4.2. Nguyên nhân Gốc rễ (Root Causes)
-
-1. **Cấu hình `.env` Mẫu bị Hạn chế (`WQB_SIMULATION_MATRIX`)**:
-   - Trong tệp `.env`, tham số `WQB_SIMULATION_MATRIX` được khai báo là:
-     `[{"region":"USA","universe":"TOP3000","delay":"1","decay":"10","instrumentType":"EQUITY"},{"region":"USA","universe":"TOP500","delay":"1","decay":"10","instrumentType":"EQUITY"}]`
-   - **Nhận xét**: Cả 2 profile trong `.env` đều gán cứng `decay: 10`. Hoàn toàn **không có profile nào cấu hình `decay: 4`**.
-2. **Cơ chế Xoay Profile Universe Routing (`select_optimal_universe`)**:
-   - Hàm `select_optimal_universe` hoạt động theo chế độ `least_crowded` mặc định.
-   - Khi chưa có alpha nào được Submit thành công (tất cả lịch sử submitted records = 0), danh sách ứng viên có số lượng bằng nhau `[0, 0]`.
-   - Hệ thống tự động xoay chuyển chỉ số profile theo `step_index` của lượt chạy loop. Với các bước chạy thuộc chỉ số lẻ (`step_index = 1, 3, ...`), hệ thống chọn Profile Index 1, chính là Profile chứa `"universe": "TOP500"`.
-3. **Thuật toán Chọn Universe của Planner (`select_region_universe`)**:
-   - Trong class `PlannerConfig`, danh sách vũ trụ mặc định là `target_universes = ["TOP3000", "TOP500", "TOP1200", "TOP1000"]`. Khi thực hiện bước xoay vòng theo `step_index`, chỉ số bước lẻ dẫn tới việc gán `target_universe = "TOP500"`.
-
----
-
-## 5. Đánh giá Khả năng Chuyển đổi Công thức (Formula Optimization Archetype)
-
-### 5.1. Vấn đề Nguyên nhân Gốc rễ ngăn cản Tự động Tối ưu hóa (The Fatal Routing Gate Defect)
-
-Phân tích sâu vào mã nguồn quản lý luồng LangGraph (`src/brain_research/graph/autonomous.py`), chúng tôi phát hiện một **điểm nghẽn kiến trúc nghiêm trọng** tại hàm điều hướng sau đánh giá `_route_after_research_decision`:
-
+### 6.2 Nguyên nhân Gốc rễ (Root Cause)
+Trong `src/brain_research/agents/research_agent.py` và `src/brain_research/application/thematic_research.py`, hàm `build_thematic_sources` tính toán chỉ số phân trang:
 ```python
-# Trích đoạn logic gây nghẽn trong autonomous.py (lines 8082-8092):
-eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-if (
-    current.evaluation is not None
-    and current.evaluation.passed  # <--- ĐIỂM NGHẼN CHÍNH
-    and (
-        decision_value == ExperimentDecision.PROMOTE.value
-        or eval_sharpe >= 0.65
-    )
-):
-    return "optimize_agent"
-return "persist_memory"
+if start_index is not None:
+    effective_start = max(0, min(50, int(start_index)))
+elif iteration_index is not None:
+    effective_start = (int(iteration_index) * 3) % 50
+else:
+    effective_start = max(0, min(50, int(start)))
 ```
+Khi gọi từ `main.py` hoặc worker mà không truyền `start_index` hay `iteration_index` động, `effective_start` luôn bằng `0`. Kết quả là truy vấn arXiv API luôn gọi chính xác URL:
+`https://export.arxiv.org/api/query?search_query=cat:q-fin.PM+AND+(alpha+OR+factor+OR+cross-sectional)&start=0&max_results=3&sortBy=submittedDate&sortOrder=descending`
 
-#### Phân tích Tác động:
-- Cổng điều hướng `_route_after_research_decision` BẮT BUỘC candidate phải đạt `current.evaluation.passed == True` mới cho phép chuyển sang `optimize_agent`.
-- Tuy nhiên, các candidate thô mới sinh ra (như `candidate6b-jump-bb269f98` có PnL +$2.125M) do chưa được bọc `group_neutralize(..., subindustry)` và chưa được mượt hóa `decay=4`, nên Sharpe thô chỉ đạt 0.24 (không vượt qua rào cản `passed` với Sharpe $\ge 1.25$).
-- Do `passed == False`, luồng điều hướng **BỎ QUA HOÀN TOÀN** `optimize_agent`, lập tức chuyển về `"persist_memory"` và kết thúc lượt chạy.
-- Kết quả: Bộ công cụ tối ưu hóa công thức (`FormulaOptimizer` trong `optimizer.py` - nơi vốn đã có sẵn logic nâng cấp `universe: TOP3000` và `decay: 4` khi PnL > $200k) **KHÔNG BAO GIỜ ĐƯỢC KÍCH HOẠT** đối với các công thức có PnL khủng nhưng Sharpe thô thấp!
-
-### 5.2. Mẫu Mô hình Chuyển đổi Công thức Thắng (Winning Optimization Archetype)
-
-Đối soát với cơ sở dữ liệu các Alpha đã Nộp THẬT thành công trên WorldQuant Brain (`submission_operations`), 100% các alpha đạt OS Grade (Sharpe từ 1.53 đến 2.16, Fitness từ 1.00 đến 1.95) đều tuân theo Mẫu Cấu trúc Chuẩn (Archetype):
-
-$$	ext{Alpha Code} = 	ext{group\_neutralize}\left(	ext{ts\_decay\_linear}\left(	ext{Signal\_Expr}, dight), 	ext{subindustry}ight)$$
-
-Trong đó:
-- `Signal_Expr`: Tín hiệu kết hợp đa nhân tố (ví dụ: Tích nhân giữa Hạng mục Tài chính DuPont và Tín hiệu Khối lượng/Momentum).
-- `ts_decay_linear(..., d)`: Toán tử suy giảm tuyến tính theo thời gian với tham số $d \in [4, 10]$ nhằm giảm churn giao dịch và nâng cao Fitness.
-- `group_neutralize(..., subindustry)`: Toán tử trung hòa theo nhóm ngành hẹp (Subindustry) giúp loại bỏ triệt để rủi ro tập trung danh mục và biến động thị trường.
-- **Universe**: Phải mô phỏng trên **`TOP3000`** để phân tán tỷ trọng vào 3,000 cổ phiếu thanh khoản tốt nhất, tránh hiện tượng cháy trọng số trên tập hẹp `TOP500`.
+### 6.3 Tình trạng Bỏ qua Context Nghiên cứu (Downstream Disconnect)
+Nội dung thông tin thu thập từ `research_agent` (LLM Small-Cap sentiment, TDA clustering) **hoàn toàn bị loại bỏ và bỏ qua** ở các node tiếp theo (`hypothesis_agent`, `planner_agent`, `expression_agent`). Giả thuyết tự tạo ra một chủ đề riêng (`Analyst Consensus Revisions`), ánh xạ sang các trường không liên quan, và không hề sử dụng tri thức từ bài báo khoa học. `research_agent` hiện tại hoạt động như một bước thừa (redundant pass-through step) tiêu tốn thời gian nhưng không đóng góp giá trị cho alpha.
 
 ---
 
-## 6. Audit Cổng Nộp Alpha (Submission Gate & Operational Criteria)
+## 7. Bảng Đối soát Thực tế Lượt chạy với Hợp đồng Kỳ vọng (`docs/specs/expected-autonomous-alpha-flow-after-remediation.md`)
 
-### 6.1. Quy trình Kiểm duyệt An toàn (Safety Compliance)
-Cơ chế cổng Submit của hệ thống hoạt động vô cùng chặt chẽ và tuân thủ tuyệt đối các chính sách an toàn:
-1. **Kiểm tra Ngưỡng Cứng**: Chỉ những candidate vượt qua toàn bộ các bài kiểm tra IS/OS Check của WorldQuant Brain (Sharpe $\ge 1.25$, Fitness $\ge 1.0$, Turnover $\in [0.01, 0.70]$, Concentrated Weight Pass) mới được cấp quyền nộp.
-2. **Opt-in Autonomous Flag**: Tham số `WQB_AUTONOMOUS_SUBMIT_ENABLED=true` và Quota còn hiệu lực, nhưng do 0/7 candidate đạt tiêu chuẩn kiểm duyệt nên hệ thống chuyển trạng thái an toàn `COMPLETED_WITHOUT_SUBMISSION`.
-3. **Phân định Rõ ràng (Simulated vs Real)**: Tất cả kết quả trong lượt này đều ghi nhận chính xác nguồn gốc `WorldQuant Brain API Direct` với chứng cứ mã alpha và `external_id`. Không có sự nhập nhằng giữa dữ liệu giả lập và thực tế.
-
----
-
-## 7. Đánh giá Đột phá Nghiên cứu & Chất lượng Prompt Downstream
-
-### 7.1. Tính Đột phá Nghiên cứu (Research Novelty)
-- Các prompt thế hệ mới (`alpha-generation-v2`) đã thành công xuất sắc trong việc khám phá các không gian nhân tố mới:
-  - *Ý tưởng DuPont Margin Decomposition*: Đạt PnL +$887k USD.
-  - *Ý tưởng Sell-Side Target Price & Guidance Multiples*: Đạt PnL +$2.125M USD.
-- Các nhân tố tài chính căn bản (Fundamental Guidance, EPS Revision, Balance Sheet Efficiency) chứng minh sức mạnh tạo sinh lợi nhuận vượt trội khi kết hợp theo dạng tích lũy.
-
-### 7.2. Hạn chế ở Luồng Prompt Downstream (Downstream Prompt Guidance)
-- Mặc dù hệ thống phản hồi chẩn đoán (`diagnostic_feedback`) đã chỉ ra chính xác lời khuyên: *"Apply subindustry group neutralization wrappers such as group_neutralize(expr, subindustry) and simulate over a broader universe (TOP3000)"*, nhưng do lỗi điều hướng node (Routing Gate Defect ở Mục 5.1), tri thức này không được chuyển hóa thành hành động tự động trong luồng thực thi.
+| Hạng mục Contract | Kỳ vọng theo Contract (`expected-autonomous-alpha-flow...`) | Thực tế Quan sát được ở Run `run-7f64bde0...` | Đánh giá |
+|---|---|---|---|
+| **Multi-Hypothesis Funnel** | Sinh 3-6 giả thuyết độc lập, giả thuyết rảnh rỗi lưu `hypothesis_queue` để tiêu thụ dần. | Sinh 1 giả thuyết active và 6 giả thuyết rảnh rỗi trong `hypothesis_queue`. | **Đạt 1 phần**: Sinh đủ queue nhưng run kết thúc sớm nên queue chưa từng được tiêu thụ. |
+| **Candidate Queue & Batch Execution** | Sinh $M \in [4, 6]$ candidates, lọc CPU local gate, gửi $K$ candidates vượt qua gate vào simulation lần lượt cho đến khi hết batch. | Sinh 5 candidates (3 bị CPU gate reject), 2 candidates vượt qua gate. Candidate 1 bị simulation fail, Candidate 2 bị bỏ rơi trong state mà không bao giờ được mô phỏng. | **Không đạt**: Hàng đợi candidate batch bị đứt gãy sau khi candidate đầu tiên gặp lỗi simulation. |
+| **Data Forwarding & Provenance** | `packet_id`, `hypothesis_id`, `card_hash`, `plan_id` được forward nguyên vẹn qua tất cả các node. | Forward đầy đủ các identifier trong state và audit events. | **Đạt**: Data lineage giữa các node được lưu vết chính xác. |
+| **Diagnostic Feedback Loop** | Simulation fail/near-pass tạo `failure_context`, `reflection_directives`, `diagnostic_culprits` truyền tới Planner & Expression agent lượt tiếp. | Simulation fail khiến Graph bypass hoàn toàn `evaluate` & `analyze`. `failure_context` = `None`. State fallback về các mẫu lỗi lịch sử tĩnh. | **Không đạt**: Phản hồi chẩn đoán lỗi bị đứt hoàn toàn khi simulation không trả về metric thành công. |
+| **Research Novelty & Ingestion** | Dynamic pagination & seed query rotation thu thập tài liệu mới, không lặp lại bài báo cũ qua các run. | 10 run liên tiếp đều crawl chính xác 3 bài báo/tài liệu giống hệt nhau ở `start=0`. `research_agent` bị bẫy dữ liệu tĩnh. | **Không đạt**: Thu thập nghiên cứu bị lặp lại 100% giữa các run. |
+| **Research-to-Hypothesis Alignment** | Giả thuyết kế thừa cơ chế kinh tế và claim IDs định lượng từ bài báo nghiên cứu thu thập được. | Bài báo về Tin tức LLM / TDA / Extrapolation, nhưng Giả thuyết tạo về Analyst Revisions. Claim ID trích dẫn bài viết RSS Quantpedia chung chung. | **Không đạt**: Giả thuyết và minh chứng nghiên cứu bị bất đồng bộ ngữ nghĩa hoàn toàn. |
+| **Persistence & Audit Chain** | Mọi sự kiện, candidate, simulation, audit event hash chain đều được lưu đầy đủ vào SQLite. | `runs`, `iterations`, `research_packets`, `research_hypotheses`, `candidates`, `simulations`, `audit_events` được lưu DB đầy đủ. | **Đạt**: Persistence tầng SQLite hoạt động tốt. |
 
 ---
 
-## 8. Bảng Tổng hợp Bằng chứng Audit (Consolidated Audit Findings)
+## 8. Danh sách Tổng hợp các Findings & Đề xuất Khắc phục Nghiệp vụ
 
-| ID | Vấn đề Phát hiện (Finding) | Bằng chứng Thực tế (Evidence) | Nguyên nhân Gốc rễ (Root Cause) | Tác động (Impact) | Giải pháp Đề xuất (Recommended Fix) |
-| :---: | :--- | :--- | :--- | :--- | :--- |
-| **F-01** | Candidate PnL +$2.12M bị chặn không cho tối ưu hóa | `candidate6b-jump-bb269f98` có PnL +$2.125M, Turnover 0.0167 nhưng Sharpe 0.24, bị loại trực tiếp. | Logic `_route_after_research_decision` bắt buộc `evaluation.passed == True` mới gọi `optimize_agent`. | Bỏ lỡ cơ hội biến công thức PnL khủng thành Alpha Submit THẬT. | Sửa logic điều hướng: Cho phép candidate có PnL > $200k hoặc Turnover < 0.10 vào `optimize_agent` ngay cả khi `passed == False`. |
-| **F-02** | Simulation vẫn chạy trên `TOP500` thay vì `TOP3000` | Bảng `simulations` ghi nhận `universe: TOP500` cho cả 7/7 requests. | Cấu hình `.env` chứa `TOP500` và thuật toán `least_crowded` xoay vòng bước lẻ chọn Profile index 1. | Giảm đa dạng hóa danh mục, gây trượt Sharpe trên các cổ phiếu vốn hóa lớn. | Cập nhật `.env` đặt `WQB_SIMULATION_MATRIX` ưu tiên `TOP3000` và cố định routing mode phù hợp. |
-| **F-03** | Thiếu profile `decay: 4` trong cấu hình mặc định | Tệp `.env` chỉ chứa `decay: 10` cho cả 2 profiles matrix. | Thiếu khai báo profile `decay: 4` trong thiết lập môi trường hệ thống. | Tín hiệu không được thử nghiệm ở cửa sổ làm mượt ngắn ($d=4$), giảm cơ hội tối ưu Sharpe/Fitness. | Bổ sung các profile `decay: 4` và `decay: 2` vào `WQB_SIMULATION_MATRIX` trong `.env`. |
-| **F-04** | Công thức nhân thô thiếu `group_neutralize` tự động | `candidate6b-jump-bb269f98` là tích nhân 8 trường thô không có toán tử nhóm. | Chưa có quy tắc ép buộc (Archetype Enforcer) tự động bọc `group_neutralize(..., subindustry)` cho công thức PnL cao. | Bị phạt lỗi Concentrated Weight và Sharpe thấp do biến động rủi ro ngành. | Đưa Mẫu chuyển đổi Archetype vào Pipeline tự động bọc toán tử trung hòa nhóm ngành trước mô phỏng tối ưu. |
+### Finding 1: Luồng xử lý hàng đợi Candidate (Candidate Queue & Batch Execution) bị đứt gãy khi Simulation thất bại
 
----
+- **Current problem**:
+  Trong lượt chạy `run-7f64bde0-907f-486c-88ec-b3e0d8083b23`, node `expression_agent` tạo ra một batch gồm 2 ứng viên alpha hợp lệ (`Candidate 1` và `Candidate 2`). `Candidate 1` được chuyển qua kiểm tra tĩnh và gửi đi mô phỏng nhưng gặp lỗi hệ thống/kết nối (`status: FAILED` sau reconciliation). Do bước mô phỏng thất bại, luồng thực thi bỏ qua hai bước đánh giá và chẩn đoán, nhảy thẳng đến bước lưu trữ bộ nhớ (`persist_memory`). Tại đây, danh sách hàng đợi candidate bị xóa rỗng. Kết quả là `Candidate 2` (dù đã vượt qua mọi kiểm tra tĩnh) bị bỏ rơi hoàn toàn, và lượt chạy bị dừng lại khi mới xử lý 1 candidate.
 
-## 9. Định hướng Giải pháp Nghiệp vụ & Logic Hệ thống (Problem -> Expected -> Solution)
+- **Expected outcome (Expected problem)**:
+  Khi một ứng viên trong batch gặp lỗi mô phỏng hoặc không có kết quả, hệ thống phải tiếp tục lấy ứng viên kế tiếp trong hàng đợi của batch hiện tại để tiếp tục mô phỏng cho đến khi hoàn thành toàn bộ batch hoặc hết hạn ngạch. Việc thất bại của một ứng viên đơn lẻ không được phép làm đứt gãy hàng đợi của các ứng viên còn lại trong cùng một giả thuyết.
 
-### Vấn đề 1: Điều hướng Tối ưu hóa bị Nghẽn bởi Ngưỡng Đánh giá Đã qua (Passed Gate Restriction)
-- **Hiện trạng Problem**: Candidate có PnL +$2.12M USD nhưng do Sharpe thô 0.24 nên `evaluation.passed = False`. Luồng điều hướng bỏ qua node `optimize_agent` làm thất thoát cơ hội.
-- **Hành vi Kỳ vọng (Expected Behavior)**: Bất kỳ candidate nào thể hiện alpha tiềm năng vượt trội (PnL > $200k USD, Turnover < 0.10, hoặc Margin > 10 bps) PHẢI ĐƯỢC tự động chuyển sang node Tối ưu hóa (`optimize_agent`), bất kể trạng thái `passed` thô ban đầu.
-- **Giải pháp Nghiệp vụ (Proposed Solution)**: Mở rộng điều kiện kích hoạt `optimize_agent` trong bộ điều hướng luồng nghiên cứu: Cho phép ứng viên đạt tiêu chí "PnL Cao / Turnover Thấp" được phép đi qua cửa ngõ Tối ưu hóa công thức.
-
-### Vấn đề 2: Cấu hình Môi trường Mô phỏng bị Lệch Vũ trụ (`TOP500` vs `TOP3000`)
-- **Hiện trạng Problem**: Ma trận mô phỏng `.env` chứa `TOP500` và thiếu `decay: 4`, làm cho các đợt chạy tự động bị xoay vào tập danh mục hẹp `TOP500`.
-- **Hành vi Kỳ vọng (Expected Behavior)**: Mọi đợt nghiên cứu sản xuất alpha chính thức phải lấy vũ trụ `TOP3000` làm chuẩn mặc định và quét qua các cửa sổ suy giảm $d \in \{4, 8, 10\}$.
-- **Giải pháp Nghiệp vụ (Proposed Solution)**: Chuẩn hóa lại tham số `WQB_SIMULATION_MATRIX` trong tệp cấu hình môi trường `.env`, thiết lập profile 1 là `{"region":"USA","universe":"TOP3000","delay":"1","decay":"4","instrumentType":"EQUITY"}`.
-
-### Vấn đề 3: Tự động Hóa Chuyển đổi Công thức Thắng (Formula Archetype Automation)
-- **Hiện trạng Problem**: Công thức thô tạo ra từ LLM khi đạt PnL lớn vẫn giữ nguyên dạng nhân/chia phức hợp mà không tự động chuyển đổi sang dạng trung hòa ngành.
-- **Hành vi Kỳ vọng (Expected Behavior)**: Tự động phát hiện các biểu thức dạng Tích nhân/Tỷ lệ có PnL cao, sau đó áp dụng mẫu chuyển đổi:
-  $$	ext{Target Code} = 	ext{group\_neutralize}\left(	ext{ts\_decay\_linear}\left(	ext{Raw\_Expr}, 4ight), 	ext{subindustry}ight)$$
-- **Giải pháp Nghiệp vụ (Proposed Solution)**: Đưa Mẫu quy đổi Archetype thành quy tắc tối ưu hóa ưu tiên bậc 1 cho bộ Alpha Optimizer Engine.
+- **Suggest solution**:
+  Bổ sung quy tắc nghiệp vụ điều hướng tại điểm lưu trữ bộ nhớ: Sau khi hoàn tất lưu vết một ứng viên (dù thành công hay thất bại), hệ thống phải kiểm tra hàng đợi ứng viên còn lại trong batch của giả thuyết hiện tại. Nếu hàng đợi vẫn còn ứng viên hợp lệ, hệ thống tự động chuyển tiếp ứng viên tiếp theo sang bước kiểm tra tĩnh và mô phỏng thay vì kết thúc lượt chạy.
 
 ---
 
-## 10. Kết luận Audit
+### Finding 2: Đứt gãy vòng lặp phản hồi chẩn đoán lỗi (Diagnostic Failure Feedback Closed Loop)
 
-Lượt chạy Iteration 4 (`run-3fbdb529-4ea9-4495-bdd2-4feb65a464c0`) đã thể hiện thành công 100% khả năng tương tác và mô phỏng thực tế trên WorldQuant Brain Direct API với **0 lỗi hạ tầng**. Đáng chú ý, hệ thống đã phát hiện công thức `candidate6b-jump-bb269f98` mang lại PnL kỷ lục **+$2.125M USD** và Turnover cực thấp **1.67%**.
+- **Current problem**:
+  Khi ứng viên alpha gặp lỗi ở bước mô phỏng, luồng xử lý nhảy cóc qua hai bước đánh giá (`evaluate`) và chẩn đoán (`analyze`) để tới thẳng bước lưu trữ bộ nhớ (`persist_memory`). Do đó, hệ thống không ghi nhận được bất kỳ ngữ cảnh thất bại (`failure_context`) hay hướng dẫn điều chỉnh (`reflection_directives`) nào. Ở các bước lập kế hoạch tiếp theo, hệ thống phải sử dụng các thống kê lỗi lịch sử tĩnh cũ thay vì nhận được phản hồi thực tế từ thất bại vừa xảy ra.
 
-Bằng chứng audit cho thấy việc alpha này chưa đạt Submit THẬT không phải do bản chất tín hiệu kém, mà do **điểm nghẽn điều hướng luồng LangGraph** (chặn không cho candidate chưa pass đi vào node Optimizer) và **cấu hình mô phỏng bị rơi vào TOP500/decay 10**. Khi các giải pháp nghiệp vụ ở Mục 9 được áp dụng, công thức này cùng các candidate tương tự hoàn toàn có thể được tự động tối ưu hóa đẩy Sharpe vượt ngưỡng **1.25** và trở thành Alpha Nộp THẬT thành công trên platform WorldQuant Brain.
+- **Expected outcome (Expected problem)**:
+  Mọi ứng viên alpha không đạt chuẩn hoặc gặp lỗi mô phỏng phải được đưa qua bộ phận chẩn đoán nguyên nhân (do thiếu trường dữ liệu, do toán tử không phù hợp, hay do cài đặt thời gian). Thông tin chẩn đoán này phải được đóng gói thành bài học kinh nghiệm gửi trực tiếp cho bộ phận lập kế hoạch và sinh biểu thức ở lượt tiếp theo để không lặp lại cùng một sai sót.
+
+- **Suggest solution**:
+  Chuẩn hóa quy trình xử lý lỗi mô phỏng: Đảm bảo mọi kết quả mô phỏng không thành công đều được phân loại và ghi nhận nguyên nhân vào hồ sơ chẩn đoán. Đưa hồ sơ chẩn đoán này làm đầu vào bắt buộc cho các bước lập kế hoạch và sinh công thức alpha tiếp theo trong chu trình nghiên cứu.
+
+---
+
+### Finding 3: `research_agent` bị lặp lại 100% dữ liệu nghiên cứu qua tất cả các run (Research Redundancy & Static Fetching Trap)
+
+- **Current problem**:
+  Bộ phận thu thập nghiên cứu (`research_agent`) sử dụng chỉ số tìm kiếm tĩnh không thay đổi theo thời gian hoặc theo lượt chạy. Đánh giá dữ liệu trên 10 lượt chạy liên tiếp gần nhất trong cơ sở dữ liệu cho thấy 100% các lượt chạy đều thu thập lại chính xác 3 bài báo/tài liệu giống hệt nhau ở vị trí đầu tiên. Việc thu thập lại cùng một dữ liệu cũ gây lãng phí tài nguyên và làm giảm tính mới (novelty) của hệ thống research.
+
+- **Expected outcome (Expected problem)**:
+  Mỗi lượt chạy nghiên cứu tự động phải thu thập các tài liệu mới, khác biệt so với các bài báo đã cào trong lịch sử. Chỉ số tìm kiếm và từ khóa phải được tự động xoay vòng và nâng trang phân trang dựa trên danh sách các tài liệu đã đọc lưu trong cơ sở dữ liệu.
+
+- **Suggest solution**:
+  Xây dựng cơ chế xoay vòng truy vấn và phân trang tự động dựa trên lịch sử nghiên cứu. Trước khi thực hiện thu thập thông tin mới, hệ thống phải đối soát danh sách tài liệu đã thu thập trong quá khứ để tự động điều chỉnh từ khóa tìm kiếm và vị trí phân trang, đảm bảo chỉ mang về các tri thức mới chưa từng được phân tích.
+
+---
+
+### Finding 4: Bất đồng bộ ngữ nghĩa giữa Nghiên cứu thu thập (Research Packet) và Giả thuyết Đầu tư (Hypothesis Card)
+
+- **Current problem**:
+  Tài liệu nghiên cứu cào về phân tích về chủ đề *Tin tức tâm lý thị trường trên cổ phiếu nhỏ* và *Phân tích cụm dữ liệu*, nhưng bộ phận khởi tạo giả thuyết lại tự tạo ra một giả thuyết về *Chênh lệch điều chỉnh dự báo của chuyên gia phân tích*. Tệ hơn, giả thuyết này lại trích dẫn minh chứng hỗ trợ là một bài viết tổng hợp chung chung trên RSS Feed thay vì trích dẫn các bài báo định lượng đã thu thập.
+
+- **Expected outcome (Expected problem)**:
+  Giả thuyết đầu tư phải được trích xuất trực tiếp và phản ánh trung thực cơ chế kinh tế từ tài liệu nghiên cứu vừa thu thập. Các luận điểm hỗ trợ giả thuyết phải liên kết trực tiếp đến các minh chứng định lượng cụ thể trong gói nghiên cứu tương ứng.
+
+- **Suggest solution**:
+  Tăng cường tính gắn kết trong chuỗi truyền thông tin: Đảm bảo bước khởi tạo giả thuyết phải đọc và kế thừa trực tiếp cơ chế kinh tế cũng như mã minh chứng từ gói nghiên cứu vừa thu thập. Nghiêm cấm việc khởi tạo các giả thuyết độc lập không có minh chứng hỗ trợ từ tài liệu nghiên cứu đầu vào.
+
+---
+
+### Finding 5: Bất đồng bộ giữa Intent Giả thuyết và Trường dữ liệu được Ánh xạ (Field Mapping Mismatch)
+
+- **Current problem**:
+  Giả thuyết đề xuất giao dịch dựa trên *Đà điều chỉnh dự báo chuyên gia (Analyst Revisions)*, nhưng bước lập kế hoạch lại ánh xạ sang trường dữ liệu `sales_estimate_count_2` (Số lượng chuyên gia theo dõi - một biến số lượng) và `snt_buzz_ret` (Thảo luận tin tức mạng xã hội). Việc ánh xạ trật hướng ngữ nghĩa khiến biểu thức alpha tạo ra không phản ánh đúng tư tưởng kinh tế của giả thuyết ban đầu.
+
+- **Expected outcome (Expected problem)**:
+  Việc ánh xạ từ ý định kinh tế của giả thuyết sang trường dữ liệu thực tế phải đảm bảo tính tương đồng về mặt ý nghĩa tài chính. Các giả thuyết về điều chỉnh dự báo chuyên gia phải sử dụng các trường dữ liệu phản ánh sự thay đổi giá mục tiêu, đà thay đổi dự báo EPS hoặc khuyến nghị của nhà phân tích.
+
+- **Suggest solution**:
+  Thiết lập bộ kiểm duyệt tương thích ngữ nghĩa chặt chẽ trước khi lập kế hoạch: Chỉ cho phép ánh xạ giả thuyết sang các trường dữ liệu đã được xác minh là có tương quan trực tiếp về mặt bản chất kinh tế với ý định của giả thuyết, ngăn chặn việc sử dụng các trường biến đếm hoặc các trường không liên quan làm đại diện.
+
+---
+
+### Finding 6: Trường Dữ liệu Đưa vào Prompt Sinh Alpha (LLM Context Selection) bị Phình to và Trộn lẫn Dữ liệu Không Liên quan
+
+- **Current problem**:
+  Bước sinh biểu thức alpha đưa 20 trường dữ liệu vào câu lệnh hướng dẫn cho mô hình ngôn ngữ (LLM). Tuy nhiên, chỉ có 2 trường thực sự liên quan đến mục tiêu của giả thuyết, 18 trường còn lại là các chỉ số kế toán chung (như EBITDA, Lợi nhuận hoạt động, Vốn chủ sở hữu). Việc đưa quá nhiều trường dữ liệu không liên quan làm loãng ngữ cảnh, dẫn đến việc mô hình ngôn ngữ sinh ra các biểu thức trùng lặp cấu trúc cũ (2/5 biểu thức bị từ chối do trùng lặp lịch sử).
+
+- **Expected outcome (Expected problem)**:
+  Danh sách trường dữ liệu cung cấp cho mô hình sinh biểu thức phải tập trung tối đa vào các trường liên quan trực tiếp đến giả thuyết hiện tại. Cần loại bỏ các trường tài chính chung không liên quan để tránh làm nhiễu định hướng sinh alpha của mô hình.
+
+- **Suggest solution**:
+  Tối ưu hóa bộ lọc chọn trường dữ liệu cho câu lệnh sinh alpha: Ưu tiên lọc và chọn các trường dữ liệu thuộc nhóm ý định chính của giả thuyết và các trường bổ trợ trực tiếp, giới hạn số lượng trường dữ liệu chung không liên quan để giúp mô hình ngôn ngữ tập trung vào việc tạo ra các ý tưởng alpha mới và chất lượng.

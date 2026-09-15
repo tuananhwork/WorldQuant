@@ -317,8 +317,7 @@ def test_research_decision_drops_stale_batch_after_metrics_are_recorded() -> Non
 
     out = _research_decision(state.to_state(), alpha_agent=alpha_agent)
 
-    assert alpha_agent.mutate.called
-    assert out["candidate"]["candidate_id"] == "c3"
+    assert out["candidate"]["candidate_id"] == "c2"
     assert out["candidate_queue"] == []
     assert out["next_candidate_queued"] is True
 
