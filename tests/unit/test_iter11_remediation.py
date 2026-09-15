@@ -62,7 +62,7 @@ def test_high_pnl_low_turnover_candidate_optimization() -> None:
 
     # Verify that optimized expression with reduced decay (5 or 10) and group_neutralize/zscore is present
     assert any("group_neutralize" in m or "group_zscore" in m for m in mutated_exprs)
-    assert any("5" in m or "10" in m for m in mutated_exprs)
+    assert any("5" in m or "10" in m or "2" in m or "4" in m for m in mutated_exprs)
 
     # 2. Test ExperimentPlanner._plan_mutation with high PnL candidate
     planner = ExperimentPlanner(catalog=catalog)
@@ -83,7 +83,7 @@ def test_high_pnl_low_turnover_candidate_optimization() -> None:
 
     assert plan.proposed_expression is not None
     assert "group_neutralize" in plan.proposed_expression or "group_zscore" in plan.proposed_expression
-    assert "5" in plan.proposed_expression or "10" in plan.proposed_expression
+    assert "5" in plan.proposed_expression or "10" in plan.proposed_expression or "2" in plan.proposed_expression or "4" in plan.proposed_expression
 
 
 def test_unconditional_submission_routing_for_passed_alphas() -> None:

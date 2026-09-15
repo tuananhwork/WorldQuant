@@ -1021,9 +1021,10 @@ class AlphaAgent:
                 elif "is_sharpe" in metrics:
                     cand_sharpe = float(metrics["is_sharpe"])
 
-        # Identify candidates with PnL > $500,000 USD or Sharpe >= 0.20 combined with Turnover < 0.15
+        # Identify candidates with PnL > $200,000 USD or Turnover < 0.10 or Sharpe >= 0.20
         is_high_pnl_or_promising_sharpe = (
-            (cand_pnl is not None and cand_pnl > 500000.0)
+            (cand_pnl is not None and cand_pnl > 200000.0)
+            or (cand_turnover is not None and cand_turnover < 0.10 and cand_turnover > 0.0)
             or (cand_sharpe is not None and cand_sharpe >= 0.20 and (cand_turnover is None or cand_turnover < 0.15))
             or (cand_sharpe is not None and cand_sharpe >= 0.40)
             or any("HIGH_PNL" in r or "PROMISING_SHARPE" in r for r in mutation_reasons)
@@ -1061,7 +1062,7 @@ class AlphaAgent:
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
             group_candidates = []
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            for w in (5, 10):
+            for w in (5, 4, 2, 10):
                 if re.search(pattern, candidate.expression):
                     reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", candidate.expression)
                 else:
@@ -1074,9 +1075,11 @@ class AlphaAgent:
                 f"group_neutralize({candidate.expression}, subindustry)",
                 f"group_zscore({candidate.expression}, subindustry)",
                 f"group_rank({candidate.expression}, subindustry)",
+                f"group_neutralize(ts_decay_linear({candidate.expression}, 2), subindustry)",
+                f"group_neutralize(ts_decay_linear({candidate.expression}, 4), subindustry)",
                 f"group_neutralize(ts_decay_linear({candidate.expression}, 5), subindustry)",
                 f"group_neutralize(ts_decay_linear({candidate.expression}, 10), subindustry)",
-                f"group_zscore(ts_decay_linear({candidate.expression}, 5), subindustry)",
+                f"group_zscore(ts_decay_linear({candidate.expression}, 4), subindustry)",
             ])
             for g_expr in group_candidates:
                 if self.compiler:

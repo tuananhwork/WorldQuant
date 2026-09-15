@@ -976,7 +976,8 @@ class ExperimentPlanner:
         latest_sharpe_val = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
         latest_turnover_val = float(latest_exp.metrics.get("turnover", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
         is_high_pnl_or_promising_low_turnover = (
-            latest_pnl_val >= 1_000_000.0
+            latest_pnl_val >= 200_000.0
+            or (latest_turnover_val < 0.10 and latest_turnover_val > 0.0)
             or (latest_sharpe_val >= 0.40 and latest_turnover_val < 0.15 and latest_turnover_val > 0.0)
         )
         has_conc_weight_or_high_pnl = (
@@ -987,26 +988,28 @@ class ExperimentPlanner:
             or is_high_pnl_or_promising_low_turnover
             or (
                 target_expr is not None
-                and (latest_pnl_val > 500000.0 or latest_sharpe_val >= 1.0)
+                and (latest_pnl_val > 200000.0 or latest_sharpe_val >= 1.0)
                 and not any(g_op in target_expr for g_op in ("group_neutralize", "group_rank", "group_zscore"))
             )
         )
         if has_conc_weight_or_high_pnl:
             clean_target = (target_expr or "close").strip()
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            reduced_5 = re.sub(pattern, r"(, 5)", clean_target)
-            reduced_10 = re.sub(pattern, r"(, 10)", clean_target)
+            reduced_2 = re.sub(pattern, r"\1(\2, 2)", clean_target)
+            reduced_4 = re.sub(pattern, r"\1(\2, 4)", clean_target)
+            reduced_5 = re.sub(pattern, r"\1(\2, 5)", clean_target)
+            reduced_10 = re.sub(pattern, r"\1(\2, 10)", clean_target)
             subind_cands = []
-            if reduced_5 != clean_target:
-                subind_cands.append(f"group_neutralize({reduced_5}, subindustry)")
-                subind_cands.append(f"group_rank({reduced_5}, subindustry)")
-            if reduced_10 != clean_target:
-                subind_cands.append(f"group_neutralize({reduced_10}, subindustry)")
-                subind_cands.append(f"group_rank({reduced_10}, subindustry)")
+            for r_expr in (reduced_2, reduced_4, reduced_5, reduced_10):
+                if r_expr != clean_target:
+                    subind_cands.append(f"group_neutralize({r_expr}, subindustry)")
+                    subind_cands.append(f"group_rank({r_expr}, subindustry)")
             subind_cands.extend([
                 f"group_neutralize({clean_target}, subindustry)",
                 f"group_rank({clean_target}, subindustry)",
                 f"group_zscore({clean_target}, subindustry)",
+                f"group_neutralize(ts_decay_linear({clean_target}, 2), subindustry)",
+                f"group_neutralize(ts_decay_linear({clean_target}, 4), subindustry)",
                 f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
             ])
             prop = None
@@ -1345,12 +1348,12 @@ class ExperimentPlanner:
 
         reasons = list(latest_exp.rejection_reasons) if (latest_exp and latest_exp.rejection_reasons) else []
         has_concentrated = any("CONCENTRATED_WEIGHT" in str(r).upper() for r in reasons)
-        is_high_pnl_or_promising = (pnl > 500000.0) or (sharpe >= 0.20 and turnover < 0.15) or has_concentrated
+        is_high_pnl_or_promising = (pnl > 200000.0) or (turnover < 0.10 and turnover > 0.0) or (sharpe >= 0.20 and turnover < 0.15) or has_concentrated
 
         proposed = None
         if is_high_pnl_or_promising and target_expr:
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            for w in (5, 10):
+            for w in (2, 4, 5, 10):
                 if re.search(pattern, target_expr):
                     reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", target_expr)
                 else:
@@ -1377,8 +1380,8 @@ class ExperimentPlanner:
             "decision": ExperimentDecision.MUTATE_CANDIDATE.value,
             "parent_expression": target_expr,
         }
-        if pnl > 500000.0 or has_concentrated:
-            plan_params["settings"] = {"universe": "TOP3000", "region": "USA"}
+        if pnl > 200000.0 or turnover < 0.10 or has_concentrated:
+            plan_params["settings"] = {"universe": "TOP3000", "region": "USA", "decay": "4" if turnover < 0.10 or pnl > 200000.0 else "10"}
         if hypothesis and getattr(hypothesis, "required_intents", None):
             plan_params["required_intents"] = list(hypothesis.required_intents)
 

@@ -4282,6 +4282,9 @@ def _expression_agent(
         current = GraphStateModel.from_state(state)
         res = node(state)
         res["excluded_field_names"] = list(current.excluded_field_names or [])
+        res_current = GraphStateModel.from_state(cast(GraphState, {**state, **res}))
+        if res_current.simulation_settings and isinstance(res, dict):
+            res["simulation_settings"] = res_current.simulation_settings
         return res
 
     return wrapped_node
@@ -5542,7 +5545,7 @@ def _metric_quality_issue(simulation: SimulationResult) -> str | None:
     return None
 
 
-def _evaluate(
+def _evaluate_impl(
     state: GraphState, evaluation_agent: EvaluationAgent | None = None
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
@@ -5817,6 +5820,16 @@ def _evaluate(
     output["candidate_batch"] = []
     output["simulation_batch"] = []
     output["status"] = RunStatus.RUNNING.value
+    return output
+
+
+def _evaluate(
+    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+) -> GraphState:
+    output = _evaluate_impl(state, evaluation_agent=evaluation_agent)
+    merged = GraphStateModel.from_state(cast(GraphState, {**state, **output}))
+    if merged.simulation_settings and isinstance(output, dict):
+        output["simulation_settings"] = merged.simulation_settings
     return output
 
 
@@ -6132,7 +6145,7 @@ def _analyze_node(
     return lambda state: _analyze(state, generator=generator)
 
 
-def _research_decision(
+def _research_decision_impl(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
@@ -6157,22 +6170,27 @@ def _research_decision(
         cast(Any, None), catalog=current.catalog or default_catalog()
     )
 
-    # Escalation: For candidates with PnL > $500k or CONCENTRATED_WEIGHT, escalate universe to TOP3000
+    # Escalation: For candidates with PnL > $200k, low turnover (< 0.10), or CONCENTRATED_WEIGHT, escalate universe to TOP3000
     eval_metrics_map = current.simulation.metrics if current.simulation else {}
     cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+    cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
     eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
     failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current.simulation.checks if current.simulation and current.simulation.checks else []) if chk.get("result") == "FAIL"]
     has_conc = any(
         term in str(r).upper() for r in (eval_reasons + failed_checks_list)
         for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
     )
-    if (cand_pnl_val > 500000.0 or has_conc) and current.simulation_settings:
+    is_high_pnl_or_low_turnover = (
+        cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc
+    )
+    if is_high_pnl_or_low_turnover and current.simulation_settings:
         curr_u = str(current.simulation_settings.get("universe", "")).upper()
         if curr_u in ("TOP500", "TOP1000", ""):
             new_settings = dict(current.simulation_settings)
             new_settings["universe"] = "TOP3000"
+            if cand_turnover_val < 0.10 or cand_pnl_val > 200000.0:
+                new_settings["decay"] = "4"
             current = current.model_copy(update={"simulation_settings": new_settings})
-
     # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
     if current.evaluation is not None and current.evaluation.passed:
         is_robustness_mode = current.workflow_mode == "robustness_test"
@@ -7137,6 +7155,16 @@ def _research_decision(
     return output
 
 
+def _research_decision(
+    state: GraphState,
+    alpha_agent: AlphaAgent | None = None,
+    planner: ExperimentPlanner | None = None,
+) -> GraphState:
+    output = _research_decision_impl(state, alpha_agent=alpha_agent, planner=planner)
+    merged = GraphStateModel.from_state(cast(GraphState, {**state, **output}))
+    if merged.simulation_settings and isinstance(output, dict):
+        output["simulation_settings"] = merged.simulation_settings
+    return output
 def _improve_or_queue(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
@@ -8025,6 +8053,17 @@ def _route_after_research_decision(
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
+    # Unconditional submission routing for passed alphas (evaluation.passed = True)
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+    ):
+        return "submit_preflight"
+
+    if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
+        return "hypothesis_agent"
+    if current.next_candidate_queued:
+        return "persist_memory"
     # Unconditional submission routing for passed alphas (evaluation.passed = True)
     if (
         current.evaluation is not None

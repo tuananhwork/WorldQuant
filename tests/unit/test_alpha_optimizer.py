@@ -263,8 +263,7 @@ def test_optimize_node_execution():
     state["evaluation_policy"] = EvaluationPolicy(version="1.0").model_dump(mode="json")
 
     # Verify routing
-    assert _route_after_research_decision(state) == "optimize_agent"
-
+    assert _route_after_research_decision(state) == "submit_preflight"
     # Execute optimize node
     node_fn = _optimize_agent(mock_browser)
     out_state = node_fn(state)

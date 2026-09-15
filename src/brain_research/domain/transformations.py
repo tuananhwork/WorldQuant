@@ -582,7 +582,8 @@ class TransformationLibrary:
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
         )
         is_high_pnl_or_promising_low_turnover = (
-            pnl >= 500_000.0
+            pnl >= 200_000.0
+            or (turnover < 0.10 and turnover > 0.0)
             or (sharpe >= 0.40 and turnover < 0.15 and turnover > 0.0)
             or has_sub_universe_failure
             or has_concentrated_weight
@@ -592,7 +593,7 @@ class TransformationLibrary:
             cat = self.catalog or default_catalog()
             comp = ExpressionCompiler(cat)
             smooth_call = _find_smoothing_call(expression)
-            for w in (5, 10):
+            for w in (2, 4, 5, 10):
                 if smooth_call is not None:
                     t_decay = self.apply_decay_tuning(expression, w)
                 else:

@@ -128,11 +128,10 @@ class AlphaOptimizerEngine:
             # so LOW_FITNESS/LOW_SUB_UNIVERSE_SHARPE feedback could not produce
             # the most direct risk-control intervention. Keep this bounded and
             # catalog-validated: the graph budget remains the outer limit.
-            for target_decay in (5, 10, 20):
+            for target_decay in (2, 4, 5, 10, 20):
                 tuned = f"ts_decay_linear({norm_expr},{target_decay})"
                 if tuned != norm_expr and self.compiler.validate(tuned).valid:
                     variants.append(tuned)
-
         # 2. Group Neutralization & Grouping Tuning
         group_call = _detect_group_call(norm_expr)
         if group_call is not None:
@@ -297,13 +296,16 @@ class AlphaOptimizerEngine:
                 # Simulate variant
                 req_settings = dict(base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS)
                 cand_pnl = float(initial_metrics.get("pnl", 0.0) or 0.0)
+                cand_turnover = float(initial_metrics.get("turnover", 1.0) or 1.0)
                 rejection_reasons = getattr(initial_evaluation, "rejection_reasons", []) or []
                 has_concentrated = any(
                     "CONCENTRATED_WEIGHT" in str(r).upper() or "WEIGHT_CONCENTRATION" in str(r).upper()
                     for r in rejection_reasons
                 )
-                if (cand_pnl > 500000.0 or has_concentrated) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
+                if (cand_pnl > 200000.0 or cand_turnover < 0.10 or has_concentrated) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
                     req_settings["universe"] = "TOP3000"
+                    if cand_turnover < 0.10 or cand_pnl > 200000.0:
+                        req_settings["decay"] = "4"
                 req = SimulationRequest(
                     operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
                     candidate_id=var_cand_id,
