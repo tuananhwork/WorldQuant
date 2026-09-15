@@ -287,6 +287,6 @@ def test_research_decision_prevents_jump_on_severe_negative_sharpe() -> None:
     audit_events = out.get("audit_events", [])
     assert any(
         isinstance(e, dict)
-        and e.get("payload", {}).get("reason") == "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS"
+        and e.get("payload", {}).get("reason") in ("SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS", "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING")
         for e in audit_events
     )

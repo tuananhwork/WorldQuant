@@ -50,7 +50,12 @@ from brain_research.domain.models import (
     StrictModel,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.transformations import ASTGeneticEngine
+from brain_research.domain.transformations import (
+    ASTGeneticEngine,
+    _is_already_stabilized_denom,
+    has_unconstrained_divide,
+    stabilize_unstable_denominators,
+)
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
     "smoothing_decay": {
@@ -141,20 +146,20 @@ OPERATOR_FAMILIES: dict[str, set[str]] = {
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
-        "divide(liabilities, assets)",
-        "divide(working_capital, assets)",
-        "divide(retained_earnings, assets)",
+        "divide(liabilities, add(abs(assets), 0.001))",
+        "divide(working_capital, add(abs(assets), 0.001))",
+        "divide(retained_earnings, add(abs(assets), 0.001))",
     ],
     "cashflow_profit": [
-        "divide(capex, equity)",
-        "divide(cashflow_op, assets)",
-        "divide(ebitda, assets)",
-        "divide(gross_profit, assets)",
+        "divide(capex, add(abs(equity), 0.001))",
+        "divide(cashflow_op, add(abs(assets), 0.001))",
+        "divide(ebitda, add(abs(assets), 0.001))",
+        "divide(gross_profit, add(abs(assets), 0.001))",
     ],
     "efficiency_turnover": [
-        "divide(inventory, equity)",
-        "divide(sales, assets)",
-        "divide(sales, liabilities)",
+        "divide(inventory, add(abs(equity), 0.001))",
+        "divide(sales, add(abs(assets), 0.001))",
+        "divide(sales, add(abs(liabilities), 0.001))",
     ],
 }
 
@@ -605,10 +610,12 @@ def _catalog_fallback_expressions(
     def add(expression: str) -> None:
         if len(candidates) >= candidate_capacity or expression in candidates:
             return
+        if has_unconstrained_divide(expression):
+            expression = stabilize_unstable_denominators(expression, catalog)
         validation = compiler.validate(expression)
         if validation.valid and validation.normalized_expression not in excluded_normalized:
             is_trap, _ = check_add_accumulation(validation.normalized_expression)
-            if not is_trap:
+            if not is_trap and not has_unconstrained_divide(validation.normalized_expression):
                 candidates.append(validation.normalized_expression)
 
     seed_fingerprint: str | None = None
@@ -707,7 +714,13 @@ def _catalog_fallback_expressions(
                 terms = terms[:3]
             result = terms[0]
             for term in terms[1:]:
-                result = f"{operator_name}({result},{term})"
+                if operator_name == "divide":
+                    denom_str = term.strip()
+                    if not _is_already_stabilized_denom(denom_str):
+                        denom_str = f"add(abs({denom_str}), 0.001)"
+                    result = f"divide({result},{denom_str})"
+                else:
+                    result = f"{operator_name}({result},{term})"
             return result
 
         ranked = [f"rank({name})" for name in required_matrix_fields] if "rank" in operators else []

@@ -233,6 +233,76 @@ def _research_decision_impl(
         output["consecutive_jump_failures"] = 0
         return output
 
+    # 1.8 Early Research Pruning: If candidate has severe negative Sharpe (Sharpe <= -0.50),
+    # immediately abandon current hypothesis and pivot to next hypothesis / NEW_HYPOTHESIS to avoid
+    # wasting 2-3 API simulation rounds on ineffective parameter variations.
+    eval_sharpe_val = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0) if current.simulation and current.simulation.metrics else 0.0
+    if (
+        current.evaluation is not None
+        and not current.evaluation.passed
+        and eval_sharpe_val <= -0.50
+        and not is_high_pnl_or_low_turnover
+    ):
+        abandoned_hyp = (
+            current.current_hypothesis.model_copy(update={"status": HypothesisStatus.ABANDONED})
+            if current.current_hypothesis
+            else None
+        )
+        updated_hyps = [
+            *[h for h in current.hypotheses if abandoned_hyp and h.hypothesis_id != abandoned_hyp.hypothesis_id],
+            *([abandoned_hyp] if abandoned_hyp else []),
+        ]
+        max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
+        if len(current.hypotheses) < max_hyps:
+            decision_val = ExperimentDecision.NEW_HYPOTHESIS.value
+            status_val = RunStatus.RUNNING.value
+            reason_str = "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING"
+        else:
+            decision_val = ExperimentDecision.ABANDON.value
+            status_val = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            reason_str = "SEVERE_NEGATIVE_SHARPE_HYPOTHESES_EXHAUSTED"
+
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=decision_val,
+            reason=reason_str,
+            sharpe=eval_sharpe_val,
+        )
+        output.update(
+            {
+                "research_decision": decision_val,
+                "excluded_field_names": [],
+                "reflection_directives": [],
+                "diagnostic_culprits": [],
+                "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
+                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                "hypothesis_card": cast(Any, None),
+                "field_intent_map": cast(Any, None),
+                "candidate_batch": [],
+                "candidate_queue": [],
+                "next_candidate_queued": False,
+                "simulation": cast(Any, None),
+                "evaluation": cast(Any, None),
+                "simulation_settings": current.simulation_settings,
+                "status": status_val,
+                "consecutive_jump_failures": 0,
+            }
+        )
+        if decision_val == ExperimentDecision.ABANDON.value:
+            output["terminal_summary"] = make_terminal_summary(
+                current,
+                terminal_gate="research_decision",
+                terminal_reason=reason_str,
+                candidate_disposition=(
+                    current.candidate.status.value if current.candidate else None
+                ),
+                decision=ExperimentDecision.ABANDON.value,
+                metrics_completeness=("complete" if current.simulation else "none"),
+            ).model_dump(mode="json")
+        return output
+
     # Remediation: For high PnL candidates (> $1M USD or > $200k) or candidates failing CONCENTRATED_WEIGHT check,
     # automatically neutralize signal via group_neutralize(group_rank(expression, subindustry), subindustry)
     # and update simulation settings to universe="TOP3000", decay="4", neutralization="SUBINDUSTRY".
@@ -1023,6 +1093,27 @@ def _research_decision_impl(
             current.reflection_directives,
             field_replacements,
         )
+        forbidden_subtrees: list[str] = []
+        if current.candidate and current.candidate.expression:
+            forbidden_subtrees.append(current.candidate.expression)
+            try:
+                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.transformations import unwrap_outer_groups
+                core_expr = unwrap_outer_groups(parse_fast_expr(current.candidate.expression)).to_expr()
+                if core_expr and core_expr not in forbidden_subtrees:
+                    forbidden_subtrees.append(core_expr)
+            except Exception:
+                pass
+        if current.experiments:
+            for exp in current.experiments:
+                if exp.expression and exp.metrics:
+                    try:
+                        sh = float(exp.metrics.get("sharpe", 0.0) or 0.0)
+                        if sh <= 0.0 and exp.expression not in forbidden_subtrees:
+                            forbidden_subtrees.append(exp.expression)
+                    except Exception:
+                        pass
+
         mutation_kwargs = {
             "rejection_reasons": reasons,
             "reflection_feedback": mutation_feedback_payload["reflection_feedback"] or None,
@@ -1030,6 +1121,7 @@ def _research_decision_impl(
             "reflection_directives": mutation_feedback_payload["reflection_directives"],
             "field_replacements": field_replacements,
             "hypothesis_card": current.hypothesis_card,
+            "forbidden_unchanged_subtrees": forbidden_subtrees,
         }
         # A few narrow test/dummy ports still expose the pre-feedback method
         # signature. Inspect the port before dispatching so an internal

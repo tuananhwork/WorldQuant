@@ -2577,7 +2577,7 @@ def _is_already_stabilized_denom(denom_str: str) -> bool:
         "add(abs(", "max(abs(", "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "group_neutralize("
     ]):
         return True
-    if any(tok in s for tok in ["0.0001", "0.01", "1e-4", "1e-3"]):
+    if any(tok in s for tok in ["0.0001", "0.001", "0.01", "1e-4", "1e-3"]):
         return True
     return False
 
@@ -2708,16 +2708,39 @@ def smooth_inner_ast_fields(
     return ASTNode(kind=node.kind, value=op_val, children=new_children)
 
 
+def is_complex_subtree(node: ASTNode) -> bool:
+    """Check if AST node contains mathematical operators or binary operations forming a complex subterm."""
+    val = getattr(node, "value", None) or getattr(node, "name", None)
+    kind = getattr(node, "kind", None)
+    if kind == "binary_op" or val in ("subtract", "add", "multiply", "divide", "+", "-", "*", "/"):
+        return True
+    children = getattr(node, "children", []) or getattr(node, "args", [])
+    return any(is_complex_subtree(c) for c in children)
+
+
 def unwrap_outer_groups(node: ASTNode) -> ASTNode:
-    """Unwrap outer group neutralization / rank / zscore wrappers to access inner AST core."""
+    """Unwrap outer group neutralization / rank / zscore / smoothing wrappers to access inner AST core."""
     curr = node
-    while curr.kind == "function" and curr.value in (
+    outer_ops = (
         "group_neutralize",
         "group_zscore",
         "group_rank",
         "group_scale",
+        "ts_decay_linear",
+        "ts_mean",
+        "ts_decay_exp_window",
+        "ts_zscore",
+        "ts_rank",
+        "rank",
+        "zscore",
+        "scale",
+        "winsorize",
+        "clip",
+    )
+    while curr.kind == "function" and (
+        (getattr(curr, "value", None) in outer_ops) or (getattr(curr, "name", None) in outer_ops)
     ):
-        children = getattr(curr, "children", [])
+        children = getattr(curr, "children", []) or getattr(curr, "args", [])
         if children:
             curr = children[0]
         else:

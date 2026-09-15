@@ -1007,6 +1007,7 @@ class AlphaAgent:
         diagnostic_culprits: list[str] | None = None,
         reflection_directives: list[str] | None = None,
         field_replacements: dict[str, str] | None = None,
+        forbidden_unchanged_subtrees: list[str] | None = None,
         limit: int = 3,
         max_mutation_depth: int = 2,
         metrics: dict[str, float] | None = None,
@@ -1048,6 +1049,26 @@ class AlphaAgent:
             f"FIELD_PROXY_REPLACEMENT:{source}->{target}"
             for source, target in sorted(bounded_replacements.items())[:8]
         )
+        forbidden_list = list(dict.fromkeys(
+            [str(s).strip() for s in (forbidden_unchanged_subtrees or kwargs.get("forbidden_unchanged_subtrees") or []) if str(s).strip()]
+        ))
+        # Expand forbidden subtrees with unwrapped inner cores for accurate AST matching
+        expanded_forbidden: list[str] = []
+        for item in forbidden_list:
+            if item not in expanded_forbidden:
+                expanded_forbidden.append(item)
+            try:
+                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.transformations import unwrap_outer_groups
+                item_ast = parse_fast_expr(item)
+                item_core = unwrap_outer_groups(item_ast).to_expr()
+                if item_core and item_core not in expanded_forbidden:
+                    expanded_forbidden.append(item_core)
+            except Exception:
+                pass
+        forbidden_list = expanded_forbidden
+
+        mutation_reasons.extend(f"FORBIDDEN_UNCHANGED_SUBTREE:{sub[:128]}" for sub in forbidden_list[:4])
         mutation_reasons = list(dict.fromkeys(mutation_reasons))[:24]
         reason = ",".join(sorted(set(mutation_reasons))) or "evaluation_failed"
         candidate_limit = max(1, min(limit, 3))
@@ -1190,6 +1211,41 @@ class AlphaAgent:
         if card is not None and self.compiler is not None:
             intent_map = FieldIntentMapper(self.compiler.catalog).map(card)
 
+        def _is_forbidden_unchanged(mut_expr: str) -> bool:
+            if not forbidden_list:
+                return False
+            try:
+                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.transformations import (
+                    is_complex_subtree,
+                    unwrap_outer_groups,
+                )
+                mut_ast = parse_fast_expr(mut_expr)
+                mut_core = unwrap_outer_groups(mut_ast).to_expr().replace(" ", "")
+            except Exception:
+                mut_core = mut_expr.replace(" ", "")
+
+            for forb in forbidden_list:
+                try:
+                    from brain_research.application.context_compiler import (
+                        parse_fast_expr,
+                    )
+                    from brain_research.domain.transformations import (
+                        is_complex_subtree,
+                        unwrap_outer_groups,
+                    )
+                    forb_ast = parse_fast_expr(forb)
+                    if is_complex_subtree(forb_ast):
+                        forb_core = unwrap_outer_groups(forb_ast).to_expr().replace(" ", "")
+                        if mut_core == forb_core:
+                            return True
+                    elif mut_expr.replace(" ", "") == forb.replace(" ", ""):
+                        return True
+                except Exception:
+                    if mut_expr.replace(" ", "") == forb.replace(" ", ""):
+                        return True
+            return False
+
         mutations: list[AlphaCandidate] = []
         seen: set[str] = set()
         for expr in mutated_exprs:
@@ -1197,6 +1253,9 @@ class AlphaAgent:
                 break
             val = self.compiler.validate(expr)
             if not val.valid:
+                continue
+
+            if _is_forbidden_unchanged(val.normalized_expression):
                 continue
 
             # Ensure mutated candidate preserves required fields/intents from parent or card
