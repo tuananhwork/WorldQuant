@@ -92,8 +92,17 @@ def _optimize_agent(
         remaining_budget = max(0, configured_budget - current.simulation_count)
         if remaining_budget <= 0:
             return state
+        eval_metrics_map = current.simulation.metrics if current.simulation else {}
+        cand_pnl = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
         eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-        is_candidate_viable = bool(current.evaluation and (current.evaluation.passed or eval_sharpe >= 0.65))
+        is_candidate_viable = bool(
+            current.evaluation
+            and (
+                current.evaluation.passed
+                or eval_sharpe >= 0.65
+                or (cand_pnl > 200000.0 and eval_sharpe >= 0.30)
+            )
+        )
         if (
             current.candidate is None
             or current.evaluation is None

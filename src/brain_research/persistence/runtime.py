@@ -874,7 +874,7 @@ class DomainStateRepository:
         with Session(self.engine) as session, session.begin():
             existing = session.get(ResearchHypothesisRecord, hypothesis_id)
             if existing is not None:
-                if packet_id is not None:
+                if packet_id is not None and not existing.packet_id:
                     existing.packet_id = packet_id
                 existing.status = status
                 existing.statement = statement

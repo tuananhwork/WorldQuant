@@ -1027,14 +1027,19 @@ class AutonomousRunService:
             )
             persisted_hypothesis_ids.add(experiment_hypothesis_id)
         for hyp in hypotheses_to_persist:
+            hyp_packet_id = (
+                getattr(hyp, "packet_id", None)
+                or (
+                    state.research_packet.packet_id
+                    if state.research_packet is not None
+                    and getattr(state.research_packet, "hypothesis_id", None) == hyp.hypothesis_id
+                    else None
+                )
+            )
             self.repository.save_hypothesis(
                 run_id=state.run_id,
                 hypothesis_id=hyp.hypothesis_id,
-                packet_id=(
-                    state.research_packet.packet_id
-                    if state.research_packet is not None
-                    else None
-                ),
+                packet_id=hyp_packet_id,
                 goal_id=hyp.goal_id,
                 title=hyp.title,
                 statement=hyp.statement,

@@ -776,6 +776,7 @@ def _hypothesis_agent(
                     fallback_claim_ids = [fallback_claim.claim_id]
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
+                    packet_id=current_packet.packet_id,
                     goal_id=goal.goal_id,
                     title=sanitized_title,
                     statement=sanitized_stmt,
@@ -1218,6 +1219,7 @@ def _hypothesis_agent(
                     target_cats = _retain_supported_target_categories(target_cats, valid_catalog_categories)
                 hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
+                    packet_id=current_packet.packet_id,
                     goal_id=goal.goal_id,
                     title=statement[:60],
                     statement=statement,

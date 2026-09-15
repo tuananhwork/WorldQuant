@@ -97,14 +97,16 @@ def _research_decision_impl(
     eval_metrics_map = current.simulation.metrics if current.simulation else {}
     cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
     cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
+    cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
     eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
     failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current.simulation.checks if current.simulation and current.simulation.checks else []) if chk.get("result") == "FAIL"]
     has_conc = any(
         term in str(r).upper() for r in (eval_reasons + failed_checks_list)
         for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
     )
+    is_promising_sharpe_pnl = cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80)
     is_high_pnl_or_low_turnover = (
-        cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc
+        cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl
     )
     if is_high_pnl_or_low_turnover and current.candidate:
         base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
@@ -307,12 +309,12 @@ def _research_decision_impl(
     # automatically neutralize signal via group_neutralize(group_rank(expression, subindustry), subindustry)
     # and update simulation settings to universe="TOP3000", decay="4", neutralization="SUBINDUSTRY".
     if (
-        (cand_pnl_val > 200000.0 or cand_pnl_val > 1000000.0 or has_conc)
+        (cand_pnl_val > 200000.0 or cand_pnl_val > 1000000.0 or has_conc or is_promising_sharpe_pnl)
         and current.candidate
         and (current.evaluation is None or not current.evaluation.passed)
     ):
         has_tried_conc_mut = any(
-            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item)
+            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item or "mf_crossover" in item)
             for item in getattr(current.candidate, "lineage", [])
         )
         if not has_tried_conc_mut:
@@ -349,12 +351,14 @@ def _research_decision_impl(
                     if trans and trans != current.candidate.expression:
                         remediation_candidates.append(trans)
             remediation_candidates.extend([
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(group_rank(ts_decay_linear({expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
             ])
+
 
             for cand_expr in remediation_candidates:
                 val_cand = compiler.validate(cand_expr)
@@ -769,9 +773,13 @@ def _research_decision_impl(
     # Near-pass candidates should reach the optimizer so diagnostic-guided
     # decay/neutralization variants get a real simulation before the loop
     # abandons the mechanism. Evaluation/submission gates remain unchanged.
-    is_promising = (sharpe >= 0.35 and turnover <= 0.70) or (
-        sharpe >= 1.00 and fitness >= 0.70
-    ) or (cand_pnl_val > 200000.0) or has_conc
+    is_promising = (
+        (0.30 <= sharpe <= 0.80 and cand_pnl_val > 200000.0)
+        or (sharpe >= 0.35 and turnover <= 0.70)
+        or (sharpe >= 1.00 and fitness >= 0.70)
+        or (cand_pnl_val > 200000.0)
+        or has_conc
+    )
     max_exps = (
         current.research_goal.max_experiments_per_hypothesis
         if current.research_goal
@@ -839,6 +847,67 @@ def _research_decision_impl(
                         key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
                         index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
                         parent_b_expr = sorted(candidates_b)[index]
+
+            if parent_b_expr is None and current.candidate and (cand_pnl_val > 200000.0 or (0.30 <= sharpe <= 0.80)):
+                compiler = ExpressionCompiler(current.catalog or default_catalog())
+                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.transformations import unwrap_outer_groups
+                try:
+                    core_expr = unwrap_outer_groups(parse_fast_expr(current.candidate.expression)).to_expr()
+                except Exception:
+                    core_expr = current.candidate.expression
+                mf_expr = f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)"
+                val_mf = compiler.validate(mf_expr)
+                if val_mf.valid and val_mf.normalized_expression != current.candidate.expression:
+                    new_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+                    new_settings["universe"] = "TOP3000"
+                    new_settings["decay"] = "4"
+                    new_settings["neutralization"] = "SUBINDUSTRY"
+                    new_settings["truncation"] = "0.05"
+                    new_settings["pasteurization"] = "ON"
+                    compiled_mf = compiler.compile(
+                        candidate_id=safe_candidate_id(
+                            base_id=current.candidate.candidate_id,
+                            action="cr_mf",
+                            extra="promising_mf_crossover",
+                        ),
+                        expression=val_mf.normalized_expression,
+                        lineage=[
+                            *current.candidate.lineage,
+                            current.candidate.candidate_id,
+                            "promising_mf_crossover",
+                        ],
+                        hypothesis_id=current.current_hypothesis.hypothesis_id,
+                        version=current.candidate.version + 1,
+                    )
+                    compiled_mf = _bind_candidate_to_current_contract(current, compiled_mf) or compiled_mf
+                    if compiled_mf is not None:
+                        output = _with_event(
+                            current,
+                            "research_decision",
+                            "DECISION_MADE",
+                            decision=ExperimentDecision.CROSSOVER.value,
+                            reason="PROMISING_ALPHA_MULTI_FACTOR_CROSSOVER",
+                            original_candidate_id=current.candidate.candidate_id,
+                            universe="TOP3000",
+                            decay="4",
+                            neutralization="SUBINDUSTRY",
+                        )
+                        output.update({
+                            "research_decision": ExperimentDecision.CROSSOVER.value,
+                            "candidate": compiled_mf.model_dump(mode="json"),
+                            "candidate_id": compiled_mf.candidate_id,
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "simulation_settings": new_settings,
+                            "next_candidate_queued": True,
+                            "status": RunStatus.RUNNING.value,
+                            "consecutive_jump_failures": 0,
+                        })
+                        return output
 
             if parent_b_expr:
                 genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
@@ -1252,14 +1321,20 @@ def _research_decision_impl(
             for r in (eval_reasons + failed_checks_list)
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
         )
-        is_high_pnl_empty = cand_pnl_val > 200000.0 or has_conc_empty
+        cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
+        is_promising_sharpe_pnl = cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80)
+        is_high_pnl_empty = cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
 
         has_tried_settings_mut = target_cand is not None and any(
             isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
             for item in getattr(target_cand, "lineage", [])
         )
+        has_tried_mf_crossover = target_cand is not None and any(
+            isinstance(item, str) and ("promising_mf_crossover" in item or "mf_crossover" in item)
+            for item in getattr(target_cand, "lineage", [])
+        )
 
-        if target_cand is not None and is_high_pnl_empty and not has_tried_settings_mut:
+        if target_cand is not None and is_high_pnl_empty and (not has_tried_settings_mut or not has_tried_mf_crossover):
             base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
             new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"

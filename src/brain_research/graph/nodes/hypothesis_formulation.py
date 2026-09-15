@@ -372,6 +372,7 @@ def _build_hypothesis_from_formulation(
     )
     hyp = ResearchHypothesis(
         hypothesis_id=hyp_id,
+        packet_id=packet.packet_id,
         goal_id=goal_id,
         lineage_id=lineage_id,
         context_snapshot_hash=context_snapshot_hash,

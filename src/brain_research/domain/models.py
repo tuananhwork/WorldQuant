@@ -1205,6 +1205,7 @@ class ResearchHypothesis(StrictModel):
     """An economic or market hypothesis to be tested by experiments."""
 
     hypothesis_id: str = Field(min_length=1, max_length=128)
+    packet_id: str | None = Field(default=None, max_length=128)
     goal_id: str | None = None
     title: str = ""
     statement: str = Field(min_length=1, max_length=8_192)
