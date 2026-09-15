@@ -156,7 +156,7 @@ def build_thematic_sources(
         h.lower().rstrip(".") for h in (allowed_hosts or []) if isinstance(h, str) and h.strip()
     }
 
-    # Dynamic pagination: 0 <= start <= 100 with dynamic offset
+    # Dynamic pagination: 0 <= start <= 200 with dynamic offset (supports explicit start_index offset or iteration_index)
     if start_index is not None:
         effective_start = max(0, int(start_index))
     elif iteration_index is not None:
@@ -175,7 +175,7 @@ def build_thematic_sources(
     elif custom_queries and th_enum and th_enum in custom_queries:
         arxiv_q = custom_queries[th_enum]
     elif rot_list:
-        query_idx = (effective_start // 3 + int(iteration_index or 0) + int(start_index or 0)) % len(rot_list)
+        query_idx = (effective_start // 3 + int(iteration_index or 0) + (int(start_index) // 20 if start_index else 0)) % len(rot_list)
         arxiv_q = rot_list[query_idx]
     elif dynamic_keywords:
         kw_terms = " OR ".join(f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords)

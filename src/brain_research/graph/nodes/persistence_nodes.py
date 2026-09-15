@@ -71,23 +71,43 @@ def _route_after_manager(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
-    # A resumed graph with a queued candidate must drain that queue before a
-    # fresh allocation can overwrite it.  A single candidate without a queue
-    # is still allowed to follow an explicit research decision (important for
-    # NEW_HYPOTHESIS/MODIFY_HYPOTHESIS restarts).
     has_concrete_candidate = (
         current.candidate is not None
         and current.candidate.expression.strip()
         not in {"", "PENDING_GENERATION"}
         and current.candidate.candidate_id != "candidate-fixture"
     )
-    has_restored_candidate = (
-        bool(current.candidate_queue)
-        or current.next_candidate_queued
-        or (has_concrete_candidate and current.research_decision is None)
+    is_processed_candidate = False
+    if has_concrete_candidate and current.candidate:
+        processed_statuses = {
+            "EVALUATED",
+            "SIMULATED",
+            "DUPLICATE",
+            "BLOCKED",
+            "REJECTED_EARLY",
+            "CONTRACT_GATE_BLOCKED",
+        }
+        cand_status = current.candidate.status
+        cand_status_str = cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+        if cand_status_str in processed_statuses:
+            is_processed_candidate = True
+        elif any(
+            getattr(e.candidate, "candidate_id", None) == current.candidate.candidate_id
+            for e in current.experiments
+            if getattr(e, "candidate", None)
+        ):
+            is_processed_candidate = True
+        elif getattr(current.evaluation, "candidate_id", None) == current.candidate.candidate_id if current.evaluation else False:
+            is_processed_candidate = True
+
+    is_unprocessed_restored_candidate = (
+        has_concrete_candidate
+        and not is_processed_candidate
+        and current.research_decision is None
     )
-    if has_restored_candidate:
+    if is_unprocessed_restored_candidate:
         return "static_validate"
+
     alloc_dict = state.get("research_allocation")
     if not alloc_dict:
         return "hypothesis_agent"

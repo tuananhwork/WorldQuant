@@ -240,6 +240,29 @@ def _research_manager(
                 "research_memory": preserved_memory,
             }
         )
+        if current.candidate:
+            processed_statuses = {
+                "EVALUATED",
+                "SIMULATED",
+                "DUPLICATE",
+                "BLOCKED",
+                "REJECTED_EARLY",
+                "CONTRACT_GATE_BLOCKED",
+            }
+            cand_status = current.candidate.status
+            cand_status_str = cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+            is_processed = (
+                cand_status_str in processed_statuses
+                or any(
+                    getattr(e.candidate, "candidate_id", None) == current.candidate.candidate_id
+                    for e in current.experiments
+                    if getattr(e, "candidate", None)
+                )
+                or (getattr(current.evaluation, "candidate_id", None) == current.candidate.candidate_id if current.evaluation else False)
+            )
+            if is_processed:
+                output["candidate"] = None
+                output["candidate_id"] = None
         if alloc.action == ResearchAction.TERMINATE:
             output["status"] = (
                 RunStatus.COMPLETED.value

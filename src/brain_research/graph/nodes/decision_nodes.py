@@ -282,8 +282,8 @@ def _research_decision_impl(
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                f"group_neutralize({core_expr}, subindustry)",
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
             ])
 
             for cand_expr in remediation_candidates:
@@ -1196,8 +1196,8 @@ def _research_decision_impl(
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                f"group_neutralize({core_expr}, subindustry)",
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
             ])
 
             for cand_expr in settings_mut_candidates:

@@ -52,6 +52,7 @@ class ResearchAgent:
         self._hypotheses = dict(hypotheses) if hypotheses is not None else {}
         self._seen_uris: set[str] = set()
         self._seen_titles: set[str] = set()
+        self._retrigger_count: int = 0
         self.load_seen_memory(
             memory=memory,
             seen_titles=seen_titles,
@@ -196,12 +197,11 @@ class ResearchAgent:
         ]
         if not effective_uris:
             try:
-                import random
 
                 from brain_research.application.thematic_research import (
                     build_thematic_sources,
                 )
-                start_offset = random.randint(10, 100)
+                start_offset = max(20, (self._retrigger_count * 20) % 200)
                 novel_uris = build_thematic_sources(
                     theme=theme,
                     hypothesis=hypothesis,
@@ -332,10 +332,38 @@ class ResearchAgent:
         has_rejections = bool(rejection_reasons)
         should_refresh = existing is None or force_refresh or topic_changed or has_rejections
 
-        if should_refresh and provider is not None:
-            fresh_packet = provider(topic)
-            if fresh_packet is not None:
-                return fresh_packet
+        if should_refresh:
+            if provider is not None:
+                fresh_packet = provider(topic)
+                if fresh_packet is not None:
+                    return fresh_packet
+
+            if existing is not None or force_refresh or has_rejections:
+                self._retrigger_count += 1
+                start_offset = (self._retrigger_count * 20) % 200
+                try:
+                    from brain_research.application.thematic_research import (
+                        build_thematic_sources,
+                    )
+                    theme_arg = category or topic or "ANALYST_SENTIMENT"
+                    novel_uris = build_thematic_sources(
+                        theme=theme_arg,
+                        hypothesis=getattr(existing, "hypothesis", None) if existing else None,
+                        start_index=start_offset,
+                        max_results=3,
+                        rejection_reasons=rejection_reasons,
+                    )
+                    if novel_uris:
+                        fresh_packet = self.build_packet(
+                            novel_uris,
+                            hypothesis=topic or (existing.hypothesis if existing else "Refreshed quantitative factor research"),
+                            theme=theme_arg,
+                            rejection_reasons=rejection_reasons,
+                        )
+                        if fresh_packet is not None:
+                            return fresh_packet
+                except Exception as exc:
+                    logger.warning("Failed to build refreshed packet on re-trigger: %s", exc)
 
         if existing is not None:
             return existing

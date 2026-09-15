@@ -860,10 +860,10 @@ class AlphaAgent:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
             except Exception:
                 core_expr = expression
-            expr_pool.append(f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)")
+            expr_pool.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)")
             if not already_has_group:
-                expr_pool.append(f"group_neutralize({expression}, subindustry)")
-                expr_pool.append(f"group_zscore({expression}, subindustry)")
+                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
+                expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
             if not already_has_smoothing:
                 expr_pool.append(f"ts_decay_linear({expression}, 5)")
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
@@ -877,8 +877,8 @@ class AlphaAgent:
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_mean({expression}, 5)")
             if not already_has_group:
-                expr_pool.append(f"group_rank({expression}, sector)")
-                expr_pool.append(f"group_rank({expression}, subindustry)")
+                expr_pool.append(f"group_rank(ts_decay_linear({expression}, 5), sector)")
+                expr_pool.append(f"group_rank(ts_mean({expression}, 5), subindustry)")
 
         parent_structural_fp = extract_signal_structural_fingerprint(expression)
 
@@ -898,7 +898,7 @@ class AlphaAgent:
 
             if has_low_sharpe:
                 if not already_has_group:
-                    expr_pool.append(f"group_neutralize({expression}, subindustry)")
+                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
                 if not already_has_smoothing:
                     expr_pool.append(f"ts_decay_linear({expression}, 5)")
                     expr_pool.append(f"ts_decay_linear({expression}, 10)")
@@ -1148,8 +1148,8 @@ class AlphaAgent:
                 f"ts_mean({candidate.expression}, 5)",
                 f"ts_mean({candidate.expression}, 10)",
                 f"ts_mean({candidate.expression}, 20)",
-                f"group_rank({candidate.expression}, sector)",
-                f"group_rank({candidate.expression}, subindustry)",
+                f"group_rank(ts_decay_linear({candidate.expression}, 5), sector)",
+                f"group_rank(ts_mean({candidate.expression}, 5), subindustry)",
             ])
 
         # Validate group / remediation candidates
