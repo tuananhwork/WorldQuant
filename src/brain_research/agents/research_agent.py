@@ -194,10 +194,11 @@ class ResearchAgent:
             uri for uri in (source_uris or [])
             if str(uri).strip().lower() not in seen_set
         ]
-        if not effective_uris and source_uris:
+        if not effective_uris:
             try:
                 from brain_research.application.thematic_research import build_thematic_sources
-                start_offset = (len(self._seen_uris) + 3) % 30
+                import random
+                start_offset = random.randint(0, 50)
                 novel_uris = build_thematic_sources(
                     theme=theme,
                     hypothesis=hypothesis,
@@ -206,10 +207,10 @@ class ResearchAgent:
                 )
                 effective_uris = [u for u in novel_uris if str(u).strip().lower() not in seen_set]
                 if not effective_uris:
-                    effective_uris = [u for u in novel_uris if u not in source_uris] or novel_uris
+                    effective_uris = novel_uris
             except Exception as exc:
                 logger.warning("Failed to generate novel thematic URIs: %s", exc)
-                effective_uris = list(source_uris)
+                effective_uris = list(source_uris or [])
 
         for u in effective_uris:
             self._seen_uris.add(str(u).strip().lower())

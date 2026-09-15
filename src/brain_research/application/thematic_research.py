@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import random
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -156,13 +157,13 @@ def build_thematic_sources(
         h.lower().rstrip(".") for h in (allowed_hosts or []) if isinstance(h, str) and h.strip()
     }
 
-    # Dynamic pagination: 0 <= start <= 30
+    # Dynamic pagination: 0 <= start <= 50
     if start_index is not None:
-        effective_start = max(0, min(30, int(start_index)))
+        effective_start = max(0, min(50, int(start_index)))
     elif iteration_index is not None:
-        effective_start = (int(iteration_index) * 3) % 30
+        effective_start = (int(iteration_index) * 3) % 50
     else:
-        effective_start = max(0, min(30, int(start)))
+        effective_start = max(0, min(50, int(start)))
 
     sources: list[str] = []
 

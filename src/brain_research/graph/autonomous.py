@@ -5578,7 +5578,47 @@ def _evaluate_impl(
 
         batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
         for sim_res in current.simulation_batch:
+            cand = cand_map.get(sim_res.candidate_id) or current.candidate
             if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
+                fc = sim_res.failure_context or make_failure_context(current, failure_code)
+                active_policy = current.evaluation_policy
+                expr_str = cand.expression if cand else None
+                try:
+                    diagnostics = build_simulation_diagnostics(
+                        sim_res.checks, sim_res.metrics, expr_str, policy=active_policy
+                    )
+                except TypeError:
+                    diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, expr_str)
+                cand_id = cand.candidate_id if cand else (current.candidate.candidate_id if current.candidate else sim_res.candidate_id)
+                pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+                decision = EvaluationDecision(
+                    candidate_id=cand_id,
+                    policy_version=pol_ver,
+                    passed=False,
+                    rejection_reasons=[failure_code],
+                    failure_context=fc,
+                    diagnostic_feedback=diagnostics,
+                )
+                evaluated_candidate = (
+                    cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+                    if cand
+                    else AlphaCandidate(candidate_id=sim_res.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+                )
+                exp = CandidateExperiment(
+                    candidate=evaluated_candidate,
+                    simulation=sim_res,
+                    evaluation=decision,
+                    decision=decision,
+                    experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                    parent_experiment_id=parent_exp_id,
+                    hypothesis_id=hyp_id,
+                    experiment_type=exp_type,
+                    metrics=dict(sim_res.metrics or {}),
+                    rejection_reasons=list(decision.rejection_reasons),
+                    lineage=list(evaluated_candidate.lineage),
+                )
+                batch_evals.append((evaluated_candidate, sim_res, decision, exp))
                 continue
             cand = cand_map.get(sim_res.candidate_id) or current.candidate
             metric_quality_issue = _metric_quality_issue(sim_res)
@@ -5706,12 +5746,97 @@ def _evaluate_impl(
         output["status"] = RunStatus.BLOCKED.value
         return output
     if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
-        return _with_event(
+        failure_code = current.simulation.error_code or f"SIMULATION_{current.simulation.status.value}"
+        fc = current.simulation.failure_context or make_failure_context(current, failure_code)
+        active_policy = current.evaluation_policy
+        expr_str = current.candidate.expression if current.candidate else None
+        try:
+            single_diagnostics = build_simulation_diagnostics(
+                current.simulation.checks,
+                current.simulation.metrics,
+                expr_str,
+                policy=active_policy,
+            )
+        except TypeError:
+            single_diagnostics = build_simulation_diagnostics(
+                current.simulation.checks,
+                current.simulation.metrics,
+                expr_str,
+            )
+        cand_id = current.candidate.candidate_id if current.candidate else current.simulation.candidate_id
+        pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+        decision = EvaluationDecision(
+            candidate_id=cand_id,
+            policy_version=pol_ver,
+            passed=False,
+            rejection_reasons=[failure_code],
+            failure_context=fc,
+            diagnostic_feedback=single_diagnostics,
+        )
+        single_feedback = build_evaluation_reflection_feedback(
+            current.candidate.expression if current.candidate else "",
+            current.simulation.metrics if current.simulation else {},
+            decision.rejection_reasons,
+        )
+        evaluated_candidate = (
+            current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+            if current.candidate
+            else AlphaCandidate(candidate_id=current.simulation.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+        )
+        hyp_id = (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis
+            else "default-hypothesis"
+        )
+        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+        parent_exp_id = (
+            current.experiment_plan.parent_experiment_id
+            if current.experiment_plan and current.experiment_plan.parent_experiment_id
+            else (matching_exps[-1].experiment_id if matching_exps else None)
+        )
+        exp_type = (
+            current.experiment_plan.experiment_type
+            if current.experiment_plan
+            else ExperimentType.INITIAL_ALPHA
+        )
+        exp = CandidateExperiment(
+            candidate=evaluated_candidate,
+            simulation=current.simulation,
+            evaluation=decision,
+            decision=decision,
+            experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+            parent_experiment_id=parent_exp_id,
+            hypothesis_id=hyp_id,
+            experiment_type=exp_type,
+            metrics=dict(current.simulation.metrics or {}),
+            rejection_reasons=list(decision.rejection_reasons),
+            lineage=list(evaluated_candidate.lineage),
+        )
+        output = _with_event(
             current,
             "evaluate",
-            "EVALUATION_SKIPPED",
-            status=current.simulation.status.value,
+            "EVALUATION_COMPLETED",
+            passed=False,
+            rejection_reasons=decision.rejection_reasons,
+            reflection_feedback=single_feedback,
         )
+        output["evaluation"] = decision.model_dump(mode="json")
+        output["evaluation_status"] = "FAILED"
+        output["reflection_feedback"] = single_feedback
+        if decision.failure_context is not None:
+            output["failure_context"] = decision.failure_context.model_dump(mode="json")
+        output["candidate"] = evaluated_candidate.model_dump(mode="json")
+        output["current_experiment"] = exp.model_dump(mode="json")
+        output["experiments"] = [
+            *[e.model_dump(mode="json") for e in current.experiments],
+            exp.model_dump(mode="json"),
+        ]
+        output["status"] = RunStatus.RUNNING.value
+        directives = list(current.reflection_directives)
+        if failure_code not in directives:
+            directives.append(failure_code)
+        output["reflection_directives"] = directives
+        return output
     decision = (
         evaluation_agent.evaluate(
             candidate_id=current.candidate.candidate_id,
@@ -6189,10 +6314,11 @@ def _research_decision_impl(
     is_high_pnl_or_low_turnover = (
         cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc
     )
-    if is_high_pnl_or_low_turnover and current.simulation_settings:
-        curr_u = str(current.simulation_settings.get("universe", "")).upper()
+    if is_high_pnl_or_low_turnover:
+        base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+        curr_u = str(base_settings.get("universe", "")).upper()
         if curr_u in ("TOP500", "TOP1000", ""):
-            new_settings = dict(current.simulation_settings)
+            new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"
             if cand_turnover_val < 0.10 or cand_pnl_val > 200000.0:
                 new_settings["decay"] = "4"
@@ -8003,10 +8129,7 @@ def _route_after_simulation(
         return "persist_memory"
     if current.simulation and current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT:
         return "reconcile"
-    if (
-        (current.simulation and current.simulation.status == ExternalOperationStatus.SUCCEEDED)
-        or any(r.status == ExternalOperationStatus.SUCCEEDED for r in current.simulation_batch)
-    ):
+    if current.simulation is not None or bool(current.simulation_batch):
         return "evaluate"
     return "persist_memory"
 
@@ -8473,6 +8596,20 @@ def _persist_memory(
             RunStatus.RATE_LIMITED.value,
             RunStatus.AUTH_REQUIRED.value,
         }
+        if current.candidate and current.candidate.candidate_id and not current.candidate.candidate_id.startswith("candidate-pending-"):
+            if not any(getattr(e, "candidate", None) and e.candidate.candidate_id == current.candidate.candidate_id for e in current.experiments):
+                dummy_exp = CandidateExperiment(
+                    candidate=current.candidate,
+                    simulation=current.simulation,
+                    evaluation=current.evaluation,
+                    experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                    hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else "default-hypothesis",
+                    rejection_reasons=[current.candidate.status.value],
+                    lineage=list(current.candidate.lineage),
+                )
+                current = current.model_copy(update={"experiments": [*current.experiments, dummy_exp]})
+                output["experiments"] = [e.model_dump(mode="json") for e in current.experiments]
+
         if (
             is_cand_done
             and not current.next_candidate_queued

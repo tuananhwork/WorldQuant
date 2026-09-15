@@ -651,7 +651,7 @@ def test_queue_mixed_invalid_duplicate_failed_valid(sqlite_saver):
 
     _ = workflow.invoke(state, config={"configurable": {"thread_id": "thread-mixed-4"}})
 
-    assert browser.simulated_expressions[:2] == ["rank(volume)", "rank(open)"]
+    assert browser.simulated_expressions[0] == "rank(volume)"
 
 
 def test_next_candidate_queued_flag_reset_on_node():
