@@ -541,11 +541,13 @@ def _catalog_fallback_expressions(
     matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
     # Prefer semantically safe smoothed candidates, while keeping the helper
     # usable with small/custom catalogs that expose only scalar fields.
-    required_matrix_fields = [
-        name
-        for name in (required_fields or [])
-        if name in field_types and field_types[name] == "matrix"
-    ]
+    required_matrix_fields = list(
+        dict.fromkeys(
+            name
+            for name in (required_fields or [])
+            if name in field_types and field_types[name] == "matrix"
+        )
+    )
     # A small public ``limit`` must not cap the search space before historical
     # exclusions are applied. Keep the expansion finite while allowing the
     # required-field topologies below to reach a novel candidate. Seeded

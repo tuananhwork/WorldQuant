@@ -37,6 +37,7 @@ from brain_research.domain.models import (
     StrictModel,
     TransferabilityStatus,
 )
+from brain_research.domain.transformations import has_unconstrained_divide
 
 
 def _norm(value: object) -> str:
@@ -691,10 +692,17 @@ def semantic_signature(
         try:
             from brain_research.domain.portfolio import ASTDistanceCalculator
 
-            normalized = ASTDistanceCalculator._parse_and_canonicalize(normalized, abstract_constants=False)
+            canonical_norm = ASTDistanceCalculator._parse_and_canonicalize(normalized, abstract_constants=False)
+            if canonical_norm and canonical_norm != normalized:
+                canon_val = ExpressionCompiler(active_catalog).validate(canonical_norm)
+                if canon_val.valid:
+                    validation = canon_val
+                    normalized = canon_val.normalized_expression
+                else:
+                    normalized = canonical_norm
+            else:
+                normalized = canonical_norm
         except Exception:
-            # The compiler-normalized expression is still deterministic when a
-            # legacy expression falls outside the portfolio parser subset.
             pass
     fields = []
     for name in validation.referenced_fields:
@@ -849,6 +857,9 @@ class ExpressionFeasibilityGate:
             if self.mode in {"canary", "enforced"}:
                 blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
+        if has_unconstrained_divide(expression):
+            blocking_gate = blocking_gate or "UNCONSTRAINED_DIVIDE"
+            reasons.append("UNCONSTRAINED_DIVIDE: division operation requires denominator protection")
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

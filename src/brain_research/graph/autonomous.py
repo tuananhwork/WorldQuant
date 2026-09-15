@@ -1772,7 +1772,7 @@ def _hypothesis_agent(
                         if hasattr(current.failure_context, "model_dump")
                         else current.failure_context
                     ) if current.failure_context else None,
-                    "excluded_field_names": list(current.excluded_field_names or []),
+                    "excluded_field_names": [],
                 }
             )
             if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
@@ -2898,7 +2898,7 @@ def _hypothesis_agent(
                 if hasattr(current.failure_context, "model_dump")
                 else current.failure_context
             ) if current.failure_context else None,
-            "excluded_field_names": list(current.excluded_field_names or []),
+            "excluded_field_names": [],
         }
     )
     if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
@@ -3240,6 +3240,7 @@ def _handle_hypothesis_queue_fallback(
         "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
         "hypothesis_queue": remaining_queue,
+        "excluded_field_names": [],
         "status": RunStatus.RUNNING.value,
         "candidate_batch": [],
         "candidate_queue": [],
@@ -3547,6 +3548,7 @@ def _expression_agent(
                                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                                 "field_intent_map": active_intent_map.model_dump(mode="json"),
                                 "hypothesis_queue": [],
+                                "excluded_field_names": [],
                             }
                         )
                         return unsupp_output
@@ -5560,10 +5562,11 @@ def _evaluate_impl(
             if current.current_hypothesis
             else "default-hypothesis"
         )
+        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
         parent_exp_id = (
             current.experiment_plan.parent_experiment_id
             if current.experiment_plan and current.experiment_plan.parent_experiment_id
-            else (current.experiments[-1].experiment_id if current.experiments else None)
+            else (matching_exps[-1].experiment_id if matching_exps else None)
         )
         exp_type = (
             current.experiment_plan.experiment_type
@@ -5787,10 +5790,11 @@ def _evaluate_impl(
         if current.current_hypothesis
         else "default-hypothesis"
     )
+    matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
     parent_exp_id = (
         current.experiment_plan.parent_experiment_id
         if current.experiment_plan and current.experiment_plan.parent_experiment_id
-        else (current.experiments[-1].experiment_id if current.experiments else None)
+        else (matching_exps[-1].experiment_id if matching_exps else None)
     )
     exp_type = (
         current.experiment_plan.experiment_type
@@ -6477,7 +6481,7 @@ def _research_decision_impl(
             output.update(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-
+                    "excluded_field_names": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -6497,7 +6501,7 @@ def _research_decision_impl(
             output.update(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-
+                    "excluded_field_names": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -7113,6 +7117,7 @@ def _research_decision_impl(
         output.update(
             {
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "excluded_field_names": [],
                 "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
                 "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
 

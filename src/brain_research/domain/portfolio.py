@@ -797,6 +797,18 @@ class ASTDistanceCalculator:
             ]
             if func_name.lower() in cls.COMMUTATIVE_OPS and len(args_str) == 2:
                 args_str = sorted(args_str)
+            fn_lower = func_name.lower()
+            if args_str and fn_lower in ("zscore", "abs", "rank"):
+                first_arg = args_str[0]
+                first_lower = first_arg.lower()
+                if (
+                    first_lower.startswith("group_zscore(")
+                    or first_lower.startswith("group_rank(")
+                    or (fn_lower == "zscore" and first_lower.startswith("zscore("))
+                    or (fn_lower == "abs" and first_lower.startswith("abs("))
+                    or (fn_lower == "rank" and first_lower.startswith("rank("))
+                ):
+                    return first_arg
             return f"{func_name}({','.join(args_str)})"
         elif isinstance(node, ast.Name):
             return node.id.lower()

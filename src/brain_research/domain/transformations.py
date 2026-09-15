@@ -2623,3 +2623,44 @@ def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | Non
         return res
     except Exception:
         return expression
+
+
+def is_constant_number(s: str) -> bool:
+    s_clean = s.strip()
+    try:
+        float(s_clean)
+        return True
+    except ValueError:
+        return False
+
+
+def has_unconstrained_divide(expression: str) -> bool:
+    """Check if expression contains division operations with raw/unconstrained denominators."""
+    if not expression or ("divide" not in expression and "/" not in expression):
+        return False
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return False
+
+    unconstrained = False
+
+    def _walk(node: ASTNode) -> None:
+        nonlocal unconstrained
+        children = node.children or node.args
+        val = node.value or node.name
+        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(children) >= 2:
+            denom_str = children[1].to_expr().strip()
+            if not _is_already_stabilized_denom(denom_str) and not is_constant_number(denom_str):
+                unconstrained = True
+                return
+        elif node.kind == "binary_op" and val == "/" and len(children) >= 2:
+            denom_str = children[1].to_expr().strip()
+            if not _is_already_stabilized_denom(denom_str) and not is_constant_number(denom_str):
+                unconstrained = True
+                return
+        for child in children:
+            _walk(child)
+
+    _walk(ast)
+    return unconstrained

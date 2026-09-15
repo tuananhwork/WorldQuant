@@ -10,6 +10,7 @@ from brain_research.domain.alpha import (
     ExpressionValidationError,
     default_catalog,
 )
+from brain_research.domain.transformations import has_unconstrained_divide
 from brain_research.domain.unit_validation import (
     candidate_validation_errors,
     expression_validation_errors,
@@ -137,6 +138,8 @@ class StrictAstPreflightValidator:
         Returns:
             (is_valid, list_of_error_messages)
         """
+        if has_unconstrained_divide(expression):
+            return False, ["UNCONSTRAINED_DIVIDE: division operation requires denominator protection (e.g. add(abs(denom), 0.0001) or rank/zscore scaling)"]
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:
             errors = [err.message for err in validation.error_details]

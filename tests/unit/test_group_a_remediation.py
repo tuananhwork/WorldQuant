@@ -141,7 +141,7 @@ def test_issue_03_hypothesis_agent_preserves_diagnostic_feedback() -> None:
     assert "reflection_directives" in output
     assert output["reflection_directives"] == ["High Turnover directive: apply smoothing"]
     assert output["diagnostic_culprits"] == ["HIGH_TURNOVER"]
-    assert output["excluded_field_names"] == ["custom_field_bad"]
+    assert output["excluded_field_names"] == []
     assert output["failure_context"] is not None
 
 
