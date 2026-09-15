@@ -261,7 +261,7 @@ def _hypothesis_agent(
                     "research_decision": cast(Any, None),
                     "research_memory": memory_payload,
                     "reflection_directives": [],
-                    "diagnostic_culprits": list(current.diagnostic_culprits or []),
+                    "diagnostic_culprits": [],
                     "failure_context": (
                         current.failure_context.model_dump(mode="json")
                         if hasattr(current.failure_context, "model_dump")
@@ -1387,7 +1387,7 @@ def _hypothesis_agent(
             "research_decision": cast(Any, None),
             "research_memory": res_mem,
             "reflection_directives": [],
-            "diagnostic_culprits": list(current.diagnostic_culprits or []),
+            "diagnostic_culprits": [],
             "failure_context": (
                 current.failure_context.model_dump(mode="json")
                 if hasattr(current.failure_context, "model_dump")

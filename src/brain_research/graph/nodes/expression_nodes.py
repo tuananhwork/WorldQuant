@@ -63,6 +63,7 @@ from brain_research.graph.state import (
     bound_errors,
     pipeline_mode_for_run,
 )
+from brain_research.persistence.simulation_cache import compute_settings_hash
 
 
 def _recover_fallback_candidates(
@@ -165,7 +166,10 @@ def _expression_agent(
                 packet_to_use = packet_to_use.model_copy(
                     update={
                         "hypothesis": current.current_hypothesis.statement[:8192],
-                        "mechanism": current.current_hypothesis.mechanism,
+                        "mechanism": current.current_hypothesis.mechanism or getattr(current.research_packet, "mechanism", None),
+                        "claims": current.research_packet.claims,
+                        "source_manifest": current.research_packet.source_manifest,
+                        "provenance_refs": getattr(current.research_packet, "provenance_refs", []),
                         "conditioning": list(current.current_hypothesis.conditioning)[:64],
                         "target_categories": hyp_cats,
                         "target_field_keywords": hyp_kws,
@@ -1407,6 +1411,22 @@ def _dedupe(
                     return True
             return False
 
+        def _is_settings_mutation(cand: AlphaCandidate) -> bool:
+            return (
+                getattr(cand, "is_settings_mutation", False)
+                or ("smut" in cand.candidate_id or "settings_mutation" in cand.candidate_id)
+                or any(
+                    isinstance(x, str) and ("smut" in x or "settings_mutation" in x)
+                    for x in getattr(cand, "lineage", [])
+                )
+            )
+
+        def _get_effective_fingerprint(cand: AlphaCandidate) -> str:
+            if _is_settings_mutation(cand):
+                set_hash = compute_settings_hash(current.simulation_settings)
+                return f"{cand.fingerprint}:{set_hash}"
+            return cand.fingerprint
+
         def _is_duplicate(cand: AlphaCandidate) -> bool:
             if (
                 current.research_decision in {
@@ -1425,14 +1445,29 @@ def _dedupe(
                 )
             ):
                 return False
-            key = (current.run_id, cand.fingerprint)
+
+            is_smut = _is_settings_mutation(cand)
+            eff_fp = _get_effective_fingerprint(cand)
+            key = (current.run_id, eff_fp)
+            if key in seen:
+                return True
+
+            set_hash = compute_settings_hash(current.simulation_settings)
+            for exp in current.experiments:
+                if exp.candidate.fingerprint == cand.fingerprint:
+                    if is_smut:
+                        exp_settings = (
+                            getattr(exp, "simulation_settings", None)
+                            or (exp.simulation.settings if hasattr(exp, "simulation") and exp.simulation else None)
+                        )
+                        exp_set_hash = compute_settings_hash(exp_settings)
+                        if exp_set_hash == set_hash:
+                            return True
+                    else:
+                        return True
+
             return (
-                key in seen
-                or any(
-                    exp.candidate.fingerprint == cand.fingerprint
-                    for exp in current.experiments
-                )
-                or _is_in_audit(cand.fingerprint)
+                _is_in_audit(eff_fp)
                 or _semantic_duplicate(cand)
                 or _check_external_duplicate(cand)
             )
@@ -1515,7 +1550,7 @@ def _dedupe(
                 output["dynamic_temperature"] = dyn_temp
                 return output
 
-            seen.add((current.run_id, unique_batch[0].fingerprint))
+            seen.add((current.run_id, _get_effective_fingerprint(unique_batch[0])))
             if persist is not None:
                 for cand in unique_batch:
                     cand_valid = cand.model_copy(update={"status": CandidateStatus.STATIC_VALID})
@@ -1543,7 +1578,7 @@ def _dedupe(
             return output
 
         temp_scale = [0.60, 0.75, 0.85, 0.95]
-        key = (current.run_id, current.candidate.fingerprint)
+        key = (current.run_id, _get_effective_fingerprint(current.candidate))
         duplicate = _traced_duplicate_check(current.candidate)
         if duplicate:
             new_excluded = list(current.excluded_expressions)

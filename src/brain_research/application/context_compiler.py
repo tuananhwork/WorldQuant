@@ -220,6 +220,13 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
         else:
             mechanism = "Unspecified"
 
+    # Incorporate financial mechanism / arXiv paper sources if available
+    sources = getattr(packet, "source_manifest", None) or getattr(packet, "provenance_refs", None) or []
+    if sources and isinstance(sources, list):
+        paper_sources = [str(s) for s in sources if any(tag in str(s).lower() for tag in ("arxiv", "sec", "nber", "paper", "http", "10."))]
+        if paper_sources and "Academic Sources:" not in mechanism:
+            mechanism += f" | Academic Sources: {', '.join(paper_sources[:3])}"
+
     # 2. Empirical Claim (Cleaned and compressed without first-sentence truncation bias)
     claims_list: list[ResearchClaim] = list(getattr(packet, "claims", []) or [])
     cleaned_sentences: list[str] = []

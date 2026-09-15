@@ -1072,6 +1072,7 @@ class AlphaAgent:
                 group_candidates.append(f"group_rank({reduced_expr}, subindustry)")
 
             group_candidates.extend([
+                f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)",
                 f"group_neutralize({candidate.expression}, subindustry)",
                 f"group_zscore({candidate.expression}, subindustry)",
                 f"group_rank({candidate.expression}, subindustry)",

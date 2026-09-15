@@ -1359,6 +1359,12 @@ class ExperimentPlanner:
                 else:
                     reduced_expr = f"ts_decay_linear({target_expr}, {w})"
 
+                cand_expr_rn = f"group_neutralize(group_rank({reduced_expr}, subindustry), subindustry)"
+                val = self.compiler.validate(cand_expr_rn)
+                if val.valid:
+                    proposed = val.normalized_expression
+                    break
+
                 cand_expr = f"group_neutralize({reduced_expr}, subindustry)"
                 val = self.compiler.validate(cand_expr)
                 if val.valid:

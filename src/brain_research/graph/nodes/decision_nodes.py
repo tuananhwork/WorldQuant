@@ -405,6 +405,7 @@ def _research_decision_impl(
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                     "excluded_field_names": [],
                     "reflection_directives": [],
+                    "diagnostic_culprits": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -426,6 +427,7 @@ def _research_decision_impl(
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                     "excluded_field_names": [],
                     "reflection_directives": [],
+                    "diagnostic_culprits": [],
                     "hypothesis_card": cast(Any, None),
                     "field_intent_map": cast(Any, None),
                     "consecutive_jump_failures": 0,
@@ -514,6 +516,7 @@ def _research_decision_impl(
                         "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                         "excluded_field_names": [],
                         "reflection_directives": [],
+                        "diagnostic_culprits": [],
                         "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
                         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
                         "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
@@ -1051,7 +1054,17 @@ def _research_decision_impl(
 
             expr = target_cand.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
-            if "group_neutralize" not in expr and "group_zscore" not in expr:
+            if "group_rank" not in expr and "group_zscore" not in expr:
+                rank_neut_expr = f"group_neutralize(group_rank({expr}, subindustry), subindustry)"
+                val_rn = compiler.validate(rank_neut_expr)
+                if val_rn.valid:
+                    expr = val_rn.normalized_expression
+                elif "group_neutralize" not in expr:
+                    neut_expr = f"group_neutralize({expr}, subindustry)"
+                    val_neut = compiler.validate(neut_expr)
+                    if val_neut.valid:
+                        expr = val_neut.normalized_expression
+            elif "group_neutralize" not in expr:
                 neut_expr = f"group_neutralize({expr}, subindustry)"
                 val_neut = compiler.validate(neut_expr)
                 if val_neut.valid:
@@ -1132,6 +1145,7 @@ def _research_decision_impl(
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "excluded_field_names": [],
                 "reflection_directives": [],
+                "diagnostic_culprits": [],
                 "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
                 "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
 
