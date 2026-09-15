@@ -40,6 +40,7 @@ from brain_research.domain.models import (
 from brain_research.application.ast_validator import (
     check_add_accumulation,
     check_group_logical_operators,
+    check_normalize_arity,
 )
 from brain_research.domain.transformations import has_unconstrained_divide
 
@@ -872,6 +873,10 @@ class ExpressionFeasibilityGate:
         if has_grp_err and grp_err:
             blocking_gate = blocking_gate or "SEMANTIC_LOGICAL_GROUP_MISMATCH"
             reasons.append(grp_err)
+        has_norm_err, norm_err = check_normalize_arity(expression)
+        if has_norm_err and norm_err:
+            blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
+            reasons.append(norm_err)
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

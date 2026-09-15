@@ -20,6 +20,7 @@ from brain_research.domain.unit_validation import (
 
 __all__ = [
     "StrictAstPreflightValidator",
+    "check_normalize_arity",
     "validate_ast_expression",
     "validate_densify_units",
     "validate_event_compatibility",
@@ -201,6 +202,42 @@ def check_group_logical_operators(
     return False, None
 
 
+def check_normalize_arity(expression: str) -> tuple[bool, str | None]:
+    """Reject expressions where 'normalize' operator is called with invalid arity (must be exactly 1 argument 'normalize(x)')."""
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[(),]", expression)
+    for i, tok in enumerate(tokens):
+        if tok.lower() == "normalize" and i + 1 < len(tokens) and tokens[i + 1] == "(":
+            depth = 1
+            j = i + 2
+            args_count = 0
+            has_tokens_in_arg = False
+            while j < len(tokens) and depth > 0:
+                t = tokens[j]
+                if t == "(":
+                    depth += 1
+                    has_tokens_in_arg = True
+                elif t == ")":
+                    depth -= 1
+                    if depth == 0:
+                        if has_tokens_in_arg:
+                            args_count += 1
+                        break
+                    has_tokens_in_arg = True
+                elif t == "," and depth == 1:
+                    if has_tokens_in_arg:
+                        args_count += 1
+                    has_tokens_in_arg = False
+                else:
+                    has_tokens_in_arg = True
+                j += 1
+            if args_count != 1:
+                return True, (
+                    f"OPERATOR_ARITY_MISMATCH: operator 'normalize' expects exactly 1 argument normalize(x), "
+                    f"but received {args_count} arguments."
+                )
+    return False, None
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -223,6 +260,10 @@ class StrictAstPreflightValidator:
         has_grp_err, grp_err = check_group_logical_operators(expression, self.catalog)
         if has_grp_err and grp_err:
             return False, [grp_err]
+
+        has_norm_err, norm_err = check_normalize_arity(expression)
+        if has_norm_err and norm_err:
+            return False, [norm_err]
 
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:

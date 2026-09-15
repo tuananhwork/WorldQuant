@@ -4424,6 +4424,7 @@ def _static_validate(state: GraphState) -> GraphState:
 
 def _dedupe(
     duplicate_check: DuplicateCheck | None,
+    persist: PersistCallback | None = None,
 ) -> Callable[[GraphState], GraphState]:
     """Deduplicate candidate expressions.
 
@@ -4614,6 +4615,15 @@ def _dedupe(
                 return output
 
             seen.add((current.run_id, unique_batch[0].fingerprint))
+            if persist is not None:
+                for cand in unique_batch:
+                    cand_valid = cand.model_copy(update={"status": CandidateStatus.STATIC_VALID})
+                    p_state = current.to_state()
+                    p_state["candidate"] = cand_valid.model_dump(mode="json")
+                    try:
+                        persist(GraphStateModel.from_state(p_state))
+                    except Exception:
+                        pass
             output = _with_event(
                 current,
                 "dedupe",
@@ -4658,15 +4668,23 @@ def _dedupe(
             output["dynamic_temperature"] = dyn_temp
             return output
         seen.add(key)
+        cand_valid = current.candidate.model_copy(
+            update={"status": CandidateStatus.STATIC_VALID}
+        )
+        if persist is not None:
+            p_state = current.to_state()
+            p_state["candidate"] = cand_valid.model_dump(mode="json")
+            try:
+                persist(GraphStateModel.from_state(p_state))
+            except Exception:
+                pass
         output = _with_event(
             current,
             "dedupe",
             "CANDIDATE_UNIQUE",
             fingerprint=current.candidate.fingerprint,
         )
-        output["candidate"] = current.candidate.model_copy(
-            update={"status": CandidateStatus.STATIC_VALID}
-        ).model_dump(mode="json")
+        output["candidate"] = cand_valid.model_dump(mode="json")
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
         output["consecutive_duplicates"] = 0
@@ -8318,22 +8336,22 @@ def _route_after_persist(
     # Candidate đã hoàn thành vòng đời (được evaluate hoặc failed sim)
     is_cand_evaluated = (
         cand_status in {CandidateStatus.EVALUATED}
-        or sim_status == ExternalOperationStatus.FAILED
+        or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
     )
 
     # Nếu candidate được đánh giá xong, queue trống và chưa có quyết định mới:
     # Đi tới research_decision để lên kế hoạch tiếp theo
-    if is_cand_evaluated and not current.candidate_queue and decision_val is None:
+    if is_cand_evaluated and not current.candidate_queue and not current.next_candidate_queued and decision_val is None:
         return "research_decision"
 
     # Nếu candidate bị DUPLICATE, REJECTED_EARLY hoặc BLOCKED:
     # Không được quay lại research_decision cũ nếu không còn candidate trong queue
-    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value} or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}:
         if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
         if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
             return "expression_agent"
-        # Hàng đợi trống sau khi duplicate / rejected early -> chuyển sang sinh giả thuyết mới để thoát kẹt
+        # Hàng đợi trống sau khi duplicate / rejected early / failed sim -> chuyển sang sinh giả thuyết mới để thoát kẹt
         return "hypothesis_agent"
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
@@ -8629,6 +8647,13 @@ def _persist_memory(
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
+                    "failure_context": (
+                        current.failure_context.model_dump(mode="json")
+                        if hasattr(current.failure_context, "model_dump")
+                        else current.failure_context
+                    ) if current.failure_context else None,
+                    "reflection_directives": list(current.reflection_directives or []),
+                    "diagnostic_culprits": list(current.diagnostic_culprits or []),
                 }
             )
         if status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
@@ -8775,7 +8800,7 @@ def build_autonomous_workflow(
     )
     builder.add_node(
         "dedupe",
-        cast(Any, traced_graph_node("dedupe", "span")(_dedupe(duplicate_check))),
+        cast(Any, traced_graph_node("dedupe", "span")(_dedupe(duplicate_check, persist=persist))),
     )
     builder.add_node(
         "screening_simulate",
