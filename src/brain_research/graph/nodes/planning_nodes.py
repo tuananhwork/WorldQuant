@@ -1,0 +1,304 @@
+"""Planning nodes for autonomous research graph."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from brain_research.application.experiment_controller import ExperimentController
+from brain_research.application.pipeline_contracts import (
+    FieldIntentMapper,
+)
+from brain_research.application.planner import (
+    ExperimentPlanner,
+)
+from brain_research.domain.alpha import (
+    default_catalog,
+)
+from brain_research.domain.models import (
+    CandidateStatus,
+    CanonicalHypothesisCard,
+    ExperimentDecision,
+    HypothesisStatus,
+    IntentMapStatus,
+    ResearchGoal,
+    ResearchHypothesis,
+    ResearchPacket,
+    RunStatus,
+)
+from brain_research.graph.nodes.common import _with_event, logger
+from brain_research.graph.nodes.hypothesis_nodes import (
+    _fallback_packet_claim,
+    _scope_hypothesis_to_run,
+)
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    pipeline_mode_for_run,
+)
+
+
+def _planner_agent(
+    planner: ExperimentPlanner | None = None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.current_hypothesis is None:
+            return _with_event(
+                current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
+            )
+
+        active_planner = planner or ExperimentPlanner(
+            catalog=current.catalog or default_catalog()
+        )
+        effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+        intent_map = current.field_intent_map
+        if current.hypothesis_card is not None:
+            intent_map = FieldIntentMapper(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            ).map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
+        latest_finding = current.findings[-1] if current.findings else None
+        controller = ExperimentController()
+        raw_curr_expr = (
+            current.current_experiment.expression
+            if current.current_experiment and current.current_experiment.expression
+            else (current.candidate.expression if current.candidate and current.candidate.expression else None)
+        )
+        if raw_curr_expr in ("PENDING_GENERATION", "", None) or (isinstance(raw_curr_expr, str) and raw_curr_expr.startswith("PENDING_")):
+            raw_curr_expr = None
+
+        directive = controller.decide(
+            finding=latest_finding,
+            history=current.experiments,
+            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+            current_expression=raw_curr_expr,
+        ) if latest_finding is not None else None
+        hyp_exps = [
+            e
+            for e in current.experiments
+            if e.hypothesis_id == current.current_hypothesis.hypothesis_id
+        ]
+        cand_expr = current.candidate.expression if current.candidate else None
+        if cand_expr in ("PENDING_GENERATION", "", None) or (isinstance(cand_expr, str) and cand_expr.startswith("PENDING_")):
+            cand_expr = None
+        base_expr = cand_expr if hyp_exps else None
+        try:
+            plan = active_planner.plan_next_experiment(
+                hypothesis=current.current_hypothesis,
+                prior_experiments=current.experiments,
+                findings=current.findings,
+                allocation_contract=current.allocation_contract,
+                decision=(
+                    current.research_decision
+                    if isinstance(current.research_decision, ExperimentDecision)
+                    else ExperimentDecision.CONTINUE_HYPOTHESIS
+                ),
+                base_expression=base_expr,
+                matrix_profile=current.simulation_settings,
+                canonical_hypothesis_card=current.hypothesis_card,
+                field_intent_map=intent_map,
+                prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
+                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                prior_findings=current.findings,
+                active_failure_context=current.failure_context,
+                branch_directives=(directive.recommended_next_actions if directive else []),
+            )
+            if current.allocation_contract:
+                params = dict(plan.parameters or {})
+                existing_contract = dict(params.get("allocation_contract", {}))
+                merged_contract = {**current.allocation_contract, **existing_contract}
+                if not merged_contract.get("candidate_fields"):
+                    merged_contract["candidate_fields"] = (
+                        current.allocation_contract.get("candidate_fields", [])
+                        or current.allocation_contract.get("target_keywords", [])
+                    )
+                params["allocation_contract"] = merged_contract
+                plan = plan.model_copy(update={"parameters": params})
+        except ValueError as exc:
+            output = _with_event(
+                current,
+                "planner_agent",
+                "PLANNER_BLOCKED",
+                reason="NO_CATALOG_VALID_INTERVENTION",
+                detail=str(exc),
+            )
+            output.update(
+                {
+                    "status": RunStatus.BLOCKED.value,
+                    "candidate": current.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json"),
+                    "candidate_id": current.candidate.candidate_id,
+                    "errors": bound_errors(
+                        [*current.errors, "no catalog-valid planner intervention available"]
+                    ),
+                }
+            )
+            return output
+        if current.allocation_contract:
+            plan = plan.model_copy(
+                update={
+                    "parameters": {
+                        **plan.parameters,
+                        "allocation_contract": current.allocation_contract,
+                    }
+                }
+            )
+        output = _with_event(
+            current,
+            "planner_agent",
+            "EXPERIMENT_PLANNED",
+            plan_id=plan.plan_id,
+            experiment_type=plan.experiment_type.value,
+            objective=plan.objective,
+            card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
+            field_gate_status=intent_map.status.value if intent_map else None,
+        )
+        if current.allocation_contract:
+            plan = plan.model_copy(
+                update={
+                    "parameters": {
+                        **(plan.parameters or {}),
+                        "allocation_contract": current.allocation_contract,
+                    }
+                }
+            )
+        output["experiment_plan"] = plan.model_dump(mode="json")
+        if intent_map is not None:
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
+        if directive is not None:
+            output["experiment_directive"] = directive.model_dump(mode="json")
+        if getattr(plan, "settings", None):
+            output["simulation_settings"] = plan.settings
+        return output
+
+    return node
+
+
+def _pop_next_supported_hypothesis(
+    current: GraphStateModel,
+    effective_mode: Any,
+    blocked_status: HypothesisStatus = HypothesisStatus.CONTRACT_GATE_BLOCKED,
+) -> tuple[
+    ResearchHypothesis | None,
+    CanonicalHypothesisCard | None,
+    Any | None,
+    ResearchPacket | None,
+    list[Any],
+    list[ResearchHypothesis],
+]:
+    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    updated_hyps_list: list[ResearchHypothesis] = []
+    for h in current.hypotheses:
+        if curr_hyp_id and h.hypothesis_id == curr_hyp_id:
+            updated_hyps_list.append(h.model_copy(update={"status": blocked_status}))
+        else:
+            updated_hyps_list.append(h)
+
+    popped_hyp: ResearchHypothesis | None = None
+    new_card: CanonicalHypothesisCard | None = None
+    new_intent_map: Any | None = None
+    new_packet: ResearchPacket | None = None
+    remaining_queue: list[Any] = list(current.hypothesis_queue or [])
+
+    while remaining_queue:
+        q_item = remaining_queue.pop(0)
+        try:
+            if isinstance(q_item, dict):
+                candidate_hyp = ResearchHypothesis.model_validate(q_item)
+            elif isinstance(q_item, ResearchHypothesis):
+                candidate_hyp = q_item
+            else:
+                candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
+        except Exception as exc:
+            logger.warning("Failed to validate hypothesis from hypothesis_queue during recovery: %s", exc)
+            continue
+
+        if candidate_hyp is not None and not candidate_hyp.supporting_claim_ids and current.research_packet:
+            packet_claim_ids = [c.claim_id for c in current.research_packet.claims] if current.research_packet.claims else list(current.research_packet.supporting_claim_ids)
+            if not packet_claim_ids and current.research_packet.claims:
+                fallback_c = _fallback_packet_claim(current.research_packet)
+                if fallback_c:
+                    packet_claim_ids = [fallback_c.claim_id]
+            if packet_claim_ids:
+                candidate_hyp = candidate_hyp.model_copy(
+                    update={"supporting_claim_ids": packet_claim_ids}
+                )
+
+        scoped_hyp = _scope_hypothesis_to_run(
+            candidate_hyp,
+            run_id=current.run_id,
+            iteration_id=current.iteration_id,
+        )
+        target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
+        target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
+        cand_packet = (
+            current.research_packet.model_copy(
+                update={
+                    "hypothesis": scoped_hyp.statement[:8192],
+                    "mechanism": scoped_hyp.mechanism,
+                    "expected_direction": scoped_hyp.expected_direction,
+                    "horizon": scoped_hyp.horizon,
+                    "conditioning": list(scoped_hyp.conditioning)[:64],
+                    "falsification_criteria": list(scoped_hyp.falsification_criteria),
+                    "hypothesis_id": scoped_hyp.hypothesis_id,
+                    "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
+                    "target_categories": target_cats[:16],
+                    "target_field_keywords": target_kws[:32],
+                    "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
+                    "target_intents": list(scoped_hyp.target_intents)[:8],
+                    "card_hash": None,
+                }
+            )
+            if current.research_packet
+            else None
+        )
+        target_univ = (
+            (current.simulation_settings.get("universe") if current.simulation_settings else None)
+            or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+            or "TOP3000"
+        )
+        target_reg = (
+            (current.simulation_settings.get("region") if current.simulation_settings else None)
+            or (current.research_goal.target_region if current.research_goal else "USA")
+            or "USA"
+        )
+        cand_goal = current.research_goal or ResearchGoal(
+            goal_id=f"goal-{current.run_id}",
+            description=f"Autonomous research for '{current.research_topic}'",
+            target_universe=target_univ,
+            target_region=target_reg,
+        )
+        cand_card = CanonicalHypothesisCard.from_hypothesis(
+            scoped_hyp,
+            packet=cand_packet,
+            goal=cand_goal,
+            target_region=target_reg,
+            target_universe=target_univ,
+            target_delay=current.simulation_settings.get("delay", "1"),
+        )
+        cand_intent_map = FieldIntentMapper(
+            current.catalog or default_catalog(), mode=effective_mode.value
+        ).map(
+            cand_card,
+            excluded_field_names=[],
+        )
+        if cand_intent_map.status is IntentMapStatus.SUPPORTED:
+            popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
+            cand_card = cand_card.model_copy(update={"card_hash": popped_hyp.card_hash})
+            if cand_packet:
+                cand_packet = cand_packet.model_copy(update={"card_hash": popped_hyp.card_hash})
+            new_card = cand_card
+            new_intent_map = cand_intent_map
+            new_packet = cand_packet
+            updated_hyps_list.append(popped_hyp)
+            break
+        else:
+            unsupp_hyp = scoped_hyp.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+            updated_hyps_list.append(unsupp_hyp)
+
+    return popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list

@@ -1,9 +1,10 @@
 """Unit tests verifying remediation fixes from Iteration 2 Audit Report."""
 
 from datetime import datetime, timezone
-import pytest
 
+from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.ast_validator import StrictAstPreflightValidator
+from brain_research.config import Settings
 from brain_research.domain.models import (
     ResearchClaim,
     ResearchPacket,
@@ -12,8 +13,6 @@ from brain_research.graph.autonomous import (
     _hypothesis_agent,
 )
 from brain_research.graph.state import initial_state
-from brain_research.agents.research_agent import ResearchAgent
-from brain_research.config import Settings
 
 
 def test_remediation_reset_directives_and_excluded_fields_on_hypothesis_pivot():

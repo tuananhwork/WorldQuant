@@ -1,0 +1,936 @@
+"""Evaluation and performance analysis nodes."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Callable
+from typing import cast
+
+from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
+from brain_research.application.dynamic_diagnostic import (
+    build_simulation_diagnostics,
+)
+from brain_research.application.generation import (
+    AlphaGenerator,
+)
+from brain_research.domain.alpha import (
+    default_catalog,
+)
+from brain_research.domain.evaluation import (
+    ScreeningEvaluationPolicy,
+    evaluate_simulation,
+)
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateExperiment,
+    CandidateStatus,
+    EvaluationDecision,
+    ExperimentType,
+    ExternalOperationStatus,
+    ResearchFinding,
+    RunStatus,
+    SimulationResult,
+)
+from brain_research.domain.transformations import (
+    has_division_operator,
+)
+from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    make_failure_context,
+)
+from brain_research.graph.workflow import (
+    _run_budget_expired,
+)
+
+
+def _screening_evaluate(
+    screening_policy: ScreeningEvaluationPolicy | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """Stage 1: Evaluate fast screening simulation with relaxed thresholds."""
+    policy = screening_policy or ScreeningEvaluationPolicy()
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        sim_data = state.get("screening_simulation")
+        if not sim_data:
+            output = _with_event(
+                current,
+                "screening_evaluate",
+                "SCREENING_EVALUATION_FAILED",
+                reason="NO_SCREENING_RESULT",
+            )
+            fc = make_failure_context(current, "NO_SCREENING_RESULT")
+            output["failure_context"] = fc.model_dump(mode="json")
+            directives = list(current.reflection_directives)
+            if "NO_SCREENING_RESULT" not in directives:
+                directives.append("NO_SCREENING_RESULT")
+            output["reflection_directives"] = directives
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            ).model_dump(mode="json")
+            return output
+
+        sim_res = SimulationResult.model_validate(sim_data)
+        if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+            output = _with_event(
+                current,
+                "screening_evaluate",
+                "SCREENING_EVALUATION_FAILED",
+                reason=f"SIMULATION_{sim_res.status.value}",
+            )
+            fc = make_failure_context(current, f"SIMULATION_{sim_res.status.value}")
+            output["failure_context"] = fc.model_dump(mode="json")
+            directives = list(current.reflection_directives)
+            reason_str = f"SIMULATION_{sim_res.status.value}"
+            if reason_str not in directives:
+                directives.append(reason_str)
+            output["reflection_directives"] = directives
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            ).model_dump(mode="json")
+            return output
+
+        decision = evaluate_simulation(
+            candidate_id=current.candidate.candidate_id,
+            metrics=sim_res.metrics,
+            metric_sets=sim_res.metric_sets,
+            policy=policy,
+            metrics_source=sim_res.metrics_source,
+            quality_grade=sim_res.quality_grade,
+            checks=sim_res.checks,
+        )
+
+        output = _with_event(
+            current,
+            "screening_evaluate",
+            "SCREENING_EVALUATED",
+            passed=decision.passed,
+            rejection_reasons=decision.rejection_reasons,
+        )
+        output["screening_evaluation"] = decision.model_dump(mode="json")
+
+        if not decision.passed:
+            rej_candidate = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            )
+            output["candidate"] = rej_candidate.model_dump(mode="json")
+            output["status"] = RunStatus.BLOCKED.value
+
+            fc = decision.failure_context or make_failure_context(current, "SCREENING_REJECTED")
+            output["failure_context"] = fc.model_dump(mode="json")
+
+            directives = list(current.reflection_directives)
+            for r in decision.rejection_reasons:
+                r_clean = str(r).strip()
+                if r_clean and r_clean not in directives:
+                    directives.append(r_clean)
+            if not directives and fc and fc.failure_code:
+                directives.append(f"Screening rejected: {fc.failure_code}")
+            output["reflection_directives"] = directives
+
+        return output
+
+    return node
+
+
+def build_evaluation_reflection_feedback(
+    candidate_expr: str,
+    metrics: dict[str, float] | None = None,
+    rejection_reasons: list[str] | None = None,
+) -> str:
+    """Construct actionable, educational reflection guidance for candidate evaluation failures.
+
+    Return objective metrics and trade-offs without copying the candidate
+    expression or prescribing operators to the LLM.
+    """
+    metrics = metrics or {}
+    rejection_reasons = rejection_reasons or []
+    reasons_upper = [r.upper() for r in rejection_reasons]
+    has_turnover = any("TURNOVER" in r for r in reasons_upper)
+    has_concentrated = any(
+        term in r for r in reasons_upper for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    )
+    sharpe_val = metrics.get("sharpe", 0.0)
+    fitness_val = metrics.get("fitness", 0.0)
+    pnl_val = metrics.get("pnl", 0.0)
+
+    parts: list[str] = []
+    if pnl_val > 500000.0 or has_concentrated:
+        parts.append(
+            f"Candidate evaluation identified high PnL (+${pnl_val:,.0f}) or portfolio weight concentration (CONCENTRATED_WEIGHT). "
+            "Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry group neutralization "
+            "wrappers such as group_neutralize(expr, subindustry) and simulate over a broader universe (TOP3000) to expand active constituent count."
+        )
+    if (sharpe_val < 1.25 or fitness_val < 0.70) and not has_turnover and not has_concentrated:
+        reasons_str = f" ({', '.join(rejection_reasons)})" if rejection_reasons else ""
+        parts.append(
+            f"Candidate evaluation failed with sub-threshold Sharpe ({sharpe_val:.2f} < 1.25) or Fitness ({fitness_val:.2f} < 0.70){reasons_str}. "
+            "Educational guidance: Signal risk-adjusted returns can be improved by combining cross-sectional neutralization (group_neutralize) "
+            "with multi-horizon temporal smoothing (ts_decay_linear) to reduce idiosyncratic risk."
+        )
+    if has_turnover:
+        turnover_val = metrics.get("turnover", 0.0)
+        parts.append(
+            f"Candidate evaluation failed with HIGH_TURNOVER (turnover={turnover_val:.4f}). "
+            "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons "
+            "aligned with signal frequency, or regime-switching state persistence to improve holding persistence. "
+            "Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals."
+        )
+    if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
+        parts.append(
+            "Candidate evaluation failed with SELF_CORRELATION. "
+            "Reassess factor independence and denominator exposure rather than repeating a fixed canonical structure."
+        )
+    if not parts:
+        parts.append(
+            f"Candidate evaluation failed with reason codes: {', '.join(rejection_reasons)}. "
+            "Reassess the empirical mechanism and catalog contract before selecting another structure."
+        )
+    return " ".join(parts)
+
+
+def _metric_quality_issue(simulation: SimulationResult) -> str | None:
+    """Flag successful results whose payload is not metric-complete."""
+    numeric_metrics = [
+        value for value in simulation.metrics.values() if isinstance(value, (int, float))
+    ]
+    if (
+        simulation.status == ExternalOperationStatus.SUCCEEDED
+        and simulation.metrics.get("fitness") is None
+        and numeric_metrics
+        and all(value == 0 for value in numeric_metrics)
+    ):
+        return "METRICS_EXTRACTION_SUSPECT:fitness_missing_all_numeric_metrics_zero"
+    return None
+
+
+def _evaluate_impl(
+    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+) -> GraphState:
+    current = GraphStateModel.from_state(state)
+
+    if current.simulation_batch:
+        cand_map = {c.candidate_id: c for c in current.candidate_batch}
+        if current.candidate and current.candidate.candidate_id not in cand_map:
+            cand_map[current.candidate.candidate_id] = current.candidate
+
+        hyp_id = (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis
+            else "default-hypothesis"
+        )
+        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+        parent_exp_id = (
+            current.experiment_plan.parent_experiment_id
+            if current.experiment_plan and current.experiment_plan.parent_experiment_id
+            else (matching_exps[-1].experiment_id if matching_exps else None)
+        )
+        exp_type = (
+            current.experiment_plan.experiment_type
+            if current.experiment_plan
+            else ExperimentType.INITIAL_ALPHA
+        )
+
+        batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
+        for sim_res in current.simulation_batch:
+            cand = cand_map.get(sim_res.candidate_id) or current.candidate
+            if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
+                fc = sim_res.failure_context or make_failure_context(current, failure_code)
+                active_policy = current.evaluation_policy
+                expr_str = cand.expression if cand else None
+                try:
+                    diagnostics = build_simulation_diagnostics(
+                        sim_res.checks, sim_res.metrics, expr_str, policy=active_policy
+                    )
+                except TypeError:
+                    diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, expr_str)
+                cand_id = cand.candidate_id if cand else (current.candidate.candidate_id if current.candidate else sim_res.candidate_id)
+                pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+                decision = EvaluationDecision(
+                    candidate_id=cand_id,
+                    policy_version=pol_ver,
+                    passed=False,
+                    rejection_reasons=[failure_code],
+                    failure_context=fc,
+                    diagnostic_feedback=diagnostics,
+                )
+                evaluated_candidate = (
+                    cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+                    if cand
+                    else AlphaCandidate(candidate_id=sim_res.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+                )
+                exp = CandidateExperiment(
+                    candidate=evaluated_candidate,
+                    simulation=sim_res,
+                    evaluation=decision,
+                    decision=decision,
+                    experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                    parent_experiment_id=parent_exp_id,
+                    hypothesis_id=hyp_id,
+                    experiment_type=exp_type,
+                    metrics=dict(sim_res.metrics or {}),
+                    rejection_reasons=list(decision.rejection_reasons),
+                    lineage=list(evaluated_candidate.lineage),
+                )
+                batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+                continue
+            cand = cand_map.get(sim_res.candidate_id) or current.candidate
+            metric_quality_issue = _metric_quality_issue(sim_res)
+            decision = (
+                evaluation_agent.evaluate(
+                    candidate_id=cand.candidate_id,
+                    simulation=sim_res,
+                )
+                if evaluation_agent is not None
+                else evaluate_simulation(
+                    candidate_id=cand.candidate_id,
+                    metrics=sim_res.metrics,
+                    metric_sets=sim_res.metric_sets,
+                    policy=current.evaluation_policy,
+                    metrics_source=sim_res.metrics_source,
+                    quality_grade=sim_res.quality_grade,
+                    checks=sim_res.checks,
+                    provenance=sim_res.provenance,
+                    fitness_mode=sim_res.fitness_mode,
+                    train_dataset_id=sim_res.train_dataset_id,
+                    test_dataset_id=sim_res.test_dataset_id,
+                    holdout_is_derived=sim_res.holdout_is_derived,
+                )
+            )
+            # Diagnostics must use the same metric thresholds that decided
+            # pass/fail.  The execution policy has limits and permissions but
+            # is not the evaluation contract; falling back to it silently
+            # reintroduced a second fitness/sharpe threshold set.
+            active_policy = current.evaluation_policy
+            try:
+                diagnostics = build_simulation_diagnostics(
+                    sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
+                )
+            except TypeError:
+                diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+            if metric_quality_issue:
+                decision = decision.model_copy(
+                    update={
+                        "passed": False,
+                        "rejection_reasons": [
+                            *decision.rejection_reasons,
+                            metric_quality_issue,
+                        ],
+                    }
+                )
+            if diagnostics:
+                decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
+            evaluated_candidate = cand.model_copy(
+                update={"status": CandidateStatus.EVALUATED}
+            )
+            exp = CandidateExperiment(
+                candidate=evaluated_candidate,
+                simulation=sim_res,
+                evaluation=decision,
+                decision=decision,
+                experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                parent_experiment_id=parent_exp_id,
+                hypothesis_id=hyp_id,
+                experiment_type=exp_type,
+                metrics=dict(sim_res.metrics),
+                rejection_reasons=list(decision.rejection_reasons),
+                lineage=list(evaluated_candidate.lineage),
+            )
+            batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+
+        if not batch_evals:
+            output = _with_event(
+                current,
+                "evaluate",
+                "EVALUATION_SKIPPED",
+                status="NO_SUCCEEDED_SIMULATIONS",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+
+        passing_evals = [item for item in batch_evals if item[2].passed]
+        if passing_evals:
+            best_cand, best_sim, best_dec, best_exp = max(
+                passing_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
+            )
+        else:
+            best_cand, best_sim, best_dec, best_exp = max(
+                batch_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
+            )
+
+        batch_feedback = (
+            build_evaluation_reflection_feedback(
+                best_cand.expression,
+                best_sim.metrics,
+                best_dec.rejection_reasons,
+            )
+            if not best_dec.passed
+            else None
+        )
+        output = _with_event(
+            current,
+            "evaluate",
+            "EVALUATION_COMPLETED",
+            passed=best_dec.passed,
+            rejection_reasons=best_dec.rejection_reasons,
+            batch_evaluated=len(batch_evals),
+            passing_count=len(passing_evals),
+            reflection_feedback=batch_feedback,
+        )
+        output["candidate"] = best_cand.model_dump(mode="json")
+        output["candidate_id"] = best_cand.candidate_id
+        output["simulation"] = best_sim.model_dump(mode="json")
+        output["evaluation"] = best_dec.model_dump(mode="json")
+        output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
+        output["reflection_feedback"] = batch_feedback
+        output["current_experiment"] = best_exp.model_dump(mode="json")
+        output["experiments"] = [
+            *[e.model_dump(mode="json") for e in current.experiments],
+            *[item[3].model_dump(mode="json") for item in batch_evals],
+        ]
+        output["candidate_batch"] = []
+        output["simulation_batch"] = []
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    if current.simulation is None:
+        output = _with_event(
+            current, "evaluate", "EVALUATION_BLOCKED", reason="NO_RESULT"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
+        failure_code = current.simulation.error_code or f"SIMULATION_{current.simulation.status.value}"
+        fc = current.simulation.failure_context or make_failure_context(current, failure_code)
+        active_policy = current.evaluation_policy
+        expr_str = current.candidate.expression if current.candidate else None
+        try:
+            single_diagnostics = build_simulation_diagnostics(
+                current.simulation.checks,
+                current.simulation.metrics,
+                expr_str,
+                policy=active_policy,
+            )
+        except TypeError:
+            single_diagnostics = build_simulation_diagnostics(
+                current.simulation.checks,
+                current.simulation.metrics,
+                expr_str,
+            )
+        cand_id = current.candidate.candidate_id if current.candidate else current.simulation.candidate_id
+        pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+        decision = EvaluationDecision(
+            candidate_id=cand_id,
+            policy_version=pol_ver,
+            passed=False,
+            rejection_reasons=[failure_code],
+            failure_context=fc,
+            diagnostic_feedback=single_diagnostics,
+        )
+        single_feedback = build_evaluation_reflection_feedback(
+            current.candidate.expression if current.candidate else "",
+            current.simulation.metrics if current.simulation else {},
+            decision.rejection_reasons,
+        )
+        evaluated_candidate = (
+            current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+            if current.candidate
+            else AlphaCandidate(candidate_id=current.simulation.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+        )
+        hyp_id = (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis
+            else "default-hypothesis"
+        )
+        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+        parent_exp_id = (
+            current.experiment_plan.parent_experiment_id
+            if current.experiment_plan and current.experiment_plan.parent_experiment_id
+            else (matching_exps[-1].experiment_id if matching_exps else None)
+        )
+        exp_type = (
+            current.experiment_plan.experiment_type
+            if current.experiment_plan
+            else ExperimentType.INITIAL_ALPHA
+        )
+        exp = CandidateExperiment(
+            candidate=evaluated_candidate,
+            simulation=current.simulation,
+            evaluation=decision,
+            decision=decision,
+            experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+            parent_experiment_id=parent_exp_id,
+            hypothesis_id=hyp_id,
+            experiment_type=exp_type,
+            metrics=dict(current.simulation.metrics or {}),
+            rejection_reasons=list(decision.rejection_reasons),
+            lineage=list(evaluated_candidate.lineage),
+        )
+        output = _with_event(
+            current,
+            "evaluate",
+            "EVALUATION_COMPLETED",
+            passed=False,
+            rejection_reasons=decision.rejection_reasons,
+            reflection_feedback=single_feedback,
+        )
+        output["evaluation"] = decision.model_dump(mode="json")
+        output["evaluation_status"] = "FAILED"
+        output["reflection_feedback"] = single_feedback
+        if decision.failure_context is not None:
+            output["failure_context"] = decision.failure_context.model_dump(mode="json")
+        output["candidate"] = evaluated_candidate.model_dump(mode="json")
+        output["current_experiment"] = exp.model_dump(mode="json")
+        output["experiments"] = [
+            *[e.model_dump(mode="json") for e in current.experiments],
+            exp.model_dump(mode="json"),
+        ]
+        output["status"] = RunStatus.RUNNING.value
+        directives = list(current.reflection_directives)
+        if failure_code not in directives:
+            directives.append(failure_code)
+        output["reflection_directives"] = directives
+        return output
+    decision = (
+        evaluation_agent.evaluate(
+            candidate_id=current.candidate.candidate_id,
+            simulation=current.simulation,
+        )
+        if evaluation_agent is not None
+        else evaluate_simulation(
+            candidate_id=current.candidate.candidate_id,
+            metrics=current.simulation.metrics,
+            metric_sets=current.simulation.metric_sets,
+            policy=current.evaluation_policy,
+            metrics_source=current.simulation.metrics_source,
+            quality_grade=current.simulation.quality_grade,
+            checks=current.simulation.checks,
+            provenance=current.simulation.provenance,
+            fitness_mode=current.simulation.fitness_mode,
+            train_dataset_id=current.simulation.train_dataset_id,
+            test_dataset_id=current.simulation.test_dataset_id,
+            holdout_is_derived=current.simulation.holdout_is_derived,
+        )
+    )
+    metric_quality_issue = _metric_quality_issue(current.simulation)
+    if metric_quality_issue:
+        decision = decision.model_copy(
+            update={
+                "passed": False,
+                "rejection_reasons": [
+                    *decision.rejection_reasons,
+                    metric_quality_issue,
+                ],
+            }
+        )
+    single_feedback = (
+        build_evaluation_reflection_feedback(
+            current.candidate.expression if current.candidate else "",
+            current.simulation.metrics if current.simulation else {},
+            decision.rejection_reasons,
+        )
+        if not decision.passed
+        else None
+    )
+    active_policy = current.evaluation_policy
+    try:
+        single_diagnostics = build_simulation_diagnostics(
+            current.simulation.checks,
+            current.simulation.metrics,
+            current.candidate.expression if current.candidate else None,
+            policy=active_policy,
+        )
+    except TypeError:
+        single_diagnostics = build_simulation_diagnostics(
+            current.simulation.checks,
+            current.simulation.metrics,
+            current.candidate.expression if current.candidate else None,
+        )
+    if single_diagnostics:
+        decision = decision.model_copy(update={"diagnostic_feedback": single_diagnostics})
+    output = _with_event(
+        current,
+        "evaluate",
+        "EVALUATION_COMPLETED",
+        passed=decision.passed,
+        rejection_reasons=decision.rejection_reasons,
+        reflection_feedback=single_feedback,
+    )
+    output["evaluation"] = decision.model_dump(mode="json")
+    output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
+    output["reflection_feedback"] = single_feedback
+    if not decision.passed and decision.failure_context is not None:
+        output["failure_context"] = decision.failure_context.model_dump(mode="json")
+    evaluated_candidate = current.candidate.model_copy(
+        update={"status": CandidateStatus.EVALUATED}
+    )
+    output["candidate"] = evaluated_candidate.model_dump(mode="json")
+
+    hyp_id = (
+        current.current_hypothesis.hypothesis_id
+        if current.current_hypothesis
+        else "default-hypothesis"
+    )
+    matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+    parent_exp_id = (
+        current.experiment_plan.parent_experiment_id
+        if current.experiment_plan and current.experiment_plan.parent_experiment_id
+        else (matching_exps[-1].experiment_id if matching_exps else None)
+    )
+    exp_type = (
+        current.experiment_plan.experiment_type
+        if current.experiment_plan
+        else ExperimentType.INITIAL_ALPHA
+    )
+
+    new_experiment = CandidateExperiment(
+        candidate=evaluated_candidate,
+        simulation=current.simulation,
+        evaluation=decision,
+        decision=decision,
+        experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+        parent_experiment_id=parent_exp_id,
+        hypothesis_id=hyp_id,
+        experiment_type=exp_type,
+        metrics=dict(current.simulation.metrics),
+        rejection_reasons=list(decision.rejection_reasons),
+        lineage=list(evaluated_candidate.lineage),
+    )
+
+    output["experiments"] = [
+        *[experiment.model_dump(mode="json") for experiment in current.experiments],
+        new_experiment.model_dump(mode="json"),
+    ]
+    output["current_experiment"] = new_experiment.model_dump(mode="json")
+    output["candidate_batch"] = []
+    output["simulation_batch"] = []
+    output["status"] = RunStatus.RUNNING.value
+    return output
+
+
+def _evaluate(
+    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+) -> GraphState:
+    output = _evaluate_impl(state, evaluation_agent=evaluation_agent)
+    merged = GraphStateModel.from_state(cast(GraphState, {**state, **output}))
+    if merged.simulation_settings and isinstance(output, dict):
+        output["simulation_settings"] = merged.simulation_settings
+    return output
+
+
+def _analyze(
+    state: GraphState, generator: AlphaGenerator | None = None
+) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if _run_budget_expired(current):
+        output = _with_event(
+            current,
+            "analyze",
+            "BUDGET_EXCEEDED",
+            budget="duration",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        output["errors"] = bound_errors(
+            [*current.errors, "run duration budget exceeded during analysis"]
+        )
+        return output
+    if not current.experiments:
+        return _with_event(
+            current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
+        )
+
+    latest_exp = current.experiments[-1]
+    analyzer = ExperimentAnalyzer()
+    analysis_res = analyzer.analyze(
+        latest_exp,
+        prior_experiments=current.experiments[:-1],
+        hypothesis=current.current_hypothesis,
+    )
+
+    findings = list(current.findings)
+    synthesizer: FindingSynthesizer | None = None
+    new_finding: ResearchFinding | None = None
+    if current.current_hypothesis:
+        active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+        synthesizer = FindingSynthesizer(generator=generator, policy=active_policy)
+        new_finding = synthesizer.synthesize(
+            hypothesis=current.current_hypothesis,
+            experiments=current.experiments,
+            prior_findings=findings,
+            policy=active_policy,
+            trace_metadata={
+                "run_id": current.run_id,
+                "iteration_id": current.iteration_id,
+            },
+        )
+        if new_finding:
+            existing_idx = next(
+                (
+                    i
+                    for i, f in enumerate(findings)
+                    if f.hypothesis_id == new_finding.hypothesis_id
+                ),
+                None,
+            )
+            if existing_idx is not None:
+                findings[existing_idx] = new_finding
+            else:
+                findings.append(new_finding)
+
+    # Extract reflection directives and diagnostic culprits to close the feedback loop
+    updated_directives = list(current.reflection_directives)
+    updated_culprits = list(current.diagnostic_culprits)
+
+    extracted_directives: list[str] = []
+    if synthesizer is not None and synthesizer.last_reflection is not None:
+        extracted_directives = list(synthesizer.last_reflection.next_actions)
+        fallback_actions = {
+            "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator.",
+            "Do not select candidates with incomplete or suspect metrics for further mutation.",
+            "Change the signal family and verify cross-sectional dispersion before another simulation.",
+            "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family.",
+            "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology.",
+            "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
+            "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
+        }
+        is_empty_or_fallback = (not extracted_directives) or set(extracted_directives).issubset(fallback_actions)
+        if is_empty_or_fallback:
+            conclusion_directives: list[str] = []
+            for text_source in (
+                synthesizer.last_reflection.conclusion,
+                synthesizer.last_reflection.evidence_summary,
+            ):
+                if not text_source:
+                    continue
+                sentences = re.split(r"(?<=[.!?])\s+|\n+", str(text_source).strip())
+                for s in sentences:
+                    clean = s.strip("- *•\t\r\n")
+                    if len(clean) > 10 and clean not in conclusion_directives:
+                        conclusion_directives.append(clean)
+            if conclusion_directives:
+                extracted_directives = conclusion_directives
+            elif not extracted_directives and new_finding is not None and new_finding.recommended_next_actions:
+                extracted_directives = list(new_finding.recommended_next_actions)
+    elif new_finding is not None and new_finding.recommended_next_actions:
+        extracted_directives = list(new_finding.recommended_next_actions)
+
+    for directive in extracted_directives:
+        d_clean = str(directive).strip()
+        if d_clean and d_clean not in updated_directives:
+            updated_directives.append(d_clean)
+
+    extracted_culprit: str | None = None
+    if analysis_res.diagnostic_report is not None and analysis_res.diagnostic_report.fault_culprit:
+        extracted_culprit = analysis_res.diagnostic_report.fault_culprit
+    elif (
+        synthesizer is not None
+        and synthesizer.last_diagnostic_report is not None
+        and synthesizer.last_diagnostic_report.fault_culprit
+    ):
+        extracted_culprit = synthesizer.last_diagnostic_report.fault_culprit
+
+    if extracted_culprit:
+        c_clean = str(extracted_culprit).strip()
+        if c_clean and c_clean not in updated_culprits:
+            updated_culprits.append(c_clean)
+
+    # Evaluation failure and offending unnormalized fields identification
+    eval_passed: bool = True
+    if current.evaluation is not None:
+        eval_passed = bool(current.evaluation.passed)
+    elif latest_exp.passed is not None:
+        eval_passed = bool(latest_exp.passed)
+    elif analysis_res.passed is not None:
+        eval_passed = bool(analysis_res.passed)
+
+    failure_indicators: list[str] = []
+    if current.evaluation and current.evaluation.rejection_reasons:
+        failure_indicators.extend(current.evaluation.rejection_reasons)
+    if latest_exp.rejection_reasons:
+        failure_indicators.extend(latest_exp.rejection_reasons)
+    if analysis_res.failure_modes:
+        failure_indicators.extend(analysis_res.failure_modes)
+    if analysis_res.diagnostic_report is not None:
+        if analysis_res.diagnostic_report.stability_flag:
+            failure_indicators.append(analysis_res.diagnostic_report.stability_flag)
+        if analysis_res.diagnostic_report.root_cause_attribution:
+            failure_indicators.append(analysis_res.diagnostic_report.root_cause_attribution)
+
+    has_concentrated_weight = any(
+        "CONCENTRATED_WEIGHT" in str(r).upper() for r in failure_indicators
+    )
+
+    eval_metrics: dict[str, float] = {}
+    if latest_exp.metrics:
+        eval_metrics.update(latest_exp.metrics)
+    elif analysis_res.metrics:
+        eval_metrics.update(analysis_res.metrics)
+    if current.simulation and current.simulation.metrics:
+        eval_metrics.update(current.simulation.metrics)
+    if current.evaluation and getattr(current.evaluation, "scorecard", None):
+        eval_metrics.update(current.evaluation.scorecard)
+
+    sharpe_metric = eval_metrics.get(
+        "sharpe",
+        eval_metrics.get("test_sharpe", eval_metrics.get("train_sharpe")),
+    )
+    has_severe_negative = False
+    if sharpe_metric is not None:
+        try:
+            has_severe_negative = float(sharpe_metric) <= -0.50
+        except (TypeError, ValueError):
+            pass
+
+    evaluation_failed = (not eval_passed) or has_concentrated_weight or has_severe_negative
+
+    updated_excluded_fields = list(getattr(current, "excluded_field_names", []) or [])
+
+    if evaluation_failed:
+        active_catalog = current.catalog or default_catalog()
+        catalog_field_names_lower = (
+            {f.name.lower(): f.name for f in active_catalog.fields}
+            if active_catalog
+            else {}
+        )
+        unnormalized_accounting_fields = {
+            "ebit",
+            "sales",
+            "debt",
+            "assets",
+            "cashflow",
+            "cashflow_op",
+            "net_income",
+            "capex",
+            "revenue",
+            "operating_income",
+            "gross_profit",
+            "inventory",
+            "liabilities",
+            "retained_earnings",
+            "total_debt",
+            "enterprise_value",
+            "market_cap",
+            "free_cash_flow",
+            "fcf",
+            "ebitda",
+            "book_value",
+            "working_capital",
+        }
+        all_target_field_names = (
+            set(catalog_field_names_lower.keys()) | unnormalized_accounting_fields
+        )
+
+        offending_fields: list[str] = []
+
+        # 1. From synthesizer.last_reflection.tags
+        if synthesizer is not None and synthesizer.last_reflection is not None:
+            for tag in synthesizer.last_reflection.tags:
+                tag_clean = str(tag).strip().lower()
+                if tag_clean in all_target_field_names:
+                    canonical_name = catalog_field_names_lower.get(tag_clean, tag_clean)
+                    if canonical_name not in offending_fields:
+                        offending_fields.append(canonical_name)
+
+        # 2. From analysis_res.diagnostic_report.fault_culprit
+        fault_culprit = (
+            analysis_res.diagnostic_report.fault_culprit
+            if analysis_res.diagnostic_report
+            else (
+                synthesizer.last_diagnostic_report.fault_culprit
+                if synthesizer and synthesizer.last_diagnostic_report
+                else None
+            )
+        )
+        if fault_culprit:
+            culprit_str = str(fault_culprit).strip()
+            culprit_lower = culprit_str.lower()
+            if culprit_lower in all_target_field_names:
+                canonical_name = catalog_field_names_lower.get(culprit_lower, culprit_lower)
+                if canonical_name not in offending_fields:
+                    offending_fields.append(canonical_name)
+            else:
+                culprit_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", culprit_str)
+                for tok in culprit_tokens:
+                    tok_lower = tok.lower()
+                    if tok_lower in all_target_field_names:
+                        canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
+                        if canonical_name not in offending_fields:
+                            offending_fields.append(canonical_name)
+
+        # 3. From current candidate expression tokens if expression contains raw unnormalized fields
+        cand_expr = (
+            current.candidate.expression
+            if current.candidate and current.candidate.expression
+            else (latest_exp.candidate.expression if latest_exp.candidate else "")
+        )
+        if cand_expr and (has_concentrated_weight or has_severe_negative):
+            is_scale_normalized = has_division_operator(cand_expr)
+            tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", cand_expr)
+            for tok in tokens:
+                tok_lower = tok.lower()
+                if tok_lower in unnormalized_accounting_fields or (
+                    not is_scale_normalized
+                    and tok_lower in all_target_field_names
+                    and tok_lower not in {"close", "open", "high", "low", "volume", "vwap", "returns"}
+                ):
+                    canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
+                    if canonical_name not in offending_fields:
+                        offending_fields.append(canonical_name)
+
+        for f in offending_fields:
+            f_clean = str(f).strip()
+            if f_clean and f_clean not in updated_excluded_fields:
+                updated_excluded_fields.append(f_clean)
+            if f_clean and f_clean not in updated_culprits:
+                updated_culprits.append(f_clean)
+
+    output = _with_event(
+        current,
+        "analyze",
+        "EXPERIMENT_ANALYZED",
+        experiment_id=latest_exp.experiment_id,
+        analysis=analysis_res.analysis_summary,
+        trend=analysis_res.trend_vs_parent,
+        fault_culprit=analysis_res.diagnostic_report.fault_culprit if analysis_res.diagnostic_report else None,
+        stability_flag=analysis_res.diagnostic_report.stability_flag if analysis_res.diagnostic_report else None,
+    )
+    updated_exp = latest_exp.model_copy(
+        update={"analysis": analysis_res.analysis_summary}
+    )
+    output["experiments"] = [
+        *[e.model_dump(mode="json") for e in current.experiments[:-1]],
+        updated_exp.model_dump(mode="json"),
+    ]
+    output["candidate"] = current.candidate.model_dump(mode="json")
+    if current.evaluation is not None:
+        output["evaluation"] = current.evaluation.model_dump(mode="json")
+    output["current_experiment"] = updated_exp.model_dump(mode="json")
+    output["findings"] = [f.model_dump(mode="json") for f in findings]
+    if analysis_res.diagnostic_report is not None:
+        output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
+    output["reflection_directives"] = updated_directives
+    output["diagnostic_culprits"] = updated_culprits
+    output["excluded_field_names"] = updated_excluded_fields
+    if eval_passed and not evaluation_failed:
+        output["workflow_mode"] = "exploitation"
+        parent_cand = latest_exp.candidate or current.candidate
+        if parent_cand:
+            output["parent_candidate"] = (
+                parent_cand.model_dump(mode="json")
+                if hasattr(parent_cand, "model_dump")
+                else parent_cand
+            )
+    return output
+
+
+def _analyze_node(
+    generator: AlphaGenerator | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """Factory creating the analysis node with generator injected for dynamic reflection."""
+    return lambda state: _analyze(state, generator=generator)

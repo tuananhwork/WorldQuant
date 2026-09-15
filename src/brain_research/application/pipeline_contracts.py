@@ -16,6 +16,11 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_research.application.ast_validator import (
+    check_add_accumulation,
+    check_group_logical_operators,
+    check_normalize_arity,
+)
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
@@ -36,11 +41,6 @@ from brain_research.domain.models import (
     ResearchPacket,
     StrictModel,
     TransferabilityStatus,
-)
-from brain_research.application.ast_validator import (
-    check_add_accumulation,
-    check_group_logical_operators,
-    check_normalize_arity,
 )
 from brain_research.domain.transformations import has_unconstrained_divide
 

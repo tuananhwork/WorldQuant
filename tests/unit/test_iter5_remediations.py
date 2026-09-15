@@ -1,28 +1,25 @@
 """Unit tests for Iteration 5 remediation fixes."""
 
-import pytest
+from brain_research.application.ast_validator import (
+    StrictAstPreflightValidator,
+)
+from brain_research.application.pipeline_contracts import ExpressionFeasibilityGate
 from brain_research.domain.alpha import (
     AlphaCandidate,
     CandidateStatus,
-    BrainCatalog,
     default_catalog,
 )
+from brain_research.graph.autonomous import (
+    _dedupe,
+    _persist_memory,
+    _route_after_persist,
+)
 from brain_research.graph.state import (
+    FailureContext,
     GraphState,
     GraphStateModel,
     RunStatus,
-    FailureContext,
 )
-from brain_research.graph.autonomous import (
-    _route_after_persist,
-    _persist_memory,
-    _dedupe,
-)
-from brain_research.application.ast_validator import (
-    StrictAstPreflightValidator,
-    check_normalize_arity,
-)
-from brain_research.application.pipeline_contracts import ExpressionFeasibilityGate
 
 
 def test_route_after_persist_continues_candidate_queue() -> None:
@@ -78,7 +75,7 @@ def test_immediate_candidate_persistence_at_dedupe() -> None:
         return False
 
     dedupe_node = _dedupe(duplicate_check=mock_dup_check, persist=mock_persist)
-    res = dedupe_node(state)
+    _ = dedupe_node(state)
 
     assert len(persisted_states) >= 1
     persisted_cand = persisted_states[0].candidate
@@ -146,7 +143,10 @@ def test_strict_ast_validator_and_contracts_reject_multi_arg_normalize() -> None
     assert any("OPERATOR_ARITY_MISMATCH" in err or "normalize" in err for err in errors)
 
     gate = ExpressionFeasibilityGate(catalog=catalog, mode="enforced")
-    from brain_research.domain.models import CanonicalHypothesisCard, TransferabilityStatus
+    from brain_research.domain.models import (
+        CanonicalHypothesisCard,
+        TransferabilityStatus,
+    )
     card = CanonicalHypothesisCard(
         hypothesis_id="hyp-1",
         lineage_id="lin-1",
