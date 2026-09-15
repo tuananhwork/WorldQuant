@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.ast_validator import StrictAstPreflightValidator
+from brain_research.application.context_compiler import bound_excluded_expressions
 from brain_research.application.generation import (
     AlphaGenerator,
     GenerationScopeUnsupportedError,
@@ -80,10 +81,16 @@ def _recover_fallback_candidates(
         gate = ExpressionFeasibilityGate(
             current.catalog or default_catalog(), mode=effective_mode.value
         )
+        bounded_excluded = bound_excluded_expressions(
+            current.excluded_expressions,
+            limit=50,
+            hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+            experiments=current.experiments,
+        )
         fallback_exprs = _catalog_fallback_expressions(
             compiler.catalog,
             limit=5,
-            excluded_expressions=current.excluded_expressions,
+            excluded_expressions=bounded_excluded,
         )
         recovered: list[AlphaCandidate] = []
         for idx, expr in enumerate(fallback_exprs):
@@ -499,6 +506,12 @@ def _expression_agent(
                         return output
 
                 try:
+                    bounded_excluded = bound_excluded_expressions(
+                        current.excluded_expressions,
+                        limit=50,
+                        hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                        experiments=current.experiments,
+                    )
                     if alpha_agent is not None:
                         generated = alpha_agent.generate(
                             packet_to_use,
@@ -507,7 +520,7 @@ def _expression_agent(
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
-                            excluded_expressions=current.excluded_expressions,
+                            excluded_expressions=bounded_excluded,
                             temperature=dynamic_temp,
                             force_subspace=force_subspace,
                             region=target_reg,
@@ -535,7 +548,7 @@ def _expression_agent(
                             prior_experiments=current.experiments,
                             cartography=cartography_obj,
                             memory=memory_obj,
-                            excluded_expressions=current.excluded_expressions,
+                            excluded_expressions=bounded_excluded,
                             temperature=dynamic_temp,
                             region=target_reg,
                             delay=target_del,
@@ -1412,14 +1425,28 @@ def _dedupe(
             return False
 
         def _is_settings_mutation(cand: AlphaCandidate) -> bool:
-            return (
-                getattr(cand, "is_settings_mutation", False)
-                or ("smut" in cand.candidate_id or "settings_mutation" in cand.candidate_id)
-                or any(
-                    isinstance(x, str) and ("smut" in x or "settings_mutation" in x)
-                    for x in getattr(cand, "lineage", [])
-                )
-            )
+            if getattr(cand, "is_settings_mutation", False):
+                return True
+            cand_id = getattr(cand, "candidate_id", "") or ""
+            if "smut" in cand_id or "settings_mutation" in cand_id:
+                return True
+            lineage = getattr(cand, "lineage", []) or []
+            if any(isinstance(x, str) and ("smut" in x or "settings_mutation" in x) for x in lineage):
+                return True
+            set_hash = compute_settings_hash(current.simulation_settings)
+            if current.parent_candidate is not None and cand.fingerprint == current.parent_candidate.fingerprint:
+                parent_settings = getattr(current.parent_candidate, "simulation_settings", None)
+                if parent_settings and compute_settings_hash(parent_settings) != set_hash:
+                    return True
+            for exp in current.experiments:
+                if exp.candidate.fingerprint == cand.fingerprint:
+                    exp_settings = (
+                        getattr(exp, "simulation_settings", None)
+                        or (exp.simulation.settings if hasattr(exp, "simulation") and exp.simulation else None)
+                    )
+                    if exp_settings and compute_settings_hash(exp_settings) != set_hash:
+                        return True
+            return False
 
         def _get_effective_fingerprint(cand: AlphaCandidate) -> str:
             if _is_settings_mutation(cand):
@@ -1465,6 +1492,9 @@ def _dedupe(
                             return True
                     else:
                         return True
+
+            if is_smut:
+                return _is_in_audit(eff_fp)
 
             return (
                 _is_in_audit(eff_fp)
@@ -1530,6 +1560,12 @@ def _dedupe(
                         new_excluded.append(cand.expression)
                 if current.candidate.expression and current.candidate.expression not in new_excluded:
                     new_excluded.append(current.candidate.expression)
+                new_excluded = bound_excluded_expressions(
+                    new_excluded,
+                    limit=50,
+                    hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                    experiments=current.experiments,
+                )
                 new_failures = current.dedup_consecutive_failures + 1
                 dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
 
@@ -1584,6 +1620,12 @@ def _dedupe(
             new_excluded = list(current.excluded_expressions)
             if current.candidate.expression and current.candidate.expression not in new_excluded:
                 new_excluded.append(current.candidate.expression)
+            new_excluded = bound_excluded_expressions(
+                new_excluded,
+                limit=50,
+                hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                experiments=current.experiments,
+            )
             new_failures = current.dedup_consecutive_failures + 1
             dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
 

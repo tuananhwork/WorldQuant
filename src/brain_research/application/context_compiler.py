@@ -1935,3 +1935,45 @@ def build_dynamic_exploration_guidance(
         f"Formulate diverse signals across the batch exploring statistical moments, regressions, "
         f"non-linear transforms, and conditional triggers."
     )
+
+
+def bound_excluded_expressions(
+    excluded_expressions: Sequence[str] | None,
+    limit: int = 50,
+    hypothesis_id: str | None = None,
+    experiments: Sequence[Any] | None = None,
+) -> list[str]:
+    """Limit excluded expressions in LLM prompt context to at most `limit` (default 50).
+
+    Prioritizes recent expressions matching the active hypothesis scope/theme when experiments are available.
+    """
+    if not excluded_expressions:
+        return []
+
+    clean = [str(e).strip() for e in excluded_expressions if e and str(e).strip()]
+    if not clean:
+        return []
+
+    if hypothesis_id and experiments:
+        hyp_exprs: set[str] = set()
+        for exp in experiments:
+            exp_hyp = getattr(exp, "hypothesis_id", None) or (
+                getattr(exp.candidate, "hypothesis_id", None) if hasattr(exp, "candidate") and exp.candidate else None
+            )
+            if exp_hyp == hypothesis_id:
+                expr = getattr(exp, "expression", None) or (
+                    getattr(exp.candidate, "expression", None) if hasattr(exp, "candidate") and exp.candidate else None
+                )
+                if expr:
+                    hyp_exprs.add(str(expr).strip())
+
+        matching = [e for e in clean if e in hyp_exprs]
+        if matching:
+            if len(matching) >= limit:
+                return matching[-limit:]
+            remaining = [e for e in clean if e not in hyp_exprs]
+            needed = limit - len(matching)
+            return remaining[-needed:] + matching if needed > 0 else matching
+
+    return clean[-limit:]
+

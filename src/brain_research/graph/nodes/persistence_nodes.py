@@ -425,8 +425,11 @@ def _route_after_persist(
     if current.candidate is None and current.current_hypothesis is not None:
         return "expression_agent"
 
-    if not current.hypothesis_queue and not current.candidate_queue and not current.next_candidate_queued and hyps_exhausted:
+    if not current.hypothesis_queue and not current.candidate_queue and not current.next_candidate_queued:
         return "research_agent"
+
+    if current.status in {RunStatus.COMPLETED_WITHOUT_SUBMISSION, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}:
+        return END
 
     return END
 
@@ -628,7 +631,7 @@ def _persist_memory(
             and not current.candidate_queue
             and not current.next_candidate_queued
             and (
-                not current.hypothesis_queue
+                (not current.hypothesis_queue and (exps_count >= max_exps or _run_budget_expired(current)))
                 or decision_value in {
                     ExperimentDecision.PROMOTE.value,
                     ExperimentDecision.PORTFOLIO_TEST.value,
