@@ -295,7 +295,15 @@ class AlphaOptimizerEngine:
                     break
 
                 # Simulate variant
-                req_settings = base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS.copy()
+                req_settings = dict(base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS)
+                cand_pnl = float(initial_metrics.get("pnl", 0.0) or 0.0)
+                rejection_reasons = getattr(initial_evaluation, "rejection_reasons", []) or []
+                has_concentrated = any(
+                    "CONCENTRATED_WEIGHT" in str(r).upper() or "WEIGHT_CONCENTRATION" in str(r).upper()
+                    for r in rejection_reasons
+                )
+                if (cand_pnl > 500000.0 or has_concentrated) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
+                    req_settings["universe"] = "TOP3000"
                 req = SimulationRequest(
                     operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
                     candidate_id=var_cand_id,

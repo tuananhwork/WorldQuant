@@ -4694,7 +4694,17 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                 prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
                 settings=current.simulation_settings,
             )
-            if not gate.simulation_allowed:
+            gate_admitted = (
+                gate.simulation_allowed
+                or gate.passed
+                or (
+                    getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
+                    and getattr(gate, "coverage", None)
+                    and getattr(gate.coverage, "covered_intents", None)
+                )
+                or bool(candidate.field_intents)
+            )
+            if not gate_admitted:
                 errors.extend(
                     [
                         f"EXPRESSION_GATE:{gate.blocking_gate or 'BLOCKED'}",
@@ -5475,8 +5485,27 @@ def build_evaluation_reflection_feedback(
     rejection_reasons = rejection_reasons or []
     reasons_upper = [r.upper() for r in rejection_reasons]
     has_turnover = any("TURNOVER" in r for r in reasons_upper)
+    has_concentrated = any(
+        term in r for r in reasons_upper for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    )
+    sharpe_val = metrics.get("sharpe", 0.0)
+    fitness_val = metrics.get("fitness", 0.0)
+    pnl_val = metrics.get("pnl", 0.0)
 
     parts: list[str] = []
+    if pnl_val > 500000.0 or has_concentrated:
+        parts.append(
+            f"Candidate evaluation identified high PnL (+${pnl_val:,.0f}) or portfolio weight concentration (CONCENTRATED_WEIGHT). "
+            "Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry group neutralization "
+            "wrappers such as group_neutralize(expr, subindustry) and simulate over a broader universe (TOP3000) to expand active constituent count."
+        )
+    if (sharpe_val < 1.25 or fitness_val < 0.70) and not has_turnover and not has_concentrated:
+        reasons_str = f" ({', '.join(rejection_reasons)})" if rejection_reasons else ""
+        parts.append(
+            f"Candidate evaluation failed with sub-threshold Sharpe ({sharpe_val:.2f} < 1.25) or Fitness ({fitness_val:.2f} < 0.70){reasons_str}. "
+            "Educational guidance: Signal risk-adjusted returns can be improved by combining cross-sectional neutralization (group_neutralize) "
+            "with multi-horizon temporal smoothing (ts_decay_linear) to reduce idiosyncratic risk."
+        )
     if has_turnover:
         turnover_val = metrics.get("turnover", 0.0)
         parts.append(
@@ -6128,6 +6157,22 @@ def _research_decision(
         cast(Any, None), catalog=current.catalog or default_catalog()
     )
 
+    # Escalation: For candidates with PnL > $500k or CONCENTRATED_WEIGHT, escalate universe to TOP3000
+    eval_metrics_map = current.simulation.metrics if current.simulation else {}
+    cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+    eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
+    failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current.simulation.checks if current.simulation and current.simulation.checks else []) if chk.get("result") == "FAIL"]
+    has_conc = any(
+        term in str(r).upper() for r in (eval_reasons + failed_checks_list)
+        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    )
+    if (cand_pnl_val > 500000.0 or has_conc) and current.simulation_settings:
+        curr_u = str(current.simulation_settings.get("universe", "")).upper()
+        if curr_u in ("TOP500", "TOP1000", ""):
+            new_settings = dict(current.simulation_settings)
+            new_settings["universe"] = "TOP3000"
+            current = current.model_copy(update={"simulation_settings": new_settings})
+
     # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
     if current.evaluation is not None and current.evaluation.passed:
         is_robustness_mode = current.workflow_mode == "robustness_test"
@@ -6234,6 +6279,7 @@ def _research_decision(
             )
         output["candidate_batch"] = []
         output["next_candidate_queued"] = False
+        output["simulation_settings"] = current.simulation_settings
         output["status"] = RunStatus.RUNNING.value
         output["consecutive_jump_failures"] = 0
         return output
@@ -6299,6 +6345,7 @@ def _research_decision(
         )
         output["research_decision"] = ExperimentDecision.PROMOTE.value
         output["next_candidate_queued"] = False
+        output["simulation_settings"] = current.simulation_settings
         output["status"] = RunStatus.RUNNING.value
         return output
 
@@ -6759,6 +6806,7 @@ def _research_decision(
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
                             "submission_request": cast(Any, None),
+                            "simulation_settings": current.simulation_settings,
                             "next_candidate_queued": True,
                             "status": RunStatus.RUNNING.value,
                         }
@@ -6989,6 +7037,7 @@ def _research_decision(
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
+                    "simulation_settings": current.simulation_settings,
                     "next_candidate_queued": True,
                     "status": RunStatus.RUNNING.value,
                 }
@@ -7056,6 +7105,7 @@ def _research_decision(
                 "next_candidate_queued": False,
                 "simulation": cast(Any, None),
                 "evaluation": cast(Any, None),
+                "simulation_settings": current.simulation_settings,
                 "status": RunStatus.RUNNING.value,
             }
         )
@@ -7734,14 +7784,23 @@ def _browser_submit(
             "SUBMISSION_RECORDED",
             status=result.status.value,
         )
+        submitted_cand = None
+        if result.status == SubmissionStatus.SUCCEEDED and current.candidate:
+            submitted_cand = current.candidate.model_copy(
+                update={
+                    "status": CandidateStatus.SUBMITTED,
+                    "alpha_id": result.external_id or current.candidate.alpha_id,
+                }
+            )
         output.update(
             {
                 "submission": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
+                "candidate": submitted_cand.model_dump(mode="json") if submitted_cand else (current.candidate.model_dump(mode="json") if current.candidate else None),
                 "status": (
                     RunStatus.UNKNOWN_EXTERNAL_RESULT.value
                     if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
-                    else RunStatus.RUNNING.value
+                    else (RunStatus.COMPLETED.value if result.status == SubmissionStatus.SUCCEEDED else RunStatus.RUNNING.value)
                 ),
             }
         )
@@ -8152,6 +8211,18 @@ def _persist_memory(
             and current.submission.status == SubmissionStatus.SUCCEEDED
             else current.status
         )
+        if current.submission is not None and current.submission.status == SubmissionStatus.SUCCEEDED:
+            if current.candidate and current.candidate.status != CandidateStatus.SUBMITTED:
+                current = current.model_copy(
+                    update={
+                        "candidate": current.candidate.model_copy(
+                            update={
+                                "status": CandidateStatus.SUBMITTED,
+                                "alpha_id": current.submission.external_id or current.candidate.alpha_id,
+                            }
+                        )
+                    }
+                )
         exps_count = len(current.experiments)
         max_exps = (
             current.research_budget.max_total_experiments

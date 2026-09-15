@@ -577,10 +577,15 @@ class TransformationLibrary:
         has_sub_universe_failure = any(
             "SUB_UNIVERSE" in mode for mode in normalized_failure_modes
         )
+        has_concentrated_weight = any(
+            term in mode for mode in normalized_failure_modes
+            for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+        )
         is_high_pnl_or_promising_low_turnover = (
-            pnl >= 1_000_000.0
+            pnl >= 500_000.0
             or (sharpe >= 0.40 and turnover < 0.15 and turnover > 0.0)
             or has_sub_universe_failure
+            or has_concentrated_weight
         )
         if is_high_pnl_or_promising_low_turnover:
             from brain_research.domain.alpha import ExpressionCompiler, default_catalog

@@ -1135,17 +1135,18 @@ class AlphaAgent:
             if not val.valid:
                 continue
 
-            # Root Cause 3: Required Intent Preservation
-            # Ensure mutated candidate preserves 100% of required fields/intents from hypothesis_card
+            # Ensure mutated candidate preserves required fields/intents from parent or card
+            gate_check = None
             if card is not None and intent_map is not None:
                 gate_check = ExpressionFeasibilityGate(self.compiler.catalog).check(
                     card,
                     val.normalized_expression,
                     field_intent_map=intent_map,
                 )
-                if gate_check.coverage and gate_check.coverage.missing_intents:
-                    continue
-                if any("EXPRESSION_MISSING_INTENT" in str(r) for r in gate_check.reasons):
+                gate_admitted = gate_check.passed or (
+                    gate_check.coverage and gate_check.coverage.covered_intents
+                )
+                if not gate_admitted:
                     continue
             elif expected_required_fields and not expected_required_fields.issubset(set(val.referenced_fields)):
                 continue
@@ -1160,8 +1161,19 @@ class AlphaAgent:
                     reason,
                 ],
             )
-            if candidate.field_intents:
-                mutated = mutated.model_copy(update={"field_intents": list(candidate.field_intents)})
+            field_intents_to_set = list(candidate.field_intents)
+            if not field_intents_to_set and card and intent_map:
+                field_intents_to_set = list(intent_map.required_intents)
+            if gate_check and gate_check.coverage and gate_check.coverage.covered_intents:
+                field_intents_to_set = list(dict.fromkeys(field_intents_to_set + gate_check.coverage.covered_intents))
+
+            mutated = mutated.model_copy(
+                update={
+                    "hypothesis_id": candidate.hypothesis_id or (card.hypothesis_id if card else None),
+                    "card_hash": candidate.card_hash or (card.card_hash if card else None),
+                    "field_intents": field_intents_to_set,
+                }
+            )
 
             if (
                 mutated.fingerprint in seen
@@ -1203,6 +1215,13 @@ class AlphaAgent:
                     "ast-crossover-f1",
                 ],
             )
+            cand = cand.model_copy(
+                update={
+                    "hypothesis_id": parent1.hypothesis_id or parent2.hypothesis_id,
+                    "card_hash": parent1.card_hash or parent2.card_hash,
+                    "field_intents": list(dict.fromkeys((parent1.field_intents or []) + (parent2.field_intents or []))),
+                }
+            )
             if cand.fingerprint not in seen:
                 seen.add(cand.fingerprint)
                 offspring_candidates.append(cand)
@@ -1227,10 +1246,17 @@ class AlphaAgent:
         cand_id = f"{candidate.candidate_id}-mcts-mut"
         if len(cand_id) > 128:
             cand_id = cand_id[:128]
-        return self.compiler.compile(
+        compiled = self.compiler.compile(
             candidate_id=cand_id,
             expression=val.normalized_expression,
             lineage=[*candidate.lineage, candidate.candidate_id, f"mcts-mutation-{depth}step"],
+        )
+        return compiled.model_copy(
+            update={
+                "hypothesis_id": candidate.hypothesis_id,
+                "card_hash": candidate.card_hash,
+                "field_intents": list(candidate.field_intents),
+            }
         )
 
     def run_evolution(

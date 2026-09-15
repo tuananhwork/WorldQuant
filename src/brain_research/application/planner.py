@@ -1343,7 +1343,9 @@ class ExperimentPlanner:
         sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
         turnover = float(latest_exp.metrics.get("turnover", 1.0) or 1.0) if (latest_exp and latest_exp.metrics) else 1.0
 
-        is_high_pnl_or_promising = (pnl > 500000.0) or (sharpe >= 0.20 and turnover < 0.15)
+        reasons = list(latest_exp.rejection_reasons) if (latest_exp and latest_exp.rejection_reasons) else []
+        has_concentrated = any("CONCENTRATED_WEIGHT" in str(r).upper() for r in reasons)
+        is_high_pnl_or_promising = (pnl > 500000.0) or (sharpe >= 0.20 and turnover < 0.15) or has_concentrated
 
         proposed = None
         if is_high_pnl_or_promising and target_expr:
@@ -1371,16 +1373,22 @@ class ExperimentPlanner:
             val = self.compiler.validate(mutation_expr)
             proposed = val.normalized_expression if val.valid else target_expr
 
+        plan_params: dict[str, Any] = {
+            "decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+            "parent_expression": target_expr,
+        }
+        if pnl > 500000.0 or has_concentrated:
+            plan_params["settings"] = {"universe": "TOP3000", "region": "USA"}
+        if hypothesis and getattr(hypothesis, "required_intents", None):
+            plan_params["required_intents"] = list(hypothesis.required_intents)
+
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
             objective=f"Execute evolutionary mutation refinement on parent alpha expression: '{target_expr[:50]}'",
             experiment_type=ExperimentType.MUTATION,
             proposed_expression=proposed,
-            parameters={
-                "decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                "parent_expression": target_expr,
-            },
+            parameters=plan_params,
             rationale="Mutating parent candidate expression exceeding policy performance threshold to refine Sharpe/Fitness.",
             expected_information_gain=0.85,
             expected_cost=1.0,
