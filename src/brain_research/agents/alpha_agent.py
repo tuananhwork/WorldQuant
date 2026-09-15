@@ -1226,10 +1226,13 @@ class AlphaAgent:
                 ],
             )
             field_intents_to_set = list(candidate.field_intents)
-            if not field_intents_to_set and card and intent_map:
-                field_intents_to_set = list(intent_map.required_intents)
+            if card and getattr(card, "required_intents", None):
+                field_intents_to_set.extend(card.required_intents)
+            if intent_map and getattr(intent_map, "required_intents", None):
+                field_intents_to_set.extend(intent_map.required_intents)
             if gate_check and gate_check.coverage and gate_check.coverage.covered_intents:
-                field_intents_to_set = list(dict.fromkeys(field_intents_to_set + gate_check.coverage.covered_intents))
+                field_intents_to_set.extend(gate_check.coverage.covered_intents)
+            field_intents_to_set = list(dict.fromkeys(field_intents_to_set))
 
             mutated = mutated.model_copy(
                 update={

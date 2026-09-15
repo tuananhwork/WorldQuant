@@ -310,6 +310,15 @@ def _research_decision_impl(
                     or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
                     version=getattr(current.candidate, "version", 1) + 1,
                 )
+                smut_intents = list(getattr(current.candidate, "field_intents", []) or [])
+                if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
+                    smut_intents.extend(current.hypothesis_card.required_intents)
+                if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
+                    smut_intents.extend(current.current_hypothesis.target_intents)
+                if smut_intents:
+                    compiled_smut = compiled_smut.model_copy(
+                        update={"field_intents": list(dict.fromkeys((compiled_smut.field_intents or []) + smut_intents))}
+                    )
                 compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
                 if compiled_smut is not None:
                     output = _with_event(
@@ -1224,6 +1233,15 @@ def _research_decision_impl(
                     or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
                     version=getattr(target_cand, "version", 1) + 1,
                 )
+                smut_intents = list(getattr(target_cand, "field_intents", []) or [])
+                if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
+                    smut_intents.extend(current.hypothesis_card.required_intents)
+                if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
+                    smut_intents.extend(current.current_hypothesis.target_intents)
+                if smut_intents:
+                    compiled_smut = compiled_smut.model_copy(
+                        update={"field_intents": list(dict.fromkeys((compiled_smut.field_intents or []) + smut_intents))}
+                    )
                 compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
                 if compiled_smut is not None:
                     output = _with_event(

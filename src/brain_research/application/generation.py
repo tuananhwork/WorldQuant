@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from brain_research.application.ast_validator import check_add_accumulation
 from brain_research.application.context_compiler import (
     build_dynamic_exploration_guidance,
     build_objective_hierarchy,
@@ -606,7 +607,9 @@ def _catalog_fallback_expressions(
             return
         validation = compiler.validate(expression)
         if validation.valid and validation.normalized_expression not in excluded_normalized:
-            candidates.append(validation.normalized_expression)
+            is_trap, _ = check_add_accumulation(validation.normalized_expression)
+            if not is_trap:
+                candidates.append(validation.normalized_expression)
 
     seed_fingerprint: str | None = None
     if selection_seed is not None:
@@ -698,6 +701,10 @@ def _catalog_fallback_expressions(
             operator = operators.get(operator_name)
             if operator is None or not (operator.min_args <= 2 <= operator.max_args):
                 return None
+            if not terms:
+                return None
+            if operator_name == "add" and len(terms) > 3:
+                terms = terms[:3]
             result = terms[0]
             for term in terms[1:]:
                 result = f"{operator_name}({result},{term})"

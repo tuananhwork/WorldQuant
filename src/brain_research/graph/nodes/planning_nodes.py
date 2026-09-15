@@ -298,15 +298,19 @@ def _pop_next_supported_hypothesis(
             logger.warning("Failed to validate hypothesis from hypothesis_queue during recovery: %s", exc)
             continue
 
-        if candidate_hyp is not None and not candidate_hyp.supporting_claim_ids and current.research_packet:
+        if candidate_hyp is not None and current.research_packet:
             packet_claim_ids = [c.claim_id for c in current.research_packet.claims] if current.research_packet.claims else list(current.research_packet.supporting_claim_ids)
             if not packet_claim_ids and current.research_packet.claims:
                 fallback_c = _fallback_packet_claim(current.research_packet)
                 if fallback_c:
                     packet_claim_ids = [fallback_c.claim_id]
-            if packet_claim_ids:
+            valid_claim_ids = set(packet_claim_ids)
+            if packet_claim_ids and (
+                not candidate_hyp.supporting_claim_ids
+                or not any(cid in valid_claim_ids for cid in candidate_hyp.supporting_claim_ids)
+            ):
                 candidate_hyp = candidate_hyp.model_copy(
-                    update={"supporting_claim_ids": packet_claim_ids}
+                    update={"supporting_claim_ids": packet_claim_ids[:8]}
                 )
 
         scoped_hyp = _scope_hypothesis_to_run(

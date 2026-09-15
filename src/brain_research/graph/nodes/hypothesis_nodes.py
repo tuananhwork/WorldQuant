@@ -144,15 +144,19 @@ def _hypothesis_agent(
             next_hyp_queued = None
 
         if next_hyp_queued is not None:
-            if not next_hyp_queued.supporting_claim_ids and current_packet:
+            if current_packet:
                 packet_claim_ids = [c.claim_id for c in current_packet.claims] if current_packet.claims else list(current_packet.supporting_claim_ids)
                 if not packet_claim_ids and current_packet.claims:
                     fallback_c = _fallback_packet_claim(current_packet)
                     if fallback_c:
                         packet_claim_ids = [fallback_c.claim_id]
-                if packet_claim_ids:
+                valid_claim_ids = set(packet_claim_ids)
+                if packet_claim_ids and (
+                    not next_hyp_queued.supporting_claim_ids
+                    or not any(cid in valid_claim_ids for cid in next_hyp_queued.supporting_claim_ids)
+                ):
                     next_hyp_queued = next_hyp_queued.model_copy(
-                        update={"supporting_claim_ids": packet_claim_ids}
+                        update={"supporting_claim_ids": packet_claim_ids[:8]}
                     )
             hyp = _scope_hypothesis_to_run(
                 next_hyp_queued,

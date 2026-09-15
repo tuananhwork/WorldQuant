@@ -71,7 +71,7 @@ def _research_agent(
                 memory=mem_dict or current.research_memory,
             )
         else:
-            packet = current.research_packet or seed_packet
+            packet = seed_packet or current.research_packet
             if packet is None and provider is not None:
                 packet = provider(current.research_topic)
         if packet is None:
@@ -122,6 +122,22 @@ def _research_agent(
                 "research_goal": goal.model_dump(mode="json"),
             }
         )
+        if current.current_hypothesis and packet:
+            packet_claim_ids = [c.claim_id for c in packet.claims] if packet.claims else list(packet.supporting_claim_ids)
+            valid_claim_ids = set(packet_claim_ids)
+            curr_hyp = current.current_hypothesis
+            if packet_claim_ids and (
+                not curr_hyp.supporting_claim_ids
+                or not any(cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids)
+            ):
+                updated_hyp = curr_hyp.model_copy(
+                    update={
+                        "supporting_claim_ids": packet_claim_ids[:8],
+                        "target_categories": list(packet.target_categories[:16]) if packet.target_categories else curr_hyp.target_categories,
+                        "target_field_keywords": list(packet.target_field_keywords[:32]) if packet.target_field_keywords else curr_hyp.target_field_keywords,
+                    }
+                )
+                output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
         if mem_dict:
             output["research_memory"] = mem_dict
         return output

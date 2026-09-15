@@ -415,7 +415,12 @@ def _bind_candidate_to_current_contract(
             "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
             "card_hash": card.card_hash,
             "semantic_signature": gate.semantic_signature,
-            "field_intents": gate.coverage.covered_intents,
+            "field_intents": list(dict.fromkeys(
+                (candidate.field_intents or [])
+                + (card.required_intents if card and getattr(card, "required_intents", None) else [])
+                + (current.current_hypothesis.target_intents if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None) else [])
+                + (gate.coverage.covered_intents if gate and gate.coverage and getattr(gate.coverage, "covered_intents", None) else [])
+            )),
             "lineage": candidate_lineage,
         }
     )
