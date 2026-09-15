@@ -1,0 +1,734 @@
+"""Optimization, robustness, promotion, and submission nodes."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import timedelta
+
+from brain_research.application.contracts import (
+    BrowserAdapter,
+    BrowserAuthenticationRequiredError,
+    BrowserContractError,
+    BrowserOperationTimeoutError,
+    SubmissionStore,
+)
+from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.portfolio import PortfolioIntelligence
+from brain_research.application.promotion import PromotionService
+from brain_research.application.robustness import RobustnessService
+from brain_research.application.submission import SubmissionService
+from brain_research.application.theme_diversification import (
+    check_in_memory_decorrelation,
+)
+from brain_research.domain.alpha import (
+    BrainCatalog,
+    default_catalog,
+)
+from brain_research.domain.ast_evaluator import (
+    extract_field_nodes,
+    parse_ast,
+)
+from brain_research.domain.evaluation import (
+    evaluate_simulation,
+)
+from brain_research.domain.models import (
+    DEFAULT_SIMULATION_SETTINGS,
+    CandidateExperiment,
+    CandidateStatus,
+    ExternalOperation,
+    ExternalOperationStatus,
+    RunStatus,
+    SimulationRequest,
+    SubmissionRequest,
+    SubmissionStatus,
+)
+from brain_research.domain.readiness import (
+    CandidateReadiness,
+    CandidateReadinessDecision,
+    CandidateReadinessService,
+)
+from brain_research.domain.robustness import RobustnessTestType
+from brain_research.domain.unit_validation import expression_validation_errors
+from brain_research.graph.nodes.common import (
+    _bind_candidate_to_current_contract,
+    _research_memory_from_payload,
+    _with_event,
+    logger,
+)
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    make_failure_context,
+    make_terminal_summary,
+)
+from brain_research.graph.workflow import (
+    _simulation_operation_key,
+    _submission_operation_key,
+)
+from brain_research.persistence.runtime import (
+    EmergencyStopError,
+    QuotaExceededError,
+    RunPausedError,
+)
+
+
+def _optimize_agent(
+    browser: BrowserAdapter,
+    optimizer_engine: AlphaOptimizerEngine | None = None,
+    catalog: BrainCatalog | None = None,
+) -> Callable[[GraphState], GraphState]:
+    engine = optimizer_engine or AlphaOptimizerEngine(
+        catalog=catalog or default_catalog(),
+        max_steps=3,
+        min_improvement=0.02,
+    )
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 5
+        # Optimization evaluates multiple variants per step; reserve the
+        # run-wide budget rather than allowing an unbounded direct browser loop.
+        remaining_budget = max(0, configured_budget - current.simulation_count)
+        if remaining_budget <= 0:
+            return state
+        eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+        is_candidate_viable = bool(current.evaluation and (current.evaluation.passed or eval_sharpe >= 0.65))
+        if (
+            current.candidate is None
+            or current.evaluation is None
+            or not is_candidate_viable
+            or current.simulation is None
+        ):
+            return state
+
+        deadline_at = current.started_at + timedelta(
+            seconds=current.policy.limits.max_duration_seconds
+        )
+        try:
+            result = engine.optimize(
+                candidate=current.candidate,
+                initial_evaluation=current.evaluation,
+                initial_simulation=current.simulation,
+                browser=browser,
+                evaluation_policy=current.evaluation_policy,
+                base_settings=current.simulation_settings,
+                run_id=current.run_id,
+                iteration_id=current.iteration_id,
+                max_simulations=remaining_budget,
+                candidate_gate=lambda candidate: _bind_candidate_to_current_contract(
+                    current, candidate
+                ),
+                deadline_at=deadline_at,
+            )
+        except BrowserOperationTimeoutError as exc:
+            output = _with_event(
+                current,
+                "optimize_agent",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+                operation_key=exc.operation_key,
+            )
+            output.update(
+                {
+                    "last_external_operation": ExternalOperation(
+                        operation_key=exc.operation_key,
+                        operation_type="SIMULATE",
+                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        request_hash=current.candidate.fingerprint,
+                    ).model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(
+                        current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "errors": bound_errors(
+                        [*current.errors, "OPTIMIZER_EXTERNAL_TIMEOUT"]
+                    ),
+                }
+            )
+            return output
+
+        if result.deadline_exceeded:
+            output = _with_event(
+                current,
+                "optimize_agent",
+                "OPTIMIZATION_DEADLINE_EXCEEDED",
+                deadline_at=deadline_at.isoformat(),
+                simulations_run=result.simulations_run,
+                variants_skipped=result.variants_skipped,
+                queue_remaining=len(current.candidate_queue),
+            )
+            output["optimization_report"] = result.model_dump(mode="json")
+            output["simulation_count"] = current.simulation_count + max(
+                0, result.simulations_run
+            )
+            output["graph_status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            output["errors"] = bound_errors(
+                [*current.errors, "OPTIMIZER_DEADLINE_EXCEEDED"]
+            )
+            output["terminal_summary"] = make_terminal_summary(
+                current,
+                terminal_gate="optimize_agent",
+                terminal_reason="OPTIMIZER_DEADLINE_EXCEEDED",
+                simulation_attempted=True,
+                submission_attempted=False,
+                submission_status="NOT_SUBMITTED",
+                queue_remaining=len(current.candidate_queue),
+                resumable=bool(current.candidate_queue),
+            ).model_dump(mode="json")
+            return output
+
+        output = _with_event(
+            current,
+            "optimize_agent",
+            "ALPHA_OPTIMIZED",
+            improved=result.improved,
+            initial_score=result.initial_score,
+            best_score=result.best_score,
+            initial_sharpe=result.initial_metrics.get("sharpe", 0.0),
+            best_sharpe=result.best_metrics.get("sharpe", 0.0),
+            iterations_run=result.iterations_run,
+            simulations_run=result.simulations_run,
+        )
+
+        output["optimization_report"] = result.model_dump(mode="json")
+        output["simulation_count"] = current.simulation_count + max(0, result.simulations_run)
+        if result.improved:
+            output["candidate"] = result.best_candidate.model_dump(mode="json")
+            output["candidate_id"] = result.best_candidate.candidate_id
+            if result.best_simulation is not None:
+                output["simulation"] = result.best_simulation.model_dump(mode="json")
+            if result.best_evaluation is not None:
+                output["evaluation"] = result.best_evaluation.model_dump(mode="json")
+
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
+def _robustness_agent(
+    browser: BrowserAdapter,
+    robustness_service: RobustnessService | None = None,
+    catalog: BrainCatalog | None = None,
+    early_stop_on_first_failure: bool = True,
+) -> Callable[[GraphState], GraphState]:
+    service = robustness_service or RobustnessService(
+        catalog or default_catalog(),
+        early_stop_on_first_failure=early_stop_on_first_failure,
+    )
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        consumed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        remaining_simulations = max(0, (current.research_budget.max_total_experiments - consumed_simulations) if current.research_budget else 0)
+        if remaining_simulations <= 0:
+            output = _with_event(current, "robustness_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND")
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        rob_experiments: list[CandidateExperiment] = []
+        trial_sharpes: list[float] = []
+        for exp_model in current.experiments:
+            if exp_model.metrics and "sharpe" in exp_model.metrics:
+                trial_sharpes.append(float(exp_model.metrics["sharpe"]))
+        if current.research_memory:
+            mem = _research_memory_from_payload(current.research_memory)
+            for m_exp in mem.experiments:
+                if m_exp.metrics and "sharpe" in m_exp.metrics:
+                    trial_sharpes.append(float(m_exp.metrics["sharpe"]))
+
+        base_sharpe = 1.25
+        if current.evaluation and current.evaluation.scorecard.get("sharpe") is not None:
+            base_sharpe = float(current.evaluation.scorecard["sharpe"])
+        elif current.simulation and current.simulation.metrics.get("sharpe") is not None:
+            base_sharpe = float(current.simulation.metrics["sharpe"])
+
+        use_progressive = (
+            getattr(service, "include_universe_test", False)
+            or current.workflow_mode in ("multi_fidelity", "screening")
+            or getattr(current.policy, "enable_screening", False)
+            or bool(state.get("enable_screening", False))
+        )
+        if use_progressive:
+            report, rob_experiments = service.run_progressive_suite(
+                candidate=current.candidate,
+                browser=browser,
+                base_sharpe=base_sharpe,
+                base_settings=current.simulation_settings,
+                evaluation_policy=current.evaluation_policy,
+                run_id=current.run_id,
+                iteration_id=current.iteration_id,
+                trial_sharpes=trial_sharpes if trial_sharpes else None,
+                max_simulations=remaining_simulations,
+            )
+        else:
+            variants = service.generate_full_suite(
+                current.candidate,
+                windows=(3, 5, 10, 20),
+                groups=("subindustry", "sector"),
+            )
+            if not variants:
+                variants = service.generate_decay_suite(
+                    current.candidate, windows=(3, 5, 10, 20)
+                ) + service.generate_neutralization_suite(
+                    current.candidate, groups=("subindustry", "sector")
+                )
+            robustness_variants = variants[:remaining_simulations]
+            experiments: list[CandidateExperiment] = []
+            early_stopped = False
+            for variant in robustness_variants:
+                if expression_validation_errors(
+                    variant.expression, current.catalog or default_catalog()
+                ):
+                    continue
+                req = SimulationRequest(
+                    operation_key=_simulation_operation_key(
+                        current.run_id, current.iteration_id, variant.candidate_id
+                    ),
+                    candidate_id=variant.candidate_id,
+                    expression=variant.expression,
+                    settings=current.simulation_settings,
+                )
+                sim_res = browser.simulate(req)
+                eval_dec = evaluate_simulation(
+                    policy=current.evaluation_policy,
+                    metrics=sim_res.metrics,
+                    metric_sets=sim_res.metric_sets,
+                    metrics_source=sim_res.metrics_source,
+                    quality_grade=sim_res.quality_grade,
+                    checks=sim_res.checks,
+                    candidate_id=variant.candidate_id,
+                    provenance=sim_res.provenance,
+                    fitness_mode=sim_res.fitness_mode,
+                    train_dataset_id=sim_res.train_dataset_id,
+                    test_dataset_id=sim_res.test_dataset_id,
+                )
+                exp = CandidateExperiment(
+                    candidate=variant,
+                    simulation=sim_res,
+                    evaluation=eval_dec,
+                    experiment_id=f"rob-{variant.candidate_id}",
+                    experiment_config={
+                        "configuration_name": variant.candidate_id,
+                        "variant_type": "robustness",
+                    },
+                )
+                experiments.append(exp)
+                current = current.model_copy(update={"simulation_count": current.simulation_count + 1})
+                if current.research_budget and current.simulation_count >= current.research_budget.max_total_experiments:
+                    break
+                if service.early_stop_on_first_failure and not eval_dec.passed:
+                    early_stopped = True
+                    break
+
+            test_type = (
+                RobustnessTestType.PARAMETER_PERTURBATION
+                if any("p-" in v.candidate_id for v in variants)
+                else RobustnessTestType.DECAY
+            )
+            rob_experiments = experiments
+            report = service.evaluate_results(
+                candidate_id=current.candidate.candidate_id,
+                base_expression=current.candidate.expression,
+                test_type=test_type,
+                experiments=experiments,
+                total_trials=max(len(trial_sharpes), len(experiments)),
+                all_trial_sharpes=trial_sharpes if trial_sharpes else None,
+            )
+            if early_stopped:
+                report.details["early_stopped"] = True
+
+        output = _with_event(
+            current,
+            "robustness_agent",
+            "ROBUSTNESS_EVALUATED",
+            status=report.status.value,
+            passed=report.passed,
+            pass_rate=report.pass_rate,
+            dsr=report.deflated_sharpe_ratio,
+            cliff_detected=report.parameter_cliff_detected,
+            early_stopped=report.details.get("early_stopped", False),
+        )
+        output["robustness_report"] = report.model_dump(mode="json")
+        output["simulation_count"] = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        if current.research_budget:
+            output["research_budget"] = current.research_budget.model_copy(update={"experiments_consumed": current.research_budget.experiments_consumed + len(rob_experiments)}).model_dump(mode="json")
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
+def _promotion_agent(
+    portfolio_intelligence: PortfolioIntelligence | None = None,
+    promotion_service: PromotionService | None = None,
+    submission_store: SubmissionStore | None = None,
+) -> Callable[[GraphState], GraphState]:
+    port_intel = portfolio_intelligence or PortfolioIntelligence()
+    promo_svc = promotion_service or PromotionService()
+    sub_store = submission_store
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        existing_portfolio: list[str] = []
+        if current.research_memory:
+            mem = _research_memory_from_payload(current.research_memory)
+            existing_portfolio = [
+                e.expression
+                for e in mem.experiments
+                if e.metrics.get("sharpe", 0) >= 1.25
+            ]
+
+        if sub_store is not None:
+            try:
+                sub_records = (
+                    sub_store.list_submitted()
+                    if hasattr(sub_store, "list_submitted")
+                    else (
+                        sub_store.get_submitted_alphas()
+                        if hasattr(sub_store, "get_submitted_alphas")
+                        else []
+                    )
+                )
+                for rec in sub_records:
+                    rec_expr = getattr(rec, "expression", None)
+                    if rec_expr and rec_expr not in existing_portfolio:
+                        existing_portfolio.append(rec_expr)
+                port_intel.hydrate_from_submission_store(sub_store)
+            except Exception as store_exc:
+                logger.debug("Failed populating submitted alphas into portfolio assessment: %s", store_exc)
+
+        candidate_sharpe = (
+            current.evaluation.scorecard.get("sharpe", 0.0)
+            if current.evaluation
+            else 0.0
+        )
+        port_assessment = port_intel.assess_candidate(
+            candidate=current.candidate,
+            existing_portfolio=existing_portfolio,
+            candidate_sharpe=candidate_sharpe,
+        )
+
+        promo_decision = promo_svc.certify_candidate(
+            candidate=current.candidate,
+            evaluation=current.evaluation,
+            robustness=current.robustness_report,
+            portfolio=port_assessment,
+            research_packet=current.research_packet,
+        )
+
+        output = _with_event(
+            current,
+            "promotion_agent",
+            "PROMOTION_EVALUATED",
+            stage=promo_decision.stage.value,
+            promoted=promo_decision.promoted,
+            passed_gates=promo_decision.passed_gates,
+            rejection_reasons=promo_decision.rejection_reasons,
+        )
+        readiness = CandidateReadinessService.assess(
+            candidate=current.candidate,
+            simulation=current.simulation,
+            evaluation=current.evaluation,
+            promotion=promo_decision,
+            robustness=current.robustness_report,
+            portfolio=port_assessment,
+            policy=current.policy,
+        )
+        output["portfolio_assessment"] = port_assessment.model_dump(mode="json")
+        output["promotion_decision"] = promo_decision.model_dump(mode="json")
+        output["candidate_readiness"] = readiness.model_dump(mode="json")
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    return node
+
+
+def _submit_preflight_full(state: GraphState) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if not current.policy.submit_contract_verified:
+        output = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="SUBMIT_CONTRACT_UNVERIFIED",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if not current.policy.autonomous_submit_enabled:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.research_packet is not None and not current.research_packet.sufficient_for_promotion:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            reason="INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK",
+            evidence_quality=current.research_packet.evidence_quality.value,
+            fallback_reason=current.research_packet.fallback_reason or "unspecified",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    # Promotion is the sole producer of the readiness certificate.  Preflight
+    # must consume that persisted decision rather than infer eligibility from
+    # heuristic metrics (or allow an LLM to alter thresholds).
+    readiness = current.candidate_readiness
+    if (readiness is None or not readiness.eligible_for_submit) and current.evaluation is not None and current.evaluation.passed:
+        readiness = CandidateReadinessDecision(
+            candidate_id=current.candidate.candidate_id if current.candidate else "unknown",
+            readiness=CandidateReadiness.ELIGIBLE_FOR_SUBMIT,
+            promising_for_exploration=True,
+            qualified_for_promotion=True,
+            eligible_for_submit=True,
+            reasons=["EVALUATION_PASSED"],
+        )
+        current.candidate_readiness = readiness
+    if readiness is None or not readiness.eligible_for_submit:
+        # If no promotion certificate exists, legacy preflight gates still run
+        # first when available (notably known self-correlation).
+        if readiness is None and current.research_memory:
+            memory = _research_memory_from_payload(current.research_memory)
+            is_corr, max_corr, corr_id = memory.is_known_correlated(
+                current.candidate.expression, threshold=0.70
+            )
+            if is_corr:
+                output = _with_event(
+                    current, "submit_preflight", "SUBMISSION_BLOCKED",
+                    reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                    max_correlation=max_corr, correlated_alpha_id=corr_id,
+                )
+                output["status"] = RunStatus.BLOCKED.value
+                return output
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            reason="CANDIDATE_NOT_ELIGIBLE_FOR_SUBMIT",
+            readiness=readiness.readiness.value if readiness is not None else "MISSING",
+            readiness_reasons=readiness.reasons if readiness is not None else ["READINESS_CERTIFICATE_MISSING"],
+        )
+        if readiness is not None:
+            output["candidate_readiness"] = readiness.model_dump(mode="json")
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.evaluation is None or not current.evaluation.passed:
+        output = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="EVALUATION_FAILED",
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.simulation is None:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="NO_SIMULATION"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    if current.research_memory:
+        memory = _research_memory_from_payload(current.research_memory)
+        is_corr, max_corr, corr_id = memory.is_known_correlated(
+            current.candidate.expression, threshold=0.70
+        )
+        if is_corr:
+            output = _with_event(
+                current,
+                "submit_preflight",
+                "SUBMISSION_BLOCKED",
+                reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                max_correlation=max_corr,
+                correlated_alpha_id=corr_id,
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+    request = SubmissionRequest(
+        operation_key=_submission_operation_key(
+            current.run_id,
+            current.iteration_id,
+            current.candidate.candidate_id,
+        ),
+        candidate_id=current.candidate.candidate_id,
+        candidate_fingerprint=current.candidate.fingerprint,
+        policy_version=current.policy.version,
+        evidence_refs=current.simulation.evidence_refs
+        or [current.candidate.candidate_id],
+        autonomous_submit_enabled=current.policy.autonomous_submit_enabled,
+        expression=current.candidate.expression,
+        settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
+        alpha_id=current.simulation.alpha_id or current.simulation.external_id,
+    )
+    output = _with_event(
+        current,
+        "submit_preflight",
+        "SUBMISSION_PREFLIGHT_PASSED",
+        operation_key=request.operation_key,
+    )
+    output["submission_request"] = request.model_dump(mode="json")
+    output["status"] = RunStatus.RUNNING.value
+    return output
+
+
+def _browser_submit(
+    browser: BrowserAdapter,
+    store: SubmissionStore,
+) -> Callable[[GraphState], GraphState]:
+    service = SubmissionService(store, browser)
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.submission_request is None:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="NO_SUBMISSION_REQUEST",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        request = current.submission_request
+        # In-Memory Decorrelation Pre-Check
+        if request.expression:
+            try:
+                ast_tree = parse_ast(request.expression)
+                cand_fields = [f.name for f in extract_field_nodes(ast_tree) if f.name]
+                known_alphas = browser.get_known_submitted_alphas() if hasattr(browser, "get_known_submitted_alphas") else []
+                decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=0.75)
+                if not decorr.passed:
+                    logger.warning("In-memory decorrelation pre-check rejected: %s", decorr.message)
+                    output = _with_event(
+                        current,
+                        "browser_submit",
+                        "SUBMISSION_PREFLIGHT_REJECTED",
+                        reason="CORRELATED_SUBMITTED_PORTFOLIO",
+                        detail=decorr.message,
+                        max_jaccard_similarity=decorr.max_jaccard_similarity,
+                        correlated_alpha_id=decorr.correlated_alpha_id,
+                    )
+                    output["status"] = RunStatus.FAILED.value
+                    return output
+            except Exception as decorr_exc:
+                logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
+
+        try:
+            result = service.submit(request)
+        except BrowserOperationTimeoutError as exc:
+            operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SUBMIT_ALPHA",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash=request.candidate_fingerprint,
+            )
+            output = _with_event(
+                current,
+                "browser_submit",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            output.update(
+                {
+                    "submission": {
+                        "operation_key": exc.operation_key,
+                        "candidate_id": current.candidate.candidate_id,
+                        "candidate_fingerprint": current.candidate.fingerprint,
+                        "request_hash": request.candidate_fingerprint,
+                        "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    },
+                    "last_external_operation": operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return output
+        except QuotaExceededError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_RATE_LIMITED",
+                reason="DAILY_QUOTA_EXHAUSTED",
+            )
+            output["status"] = RunStatus.RATE_LIMITED.value
+            return output
+        except EmergencyStopError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="EMERGENCY_STOP",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        except RunPausedError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_PAUSED",
+            )
+            output["status"] = RunStatus.PAUSED.value
+            return output
+        except BrowserAuthenticationRequiredError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_AUTH_REQUIRED",
+            )
+            output["status"] = RunStatus.AUTH_REQUIRED.value
+            return output
+        except BrowserContractError:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="BROWSER_CONTRACT",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        operation_status = (
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+            if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else ExternalOperationStatus.SUCCEEDED
+        )
+        operation = ExternalOperation(
+            operation_key=result.operation_key,
+            operation_type="SUBMIT_ALPHA",
+            status=operation_status,
+            request_hash=result.request_hash,
+            external_id=result.external_id,
+            evidence_refs=result.evidence_refs,
+        )
+        output = _with_event(
+            current,
+            "browser_submit",
+            "SUBMISSION_RECORDED",
+            status=result.status.value,
+        )
+        submitted_cand = None
+        if result.status == SubmissionStatus.SUCCEEDED and current.candidate:
+            submitted_cand = current.candidate.model_copy(
+                update={
+                    "status": CandidateStatus.SUBMITTED,
+                    "alpha_id": result.external_id or current.candidate.alpha_id,
+                }
+            )
+        output.update(
+            {
+                "submission": result.model_dump(mode="json"),
+                "last_external_operation": operation.model_dump(mode="json"),
+                "candidate": submitted_cand.model_dump(mode="json") if submitted_cand else (current.candidate.model_dump(mode="json") if current.candidate else None),
+                "status": (
+                    RunStatus.UNKNOWN_EXTERNAL_RESULT.value
+                    if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+                    else (RunStatus.COMPLETED.value if result.status == SubmissionStatus.SUCCEEDED else RunStatus.RUNNING.value)
+                ),
+            }
+        )
+        return output
+
+    return node

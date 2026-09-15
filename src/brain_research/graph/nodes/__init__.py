@@ -21,12 +21,14 @@ from brain_research.graph.nodes.common import (
     safe_candidate_id,
 )
 from brain_research.graph.nodes.decision_nodes import (
-    _browser_submit,
     _improve_or_queue,
-    _optimize_agent,
-    _promotion_agent,
     _research_decision,
     _research_decision_impl,
+)
+from brain_research.graph.nodes.decision_promotion import (
+    _browser_submit,
+    _optimize_agent,
+    _promotion_agent,
     _robustness_agent,
     _submit_preflight_full,
 )
@@ -44,29 +46,33 @@ from brain_research.graph.nodes.expression_nodes import (
     _expression_agent,
     _static_validate,
 )
-from brain_research.graph.nodes.hypothesis_nodes import (
-    _CATALOG_INTENT_FALLBACKS,
-    _INTENT_GENERALIZATIONS,
+from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
     _allocation_contract_mismatches,
     _allocation_contract_targets,
-    _build_hypothesis_from_formulation,
-    _catalog_backed_intents,
     _clean_boundary_truncate,
     _extract_available_catalog_categories,
-    _fallback_intents_for_packet,
-    _fallback_packet_claim,
-    _handle_hypothesis_queue_fallback,
-    _hypothesis_agent,
     _hypothesis_statement_consistent,
     _materialize_allocation_contract,
-    _reconcile_formulation_intents,
     _retain_supported_target_categories,
-    _sanitize_fallback_hypothesis_statement,
     _scope_hypothesis_to_run,
     _strip_backtest_numeric_anchors,
     _supply_reflection_next_actions,
     _sync_allocation_contract_with_hypothesis,
+)
+from brain_research.graph.nodes.hypothesis_formulation import (
+    _CATALOG_INTENT_FALLBACKS,
+    _INTENT_GENERALIZATIONS,
+    _build_hypothesis_from_formulation,
+    _catalog_backed_intents,
+    _fallback_intents_for_packet,
+    _fallback_packet_claim,
+    _reconcile_formulation_intents,
+    _sanitize_fallback_hypothesis_statement,
+)
+from brain_research.graph.nodes.hypothesis_nodes import (
+    _handle_hypothesis_queue_fallback,
+    _hypothesis_agent,
 )
 from brain_research.graph.nodes.persistence_nodes import (
     _persist_memory,
