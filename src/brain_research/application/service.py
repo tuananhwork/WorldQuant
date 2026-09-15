@@ -924,10 +924,13 @@ class AutonomousRunService:
             self.repository.save_research_packet(
                 run_id=state.run_id, packet=state.research_packet
             )
-        pending_candidate = state.candidate.candidate_id.startswith("candidate-pending-")
+        pending_candidate = (
+            state.candidate is not None
+            and state.candidate.candidate_id.startswith("candidate-pending-")
+        )
         experiments = state.experiments or (
             []
-            if pending_candidate
+            if (pending_candidate or state.candidate is None)
             else [
                 CandidateExperiment(
                     candidate=state.candidate,
