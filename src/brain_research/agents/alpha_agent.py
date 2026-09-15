@@ -1061,6 +1061,15 @@ class AlphaAgent:
 
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
             group_candidates = []
+            from brain_research.domain.transformations import (
+                transform_high_pnl_expression,
+            )
+            for w in (10, 4, 5, 2):
+                transformed_high_pnl = transform_high_pnl_expression(
+                    candidate.expression, window=w, group="subindustry", catalog=self.compiler.catalog if self.compiler else None
+                )
+                if transformed_high_pnl and transformed_high_pnl != candidate.expression:
+                    group_candidates.append(transformed_high_pnl)
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
             for w in (5, 4, 2, 10):
                 if re.search(pattern, candidate.expression):

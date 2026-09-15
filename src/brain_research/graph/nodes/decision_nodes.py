@@ -234,7 +234,7 @@ def _research_decision_impl(
     # automatically neutralize signal via group_neutralize(group_rank(expression, subindustry), subindustry)
     # and update simulation settings to universe="TOP3000", decay="4", neutralization="SUBINDUSTRY".
     if (
-        (cand_pnl_val > 200000.0 or has_conc)
+        (cand_pnl_val > 200000.0 or cand_pnl_val > 1000000.0 or has_conc)
         and current.candidate
         and (current.evaluation is None or not current.evaluation.passed)
     ):
@@ -251,6 +251,16 @@ def _research_decision_impl(
 
             expr = current.candidate.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
+            from brain_research.domain.transformations import (
+                transform_high_pnl_expression,
+            )
+            transformed_expr = transform_high_pnl_expression(
+                expr, window=10, group="subindustry", catalog=current.catalog or default_catalog()
+            )
+            if transformed_expr and transformed_expr != expr:
+                val_trans = compiler.validate(transformed_expr)
+                if val_trans.valid:
+                    expr = val_trans.normalized_expression
             if "group_rank" not in expr and "group_zscore" not in expr:
                 rank_neut_expr = f"group_neutralize(group_rank({expr}, subindustry), subindustry)"
                 val_rn = compiler.validate(rank_neut_expr)

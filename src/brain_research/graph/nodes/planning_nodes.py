@@ -61,6 +61,85 @@ def _planner_agent(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
             )
+        elif current.current_hypothesis is not None:
+            cand_card = CanonicalHypothesisCard.from_hypothesis(
+                current.current_hypothesis,
+                packet=current.research_packet,
+                goal=current.research_goal,
+                target_region="USA",
+                target_universe="TOP3000",
+                target_delay="1",
+            )
+            intent_map = FieldIntentMapper(
+                current.catalog or default_catalog(), mode=effective_mode.value
+            ).map(
+                cand_card,
+                excluded_field_names=current.excluded_field_names,
+            )
+
+        is_unsupported = False
+        if intent_map is not None:
+            missing_intents = list(getattr(intent_map, "missing_intents", []) or [])
+            unresolved_intents = list(getattr(intent_map, "unresolved_intents", []) or [])
+            bindings = list(getattr(intent_map, "bindings", []) or [])
+
+            unsupported_bindings = [
+                b for b in bindings
+                if str(getattr(b, "mapping_kind", "")).upper() in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
+                or getattr(b, "mapping_kind", None) == "UNSUPPORTED"
+            ]
+
+            total_intents_count = len(missing_intents) + len(unresolved_intents) + len(bindings)
+            unsupported_count = len(missing_intents) + len(unresolved_intents) + len(unsupported_bindings)
+
+            if total_intents_count > 0 and (unsupported_count / float(total_intents_count) > 0.50):
+                is_unsupported = True
+            elif intent_map.status in (
+                IntentMapStatus.UNSUPPORTED_METADATA,
+                IntentMapStatus.UNSUPPORTED,
+            ) and total_intents_count > 0:
+                is_unsupported = True
+
+        popped_hypothesis_update = {}
+        if is_unsupported:
+            curr_hyp_id = current.current_hypothesis.hypothesis_id
+            popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list = _pop_next_supported_hypothesis(
+                current, effective_mode, blocked_status=HypothesisStatus.UNSUPPORTED_DATA
+            )
+            if popped_hyp is not None and new_card is not None and new_intent_map is not None:
+                current = current.model_copy(
+                    update={
+                        "current_hypothesis": popped_hyp,
+                        "hypothesis_card": new_card,
+                        "field_intent_map": new_intent_map,
+                        "research_packet": new_packet or current.research_packet,
+                        "hypothesis_queue": remaining_queue,
+                        "hypotheses": updated_hyps_list,
+                    }
+                )
+                intent_map = new_intent_map
+                popped_hypothesis_update = {
+                    "current_hypothesis": popped_hyp.model_dump(mode="json"),
+                    "hypothesis_card": new_card.model_dump(mode="json"),
+                    "field_intent_map": new_intent_map.model_dump(mode="json"),
+                    "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
+                    "hypothesis_queue": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in remaining_queue],
+                    "hypotheses": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in updated_hyps_list],
+                }
+            else:
+                output = _with_event(
+                    current,
+                    "planner_agent",
+                    "EARLY_UNSUPPORTED_DATA_GATE_NO_FALLBACK",
+                    unsupported_hypothesis_id=curr_hyp_id,
+                    reason="NO_SUPPORTED_HYPOTHESIS_IN_QUEUE",
+                )
+                output.update({
+                    "status": RunStatus.BLOCKED.value,
+                    "errors": bound_errors([*current.errors, f"Hypothesis {curr_hyp_id} requires unsupported data (>50% unresolved intents) and no supported hypothesis remains in queue."]),
+                })
+                return output
+
         latest_finding = current.findings[-1] if current.findings else None
         controller = ExperimentController()
         raw_curr_expr = (
@@ -174,6 +253,7 @@ def _planner_agent(
             output["experiment_directive"] = directive.model_dump(mode="json")
         if getattr(plan, "settings", None):
             output["simulation_settings"] = plan.settings
+        output.update(popped_hypothesis_update)
         return output
 
     return node

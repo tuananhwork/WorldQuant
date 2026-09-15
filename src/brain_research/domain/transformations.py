@@ -2664,3 +2664,117 @@ def has_unconstrained_divide(expression: str) -> bool:
 
     _walk(ast)
     return unconstrained
+
+
+def smooth_inner_ast_fields(
+    node: ASTNode,
+    window: int = 10,
+    parent_op: str = "",
+    convert_mult_to_add: bool = False,
+) -> ASTNode:
+    """Recursively smooth inner AST field nodes with ts_decay_linear(field, window)."""
+    if node.kind == "field":
+        if parent_op not in (
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_decay_exp_window",
+            "ts_zscore",
+            "ts_std_dev",
+            "ts_min",
+            "ts_max",
+            "ts_delta",
+        ):
+            return ASTNode(
+                kind="function",
+                value="ts_decay_linear",
+                children=[node, ASTNode(kind="number", value=str(window))],
+            )
+        return node
+
+    new_children: list[ASTNode] = []
+    current_op = node.value if node.kind == "function" else parent_op
+    for child in getattr(node, "children", []):
+        new_children.append(
+            smooth_inner_ast_fields(child, window, current_op, convert_mult_to_add)
+        )
+
+    op_val = node.value
+    if convert_mult_to_add and node.kind == "binary_op" and node.value == "*":
+        op_val = "+"
+
+    return ASTNode(kind=node.kind, value=op_val, children=new_children)
+
+
+def unwrap_outer_groups(node: ASTNode) -> ASTNode:
+    """Unwrap outer group neutralization / rank / zscore wrappers to access inner AST core."""
+    curr = node
+    while curr.kind == "function" and curr.value in (
+        "group_neutralize",
+        "group_zscore",
+        "group_rank",
+        "group_scale",
+    ):
+        children = getattr(curr, "children", [])
+        if children:
+            curr = children[0]
+        else:
+            break
+    return curr
+
+
+def has_inner_subtree_mutation(original_expr: str, mutated_expr: str) -> bool:
+    """Check if mutated_expr mutates inner AST subtrees compared to original_expr."""
+    if not original_expr or not mutated_expr or original_expr == mutated_expr:
+        return False
+    try:
+        orig_ast = parse_fast_expr(original_expr)
+        mut_ast = parse_fast_expr(mutated_expr)
+
+        orig_inner = unwrap_outer_groups(orig_ast).to_expr().replace(" ", "")
+        mut_inner = unwrap_outer_groups(mut_ast).to_expr().replace(" ", "")
+
+        return orig_inner != mut_inner
+    except Exception:
+        return False
+
+
+def transform_high_pnl_expression(
+    expr: str,
+    window: int = 10,
+    group: str = "subindustry",
+    convert_mult_to_add: bool = True,
+    catalog: BrainCatalog | None = None,
+) -> str:
+    """Transform high PnL candidate expressions by applying inner field temporal decay
+    smoothing and additive rank neutralization structure.
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    try:
+        ast = parse_fast_expr(expr)
+        inner_ast = unwrap_outer_groups(ast)
+
+        smoothed_ast = smooth_inner_ast_fields(
+            inner_ast, window=window, convert_mult_to_add=convert_mult_to_add
+        )
+        smoothed_expr = smoothed_ast.to_expr()
+
+        target_expr = (
+            f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})"
+        )
+        val = compiler.validate(target_expr)
+        if val.valid:
+            return val.normalized_expression
+
+        fallback_expr = f"group_neutralize({smoothed_expr}, {group})"
+        val_fb = compiler.validate(fallback_expr)
+        if val_fb.valid:
+            return val_fb.normalized_expression
+
+        val_smooth = compiler.validate(smoothed_expr)
+        if val_smooth.valid:
+            return val_smooth.normalized_expression
+
+        return expr
+    except Exception:
+        return expr
