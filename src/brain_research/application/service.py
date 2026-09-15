@@ -965,7 +965,11 @@ class AutonomousRunService:
                     candidate_id=candidate.candidate_id,
                     decision=experiment.evaluation,
                 )
-        if not pending_candidate and state.candidate.candidate_id not in persisted_candidates:
+        if (
+            not pending_candidate
+            and state.candidate is not None
+            and state.candidate.candidate_id not in persisted_candidates
+        ):
             self.repository.save_candidate(
                 run_id=state.run_id,
                 iteration_id=state.iteration_id,
