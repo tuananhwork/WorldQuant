@@ -20,6 +20,7 @@ from brain_research.domain.unit_validation import (
 
 __all__ = [
     "StrictAstPreflightValidator",
+    "check_group_operator_unit_and_arity",
     "check_normalize_arity",
     "validate_ast_expression",
     "validate_densify_units",
@@ -202,6 +203,70 @@ def check_group_logical_operators(
     return False, None
 
 
+def check_group_operator_unit_and_arity(
+    expression: str,
+    catalog: BrainCatalog | None = None,
+) -> tuple[bool, str | None]:
+    """Reject expressions with group operators ('group_neutralize', 'group_rank', 'group_zscore', 'group_scale') having invalid arity or wrong unit for the 2nd argument (group parameter)."""
+    group_ops = {"group_neutralize", "group_rank", "group_zscore", "group_scale"}
+    group_allowlist = set(GROUP_FIELDS_ALLOWLIST)
+    group_allowlist.add("group")
+
+    active_catalog = catalog if catalog is not None else default_catalog()
+    if active_catalog and hasattr(active_catalog, "fields"):
+        for f in active_catalog.fields:
+            dt = str(getattr(f, "data_type", "") or "").lower()
+            u = str(getattr(f, "unit", "") or "").lower()
+            cat = str(getattr(f, "category", "") or "").lower()
+            if dt in {"group", "classification"} or u == "group" or cat in {"group", "classification"}:
+                group_allowlist.add(f.name.lower())
+                if getattr(f, "field_name", None):
+                    group_allowlist.add(f.field_name.lower())
+
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[(),]", expression)
+    for i, tok in enumerate(tokens):
+        tok_lower = tok.lower()
+        if tok_lower in group_ops and i + 1 < len(tokens) and tokens[i + 1] == "(":
+            depth = 1
+            j = i + 2
+            current_arg_tokens = []
+            args_tokens_list = []
+            while j < len(tokens) and depth > 0:
+                t = tokens[j]
+                if t == "(":
+                    depth += 1
+                    current_arg_tokens.append(t)
+                elif t == ")":
+                    depth -= 1
+                    if depth > 0:
+                        current_arg_tokens.append(t)
+                elif t == "," and depth == 1:
+                    args_tokens_list.append(current_arg_tokens)
+                    current_arg_tokens = []
+                else:
+                    current_arg_tokens.append(t)
+                j += 1
+            if current_arg_tokens:
+                args_tokens_list.append(current_arg_tokens)
+
+            if len(args_tokens_list) != 2:
+                return True, (
+                    f"OPERATOR_ARITY_MISMATCH: group operator '{tok}' expects exactly 2 arguments {tok}(expr, group), "
+                    f"but received {len(args_tokens_list)} arguments."
+                )
+
+            arg2_tokens = args_tokens_list[1]
+            arg2_str = "".join(arg2_tokens).strip().lower()
+            if arg2_str not in group_allowlist:
+                return True, (
+                    f"SEMANTIC_GROUP_OPERATOR_UNIT_MISMATCH: group operator '{tok}' expects a valid Group classification field "
+                    f"(subindustry, sector, industry, group, exchange, market) as 2nd argument at index 1, "
+                    f"but found '{arg2_str}'."
+                )
+
+    return False, None
+
+
 def check_normalize_arity(expression: str) -> tuple[bool, str | None]:
     """Reject expressions where 'normalize' operator is called with invalid arity (must be exactly 1 argument 'normalize(x)')."""
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[(),]", expression)
@@ -264,6 +329,10 @@ class StrictAstPreflightValidator:
         has_norm_err, norm_err = check_normalize_arity(expression)
         if has_norm_err and norm_err:
             return False, [norm_err]
+
+        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(expression, self.catalog)
+        if has_grp_unit_err and grp_unit_err:
+            return False, [grp_unit_err]
 
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:

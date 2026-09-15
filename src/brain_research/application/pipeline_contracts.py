@@ -19,6 +19,7 @@ from pydantic import Field
 from brain_research.application.ast_validator import (
     check_add_accumulation,
     check_group_logical_operators,
+    check_group_operator_unit_and_arity,
     check_normalize_arity,
 )
 from brain_research.domain.alpha import (
@@ -877,6 +878,10 @@ class ExpressionFeasibilityGate:
         if has_norm_err and norm_err:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.append(norm_err)
+        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(expression, self.catalog)
+        if has_grp_unit_err and grp_unit_err:
+            blocking_gate = blocking_gate or ("OPERATOR_OR_AST_CONTRACT" if "OPERATOR_ARITY" in grp_unit_err else "SEMANTIC_GROUP_OPERATOR_UNIT_MISMATCH")
+            reasons.append(grp_unit_err)
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.extend(validation.errors)

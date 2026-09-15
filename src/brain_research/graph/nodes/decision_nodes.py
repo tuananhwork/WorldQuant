@@ -1011,13 +1011,100 @@ def _research_decision_impl(
             "research_decision",
             "MUTATION_EMPTY",
             reason=reason_empty,
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=current.candidate.candidate_id if current.candidate else None,
             reflection_feedback=reflection_feedback,
             mutation_feedback=mutation_feedback_payload,
             generated_mutation_count=generated_mutation_count,
             rejected_mutation_count=len(rejected_mutations),
         )
         current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
+
+        # Escalation: Settings Mutation Fallback for near-pass / high PnL candidates when MUTATION_EMPTY occurs
+        target_cand = current.candidate or current.parent_candidate
+        eval_metrics_map = current.simulation.metrics if current.simulation else {}
+        cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+        eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
+        failed_checks_list = [
+            str(chk.get("name", "")).upper()
+            for chk in (current.simulation.checks if current.simulation and current.simulation.checks else [])
+            if chk.get("result") == "FAIL"
+        ]
+        has_conc_empty = any(
+            term in str(r).upper()
+            for r in (eval_reasons + failed_checks_list)
+            for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+        )
+        is_high_pnl_empty = cand_pnl_val > 200000.0 or has_conc_empty
+
+        has_tried_settings_mut = target_cand is not None and any(
+            isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
+            for item in getattr(target_cand, "lineage", [])
+        )
+
+        if target_cand is not None and is_high_pnl_empty and not has_tried_settings_mut:
+            base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+            new_settings = dict(base_settings)
+            new_settings["universe"] = "TOP3000"
+            curr_decay = str(base_settings.get("decay", "10"))
+            new_settings["decay"] = "4" if curr_decay != "4" else "6"
+            new_settings["neutralization"] = "SUBINDUSTRY"
+
+            expr = target_cand.expression
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            if "group_neutralize" not in expr and "group_zscore" not in expr:
+                neut_expr = f"group_neutralize({expr}, subindustry)"
+                val_neut = compiler.validate(neut_expr)
+                if val_neut.valid:
+                    expr = val_neut.normalized_expression
+
+            val = compiler.validate(expr)
+            if val.valid:
+                compiled_smut = compiler.compile(
+                    candidate_id=safe_candidate_id(
+                        base_id=target_cand.candidate_id,
+                        action="smut",
+                        extra="settings_mutation",
+                    ),
+                    expression=val.normalized_expression,
+                    lineage=[
+                        *(getattr(target_cand, "lineage", []) or []),
+                        target_cand.candidate_id,
+                        "settings_mutation",
+                    ],
+                    hypothesis_id=target_cand.hypothesis_id
+                    or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
+                    version=getattr(target_cand, "version", 1) + 1,
+                )
+                compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
+                if compiled_smut is not None:
+                    output = _with_event(
+                        current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                        reason="SETTINGS_MUTATION_HIGH_PNL_FALLBACK",
+                        original_candidate_id=target_cand.candidate_id,
+                        universe="TOP3000",
+                        decay=new_settings["decay"],
+                        neutralization="SUBINDUSTRY",
+                    )
+                    output.update(
+                        {
+                            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                            "candidate": compiled_smut.model_dump(mode="json"),
+                            "candidate_id": compiled_smut.candidate_id,
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "simulation_settings": new_settings,
+                            "next_candidate_queued": True,
+                            "status": RunStatus.RUNNING.value,
+                            "consecutive_jump_failures": 0,
+                        }
+                    )
+                    return output
 
     # 5. Check if we should formulate a NEW_HYPOTHESIS or ABANDON
     max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3

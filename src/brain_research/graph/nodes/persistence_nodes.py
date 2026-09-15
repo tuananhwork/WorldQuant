@@ -354,9 +354,14 @@ def _route_after_persist(
     if current.consecutive_duplicates >= 5:
         return END
 
+    max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
+    hyps_exhausted = len(current.hypotheses) >= max_hyps
+
     # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
     if current.consecutive_duplicates >= 3:
-        return "hypothesis_agent"
+        if current.hypothesis_queue or not hyps_exhausted:
+            return "hypothesis_agent"
+        return "research_agent"
 
     if current.next_candidate_queued or bool(current.candidate_queue):
         return "static_validate"
@@ -368,16 +373,20 @@ def _route_after_persist(
     )
 
     if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
-        if current.hypothesis_queue:
+        if current.hypothesis_queue or not hyps_exhausted:
             return "hypothesis_agent"
         return "research_agent"
 
     if decision_val in {
         ExperimentDecision.PROMOTE.value,
         ExperimentDecision.PORTFOLIO_TEST.value,
-        ExperimentDecision.ABANDON.value,
     }:
         return END
+
+    if decision_val == ExperimentDecision.ABANDON.value:
+        if current.hypothesis_queue or not hyps_exhausted:
+            return "hypothesis_agent"
+        return "research_agent"
 
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None
@@ -400,17 +409,24 @@ def _route_after_persist(
             return "static_validate"
         if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
             return "expression_agent"
-        # Hàng đợi trống sau khi duplicate / rejected early / failed sim -> chuyển sang sinh giả thuyết mới để thoát kẹt
-        return "hypothesis_agent"
+        # Hàng đợi trống sau khi duplicate / rejected early / failed sim -> chuyển sang sinh giả thuyết mới
+        if current.hypothesis_queue or not hyps_exhausted:
+            return "hypothesis_agent"
+        return "research_agent"
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
-        return "hypothesis_agent"
+        if current.hypothesis_queue or not hyps_exhausted:
+            return "hypothesis_agent"
+        return "research_agent"
 
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
 
     if current.candidate is None and current.current_hypothesis is not None:
         return "expression_agent"
+
+    if not current.hypothesis_queue and not current.candidate_queue and not current.next_candidate_queued and hyps_exhausted:
+        return "research_agent"
 
     return END
 
