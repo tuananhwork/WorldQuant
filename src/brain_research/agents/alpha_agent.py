@@ -180,6 +180,40 @@ def _replace_expression_fields(
     return replaced
 
 
+def _generate_inner_subtree_and_window_mutations(expression: str) -> list[str]:
+    """Generate expression variants mutating inner subtree operators (ts_decay_linear,
+    ts_mean, rank, zscore, ts_rank, ts_zscore) and time-series windows (5, 10, 20).
+    """
+    variants: list[str] = []
+    inner_op_replacements = [
+        ("ts_decay_linear", "ts_mean"),
+        ("ts_mean", "ts_decay_linear"),
+        ("rank", "zscore"),
+        ("zscore", "rank"),
+        ("ts_rank", "ts_zscore"),
+        ("ts_zscore", "ts_rank"),
+        ("group_rank", "group_zscore"),
+        ("group_zscore", "group_rank"),
+    ]
+    for old_op, new_op in inner_op_replacements:
+        if old_op in expression:
+            variants.append(expression.replace(old_op, new_op))
+
+    for target_w in ("5", "10", "20"):
+        pattern = r",\s*\d+\)"
+        if re.search(pattern, expression):
+            variants.append(re.sub(r",\s*\d+\)", f", {target_w})", expression))
+
+    for target_w in ("5", "10", "20"):
+        for old_op, new_op in (("ts_decay_linear", "ts_mean"), ("ts_mean", "ts_decay_linear")):
+            if old_op in expression:
+                swapped = expression.replace(old_op, new_op)
+                if re.search(r",\s*\d+\)", swapped):
+                    variants.append(re.sub(r",\s*\d+\)", f", {target_w})", swapped))
+
+    return list(dict.fromkeys(variants))
+
+
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
     """Return informational field and structural diversity metrics, not a gate."""
     if not expressions:
@@ -875,6 +909,7 @@ class AlphaAgent:
             genetic_engine = ASTGeneticEngine(catalog)
             expr_pool.extend(genetic_engine.operator_perturbation(expression))
             expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
+            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression))
 
             # Must return immediately: do not fall-through to structural wrapping below
             valid_exprs: list[str] = []
@@ -912,6 +947,7 @@ class AlphaAgent:
         )
         expr_pool.extend(genetic_engine.operator_perturbation(expression))
         expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
+        expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression))
 
         valid_exprs = []
         seen = set()
@@ -1066,8 +1102,8 @@ class AlphaAgent:
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
         ) or is_high_pnl_or_promising_sharpe
 
+        group_candidates_raw: list[str] = []
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
-            group_candidates = []
             from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
@@ -1078,81 +1114,76 @@ class AlphaAgent:
             except Exception:
                 core_expr = candidate.expression
 
-            # Mandatory Neutralization Wrapping for concentrated weight / high PnL candidates
-            group_candidates.append(f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)")
-            group_candidates.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 4), subindustry), subindustry)")
-            group_candidates.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)")
+            # 1. Diverse inner subtree operator transformations (ts_decay_linear, ts_mean) and time-series windows (5, 10, 20)
+            for w in (5, 10, 20):
+                for smooth_op in ("ts_decay_linear", "ts_mean"):
+                    transformed_high_pnl = transform_high_pnl_expression(
+                        candidate.expression,
+                        window=w,
+                        group="subindustry",
+                        catalog=self.compiler.catalog if self.compiler else None,
+                        smooth_op=smooth_op,
+                    )
+                    if transformed_high_pnl and transformed_high_pnl != candidate.expression:
+                        group_candidates_raw.append(transformed_high_pnl)
 
-            for w in (10, 4, 5, 2):
-                transformed_high_pnl = transform_high_pnl_expression(
-                    candidate.expression, window=w, group="subindustry", catalog=self.compiler.catalog if self.compiler else None
-                )
-                if transformed_high_pnl and transformed_high_pnl != candidate.expression:
-                    group_candidates.append(transformed_high_pnl)
-            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            for w in (5, 4, 2, 10):
-                if re.search(pattern, core_expr):
-                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", core_expr)
-                else:
-                    reduced_expr = f"ts_decay_linear({core_expr}, {w})"
-                group_candidates.append(f"group_neutralize(group_rank({reduced_expr}, subindustry), subindustry)")
-                group_candidates.append(f"group_neutralize({reduced_expr}, subindustry)")
-                group_candidates.append(f"group_zscore({reduced_expr}, subindustry)")
-                group_candidates.append(f"group_rank({reduced_expr}, subindustry)")
+            # 2. Diverse inner subtree operators (rank, zscore, ts_decay_linear, ts_mean) with windows 5, 10, 20
+            for w in (5, 10, 20):
+                group_candidates_raw.extend([
+                    f"group_neutralize(group_rank(ts_decay_linear({core_expr}, {w}), subindustry), subindustry)",
+                    f"group_neutralize(group_rank(ts_mean({core_expr}, {w}), subindustry), subindustry)",
+                    f"group_neutralize(zscore(ts_decay_linear({core_expr}, {w})), subindustry)",
+                    f"group_neutralize(rank(ts_mean({core_expr}, {w})), subindustry)",
+                    f"group_zscore(ts_decay_linear({core_expr}, {w}), subindustry)",
+                    f"group_rank(ts_mean({core_expr}, {w}), subindustry)",
+                ])
 
-            group_candidates.extend([
-                f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)",
-                f"group_neutralize({core_expr}, subindustry)",
-                f"group_zscore({core_expr}, subindustry)",
-                f"group_rank({core_expr}, subindustry)",
-                f"group_neutralize(ts_decay_linear({core_expr}, 2), subindustry)",
-                f"group_neutralize(ts_decay_linear({core_expr}, 4), subindustry)",
-                f"group_neutralize(ts_decay_linear({core_expr}, 5), subindustry)",
-                f"group_neutralize(ts_decay_linear({core_expr}, 10), subindustry)",
-                f"group_zscore(ts_decay_linear({core_expr}, 4), subindustry)",
-            ])
-            for g_expr in group_candidates:
-                if self.compiler:
-                    val = self.compiler.validate(g_expr)
-                    if val.valid:
-                        norm = val.normalized_expression
-                        if norm not in seen_mutated_exprs and norm != candidate.expression:
-                            mutated_exprs.append(norm)
-                            seen_mutated_exprs.add(norm)
+            group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(candidate.expression))
+            group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(core_expr))
 
         if has_turnover_failure:
-            turnover_candidates = [
+            group_candidates_raw.extend([
                 f"ts_decay_linear({candidate.expression}, 5)",
                 f"ts_decay_linear({candidate.expression}, 10)",
                 f"ts_mean({candidate.expression}, 5)",
+                f"ts_mean({candidate.expression}, 10)",
+                f"ts_mean({candidate.expression}, 20)",
                 f"group_rank({candidate.expression}, sector)",
                 f"group_rank({candidate.expression}, subindustry)",
-            ]
-            for t_expr in turnover_candidates:
-                if self.compiler:
-                    val = self.compiler.validate(t_expr)
-                    if val.valid:
-                        norm = val.normalized_expression
-                        if norm not in seen_mutated_exprs and norm != candidate.expression:
-                            mutated_exprs.append(norm)
-                            seen_mutated_exprs.add(norm)
+            ])
 
+        # Validate group / remediation candidates
+        group_valid_exprs: list[str] = []
+        for g_expr in group_candidates_raw:
+            if self.compiler:
+                val = self.compiler.validate(g_expr)
+                if val.valid:
+                    norm = val.normalized_expression
+                    if norm not in group_valid_exprs and norm != candidate.expression:
+                        group_valid_exprs.append(norm)
+
+        # Collect genetic & field mutations from mutate_expression
+        expr_mutations: list[str] = []
         for mutation_base in mutation_bases:
-            if mutation_base != candidate.expression:
-                mutated_exprs.append(mutation_base)
-                seen_mutated_exprs.add(mutation_base)
+            if mutation_base != candidate.expression and mutation_base not in expr_mutations:
+                expr_mutations.append(mutation_base)
             for mutated_expr in self.mutate_expression(
                 mutation_base,
                 rejection_reasons=mutation_reasons,
                 limit=candidate_limit,
             ):
-                if mutated_expr not in seen_mutated_exprs:
-                    mutated_exprs.append(mutated_expr)
-                    seen_mutated_exprs.add(mutated_expr)
-                if len(mutated_exprs) >= candidate_limit * 3:
-                    break
-            if len(mutated_exprs) >= candidate_limit * 3:
-                break
+                if mutated_expr not in expr_mutations and mutated_expr != candidate.expression:
+                    expr_mutations.append(mutated_expr)
+
+        # Interleave genetic/inner-operator mutations with group candidates to prevent static AST framework dominance
+        max_comb = max(len(expr_mutations), len(group_valid_exprs))
+        for i in range(max_comb):
+            if i < len(expr_mutations) and expr_mutations[i] not in seen_mutated_exprs:
+                mutated_exprs.append(expr_mutations[i])
+                seen_mutated_exprs.add(expr_mutations[i])
+            if i < len(group_valid_exprs) and group_valid_exprs[i] not in seen_mutated_exprs:
+                mutated_exprs.append(group_valid_exprs[i])
+                seen_mutated_exprs.add(group_valid_exprs[i])
 
         card: CanonicalHypothesisCard | None = kwargs.get("hypothesis_card") or kwargs.get("card")
         intent_map = None

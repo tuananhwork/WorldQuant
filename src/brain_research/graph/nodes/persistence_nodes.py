@@ -230,6 +230,7 @@ def _route_after_research_decision(
     "submit_preflight",
     "static_validate",
     "hypothesis_agent",
+    "research_agent",
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)

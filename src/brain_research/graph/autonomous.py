@@ -886,6 +886,7 @@ def build_autonomous_workflow(
             "submit_preflight": "submit_preflight",
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
+            "research_agent": "research_agent",
             "persist_memory": "persist_memory",
         },
     )

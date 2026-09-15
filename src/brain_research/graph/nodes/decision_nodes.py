@@ -261,26 +261,36 @@ def _research_decision_impl(
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
             )
-            transformed_expr = transform_high_pnl_expression(
-                expr, window=10, group="subindustry", catalog=current.catalog or default_catalog()
-            )
-            if transformed_expr and transformed_expr != expr:
-                val_trans = compiler.validate(transformed_expr)
-                if val_trans.valid:
-                    expr = val_trans.normalized_expression
             try:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
             except Exception:
                 core_expr = expr
-            rank_neut_expr = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-            val_rn = compiler.validate(rank_neut_expr)
-            if val_rn.valid:
-                expr = val_rn.normalized_expression
-            elif "group_neutralize" not in expr:
-                neut_expr = f"group_neutralize({core_expr}, subindustry)"
-                val_neut = compiler.validate(neut_expr)
-                if val_neut.valid:
-                    expr = val_neut.normalized_expression
+
+            remediation_candidates: list[str] = []
+            for w in (5, 10, 20):
+                for smooth_op in ("ts_decay_linear", "ts_mean"):
+                    trans = transform_high_pnl_expression(
+                        expr,
+                        window=w,
+                        group="subindustry",
+                        catalog=current.catalog or default_catalog(),
+                        smooth_op=smooth_op,
+                    )
+                    if trans and trans != current.candidate.expression:
+                        remediation_candidates.append(trans)
+            remediation_candidates.extend([
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
+                f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
+                f"group_neutralize({core_expr}, subindustry)",
+            ])
+
+            for cand_expr in remediation_candidates:
+                val_cand = compiler.validate(cand_expr)
+                if val_cand.valid and val_cand.normalized_expression != current.candidate.expression:
+                    expr = val_cand.normalized_expression
+                    break
 
             val = compiler.validate(expr)
             if val.valid:
@@ -1161,20 +1171,40 @@ def _research_decision_impl(
             expr = target_cand.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import unwrap_outer_groups
+            from brain_research.domain.transformations import (
+                transform_high_pnl_expression,
+                unwrap_outer_groups,
+            )
             try:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
             except Exception:
                 core_expr = expr
-            rank_neut_expr = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-            val_rn = compiler.validate(rank_neut_expr)
-            if val_rn.valid:
-                expr = val_rn.normalized_expression
-            elif "group_neutralize" not in expr:
-                neut_expr = f"group_neutralize({core_expr}, subindustry)"
-                val_neut = compiler.validate(neut_expr)
-                if val_neut.valid:
-                    expr = val_neut.normalized_expression
+
+            settings_mut_candidates: list[str] = []
+            for w in (5, 10, 20):
+                for smooth_op in ("ts_decay_linear", "ts_mean"):
+                    trans = transform_high_pnl_expression(
+                        expr,
+                        window=w,
+                        group="subindustry",
+                        catalog=current.catalog or default_catalog(),
+                        smooth_op=smooth_op,
+                    )
+                    if trans and trans != target_cand.expression:
+                        settings_mut_candidates.append(trans)
+            settings_mut_candidates.extend([
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
+                f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
+                f"group_neutralize({core_expr}, subindustry)",
+            ])
+
+            for cand_expr in settings_mut_candidates:
+                val_cand = compiler.validate(cand_expr)
+                if val_cand.valid and val_cand.normalized_expression != target_cand.expression:
+                    expr = val_cand.normalized_expression
+                    break
 
             val = compiler.validate(expr)
             if val.valid:

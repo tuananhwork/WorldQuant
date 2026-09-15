@@ -2671,8 +2671,9 @@ def smooth_inner_ast_fields(
     window: int = 10,
     parent_op: str = "",
     convert_mult_to_add: bool = False,
+    smooth_op: str = "ts_decay_linear",
 ) -> ASTNode:
-    """Recursively smooth inner AST field nodes with ts_decay_linear(field, window)."""
+    """Recursively smooth inner AST field nodes with smooth_op(field, window)."""
     if node.kind == "field":
         if parent_op not in (
             "ts_decay_linear",
@@ -2686,7 +2687,7 @@ def smooth_inner_ast_fields(
         ):
             return ASTNode(
                 kind="function",
-                value="ts_decay_linear",
+                value=smooth_op,
                 children=[node, ASTNode(kind="number", value=str(window))],
             )
         return node
@@ -2695,7 +2696,9 @@ def smooth_inner_ast_fields(
     current_op = node.value if node.kind == "function" else parent_op
     for child in getattr(node, "children", []):
         new_children.append(
-            smooth_inner_ast_fields(child, window, current_op, convert_mult_to_add)
+            smooth_inner_ast_fields(
+                child, window, current_op, convert_mult_to_add, smooth_op=smooth_op
+            )
         )
 
     op_val = node.value
@@ -2744,6 +2747,7 @@ def transform_high_pnl_expression(
     group: str = "subindustry",
     convert_mult_to_add: bool = True,
     catalog: BrainCatalog | None = None,
+    smooth_op: str = "ts_decay_linear",
 ) -> str:
     """Transform high PnL candidate expressions by applying inner field temporal decay
     smoothing and additive rank neutralization structure.
@@ -2755,7 +2759,7 @@ def transform_high_pnl_expression(
         inner_ast = unwrap_outer_groups(ast)
 
         smoothed_ast = smooth_inner_ast_fields(
-            inner_ast, window=window, convert_mult_to_add=convert_mult_to_add
+            inner_ast, window=window, convert_mult_to_add=convert_mult_to_add, smooth_op=smooth_op
         )
         smoothed_expr = smoothed_ast.to_expr()
 
