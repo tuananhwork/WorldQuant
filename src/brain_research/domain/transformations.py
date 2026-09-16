@@ -2888,11 +2888,8 @@ def convert_subtractions_to_financial_ratios(
         denom_str = f"reverse({denom_field})" if has_reverse else denom_field
 
         ratio_options = [
-            f"divide({num_str}, add(abs({denom_str}), 0.001))",
-            f"divide({num_str}, abs({denom_str}))",
-            f"divide({num_str}, {denom_str})",
-            f"divide({num_field}, abs({denom_field}))",
-            f"divide({num_field}, {denom_field})",
+            f"divide({num_str}, max(abs({denom_str}), 0.001))",
+            f"divide({num_field}, max(abs({denom_field}), 0.001))",
         ]
 
         for ratio_expr in ratio_options:
