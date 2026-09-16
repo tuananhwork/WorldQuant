@@ -98,8 +98,8 @@ def test_build_remediation_feedback_formatting() -> None:
     expected = (
         "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:\n"
         "- Remediation Directives:\n"
-        "  * Observed portfolio concentration or exposure imbalance conflicts with the active policy; review field coverage and cross-sectional dispersion.\n"
-        "  * Observed remediation signal requires review against active policy metrics and catalog contracts; select any valid structure that preserves the research hypothesis.\n"
+        "  * signed_power with unconstrained denominator causes weight concentration\n"
+        "  * cap or winsorize unsystematic risk ratios\n"
         "- Diagnostic Culprits to Avoid or Constrain:\n"
         "  * signed_power unconstrained denominator\n"
         "Use these observations as diagnostic context; select any catalog-valid structure that preserves the research hypothesis."
@@ -162,8 +162,8 @@ def test_alpha_generator_injects_remediation_directives_into_prompt() -> None:
     user_prompt = client.last_user
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in user_prompt
     assert "- Remediation Directives:" in user_prompt
-    assert "* Observed portfolio concentration or exposure imbalance conflicts with the active policy" in user_prompt
-    assert "* Observed remediation signal requires review against active policy metrics" in user_prompt
+    assert "* signed_power with unconstrained denominator causes weight concentration" in user_prompt
+    assert "* cap or winsorize unsystematic risk ratios" in user_prompt
     assert "- Diagnostic Culprits to Avoid or Constrain:" in user_prompt
     assert "* signed_power with unconstrained denominator" in user_prompt
     assert "Use these observations as diagnostic context; select any catalog-valid structure" in user_prompt

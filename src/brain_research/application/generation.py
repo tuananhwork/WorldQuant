@@ -1662,9 +1662,23 @@ def synthesize_remediation_directives(
             matched = True
 
         if not matched:
+            # Preserve actionable technical guidance sentences from AnalyzeNode / reflection_directives
+            is_descriptive_directive = (
+                len(text.split()) >= 4
+                and not text.startswith("HIGH_TURNOVER:")
+                and not text.startswith("LOW_SHARPE:")
+                and not text.startswith("LOW_FITNESS:")
+                and not text.startswith("HIGH_CONCENTRATED_WEIGHT:")
+                and not text.startswith("Screening rejected:")
+            )
+            if is_descriptive_directive:
+                _add(text)
+                matched = True
+
+        if not matched:
             if "turnover" in text_lower or "churn" in text_lower:
                 _add(
-                    "Observed turnover is a policy-relevant trade-off; evaluate temporal persistence versus responsiveness under the active policy."
+                    "Observed turnover is high (> 0.70); smooth raw return factors with time-series transformations like ts_rank(returns, 5) or ts_decay_linear(returns, 5) to control daily noise."
                 )
             elif any(token in text_lower for token in ("concentration", "weight", "exposure")):
                 _add(
@@ -2208,6 +2222,7 @@ class AlphaGenerator:
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection. Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2727,6 +2742,7 @@ class AlphaGenerator:
             "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
             f"- Performant Signal Formulation: Construct FASTEXPR expressions aggressively aimed at achieving high Sharpe ratio (target >= {min_sh:.2f}) and Fitness (target >= {min_fit:.2f}) while strictly controlling Turnover (target <= {max_to:.2f}). Combine, optimize, and scale operations to maximize historical backtest performance.\n"
             "- Time-Series Processing: Utilize diverse time-series transformations (such as decay, rolling mean, z-score, rank, or delta with strictly positive integer lookback windows) to capture trend persistence, momentum exhaustion, or smooth high-frequency noise.\n"
+            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
             "- Group Neutralization & Normalization: Apply cross-sectional and group transformations (such as group neutralization, group ranking, group z-score, or cross-sectional rank) across market/sector classification groups to eliminate systematic risk and prevent weight concentration.\n"
             "- Scale & Ratio Normalization: Construct multi-factor ratios using valid catalog fields normalized by scale denominators or cross-sectional ranks.\n"
         )
@@ -2750,6 +2766,7 @@ class AlphaGenerator:
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
+            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2784,6 +2801,7 @@ class AlphaGenerator:
             ),
             dynamic_exploration_section,
             horizon_guidance,
+            "Return Factor Smoothing & Turnover Control: Raw daily return factors (such as returns or zscore(returns)) cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series transformations like ts_rank(returns, lookback) or ts_decay_linear(returns, lookback) to control daily noise while preserving signal momentum.",
         ]
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)

@@ -2819,6 +2819,83 @@ def transform_multiply_rank_normalization(
     return ASTNode(kind=node.kind, value=node.value, children=new_children)
 
 
+def smooth_returns_in_ast(
+    node: ASTNode,
+    smooth_op: str = "ts_decay_linear",
+    window: int = 5,
+    parent_op: str = "",
+) -> ASTNode:
+    """Replace raw returns or zscore(returns) with smooth_op(returns, window) or ts_rank(returns, window)."""
+    if node.kind == "function" and node.value in ("zscore", "group_zscore", "ts_zscore"):
+        children = getattr(node, "children", []) or getattr(node, "args", [])
+        if children and len(children) >= 1:
+            first_child = children[0]
+            if first_child.kind == "field" and str(first_child.value).lower() == "returns":
+                return ASTNode(
+                    kind="function",
+                    value=smooth_op,
+                    children=[first_child, ASTNode(kind="number", value=str(window))],
+                )
+
+    if node.kind == "field" and str(node.value).lower() == "returns":
+        if parent_op not in (
+            "ts_decay_linear",
+            "ts_rank",
+            "ts_mean",
+            "ts_decay_exp_window",
+            "ts_zscore",
+            "ts_std_dev",
+            "group_rank",
+            "rank",
+        ):
+            return ASTNode(
+                kind="function",
+                value=smooth_op,
+                children=[node, ASTNode(kind="number", value=str(window))],
+            )
+        return node
+
+    new_children = []
+    current_op = node.value if node.kind == "function" else parent_op
+    for child in getattr(node, "children", []) or getattr(node, "args", []) or []:
+        new_children.append(
+            smooth_returns_in_ast(
+                child, smooth_op=smooth_op, window=window, parent_op=current_op
+            )
+        )
+    return ASTNode(kind=node.kind, value=node.value, children=new_children)
+
+
+def remove_duplicate_outer_neutralization(expr: str, catalog: BrainCatalog | None = None) -> str:
+    """Remove redundant nested double/triple outer group_neutralize wrappers from an expression."""
+    if not expr or "group_neutralize" not in expr:
+        return expr
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    try:
+        ast = parse_fast_expr(expr)
+
+        def _has_inner_gn(node: ASTNode) -> bool:
+            for c in getattr(node, "children", []) or getattr(node, "args", []):
+                val = getattr(c, "value", None)
+                if val == "group_neutralize":
+                    return True
+                if _has_inner_gn(c):
+                    return True
+            return False
+
+        if ast.kind == "function" and ast.value == "group_neutralize":
+            children = getattr(ast, "children", []) or getattr(ast, "args", [])
+            if children and _has_inner_gn(children[0]):
+                inner_expr = children[0].to_expr()
+                val = compiler.validate(inner_expr)
+                if val.valid:
+                    return val.normalized_expression
+    except Exception:
+        pass
+    return expr
+
+
 def transform_high_pnl_expression(
     expr: str,
     window: int = 10,
@@ -2828,7 +2905,7 @@ def transform_high_pnl_expression(
     smooth_op: str = "ts_decay_linear",
 ) -> str:
     """Transform high PnL candidate expressions by applying inner field temporal decay
-    smoothing and additive rank neutralization structure.
+    smoothing and additive rank neutralization structure without double outer wrapping.
     """
     cat = catalog or default_catalog()
     compiler = ExpressionCompiler(cat)
@@ -2836,34 +2913,37 @@ def transform_high_pnl_expression(
         ast = parse_fast_expr(expr)
         inner_ast = unwrap_outer_groups(ast)
 
+        smoothed_ast = smooth_returns_in_ast(
+            inner_ast, smooth_op=smooth_op, window=window
+        )
         smoothed_ast = smooth_inner_ast_fields(
-            inner_ast, window=window, convert_mult_to_add=convert_mult_to_add, smooth_op=smooth_op
+            smoothed_ast, window=window, convert_mult_to_add=convert_mult_to_add, smooth_op=smooth_op
         )
         smoothed_ast = transform_multiply_rank_normalization(smoothed_ast, group=group)
         smoothed_expr = smoothed_ast.to_expr()
 
+        candidates_to_try: list[str] = []
+
         if "subtract(" in smoothed_expr or "-" in smoothed_expr:
             ratio_smoothed = convert_subtractions_to_financial_ratios(smoothed_expr, catalog=cat)
-            target_ratio = f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})"
-            val_r = compiler.validate(target_ratio)
-            if val_r.valid:
-                return val_r.normalized_expression
+            candidates_to_try.extend([
+                f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})",
+                f"group_neutralize({ratio_smoothed}, {group})",
+            ])
 
-        target_expr = (
-            f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})"
-        )
-        val = compiler.validate(target_expr)
-        if val.valid:
-            return val.normalized_expression
+        if _is_rank_wrapped(smoothed_ast):
+            candidates_to_try.append(f"group_neutralize({smoothed_expr}, {group})")
+        else:
+            candidates_to_try.append(f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})")
+            candidates_to_try.append(f"group_neutralize({smoothed_expr}, {group})")
 
-        fallback_expr = f"group_neutralize({smoothed_expr}, {group})"
-        val_fb = compiler.validate(fallback_expr)
-        if val_fb.valid:
-            return val_fb.normalized_expression
+        candidates_to_try.append(smoothed_expr)
 
-        val_smooth = compiler.validate(smoothed_expr)
-        if val_smooth.valid:
-            return val_smooth.normalized_expression
+        for cand in candidates_to_try:
+            cand_clean = remove_duplicate_outer_neutralization(cand, catalog=cat)
+            val = compiler.validate(cand_clean)
+            if val.valid:
+                return val.normalized_expression
 
         return expr
     except Exception:

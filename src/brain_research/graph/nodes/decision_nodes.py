@@ -342,6 +342,7 @@ def _research_decision_impl(
             from brain_research.domain.transformations import (
                 convert_subtractions_to_financial_ratios,
                 normalize_financial_ratio_expression,
+                remove_duplicate_outer_neutralization,
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
                 wrap_high_sharpe_expression,
@@ -360,8 +361,8 @@ def _research_decision_impl(
                 f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({expr}, subindustry), subindustry)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
             ]
@@ -378,7 +379,7 @@ def _research_decision_impl(
                         remediation_candidates.append(trans)
             remediation_candidates.extend([
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(group_rank(ts_decay_linear({expr}, 10), subindustry), subindustry)",
+                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
@@ -439,12 +440,13 @@ def _research_decision_impl(
             )
 
             for cand_expr in remediation_candidates:
-                val_cand = compiler.validate(cand_expr)
+                cand_clean = remove_duplicate_outer_neutralization(cand_expr, catalog=current.catalog or default_catalog())
+                val_cand = compiler.validate(cand_clean)
                 if (
                     val_cand.valid
                     and val_cand.normalized_expression != current.candidate.expression
                     and val_cand.normalized_expression != target_cand_norm
-                    and cand_expr not in excluded_set
+                    and cand_clean not in excluded_set
                     and val_cand.normalized_expression not in excluded_set
                 ):
                     expr = val_cand.normalized_expression
@@ -1438,6 +1440,7 @@ def _research_decision_impl(
             from brain_research.domain.transformations import (
                 convert_subtractions_to_financial_ratios,
                 normalize_financial_ratio_expression,
+                remove_duplicate_outer_neutralization,
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
                 wrap_high_sharpe_expression,
@@ -1456,8 +1459,8 @@ def _research_decision_impl(
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({expr}, subindustry), subindustry)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
             ]
@@ -1533,12 +1536,13 @@ def _research_decision_impl(
             )
 
             for cand_expr in settings_mut_candidates:
-                val_cand = compiler.validate(cand_expr)
+                cand_clean = remove_duplicate_outer_neutralization(cand_expr, catalog=current.catalog or default_catalog())
+                val_cand = compiler.validate(cand_clean)
                 if (
                     val_cand.valid
                     and val_cand.normalized_expression != target_cand.expression
                     and val_cand.normalized_expression != target_cand_norm
-                    and cand_expr not in fallback_excluded_set
+                    and cand_clean not in fallback_excluded_set
                     and val_cand.normalized_expression not in fallback_excluded_set
                 ):
                     expr = val_cand.normalized_expression
