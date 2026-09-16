@@ -355,6 +355,7 @@ def _research_decision_impl(
             norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
 
             remediation_candidates: list[str] = [
+                "group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, max(abs(cap), 0.001)), subindustry), group_rank(divide(subtract(open, close), vwap), subindustry)), 5), subindustry)",
                 norm_ratio_expr,
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
@@ -1391,6 +1392,7 @@ def _research_decision_impl(
             norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
 
             settings_mut_candidates: list[str] = [
+                "group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, max(abs(cap), 0.001)), subindustry), group_rank(divide(subtract(open, close), vwap), subindustry)), 5), subindustry)",
                 norm_ratio_expr,
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
