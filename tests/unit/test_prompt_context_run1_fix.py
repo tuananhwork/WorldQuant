@@ -213,3 +213,59 @@ def test_submit_step2_http403_self_correlated_business_rejection(tmp_path: Path)
 
     assert rec.status == SubmissionStatus.FAILED
     assert len(submit_calls) == 2
+
+
+def test_settings_mut_candidates_no_hardcoded_formula_and_deduplicated() -> None:
+    """Ensure settings_mut_candidates contains zero hardcoded formulas and respects excluded_expressions."""
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        EvaluationDecision,
+        SimulationResult,
+    )
+    from brain_research.graph.nodes.decision_nodes import _research_decision_impl
+
+    cand = AlphaCandidate(
+        candidate_id="cand-test-run2-1",
+        fingerprint="fp-test-1",
+        expression="rank(divide(close, open))",
+        hypothesis_id="hyp-test-1",
+        lineage=["initial"],
+    )
+
+    sim = SimulationResult(
+        candidate_id="cand-test-run2-1",
+        operation_key="op-1",
+        status="SUCCEEDED",
+        execution_mode="SIMULATED",
+        metrics={"sharpe": 1.30, "turnover": 0.05, "pnl": 250000.0},
+        checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}],
+    )
+
+    eval_dec = EvaluationDecision(
+        candidate_id="cand-test-run2-1",
+        policy_version="v1.0",
+        passed=False,
+        rejection_reasons=["CONCENTRATED_WEIGHT"],
+    )
+
+    excluded_expr_1 = "ts_decay_linear(group_neutralize(group_rank(rank(divide(close,open)),subindustry),subindustry),4)"
+    excluded_expr_2 = "ts_decay_linear(group_neutralize(group_rank(divide(close,open),subindustry),subindustry),4)"
+    state_dict = {
+        "run_id": "run-test-1",
+        "candidate": cand.model_dump(),
+        "candidate_queue": [],
+        "simulation": sim.model_dump(),
+        "evaluation": eval_dec.model_dump(),
+        "excluded_expressions": [excluded_expr_1, excluded_expr_2],
+    }
+
+    out_state = _research_decision_impl(state_dict)
+    new_cand = out_state.get("candidate")
+    assert new_cand is not None
+    new_expr = new_cand["expression"]
+
+    # 1. Assert no hardcoded cashflow_op static formula is present
+    assert "cashflow_op" not in new_expr
+
+    # 2. Assert excluded_expressions is respected (excluded expressions were skipped)
+    assert new_expr not in (excluded_expr_1, excluded_expr_2)

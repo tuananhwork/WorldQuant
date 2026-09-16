@@ -55,12 +55,76 @@ def _is_check_failed(check: dict[str, Any], target_name: str) -> bool:
     return False
 
 
+def _get_dynamic_operators(
+    catalog: Any,
+    categories: list[str] | None = None,
+    keywords: list[str] | None = None,
+    limit: int = 5,
+) -> list[str]:
+    """Retrieve dynamic operator names from BrainCatalog matching categories or keywords."""
+    if not catalog or not hasattr(catalog, "operators"):
+        from brain_research.domain.alpha import default_catalog
+
+        cat = default_catalog()
+    else:
+        cat = catalog
+
+    ops: list[str] = []
+    cat_ops = getattr(cat, "operators", [])
+
+    for op in cat_ops:
+        op_name = getattr(op, "name", "")
+        op_cat = getattr(op, "category", "")
+
+        match_cat = categories is None or op_cat in categories
+        match_kw = keywords is None or any(kw in op_name for kw in keywords)
+
+        if match_cat and match_kw and op_name and op_name not in ops:
+            ops.append(op_name)
+
+    if not ops and categories:
+        for op in cat_ops:
+            op_name = getattr(op, "name", "")
+            op_cat = getattr(op, "category", "")
+            if op_cat in categories and op_name and op_name not in ops:
+                ops.append(op_name)
+
+    return (
+        ops[:limit]
+        if ops
+        else [
+            getattr(op, "name", "")
+            for op in cat_ops[:limit]
+            if getattr(op, "name", "")
+        ]
+    )
+
+
 def build_simulation_diagnostics(
     checks: list[dict[str, Any]],
     scorecard: dict[str, float],
     expression: str | None = None,
     policy: Any | None = None,
+    catalog: Any | None = None,
 ) -> list[DiagnosticFeedback]:
+    """Analyze simulation checks and scorecard to identify quantitative failure modes.
+
+    Covers 5 core WQB simulation error categories:
+      1. CONCENTRATED_WEIGHT
+      2. LOW_SUB_UNIVERSE_SHARPE
+      3. HIGH_TURNOVER / LOW_TURNOVER
+      4. LOW_SHARPE
+      5. LOW_FITNESS
+
+    Returns a prioritized list of DiagnosticFeedback objects with unbiased operator family
+    recommendations and trade-off analyses.
+    """
+    if catalog is None:
+        from brain_research.domain.alpha import default_catalog
+
+        cat = default_catalog()
+    else:
+        cat = catalog
     """Analyze simulation checks and scorecard to identify quantitative failure modes.
 
     Covers 5 core WQB simulation error categories:
@@ -153,7 +217,9 @@ def build_simulation_diagnostics(
         cw_families = [
             OperatorFamilyRecommendation(
                 family_name="Ranking / Distribution Bounding",
-                suggested_operators=["group_rank", "rank", "quantile", "winsorize"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Cross Sectional", "Group"], keywords=["group_rank", "rank", "quantile", "winsorize", "truncate"]
+                ),
                 rationale=(
                     "Cross-sectional ranking and distribution truncation normalize fat-tailed "
                     "outliers into bounded, uniform representations, preventing single-instrument weight spikes."
@@ -162,7 +228,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Safe Denominator Offset",
-                suggested_operators=["add", "abs"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Math"], keywords=["add", "abs", "max"]
+                ),
                 rationale=(
                     "Stabilizing denominators with an absolute offset safeguards unconstrained "
                     "division from division-by-zero or near-zero spikes that inflate allocation weights."
@@ -228,7 +296,9 @@ def build_simulation_diagnostics(
         sub_sharpe_families = [
             OperatorFamilyRecommendation(
                 family_name="Group Neutralization / Relative Demotion",
-                suggested_operators=["group_neutralize", "group_zscore"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Group"], keywords=["neutralize", "zscore", "rank"]
+                ),
                 rationale=(
                     "Neutralizing signals within industry or sector groups removes systemic "
                     "sector bets and small-cap bias, ensuring alpha viability on liquid assets."
@@ -237,7 +307,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Liquidity / Capitalization Scaling",
-                suggested_operators=["rank", "multiply"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Cross Sectional", "Math"], keywords=["rank", "multiply", "scale"]
+                ),
                 rationale=(
                     "Weighting or filtering alpha signals by liquidity and market capitalization "
                     "mitigates reliance on illiquid micro-cap stocks."
@@ -296,7 +368,9 @@ def build_simulation_diagnostics(
         high_to_families = [
             OperatorFamilyRecommendation(
                 family_name="Temporal Smoothing",
-                suggested_operators=["ts_decay_linear", "ts_mean"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Time Series"], keywords=["decay", "mean", "sum"]
+                ),
                 rationale=(
                     "Smoothing position transitions over rolling lookback windows reduces "
                     "high-frequency rebalancing and transaction drag."
@@ -305,7 +379,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="State Persistence / Hysteresis",
-                suggested_operators=["trade_when"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Transformational"], keywords=["trade_when", "bucket"]
+                ),
                 rationale=(
                     "Employing trigger bands with hysteresis prevents constant re-allocation "
                     "around neutral signal thresholds."
@@ -337,7 +413,9 @@ def build_simulation_diagnostics(
         low_to_families = [
             OperatorFamilyRecommendation(
                 family_name="Lookback Window Shortening",
-                suggested_operators=["ts_delta", "ts_pct_change"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Time Series"], keywords=["delta", "pct_change", "diff", "delay"]
+                ),
                 rationale=(
                     "Shortening long lookback windows restores responsiveness to changing market signals."
                 ),
@@ -345,7 +423,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Differential Dynamic Operators",
-                suggested_operators=["ts_delta", "ts_pct_change", "ts_momentum"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Time Series"], keywords=["delta", "pct_change", "momentum", "av_diff"]
+                ),
                 rationale=(
                     "Replacing static cumulative aggregates with dynamic change-of-state "
                     "operators reactivates dormant position updates."
@@ -382,7 +462,9 @@ def build_simulation_diagnostics(
         sharpe_families = [
             OperatorFamilyRecommendation(
                 family_name="Multi-factor Orthogonal Integration",
-                suggested_operators=["multiply", "add", "rank"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Math", "Cross Sectional"], keywords=["multiply", "add", "rank"]
+                ),
                 rationale=(
                     "Combining orthogonal factor dimensions (e.g. Fundamental quality x Price/Volume momentum) "
                     "improves signal-to-noise ratio and dampens idiosyncratic drawdowns."
@@ -391,7 +473,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="Time-Series Signal Filtering",
-                suggested_operators=["ts_decay_linear", "ts_mean"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Time Series"], keywords=["decay", "mean", "std_dev"]
+                ),
                 rationale=(
                     "Filtering noisy high-frequency daily variations with linear decay or rolling "
                     "averages isolates persistent structural trends."
@@ -427,7 +511,9 @@ def build_simulation_diagnostics(
         fitness_families = [
             OperatorFamilyRecommendation(
                 family_name="Temporal Turnover Smoothing",
-                suggested_operators=["ts_decay_linear", "trade_when"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Time Series", "Transformational"], keywords=["decay", "trade_when"]
+                ),
                 rationale=(
                     "Applying temporal decay smoothing and conditional execution dampens "
                     "unnecessary churn, directly elevating the returns-to-turnover ratio."
@@ -436,7 +522,9 @@ def build_simulation_diagnostics(
             ),
             OperatorFamilyRecommendation(
                 family_name="High-Conviction Filtering",
-                suggested_operators=["trade_when", "quantile"],
+                suggested_operators=_get_dynamic_operators(
+                    cat, categories=["Transformational", "Cross Sectional"], keywords=["trade_when", "quantile", "rank"]
+                ),
                 rationale=(
                     "Restricting capital allocation to high-conviction signal regimes eliminates "
                     "marginal transactions that erode fitness."

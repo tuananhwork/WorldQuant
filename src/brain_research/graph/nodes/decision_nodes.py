@@ -386,9 +386,67 @@ def _research_decision_impl(
             ])
 
 
+            # Deduplication filter for remediation candidates
+            excluded_set: set[str] = set()
+
+            def _add_to_excluded(item: Any) -> None:
+                if not item or not isinstance(item, str):
+                    return
+                excluded_set.add(item)
+                try:
+                    val_e = compiler.validate(item)
+                    if val_e.valid:
+                        excluded_set.add(val_e.normalized_expression)
+                except Exception:
+                    pass
+
+            if current.excluded_expressions:
+                for e in current.excluded_expressions:
+                    _add_to_excluded(e)
+
+            submitted_recs = (
+                state.get("submitted_records")
+                if isinstance(state, dict)
+                else getattr(current, "submitted_records", None)
+            )
+            if submitted_recs and isinstance(submitted_recs, list):
+                for rec in submitted_recs:
+                    sub_expr = getattr(rec, "expression", None) or (
+                        rec.get("expression") if isinstance(rec, dict) else None
+                    )
+                    _add_to_excluded(sub_expr)
+
+            sub_store = (
+                state.get("submission_store")
+                if isinstance(state, dict)
+                else getattr(current, "submission_store", None)
+            )
+            if sub_store and hasattr(sub_store, "list_submitted"):
+                try:
+                    for rec in sub_store.list_submitted():
+                        sub_expr = getattr(rec, "expression", None) or (
+                            rec.get("expression") if isinstance(rec, dict) else None
+                        )
+                        _add_to_excluded(sub_expr)
+                except Exception:
+                    pass
+
+            target_cand_val = compiler.validate(current.candidate.expression)
+            target_cand_norm = (
+                target_cand_val.normalized_expression
+                if target_cand_val.valid
+                else current.candidate.expression
+            )
+
             for cand_expr in remediation_candidates:
                 val_cand = compiler.validate(cand_expr)
-                if val_cand.valid and val_cand.normalized_expression != current.candidate.expression:
+                if (
+                    val_cand.valid
+                    and val_cand.normalized_expression != current.candidate.expression
+                    and val_cand.normalized_expression != target_cand_norm
+                    and cand_expr not in excluded_set
+                    and val_cand.normalized_expression not in excluded_set
+                ):
                     expr = val_cand.normalized_expression
                     break
 
@@ -1393,7 +1451,6 @@ def _research_decision_impl(
             norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
 
             settings_mut_candidates: list[str] = [
-                "group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, max(abs(cap), 0.001)), subindustry), group_rank(divide(subtract(open, close), max(abs(vwap), 0.001)), subindustry)), 5), subindustry)",
                 norm_ratio_expr,
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
@@ -1423,9 +1480,67 @@ def _research_decision_impl(
                 f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
             ])
 
+            # Deduplication filter: exclude previously failed/submitted expressions or excluded motifs
+            fallback_excluded_set: set[str] = set()
+
+            def _add_to_fallback_excluded(item: Any) -> None:
+                if not item or not isinstance(item, str):
+                    return
+                fallback_excluded_set.add(item)
+                try:
+                    val_e = compiler.validate(item)
+                    if val_e.valid:
+                        fallback_excluded_set.add(val_e.normalized_expression)
+                except Exception:
+                    pass
+
+            if current.excluded_expressions:
+                for e in current.excluded_expressions:
+                    _add_to_fallback_excluded(e)
+
+            submitted_recs = (
+                state.get("submitted_records")
+                if isinstance(state, dict)
+                else getattr(current, "submitted_records", None)
+            )
+            if submitted_recs and isinstance(submitted_recs, list):
+                for rec in submitted_recs:
+                    sub_expr = getattr(rec, "expression", None) or (
+                        rec.get("expression") if isinstance(rec, dict) else None
+                    )
+                    _add_to_fallback_excluded(sub_expr)
+
+            sub_store = (
+                state.get("submission_store")
+                if isinstance(state, dict)
+                else getattr(current, "submission_store", None)
+            )
+            if sub_store and hasattr(sub_store, "list_submitted"):
+                try:
+                    for rec in sub_store.list_submitted():
+                        sub_expr = getattr(rec, "expression", None) or (
+                            rec.get("expression") if isinstance(rec, dict) else None
+                        )
+                        _add_to_fallback_excluded(sub_expr)
+                except Exception:
+                    pass
+
+            target_cand_val = compiler.validate(target_cand.expression)
+            target_cand_norm = (
+                target_cand_val.normalized_expression
+                if target_cand_val.valid
+                else target_cand.expression
+            )
+
             for cand_expr in settings_mut_candidates:
                 val_cand = compiler.validate(cand_expr)
-                if val_cand.valid and val_cand.normalized_expression != target_cand.expression:
+                if (
+                    val_cand.valid
+                    and val_cand.normalized_expression != target_cand.expression
+                    and val_cand.normalized_expression != target_cand_norm
+                    and cand_expr not in fallback_excluded_set
+                    and val_cand.normalized_expression not in fallback_excluded_set
+                ):
                     expr = val_cand.normalized_expression
                     break
 
