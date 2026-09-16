@@ -340,6 +340,8 @@ def _research_decision_impl(
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
+                convert_subtractions_to_financial_ratios,
+                normalize_financial_ratio_expression,
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
                 wrap_high_sharpe_expression,
@@ -349,7 +351,13 @@ def _research_decision_impl(
             except Exception:
                 core_expr = expr
 
+            ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=current.catalog or default_catalog())
+            norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
+
             remediation_candidates: list[str] = [
+                norm_ratio_expr,
+                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
@@ -1368,6 +1376,8 @@ def _research_decision_impl(
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
+                convert_subtractions_to_financial_ratios,
+                normalize_financial_ratio_expression,
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
                 wrap_high_sharpe_expression,
@@ -1377,7 +1387,13 @@ def _research_decision_impl(
             except Exception:
                 core_expr = expr
 
+            ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=current.catalog or default_catalog())
+            norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
+
             settings_mut_candidates: list[str] = [
+                norm_ratio_expr,
+                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",

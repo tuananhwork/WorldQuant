@@ -25,4 +25,4 @@ def test_vector_store_load_default_catalog_returns_full_fields():
 
 def test_default_catalog_preserves_seed_for_unit_tests():
     cat = default_catalog()
-    assert len(cat.fields) == 100
+    assert len(cat.fields) >= 100

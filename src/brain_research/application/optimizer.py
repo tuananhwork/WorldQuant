@@ -100,16 +100,33 @@ class AlphaOptimizerEngine:
         norm_expr = val.normalized_expression
         try:
             from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import unwrap_outer_groups
+            from brain_research.domain.transformations import (
+                convert_subtractions_to_financial_ratios,
+                normalize_financial_ratio_expression,
+                unwrap_outer_groups,
+            )
             core_expr = unwrap_outer_groups(parse_fast_expr(norm_expr)).to_expr()
         except Exception:
             core_expr = norm_expr
+            from brain_research.domain.transformations import (
+                convert_subtractions_to_financial_ratios,
+                normalize_financial_ratio_expression,
+            )
+
+        norm_ratio = normalize_financial_ratio_expression(norm_expr, catalog=self.catalog)
+        if norm_ratio != norm_expr and self.compiler.validate(norm_ratio).valid:
+            variants.append(norm_ratio)
+
+        ratio_core = convert_subtractions_to_financial_ratios(core_expr, catalog=self.catalog)
+        smoothed_ratio = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, subindustry), subindustry), 4)"
+        if smoothed_ratio != norm_expr and smoothed_ratio not in variants and self.compiler.validate(smoothed_ratio).valid:
+            variants.append(smoothed_ratio)
 
         group_neut = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-        if group_neut != norm_expr and self.compiler.validate(group_neut).valid:
+        if group_neut != norm_expr and group_neut not in variants and self.compiler.validate(group_neut).valid:
             variants.append(group_neut)
         smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
-        if smoothed_neut != norm_expr and self.compiler.validate(smoothed_neut).valid:
+        if smoothed_neut != norm_expr and smoothed_neut not in variants and self.compiler.validate(smoothed_neut).valid:
             variants.append(smoothed_neut)
 
         # 1. Decay and Lookback Tuning

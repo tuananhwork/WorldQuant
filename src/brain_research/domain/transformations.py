@@ -2786,6 +2786,13 @@ def transform_high_pnl_expression(
         )
         smoothed_expr = smoothed_ast.to_expr()
 
+        if "subtract(" in smoothed_expr or "-" in smoothed_expr:
+            ratio_smoothed = convert_subtractions_to_financial_ratios(smoothed_expr, catalog=cat)
+            target_ratio = f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})"
+            val_r = compiler.validate(target_ratio)
+            if val_r.valid:
+                return val_r.normalized_expression
+
         target_expr = (
             f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})"
         )
@@ -2807,6 +2814,127 @@ def transform_high_pnl_expression(
         return expr
 
 
+def convert_subtractions_to_financial_ratios(
+    expr: str, catalog: BrainCatalog | None = None
+) -> str:
+    """Convert raw accounting/financial variable subtractions into normalized financial ratios.
+
+    E.g. convert nested subtractions of unscaled accounting dollar variables (such as sales,
+    assets, operating_income, ebitda, working_capital, max_net_income_guidance) into
+    normalized financial ratios (such as divide(operating_income, abs(assets)),
+    divide(reverse(operating_income), abs(reverse(assets))), divide(sales, abs(assets)), etc.).
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    try:
+        from brain_research.application.context_compiler import parse_fast_expr
+
+        ast = parse_fast_expr(expr)
+        core_ast = unwrap_outer_groups(ast)
+        core_expr = core_ast.to_expr()
+
+        if "subtract(" not in core_expr and "-" not in core_expr:
+            return expr
+
+        def _extract_field_names(node: ASTNode) -> list[str]:
+            fields = []
+            if node.kind == "field" and node.value:
+                fields.append(node.value)
+            for c in getattr(node, "children", []) or getattr(node, "args", []) or []:
+                fields.extend(_extract_field_names(c))
+            return list(dict.fromkeys(fields))
+
+        ref_fields = _extract_field_names(core_ast)
+        if not ref_fields:
+            return expr
+
+        denom_candidates = [
+            "assets",
+            "total_assets",
+            "market_cap",
+            "cap",
+            "sales",
+            "working_capital",
+            "equity",
+        ]
+        denom_field = None
+        for df in denom_candidates:
+            if df in ref_fields:
+                denom_field = df
+                break
+        if not denom_field:
+            denom_field = ref_fields[-1]
+
+        num_candidates = [
+            "operating_income",
+            "ebitda",
+            "net_income",
+            "max_net_income_guidance",
+            "sales",
+            "working_capital",
+        ]
+        num_field = None
+        for nf in num_candidates:
+            if nf in ref_fields and nf != denom_field:
+                num_field = nf
+                break
+        if not num_field:
+            remaining = [f for f in ref_fields if f != denom_field]
+            num_field = remaining[0] if remaining else ref_fields[0]
+
+        has_reverse = "reverse(" in core_expr
+
+        num_str = f"reverse({num_field})" if has_reverse else num_field
+        denom_str = f"reverse({denom_field})" if has_reverse else denom_field
+
+        ratio_options = [
+            f"divide({num_str}, add(abs({denom_str}), 0.001))",
+            f"divide({num_str}, abs({denom_str}))",
+            f"divide({num_str}, {denom_str})",
+            f"divide({num_field}, abs({denom_field}))",
+            f"divide({num_field}, {denom_field})",
+        ]
+
+        for ratio_expr in ratio_options:
+            val_ratio = compiler.validate(ratio_expr)
+            if val_ratio.valid:
+                return val_ratio.normalized_expression
+
+        return expr
+    except Exception:
+        return expr
+
+
+def normalize_financial_ratio_expression(
+    expr: str,
+    catalog: BrainCatalog | None = None,
+    smooth_op: str = "ts_decay_linear",
+    decay: int = 4,
+    group: str = "subindustry",
+) -> str:
+    """Convert unscaled dollar subtractions into financial ratio and wrap with time-series decay
+    and group rank neutralization structure:
+    ts_decay_linear(group_neutralize(group_rank(ratio_expr, group), group), decay)
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    try:
+        ratio_expr = convert_subtractions_to_financial_ratios(expr, catalog=cat)
+        wrapped = f"{smooth_op}(group_neutralize(group_rank({ratio_expr}, {group}), {group}), {decay})"
+        val = compiler.validate(wrapped)
+        if val.valid:
+            return val.normalized_expression
+
+        fallback = f"group_neutralize(group_rank({ratio_expr}, {group}), {group})"
+        val_fb = compiler.validate(fallback)
+        if val_fb.valid:
+            return val_fb.normalized_expression
+
+        return ratio_expr
+    except Exception:
+        return expr
+
+
 def wrap_high_sharpe_expression(
     expr: str,
     decay: int = 4,
@@ -2820,10 +2948,18 @@ def wrap_high_sharpe_expression(
     compiler = ExpressionCompiler(cat)
     try:
         from brain_research.application.context_compiler import parse_fast_expr
+
         ast = parse_fast_expr(expr)
         core_expr = unwrap_outer_groups(ast).to_expr()
     except Exception:
         core_expr = expr
+
+    if "subtract(" in core_expr or "-" in core_expr:
+        ratio_core = convert_subtractions_to_financial_ratios(core_expr, catalog=cat)
+        target_ratio_expr = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, {group}), {group}), {decay})"
+        val_ratio = compiler.validate(target_ratio_expr)
+        if val_ratio.valid:
+            return val_ratio.normalized_expression
 
     target_expr = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {group}), {group}), {decay})"
     val = compiler.validate(target_expr)

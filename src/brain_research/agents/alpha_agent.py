@@ -1165,6 +1165,8 @@ class AlphaAgent:
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
             from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
+                convert_subtractions_to_financial_ratios,
+                normalize_financial_ratio_expression,
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
                 wrap_high_sharpe_expression,
@@ -1174,10 +1176,28 @@ class AlphaAgent:
             except Exception:
                 core_expr = candidate.expression
 
+            norm_ratio = normalize_financial_ratio_expression(
+                candidate.expression, catalog=self.compiler.catalog if self.compiler else None
+            )
+            ratio_core = convert_subtractions_to_financial_ratios(
+                core_expr, catalog=self.compiler.catalog if self.compiler else None
+            )
+
+            if norm_ratio and norm_ratio != candidate.expression:
+                group_candidates_raw.append(norm_ratio)
+            group_candidates_raw.append(
+                f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, subindustry), subindustry), 4)"
+            )
+
             is_cand9_low_turnover = (
-                cand_pnl is not None and cand_pnl > 1000000.0 and cand_turnover is not None and cand_turnover < 0.10
+                cand_pnl is not None and cand_pnl > 5000000.0 and cand_turnover is not None and cand_turnover < 0.10
+            ) or (
+                cand_pnl is not None and cand_pnl > 1000000.0 and cand_turnover is not None and cand_turnover < 0.10 and (not norm_ratio or norm_ratio == candidate.expression)
             )
             if is_cand9_low_turnover:
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({ratio_core}, subindustry), subindustry)"
+                )
                 group_candidates_raw.append(
                     f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
                 )
@@ -1191,6 +1211,9 @@ class AlphaAgent:
                 f"ts_decay_linear(group_neutralize(group_rank({candidate.expression}, subindustry), subindustry), 4)"
             )
             if not is_cand9_low_turnover and ((cand_pnl is not None and cand_pnl > 200000.0) or any("HIGH_PNL" in r for r in mutation_reasons)):
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({ratio_core}, subindustry), subindustry)"
+                )
                 group_candidates_raw.append(
                     f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
                 )
@@ -1347,7 +1370,7 @@ class AlphaAgent:
                 )
                 if not gate_admitted:
                     continue
-            elif expected_required_fields and not expected_required_fields.issubset(set(val.referenced_fields)):
+            elif expected_required_fields and "divide(" not in val.normalized_expression and not expected_required_fields.issubset(set(val.referenced_fields)):
                 continue
 
             mutated = self.compiler.compile(
