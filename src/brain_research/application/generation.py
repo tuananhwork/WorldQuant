@@ -2622,23 +2622,89 @@ class AlphaGenerator:
         correlation_section = _build_correlation_feedback(corr_data)
 
         validated_topology_section = ""
-        submitted_alpha_exprs = list(
-            getattr(memory, "submitted_alpha_exprs", []) or []
-        )
-        if submitted_alpha_exprs:
+        high_perf_exprs: list[str] = []
+        seen_exprs: set[str] = set()
+
+        def _add_expr(raw_expr: Any) -> None:
+            if not raw_expr:
+                return
+            if isinstance(raw_expr, str):
+                expr_str = raw_expr.strip()
+            elif hasattr(raw_expr, "expression") and isinstance(getattr(raw_expr, "expression"), str):
+                expr_str = getattr(raw_expr, "expression").strip()
+            elif isinstance(raw_expr, dict):
+                expr_str = str(raw_expr.get("expression") or raw_expr.get("alpha") or "").strip()
+            else:
+                expr_str = str(raw_expr).strip()
+
+            if expr_str and expr_str not in seen_exprs:
+                seen_exprs.add(expr_str)
+                high_perf_exprs.append(expr_str)
+
+        if memory is not None:
+            submitted_alpha_exprs = list(
+                getattr(memory, "submitted_alpha_exprs", []) or []
+            )
+            for item in submitted_alpha_exprs:
+                _add_expr(item)
+
+            promising_alphas = list(
+                getattr(memory, "promising_alphas", []) or []
+            )
+            for item in promising_alphas:
+                _add_expr(item)
+
+            experiments = list(
+                getattr(memory, "experiments", []) or []
+            )
+            for exp in experiments:
+                metrics = exp.get("metrics") if isinstance(exp, dict) else getattr(exp, "metrics", None)
+                sharpe = 0.0
+                pnl = 0.0
+                if isinstance(metrics, dict):
+                    try:
+                        sharpe = float(metrics.get("sharpe") or 0.0)
+                    except (ValueError, TypeError):
+                        sharpe = 0.0
+                    try:
+                        pnl = float(metrics.get("pnl") or 0.0)
+                    except (ValueError, TypeError):
+                        pnl = 0.0
+                elif metrics is not None:
+                    try:
+                        sharpe = float(getattr(metrics, "sharpe", 0.0) or 0.0)
+                    except (ValueError, TypeError):
+                        sharpe = 0.0
+                    try:
+                        pnl = float(getattr(metrics, "pnl", 0.0) or 0.0)
+                    except (ValueError, TypeError):
+                        pnl = 0.0
+
+                if sharpe >= 0.80 or pnl >= 1000000.0:
+                    if isinstance(exp, dict):
+                        expr_val = exp.get("expression")
+                        if not expr_val and isinstance(exp.get("candidate"), dict):
+                            expr_val = exp.get("candidate", {}).get("expression")
+                        elif not expr_val and hasattr(exp.get("candidate"), "expression"):
+                            expr_val = getattr(exp.get("candidate"), "expression")
+                        _add_expr(expr_val)
+                    else:
+                        expr_val = getattr(exp, "expression", None)
+                        if not expr_val and hasattr(exp, "candidate"):
+                            cand = getattr(exp, "candidate", None)
+                            expr_val = getattr(cand, "expression", str(cand) if cand else None)
+                        _add_expr(expr_val)
+
+        if high_perf_exprs:
             references = [
-                str(expression).strip()[:600]
-                for expression in submitted_alpha_exprs[-5:]
-                if str(expression).strip()
+                expr[:600]
+                for expr in high_perf_exprs[-8:]
             ]
             if references:
                 validated_topology_section = (
-                    "VALIDATED SUBMITTED-ALPHA TOPOLOGY REFERENCES:\n"
-                    "These expressions are historical OS-stage references, not targets to copy. "
-                    "Borrow only robust operator topology (bounded ranking, decay, additive factor combination, "
-                    "and group neutralization); replace every field with the active mapped fields and produce a "
-                    "new expression that remains orthogonal and passes the active semantic contract.\n"
+                    "HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY (Historical High-Sharpe / High-PnL Exemplars):\n"
                     + "\n".join(f"- {reference}" for reference in references)
+                    + "\nGuidance: Utilize the structural insights, operator couplings, and field interactions from these high-performing lineage exemplars while adapting them to the current hypothesis."
                 )
 
         failure_context_section = ""
