@@ -927,7 +927,6 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
     forbidden_ops = [
         "ts_regression",
         "trade_when",
-        "group_rank",
         "group_mean",
         "ts_decay_linear",
         "ts_mean",

@@ -2214,7 +2214,8 @@ class AlphaGenerator:
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
-            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n\n"
+            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
+            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms (e.g. multiply(A, B)), wrap each constituent factor in group_rank(factor, group) or cross-sectional rank prior to multiplication to ensure bounded factor distributions and prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
@@ -2714,6 +2715,7 @@ class AlphaGenerator:
             "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
             "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
+            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
         )
 
         active_policy = kwargs.get("policy")
@@ -2754,7 +2756,8 @@ class AlphaGenerator:
             "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
-            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n\n"
+            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
+            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms (e.g. multiply(A, B)), wrap each constituent factor in group_rank(factor, group) or cross-sectional rank prior to multiplication to ensure bounded factor distributions and prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"

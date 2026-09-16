@@ -2665,6 +2665,17 @@ def has_unconstrained_divide(expression: str) -> bool:
     return unconstrained
 
 
+KNOWN_GROUP_FIELDS: set[str] = {
+    "subindustry",
+    "sector",
+    "industry",
+    "market",
+    "group",
+    "subindustry_id",
+    "sector_id",
+}
+
+
 def smooth_inner_ast_fields(
     node: ASTNode,
     window: int = 10,
@@ -2674,6 +2685,11 @@ def smooth_inner_ast_fields(
 ) -> ASTNode:
     """Recursively smooth inner AST field nodes with smooth_op(field, window)."""
     if node.kind == "field":
+        if (
+            node.value.lower() in KNOWN_GROUP_FIELDS
+            or parent_op in ("group_rank", "group_neutralize", "group_zscore", "group_scale")
+        ):
+            return node
         if parent_op not in (
             "ts_decay_linear",
             "ts_mean",
@@ -2763,6 +2779,46 @@ def has_inner_subtree_mutation(original_expr: str, mutated_expr: str) -> bool:
         return False
 
 
+def _is_rank_wrapped(node: ASTNode) -> bool:
+    """Check if node or its outer function wrapper is group_rank or rank."""
+    curr = node
+    while curr.kind == "function":
+        if curr.value in ("group_rank", "rank"):
+            return True
+        if curr.children and len(curr.children) > 0:
+            curr = curr.children[0]
+        else:
+            break
+    return False
+
+
+def transform_multiply_rank_normalization(
+    node: ASTNode, group: str = "subindustry"
+) -> ASTNode:
+    """Recursively wrap un-ranked factor operands in multiply(A, B) with group_rank(factor, group)."""
+    new_children = []
+    for c in getattr(node, "children", []):
+        new_children.append(transform_multiply_rank_normalization(c, group=group))
+
+    is_mult = (node.kind == "function" and node.value == "multiply") or (
+        node.kind == "binary_op" and node.value == "*"
+    )
+    if is_mult:
+        norm_children = []
+        for c in new_children:
+            if not _is_rank_wrapped(c):
+                group_node = ASTNode(kind="field", value=group)
+                rank_c = ASTNode(
+                    kind="function", value="group_rank", children=[c, group_node]
+                )
+                norm_children.append(rank_c)
+            else:
+                norm_children.append(c)
+        return ASTNode(kind="function", value="multiply", children=norm_children)
+
+    return ASTNode(kind=node.kind, value=node.value, children=new_children)
+
+
 def transform_high_pnl_expression(
     expr: str,
     window: int = 10,
@@ -2783,6 +2839,7 @@ def transform_high_pnl_expression(
         smoothed_ast = smooth_inner_ast_fields(
             inner_ast, window=window, convert_mult_to_add=convert_mult_to_add, smooth_op=smooth_op
         )
+        smoothed_ast = transform_multiply_rank_normalization(smoothed_ast, group=group)
         smoothed_expr = smoothed_ast.to_expr()
 
         if "subtract(" in smoothed_expr or "-" in smoothed_expr:
