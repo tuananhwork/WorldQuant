@@ -105,6 +105,9 @@ class AlphaOptimizerEngine:
         except Exception:
             core_expr = norm_expr
 
+        group_neut = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
+        if group_neut != norm_expr and self.compiler.validate(group_neut).valid:
+            variants.append(group_neut)
         smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
         if smoothed_neut != norm_expr and self.compiler.validate(smoothed_neut).valid:
             variants.append(smoothed_neut)

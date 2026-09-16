@@ -94,6 +94,7 @@ def _optimize_agent(
             return state
         eval_metrics_map = current.simulation.metrics if current.simulation else {}
         cand_pnl = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+        cand_turnover = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
         eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
         is_candidate_viable = bool(
             current.evaluation
@@ -103,6 +104,7 @@ def _optimize_agent(
                 or eval_sharpe >= 1.25
                 or cand_pnl > 1000000.0
                 or (cand_pnl > 200000.0 and eval_sharpe >= 0.30)
+                or (cand_pnl > 1000000.0 and cand_turnover < 0.10)
             )
         )
         if (
@@ -114,7 +116,7 @@ def _optimize_agent(
             return state
 
         opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        if eval_sharpe >= 1.25 or cand_pnl > 1000000.0 or cand_pnl > 200000.0:
+        if eval_sharpe >= 1.25 or cand_pnl > 1000000.0 or cand_pnl > 200000.0 or (cand_pnl > 1000000.0 and cand_turnover < 0.10):
             opt_settings["universe"] = "TOP3000"
             opt_settings["decay"] = "4"
             opt_settings["truncation"] = "0.05"

@@ -351,7 +351,9 @@ def _research_decision_impl(
 
             remediation_candidates: list[str] = [
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
             ]
@@ -1377,7 +1379,9 @@ def _research_decision_impl(
 
             settings_mut_candidates: list[str] = [
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
             ]

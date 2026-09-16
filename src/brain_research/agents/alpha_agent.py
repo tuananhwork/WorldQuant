@@ -1174,12 +1174,29 @@ class AlphaAgent:
             except Exception:
                 core_expr = candidate.expression
 
+            is_cand9_low_turnover = (
+                cand_pnl is not None and cand_pnl > 1000000.0 and cand_turnover is not None and cand_turnover < 0.10
+            )
+            if is_cand9_low_turnover:
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
+                )
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)"
+                )
             group_candidates_raw.append(
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
             )
             group_candidates_raw.append(
                 f"ts_decay_linear(group_neutralize(group_rank({candidate.expression}, subindustry), subindustry), 4)"
             )
+            if not is_cand9_low_turnover and ((cand_pnl is not None and cand_pnl > 200000.0) or any("HIGH_PNL" in r for r in mutation_reasons)):
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
+                )
+                group_candidates_raw.append(
+                    f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)"
+                )
             high_sh_expr = wrap_high_sharpe_expression(candidate.expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
             if high_sh_expr and high_sh_expr != candidate.expression:
                 group_candidates_raw.append(high_sh_expr)
