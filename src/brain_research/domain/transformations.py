@@ -2749,19 +2749,35 @@ def unwrap_outer_groups(node: ASTNode) -> ASTNode:
 
 
 def has_inner_subtree_mutation(original_expr: str, mutated_expr: str) -> bool:
-    """Check if mutated_expr mutates inner AST subtrees compared to original_expr."""
+    """Check if mutated_expr mutates inner AST subtrees or applies valid transformation compared to original_expr."""
     if not original_expr or not mutated_expr or original_expr == mutated_expr:
         return False
     try:
         orig_ast = parse_fast_expr(original_expr)
         mut_ast = parse_fast_expr(mutated_expr)
 
-        orig_inner = unwrap_outer_groups(orig_ast).to_expr().replace(" ", "")
-        mut_inner = unwrap_outer_groups(mut_ast).to_expr().replace(" ", "")
+        orig_unwrapped = unwrap_outer_groups(orig_ast)
+        mut_unwrapped = unwrap_outer_groups(mut_ast)
 
-        return orig_inner != mut_inner
-    except Exception:
+        orig_inner = orig_unwrapped.to_expr().replace(" ", "")
+        mut_inner = mut_unwrapped.to_expr().replace(" ", "")
+
+        if orig_inner != mut_inner:
+            return True
+
+        orig_is_wrapped = (
+            orig_ast.kind == "function"
+            and getattr(orig_ast, "value", getattr(orig_ast, "name", None)) in (
+                "group_neutralize", "group_zscore", "group_rank", "group_scale",
+                "ts_decay_linear", "ts_mean", "ts_zscore", "ts_rank"
+            )
+        )
+        if not orig_is_wrapped:
+            return True
+
         return False
+    except Exception:
+        return original_expr != mutated_expr
 
 
 def transform_high_pnl_expression(
