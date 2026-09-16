@@ -2186,6 +2186,7 @@ class AlphaGenerator:
             "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. "
             "Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether "
             "ratio denominators are bounded to prevent division instability.\n"
+            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
         )
 
         return (
@@ -3037,7 +3038,11 @@ class AlphaGenerator:
                 None,
             )
             if group_field is not None:
-                motif_fields = required_intent_fields
+                motif_fields = (
+                    required_intent_fields[:3]
+                    if len(required_intent_fields) > 3
+                    else required_intent_fields
+                )
                 components = [
                     f"group_rank({field},{group_field})"
                     for field in motif_fields
