@@ -1185,9 +1185,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         logger.error("Automatic cookie renewal failed: %s", renew_exc)
 
             if resp.status_code in {401, 403}:
-                if path.endswith("/submit") and any(
-                    k in resp.text for k in ("checks", "is", "selfCorrelated", "result")
-                ):
+                if path.endswith("/submit") and "selfCorrelated" in resp.text:
                     return resp
                 raise BrowserAuthenticationRequiredError(
                     f"Authentication failed on POST {path}: {resp.status_code}"
@@ -2346,7 +2344,19 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 )
 
             # Step 1: Initial submit request POST /alphas/{alpha_id}/submit
-            resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+            try:
+                resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+            except BrowserAuthenticationRequiredError:
+                if (
+                    self.settings.wqb_email
+                    and self.settings.wqb_password
+                    and self.settings.wqb_email.get_secret_value().strip()
+                    and self.settings.wqb_password.get_secret_value().strip()
+                ):
+                    self.auth_session.get_cookie_header(force_refresh=True, client=client_ctx)
+                    resp1 = self._api_post(client_ctx, f"/alphas/{request.alpha_id}/submit", {})
+                else:
+                    raise
             if resp1.status_code in {400, 403, 422}:
                 logger.warning("Step 1 submit rejected with HTTP %s for alpha %s", resp1.status_code, request.alpha_id)
                 if hasattr(resp1, "text") and ("selfCorrelated" in resp1.text or resp1.status_code == 403):

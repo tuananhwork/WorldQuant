@@ -166,6 +166,11 @@ def _hypothesis_agent(
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
             target_descs = list(getattr(hyp, "target_data_descriptions", []) or getattr(current_packet, "target_data_descriptions", []) or [])
+            if not target_descs:
+                if getattr(hyp, "mechanism", None):
+                    target_descs = [hyp.mechanism[:256]]
+                elif getattr(hyp, "statement", None):
+                    target_descs = [hyp.statement[:256]]
             hyp_theme = getattr(hyp, "theme", None) or (getattr(hyp, "tags", [None])[0] if getattr(hyp, "tags", None) else None)
 
             updated_packet = current_packet.model_copy(
@@ -862,6 +867,11 @@ def _hypothesis_agent(
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
             target_descs = list(getattr(hyp, "target_data_descriptions", []) or getattr(current_packet, "target_data_descriptions", []) or [])
+            if not target_descs:
+                if getattr(hyp, "mechanism", None):
+                    target_descs = [hyp.mechanism[:256]]
+                elif getattr(hyp, "statement", None):
+                    target_descs = [hyp.statement[:256]]
             if (not getattr(hyp, "target_categories", None) and target_cats) or (not getattr(hyp, "target_field_keywords", None) and target_kws) or (not getattr(hyp, "target_data_descriptions", None) and target_descs):
                 hyp = hyp.model_copy(
                     update={

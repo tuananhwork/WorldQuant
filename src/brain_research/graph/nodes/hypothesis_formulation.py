@@ -291,6 +291,16 @@ def _build_hypothesis_from_formulation(
         kw for kw in raw_target_kws
         if not any(u in str(kw).lower() for u in unsupported_markers)
     ]
+    raw_target_descs = list(getattr(formulation, "target_data_descriptions", []) or [])
+    target_descs = [
+        desc for desc in raw_target_descs
+        if str(desc).strip()
+    ]
+    if not target_descs:
+        if formulation.mechanism:
+            target_descs = [formulation.mechanism[:256]]
+        elif formulation.statement:
+            target_descs = [formulation.statement[:256]]
 
     # The evidence dossier deliberately exposes stable LLM-facing aliases
     # (claim-1, claim-2, ...).  Persist the packet's durable claim IDs after

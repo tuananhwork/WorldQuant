@@ -457,6 +457,7 @@ class ResearchPacketBuilder:
             eq = EvidenceQuality.CITED
             fb_reason = None
 
+        target_descs = [mech[:256]] if mech else ([hypothesis[:256]] if hypothesis else [])
         return ResearchPacket(
             packet_id=packet_id or str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
@@ -480,6 +481,7 @@ class ResearchPacketBuilder:
             hypothesis_payload=hypothesis_payload,
             target_categories=target_categories,
             target_field_keywords=target_field_keywords,
+            target_data_descriptions=target_descs,
             requested_sources_count=requested_sources_count or len(artifacts),
             successful_sources_count=len(artifacts),
             theme=str(theme.value if hasattr(theme, "value") else theme) if theme else None,

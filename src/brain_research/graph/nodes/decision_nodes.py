@@ -1177,6 +1177,7 @@ def _research_decision_impl(
                 current.candidate.expression if current.candidate else "",
                 current.simulation.metrics if current.simulation else {},
                 reasons,
+                policy=current.evaluation_policy,
             )
             if current.evaluation is not None and not current.evaluation.passed
             else current.reflection_feedback
@@ -1313,6 +1314,7 @@ def _research_decision_impl(
                 current.candidate.expression if current.candidate else "",
                 current.simulation.metrics if current.simulation else {},
                 reasons,
+                policy=current.evaluation_policy,
             )
             if current.evaluation is not None and not current.evaluation.passed
             else current.reflection_feedback

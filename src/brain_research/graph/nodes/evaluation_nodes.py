@@ -142,55 +142,109 @@ def build_evaluation_reflection_feedback(
     candidate_expr: str,
     metrics: dict[str, float] | None = None,
     rejection_reasons: list[str] | None = None,
+    policy: Any = None,
 ) -> str:
-    """Construct actionable, educational reflection guidance for candidate evaluation failures.
+    """Construct actionable, objective reflection guidance for candidate evaluation failures.
 
     Return objective metrics and trade-offs without copying the candidate
-    expression or prescribing operators to the LLM.
+    expression or prescribing specific operators to the LLM.
     """
     metrics = metrics or {}
     rejection_reasons = rejection_reasons or []
     reasons_upper = [r.upper() for r in rejection_reasons]
-    has_turnover = any("TURNOVER" in r for r in reasons_upper)
-    has_concentrated = any(
-        term in r for r in reasons_upper for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
-    )
+
+    # Extract dynamic threshold parameters from policy or metrics without hardcoding constants
+    min_sharpe = getattr(policy, "min_sharpe", None) if policy else None
+    min_fitness = getattr(policy, "min_fitness", None) if policy else None
+    max_turnover = getattr(policy, "max_turnover", None) if policy else None
+    max_concentration = getattr(policy, "max_concentration", None) if policy else None
+
+    if isinstance(policy, dict):
+        min_sharpe = policy.get("min_sharpe", min_sharpe)
+        min_fitness = policy.get("min_fitness", min_fitness)
+        max_turnover = policy.get("max_turnover", max_turnover)
+        max_concentration = policy.get("max_concentration", max_concentration)
+
+    if min_sharpe is None:
+        min_sharpe = metrics.get("min_sharpe", metrics.get("target_sharpe"))
+    if min_fitness is None:
+        min_fitness = metrics.get("min_fitness")
+    if max_turnover is None:
+        max_turnover = metrics.get("max_turnover")
+
     sharpe_val = metrics.get("sharpe", 0.0)
     fitness_val = metrics.get("fitness", 0.0)
     pnl_val = metrics.get("pnl", 0.0)
+    turnover_val = metrics.get("turnover", 0.0)
+
+    has_turnover = any("TURNOVER" in r for r in reasons_upper) or (
+        max_turnover is not None and turnover_val > max_turnover
+    )
+    has_concentrated = any(
+        term in r for r in reasons_upper for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    ) or (max_concentration is not None and metrics.get("concentration", 0.0) > max_concentration)
+    has_low_sharpe = any("SHARPE" in r for r in reasons_upper) or (
+        min_sharpe is not None and sharpe_val < min_sharpe
+    )
+    has_low_fitness = any("FITNESS" in r for r in reasons_upper) or (
+        min_fitness is not None and fitness_val < min_fitness
+    )
 
     parts: list[str] = []
-    if pnl_val > 500000.0 or has_concentrated:
-        parts.append(
-            f"Candidate evaluation identified high PnL (+${pnl_val:,.0f}) or portfolio weight concentration (CONCENTRATED_WEIGHT). "
-            "Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry group neutralization "
-            "wrappers such as group_neutralize(expr, subindustry) and simulate over a broader universe (TOP3000) to expand active constituent count."
+
+    if has_concentrated:
+        con_msg = "Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT)."
+        if pnl_val != 0.0:
+            con_msg += f" Observed PnL: ${pnl_val:,.0f}."
+        con_msg += (
+            " Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry cross-sectional "
+            "neutralization wrappers and simulate over a broader universe to expand active constituent count."
         )
-    if (sharpe_val < 1.25 or fitness_val < 0.70) and not has_turnover and not has_concentrated:
+        parts.append(con_msg)
+
+    if (has_low_sharpe or has_low_fitness) and not has_turnover and not has_concentrated:
+        sharpe_str = f"Sharpe={sharpe_val:.2f}"
+        if min_sharpe is not None:
+            gap = min_sharpe - sharpe_val
+            sharpe_str += f" (policy hurdle: {min_sharpe:.2f}, deficit: {gap:.2f})"
+
+        fitness_str = f"Fitness={fitness_val:.2f}"
+        if min_fitness is not None:
+            gap_fit = min_fitness - fitness_val
+            fitness_str += f" (policy hurdle: {min_fitness:.2f}, deficit: {gap_fit:.2f})"
+
         reasons_str = f" ({', '.join(rejection_reasons)})" if rejection_reasons else ""
         parts.append(
-            f"Candidate evaluation failed with sub-threshold Sharpe ({sharpe_val:.2f} < 1.25) or Fitness ({fitness_val:.2f} < 0.70){reasons_str}. "
-            "Educational guidance: Signal risk-adjusted returns can be improved by combining cross-sectional neutralization (group_neutralize) "
-            "with multi-horizon temporal smoothing (ts_decay_linear) to reduce idiosyncratic risk."
+            f"Candidate evaluation failed with sub-threshold {sharpe_str} or {fitness_str}{reasons_str}. "
+            "Educational guidance: Signal risk-adjusted returns can be improved by combining cross-sectional neutralization "
+            "with multi-horizon temporal decay or smoothing to reduce idiosyncratic risk."
         )
+
     if has_turnover:
-        turnover_val = metrics.get("turnover", 0.0)
+        to_str = f"turnover={turnover_val:.4f}"
+        if max_turnover is not None:
+            excess = turnover_val - max_turnover
+            to_str += f" (policy max: {max_turnover:.4f}, excess: +{excess:.4f})"
+
         parts.append(
-            f"Candidate evaluation failed with HIGH_TURNOVER (turnover={turnover_val:.4f}). "
+            f"Candidate evaluation failed with HIGH_TURNOVER ({to_str}). "
             "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons "
             "aligned with signal frequency, or regime-switching state persistence to improve holding persistence. "
             "Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals."
         )
+
     if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
         parts.append(
             "Candidate evaluation failed with SELF_CORRELATION. "
             "Reassess factor independence and denominator exposure rather than repeating a fixed canonical structure."
         )
+
     if not parts:
         parts.append(
             f"Candidate evaluation failed with reason codes: {', '.join(rejection_reasons)}. "
             "Reassess the empirical mechanism and catalog contract before selecting another structure."
         )
+
     return " ".join(parts)
 
 
@@ -402,6 +456,7 @@ def _evaluate_impl(
                 best_cand.expression,
                 best_sim.metrics,
                 best_dec.rejection_reasons,
+                policy=current.evaluation_policy,
             )
             if not best_dec.passed
             else None
@@ -484,6 +539,7 @@ def _evaluate_impl(
             current.candidate.expression if current.candidate else "",
             current.simulation.metrics if current.simulation else {},
             decision.rejection_reasons,
+            policy=current.evaluation_policy,
         )
         evaluated_candidate = (
             current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
@@ -581,6 +637,7 @@ def _evaluate_impl(
             current.candidate.expression if current.candidate else "",
             current.simulation.metrics if current.simulation else {},
             decision.rejection_reasons,
+            policy=current.evaluation_policy,
         )
         if not decision.passed
         else None

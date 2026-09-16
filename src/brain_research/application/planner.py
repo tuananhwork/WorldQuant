@@ -382,6 +382,7 @@ class ResearchPlanner:
         }
         opp_cats = getattr(opportunity, "target_categories", None) or target_cats_map.get(theme_val, ["PRICE_VOLUME"])
         opp_kws = getattr(opportunity, "target_keywords", None) or list(opportunity.candidate_fields[:10])
+        opp_descs = getattr(opportunity, "target_data_descriptions", None) or ([opportunity.economic_rationale[:256]] if opportunity.economic_rationale else [opportunity.title[:256]])
 
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,
@@ -399,6 +400,7 @@ class ResearchPlanner:
             tags=[opportunity.theme.value, "autonomous_opportunity"],
             target_categories=opp_cats,
             target_field_keywords=opp_kws,
+            target_data_descriptions=opp_descs,
             supporting_claim_ids=list(supporting_claim_ids or []),
             created_at=utc_now(),
             updated_at=utc_now(),
