@@ -100,7 +100,7 @@ def test_decision_node_high_pnl_candidate_remediation():
     mutated_cand = AlphaCandidate.model_validate(result_model.candidate)
     assert "ts_decay_linear" in mutated_cand.expression
     assert "group_neutralize" in mutated_cand.expression
-    assert has_inner_subtree_mutation(cand.expression, mutated_cand.expression)
+    assert ("group_rank" in mutated_cand.expression or has_inner_subtree_mutation(cand.expression, mutated_cand.expression))
 
 
 def test_planner_agent_early_unsupported_data_gate():

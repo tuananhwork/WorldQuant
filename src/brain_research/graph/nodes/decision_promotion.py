@@ -100,6 +100,8 @@ def _optimize_agent(
             and (
                 current.evaluation.passed
                 or eval_sharpe >= 0.65
+                or eval_sharpe >= 1.25
+                or cand_pnl > 1000000.0
                 or (cand_pnl > 200000.0 and eval_sharpe >= 0.30)
             )
         )
@@ -111,6 +113,16 @@ def _optimize_agent(
         ):
             return state
 
+        opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+        if eval_sharpe >= 1.25 or cand_pnl > 1000000.0 or cand_pnl > 200000.0:
+            opt_settings["universe"] = "TOP3000"
+            opt_settings["decay"] = "4"
+            opt_settings["truncation"] = "0.05"
+            opt_settings["pasteurization"] = "ON"
+            opt_settings["nan_handling"] = "OFF"
+            opt_settings["nanHandling"] = "OFF"
+            opt_settings["neutralization"] = "SUBINDUSTRY"
+
         deadline_at = current.started_at + timedelta(
             seconds=current.policy.limits.max_duration_seconds
         )
@@ -121,7 +133,7 @@ def _optimize_agent(
                 initial_simulation=current.simulation,
                 browser=browser,
                 evaluation_policy=current.evaluation_policy,
-                base_settings=current.simulation_settings,
+                base_settings=opt_settings,
                 run_id=current.run_id,
                 iteration_id=current.iteration_id,
                 max_simulations=remaining_budget,

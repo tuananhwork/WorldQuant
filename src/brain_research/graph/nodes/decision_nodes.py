@@ -104,13 +104,21 @@ def _research_decision_impl(
         term in str(r).upper() for r in (eval_reasons + failed_checks_list)
         for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
     )
-    is_promising_sharpe_pnl = cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80)
+    is_high_sharpe_or_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val >= 1000000.0)
+    is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
     is_high_pnl_or_low_turnover = (
-        cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl
+        is_high_sharpe_or_pnl or cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl
     )
     if is_high_pnl_or_low_turnover and current.candidate:
         base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
         new_settings = dict(base_settings)
+        new_settings["universe"] = "TOP3000"
+        new_settings["decay"] = "4"
+        new_settings["neutralization"] = "SUBINDUSTRY"
+        new_settings["truncation"] = "0.05"
+        new_settings["pasteurization"] = "ON"
+        new_settings["nan_handling"] = "OFF"
+        new_settings["nanHandling"] = "OFF"
         new_settings["universe"] = "TOP3000"
         new_settings["decay"] = "4"
         new_settings["neutralization"] = "SUBINDUSTRY"
@@ -314,7 +322,7 @@ def _research_decision_impl(
         and (current.evaluation is None or not current.evaluation.passed)
     ):
         has_tried_conc_mut = any(
-            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item or "mf_crossover" in item)
+            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item or "mf_crossover" in item or "LOCAL_OPTIMIZATION" in item or "-opt-" in item or "remediation" in item)
             for item in getattr(current.candidate, "lineage", [])
         )
         if not has_tried_conc_mut:
@@ -325,6 +333,8 @@ def _research_decision_impl(
             new_settings["neutralization"] = "SUBINDUSTRY"
             new_settings["truncation"] = "0.05"
             new_settings["pasteurization"] = "ON"
+            new_settings["nan_handling"] = "OFF"
+            new_settings["nanHandling"] = "OFF"
 
             expr = current.candidate.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
@@ -332,13 +342,19 @@ def _research_decision_impl(
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
+                wrap_high_sharpe_expression,
             )
             try:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
             except Exception:
                 core_expr = expr
 
-            remediation_candidates: list[str] = []
+            remediation_candidates: list[str] = [
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
+                wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
+            ]
             for w in (5, 10, 20):
                 for smooth_op in ("ts_decay_linear", "ts_mean"):
                     trans = transform_high_pnl_expression(
@@ -1323,8 +1339,8 @@ def _research_decision_impl(
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
         )
         cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
-        is_promising_sharpe_pnl = cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80)
-        is_high_pnl_empty = cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
+        is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
+        is_high_pnl_empty = (cand_sharpe_val >= 1.25) or cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
 
         has_tried_settings_mut = target_cand is not None and any(
             isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
@@ -1339,11 +1355,12 @@ def _research_decision_impl(
             base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
             new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"
-            curr_decay = str(base_settings.get("decay", "10"))
-            new_settings["decay"] = "4" if curr_decay != "4" else "6"
+            new_settings["decay"] = "4"
             new_settings["neutralization"] = "SUBINDUSTRY"
             new_settings["truncation"] = "0.05"
             new_settings["pasteurization"] = "ON"
+            new_settings["nan_handling"] = "OFF"
+            new_settings["nanHandling"] = "OFF"
 
             expr = target_cand.expression
             compiler = ExpressionCompiler(current.catalog or default_catalog())
@@ -1351,13 +1368,19 @@ def _research_decision_impl(
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
+                wrap_high_sharpe_expression,
             )
             try:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
             except Exception:
                 core_expr = expr
 
-            settings_mut_candidates: list[str] = []
+            settings_mut_candidates: list[str] = [
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
+                f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
+                wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
+            ]
             for w in (5, 10, 20):
                 for smooth_op in ("ts_decay_linear", "ts_mean"):
                     trans = transform_high_pnl_expression(

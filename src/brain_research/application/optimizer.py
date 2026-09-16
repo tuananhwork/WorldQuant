@@ -98,6 +98,16 @@ class AlphaOptimizerEngine:
             return variants
 
         norm_expr = val.normalized_expression
+        try:
+            from brain_research.application.context_compiler import parse_fast_expr
+            from brain_research.domain.transformations import unwrap_outer_groups
+            core_expr = unwrap_outer_groups(parse_fast_expr(norm_expr)).to_expr()
+        except Exception:
+            core_expr = norm_expr
+
+        smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
+        if smoothed_neut != norm_expr and self.compiler.validate(smoothed_neut).valid:
+            variants.append(smoothed_neut)
 
         # 1. Decay and Lookback Tuning
         smooth_call = _find_smoothing_call(norm_expr)
@@ -302,10 +312,15 @@ class AlphaOptimizerEngine:
                     "CONCENTRATED_WEIGHT" in str(r).upper() or "WEIGHT_CONCENTRATION" in str(r).upper()
                     for r in rejection_reasons
                 )
-                if (cand_pnl > 200000.0 or cand_turnover < 0.10 or has_concentrated) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
+                cand_sharpe = float(initial_metrics.get("sharpe", 0.0) or 0.0)
+                if (cand_pnl > 200000.0 or cand_pnl > 1000000.0 or cand_turnover < 0.10 or has_concentrated or cand_sharpe >= 1.25) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
                     req_settings["universe"] = "TOP3000"
-                    if cand_turnover < 0.10 or cand_pnl > 200000.0:
-                        req_settings["decay"] = "4"
+                    req_settings["decay"] = "4"
+                    req_settings["truncation"] = "0.05"
+                    req_settings["pasteurization"] = "ON"
+                    req_settings["nan_handling"] = "OFF"
+                    req_settings["nanHandling"] = "OFF"
+                    req_settings["neutralization"] = "SUBINDUSTRY"
                 req = SimulationRequest(
                     operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
                     candidate_id=var_cand_id,

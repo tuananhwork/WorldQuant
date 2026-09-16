@@ -2805,3 +2805,32 @@ def transform_high_pnl_expression(
         return expr
     except Exception:
         return expr
+
+
+def wrap_high_sharpe_expression(
+    expr: str,
+    decay: int = 4,
+    group: str = "subindustry",
+    catalog: BrainCatalog | None = None,
+) -> str:
+    """Wrap high Sharpe / PnL candidate signals into standard risk management form:
+    ts_decay_linear(group_neutralize(group_rank(core_expr, group), group), decay)
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    try:
+        from brain_research.application.context_compiler import parse_fast_expr
+        ast = parse_fast_expr(expr)
+        core_expr = unwrap_outer_groups(ast).to_expr()
+    except Exception:
+        core_expr = expr
+
+    target_expr = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {group}), {group}), {decay})"
+    val = compiler.validate(target_expr)
+    if val.valid:
+        return val.normalized_expression
+    fallback = f"ts_decay_linear(group_neutralize(group_rank({expr}, {group}), {group}), {decay})"
+    val_fb = compiler.validate(fallback)
+    if val_fb.valid:
+        return val_fb.normalized_expression
+    return expr

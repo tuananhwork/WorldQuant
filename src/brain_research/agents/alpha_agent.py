@@ -881,11 +881,20 @@ class AlphaAgent:
         if has_low_sharpe:
             try:
                 from brain_research.application.context_compiler import parse_fast_expr
-                from brain_research.domain.transformations import unwrap_outer_groups
+                from brain_research.domain.transformations import (
+                    unwrap_outer_groups,
+                    wrap_high_sharpe_expression,
+                )
                 core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
             except Exception:
                 core_expr = expression
-            expr_pool.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)")
+            if not (already_has_smoothing and already_has_group):
+                expr_pool.append(f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)")
+                expr_pool.append(f"ts_decay_linear(group_neutralize(group_rank({expression}, subindustry), subindustry), 4)")
+                high_sh_expr = wrap_high_sharpe_expression(expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
+                if high_sh_expr and high_sh_expr != expression:
+                    expr_pool.append(high_sh_expr)
+                expr_pool.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)")
             if not already_has_group:
                 expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
                 expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
@@ -1158,11 +1167,22 @@ class AlphaAgent:
             from brain_research.domain.transformations import (
                 transform_high_pnl_expression,
                 unwrap_outer_groups,
+                wrap_high_sharpe_expression,
             )
             try:
                 core_expr = unwrap_outer_groups(parse_fast_expr(candidate.expression)).to_expr()
             except Exception:
                 core_expr = candidate.expression
+
+            group_candidates_raw.append(
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
+            )
+            group_candidates_raw.append(
+                f"ts_decay_linear(group_neutralize(group_rank({candidate.expression}, subindustry), subindustry), 4)"
+            )
+            high_sh_expr = wrap_high_sharpe_expression(candidate.expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
+            if high_sh_expr and high_sh_expr != candidate.expression:
+                group_candidates_raw.append(high_sh_expr)
 
             # 1. Diverse inner subtree operator transformations (ts_decay_linear, ts_mean) and time-series windows (5, 10, 20)
             for w in (5, 10, 20):
@@ -1225,15 +1245,25 @@ class AlphaAgent:
                 if mutated_expr not in expr_mutations and mutated_expr != candidate.expression:
                     expr_mutations.append(mutated_expr)
 
-        # Interleave genetic/inner-operator mutations with group candidates to prevent static AST framework dominance
-        max_comb = max(len(expr_mutations), len(group_valid_exprs))
-        for i in range(max_comb):
-            if i < len(expr_mutations) and expr_mutations[i] not in seen_mutated_exprs:
-                mutated_exprs.append(expr_mutations[i])
-                seen_mutated_exprs.add(expr_mutations[i])
-            if i < len(group_valid_exprs) and group_valid_exprs[i] not in seen_mutated_exprs:
-                mutated_exprs.append(group_valid_exprs[i])
-                seen_mutated_exprs.add(group_valid_exprs[i])
+        # Prioritize structural smoothing/neutralization remediation for high Sharpe / concentration candidates
+        if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
+            for g_expr in group_valid_exprs:
+                if g_expr not in seen_mutated_exprs:
+                    mutated_exprs.append(g_expr)
+                    seen_mutated_exprs.add(g_expr)
+            for e_expr in expr_mutations:
+                if e_expr not in seen_mutated_exprs:
+                    mutated_exprs.append(e_expr)
+                    seen_mutated_exprs.add(e_expr)
+        else:
+            max_comb = max(len(expr_mutations), len(group_valid_exprs))
+            for i in range(max_comb):
+                if i < len(expr_mutations) and expr_mutations[i] not in seen_mutated_exprs:
+                    mutated_exprs.append(expr_mutations[i])
+                    seen_mutated_exprs.add(expr_mutations[i])
+                if i < len(group_valid_exprs) and group_valid_exprs[i] not in seen_mutated_exprs:
+                    mutated_exprs.append(group_valid_exprs[i])
+                    seen_mutated_exprs.add(group_valid_exprs[i])
 
         card: CanonicalHypothesisCard | None = kwargs.get("hypothesis_card") or kwargs.get("card")
         intent_map = None
