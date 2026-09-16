@@ -180,9 +180,26 @@ def _replace_expression_fields(
     return replaced
 
 
-def _generate_inner_subtree_and_window_mutations(expression: str) -> list[str]:
+def has_inner_subtree_mutation(original_expr: str, mutated_expr: str) -> bool:
+    """Return True if mutated_expr modifies core operators, AST structure, or fields,
+    and not merely changing lookback windows (e.g. 5 -> 20 -> 15) or scalar numbers.
+    """
+    if not original_expr or not mutated_expr or original_expr == mutated_expr:
+        return False
+
+    skeleton_orig = re.sub(r"\b\d+(\.\d+)?\b", "#", original_expr.replace(" ", ""))
+    skeleton_mut = re.sub(r"\b\d+(\.\d+)?\b", "#", mutated_expr.replace(" ", ""))
+
+    return skeleton_orig != skeleton_mut
+
+
+def _generate_inner_subtree_and_window_mutations(
+    expression: str,
+    forbid_trivial_window_only: bool = False,
+) -> list[str]:
     """Generate expression variants mutating inner subtree operators (ts_decay_linear,
     ts_mean, rank, zscore, ts_rank, ts_zscore) and time-series windows (5, 10, 20).
+    If forbid_trivial_window_only is True, excludes pure window parameter mutations.
     """
     variants: list[str] = []
     inner_op_replacements = [
@@ -199,10 +216,11 @@ def _generate_inner_subtree_and_window_mutations(expression: str) -> list[str]:
         if old_op in expression:
             variants.append(expression.replace(old_op, new_op))
 
-    for target_w in ("5", "10", "20"):
-        pattern = r",\s*\d+\)"
-        if re.search(pattern, expression):
-            variants.append(re.sub(r",\s*\d+\)", f", {target_w})", expression))
+    if not forbid_trivial_window_only:
+        for target_w in ("5", "10", "20"):
+            pattern = r",\s*\d+\)"
+            if re.search(pattern, expression):
+                variants.append(re.sub(r",\s*\d+\)", f", {target_w})", expression))
 
     for target_w in ("5", "10", "20"):
         for old_op, new_op in (("ts_decay_linear", "ts_mean"), ("ts_mean", "ts_decay_linear")):
@@ -211,7 +229,10 @@ def _generate_inner_subtree_and_window_mutations(expression: str) -> list[str]:
                 if re.search(r",\s*\d+\)", swapped):
                     variants.append(re.sub(r",\s*\d+\)", f", {target_w})", swapped))
 
-    return list(dict.fromkeys(variants))
+    filtered = list(dict.fromkeys(variants))
+    if forbid_trivial_window_only:
+        filtered = [v for v in filtered if has_inner_subtree_mutation(expression, v)]
+    return filtered
 
 
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
@@ -789,6 +810,10 @@ class AlphaAgent:
 
         has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
         has_turnover = "HIGH_TURNOVER" in reason_upper or ("TURNOVER" in reason_upper and "LOW_TURNOVER" not in reason_upper)
+        has_negative_pnl = any(
+            term in reason_upper
+            for term in ("NEGATIVE_PNL", "NEGATIVE_SHARPE", "DEEP_NEGATIVE_PNL", "SHARPE_NEGATIVE")
+        )
 
         if has_self_corr:
             decorrelated = self.mutate_decorrelate(expression)
@@ -885,16 +910,17 @@ class AlphaAgent:
         # Anti-bloat parameter perturbation and genetic subtree mutations
         # When expression is already complex (depth >= 4), mutate parameters or subtrees and return immediately
         if expr_depth >= 4:
-            # 1. Parameter perturbation: adjust window sizes
-            window_matches = list(re.finditer(r",\s*(\d+)\)", expression))
-            for m in window_matches:
-                old_val = int(m.group(1))
-                start, end = m.span(1)
-                candidate_windows = (20, 15, 30, 10, 5) if (has_turnover or has_low_sharpe) else (10, 5, 20, 15)
-                for w in candidate_windows:
-                    if w != old_val:
-                        cand = expression[:start] + str(w) + expression[end:]
-                        expr_pool.append(cand)
+            # 1. Parameter perturbation: adjust window sizes (skipped if has_negative_pnl)
+            if not has_negative_pnl:
+                window_matches = list(re.finditer(r",\s*(\d+)\)", expression))
+                for m in window_matches:
+                    old_val = int(m.group(1))
+                    start, end = m.span(1)
+                    candidate_windows = (20, 15, 30, 10, 5) if (has_turnover or has_low_sharpe) else (10, 5, 20, 15)
+                    for w in candidate_windows:
+                        if w != old_val:
+                            cand = expression[:start] + str(w) + expression[end:]
+                            expr_pool.append(cand)
 
             if has_low_sharpe:
                 if not already_has_group:
@@ -909,7 +935,7 @@ class AlphaAgent:
             genetic_engine = ASTGeneticEngine(catalog)
             expr_pool.extend(genetic_engine.operator_perturbation(expression))
             expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
-            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression))
+            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
 
             # Must return immediately: do not fall-through to structural wrapping below
             valid_exprs: list[str] = []
@@ -947,7 +973,10 @@ class AlphaAgent:
         )
         expr_pool.extend(genetic_engine.operator_perturbation(expression))
         expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
-        expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression))
+        expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
+
+        if has_negative_pnl:
+            expr_pool = [e for e in expr_pool if has_inner_subtree_mutation(expression, e)]
 
         valid_exprs = []
         seen = set()

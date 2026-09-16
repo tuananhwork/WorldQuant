@@ -20,6 +20,7 @@ from brain_research.application.context_compiler import (
     build_objective_hierarchy,
     compress_correlation_feedback,
     compress_research_evidence,
+    extract_academic_math_context,
     extract_signal_structural_fingerprint,
     retrieve_semantic_fields,
     summarize_expression_semantic_motif,
@@ -2175,6 +2176,7 @@ class AlphaGenerator:
             catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
 
         objective_hierarchy_section = build_objective_hierarchy()
+        math_context_section = extract_academic_math_context(packet)
 
         cross_dataset_sys = (
             "Cross-Dataset Exploration: Consider field combinations across available catalog categories "
@@ -2193,6 +2195,7 @@ class AlphaGenerator:
             "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
             "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
             f"{catalog_meta_section}\n\n"
+            f"{math_context_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
@@ -2201,7 +2204,7 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
-            "- Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; preserve the hypothesis and let the static unit gate reject unknown contracts.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection. Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"

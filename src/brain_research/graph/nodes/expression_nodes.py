@@ -9,7 +9,9 @@ from typing import Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.ast_validator import StrictAstPreflightValidator
-from brain_research.application.context_compiler import bound_excluded_expressions
+from brain_research.application.context_compiler import (
+    bound_excluded_expressions,
+)
 from brain_research.application.generation import (
     AlphaGenerator,
     GenerationScopeUnsupportedError,
@@ -194,6 +196,7 @@ def _expression_agent(
                         "source_manifest": current.research_packet.source_manifest,
                         "provenance_refs": getattr(current.research_packet, "provenance_refs", []),
                         "conditioning": list(current.current_hypothesis.conditioning)[:64],
+                        "formula_patterns": list(getattr(current.research_packet, "formula_patterns", [])),
                         "target_categories": hyp_cats,
                         "target_field_keywords": hyp_kws,
                     }
@@ -467,6 +470,21 @@ def _expression_agent(
                 generation_constraints = list(current.reflection_directives or [])
                 if current.reflection_feedback:
                     generation_constraints.append(current.reflection_feedback)
+
+                eval_metrics_map = current.simulation.metrics if current.simulation else {}
+                cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+                cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
+                if cand_pnl_val < 0.0 or cand_sharpe_val < 0.0:
+                    forbid_triv_msg = (
+                        "TRIVIAL PARAMETER MUTATION FORBIDDEN: Candidate has negative PnL or Sharpe. "
+                        "Only changing lookback window parameters (e.g. 5 -> 20 -> 15) is strictly forbidden. "
+                        "You MUST perform structural mutation by altering core operators (e.g., rank, zscore, ts_decay_linear, ts_std_dev, min, max, signed_power) "
+                        "or combining independent new signal factors (has_inner_subtree_mutation enforcement)."
+                    )
+                    if forbid_triv_msg not in refl_directives:
+                        refl_directives.append(forbid_triv_msg)
+                    if forbid_triv_msg not in generation_constraints:
+                        generation_constraints.append(forbid_triv_msg)
                 # Generation feedback must use the metric policy, not the run
                 # execution policy.  The latter contains limits and browser
                 # permissions but no Sharpe/fitness/turnover thresholds.

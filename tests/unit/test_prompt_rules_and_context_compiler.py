@@ -184,10 +184,7 @@ def test_generation_system_prompt_purity() -> None:
 
     assert "add(field, 0.001)" not in system_prompt
     assert "subtract(1, price-expression)" not in system_prompt
-    assert (
-        "Never insert arbitrary numerical smoothing constants or ungrounded scalar shifts as denominator guards; "
-        "preserve the hypothesis and let the static unit gate reject unknown contracts."
-    ) in system_prompt
+    assert "MANDATORY SAFE DENOMINATOR PROTECTION" in system_prompt
 
     assert "5 Orthogonal Structural Archetypes" not in system_prompt
     assert "1. Valuation Ratios:" not in system_prompt

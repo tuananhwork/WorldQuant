@@ -204,6 +204,81 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
     return root_op or "custom-signal"
 
 
+SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
+    "SAFE DENOMINATOR PROTECTION REQUIREMENT:\n"
+    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+    "- Always wrap denominator using max(abs(denom), 0.001) or add(abs(denom), 1e-4).\n"
+    "- Example safe division patterns: divide(num, max(abs(denom), 0.001)) or divide(num, add(abs(denom), 1e-4)).\n"
+    "- Never generate raw unconstrained divide(num, denom) without denominator protection."
+)
+
+
+def build_safe_denominator_directive() -> str:
+    """Return mandatory prompt directive requiring safe denominator protection."""
+    return SAFE_DENOMINATOR_PROMPT_DIRECTIVE
+
+
+def extract_academic_math_context(packet: ResearchPacket) -> str:
+    """Extract quantitative formulas, mathematical operators, and economic mechanisms from ResearchPacket.
+
+    Preserves academic mathematical rigor (such as downside semivariance `ts_std_dev(min(returns, 0), window)`,
+    volatility asymmetry, downside risk moments) directly into LLM prompt payload, avoiding fallback into generic price/volume fields.
+    """
+    math_patterns: list[str] = []
+
+    # 1. Directly listed formula patterns
+    explicit_patterns = getattr(packet, "formula_patterns", []) or []
+    for pat in explicit_patterns:
+        if isinstance(pat, str) and pat.strip():
+            math_patterns.append(pat.strip())
+
+    # 2. Extract math/operator expressions from mechanism, hypothesis, conditioning, or claims
+    text_corpus_parts = [
+        getattr(packet, "mechanism", "") or "",
+        getattr(packet, "hypothesis", "") or "",
+    ]
+    for cond in getattr(packet, "conditioning", []) or []:
+        text_corpus_parts.append(str(cond))
+    for claim in getattr(packet, "claims", []) or []:
+        text_corpus_parts.append(getattr(claim, "text", "") or "")
+
+    corpus = " ".join(text_corpus_parts)
+    corpus_lower = corpus.lower()
+
+    # Regex search for operator expression patterns
+    regex_op_patterns = re.findall(
+        r"\b(?:ts_\w+|min|max|rank|zscore|group_\w+|signed_power|divide|add|sub|multiply)\s*\([^)]+\)",
+        corpus,
+        flags=re.IGNORECASE,
+    )
+    for p in regex_op_patterns:
+        if p.strip() and p.strip() not in math_patterns:
+            math_patterns.append(p.strip())
+
+    # 3. Domain topic quantitative pattern inferencing if explicit patterns are sparse
+    if "downside" in corpus_lower or "semivariance" in corpus_lower or "asymmetry" in corpus_lower:
+        math_patterns.append("ts_std_dev(min(returns, 0), window) [Downside Semivariance / Risk Asymmetry]")
+        math_patterns.append("divide(ts_std_dev(min(returns, 0), 20), add(abs(ts_std_dev(max(returns, 0), 20)), 1e-4)) [Downside Volatility Ratio]")
+    if "yield" in corpus_lower or "macro" in corpus_lower or "rate" in corpus_lower:
+        math_patterns.append("ts_delta(yield_curve_slope, 20) [Macro Yield Curve Steepening]")
+    if "revision" in corpus_lower or "consensus" in corpus_lower or "analyst" in corpus_lower:
+        math_patterns.append("ts_step(eps_revision_consensus, 5) [Analyst Revision Signal]")
+    if "fundamental" in corpus_lower or "roic" in corpus_lower or "ebitda" in corpus_lower or "efficiency" in corpus_lower:
+        math_patterns.append("divide(ebitda, add(abs(enterprise_value), 1e-4)) [Fundamental Efficiency Ratio]")
+
+    if not math_patterns:
+        math_patterns.append("ts_std_dev(returns, 20) [Time-Series Return Volatility]")
+
+    unique_patterns = list(dict.fromkeys(math_patterns))[:8]
+
+    lines = [
+        "ACADEMIC MATHEMATICAL FORMULAS & QUANTITATIVE OPERATORS:",
+        "- Formula / Mathematical Operator Patterns: " + " | ".join(unique_patterns),
+        "- Academic Math Preservation Directive: Operationalize the academic mathematical mechanisms and formulas above directly using valid catalog operators (e.g., downside semivariance ts_std_dev(min(returns, 0), window)). Avoid falling back into generic price/volume field smoothing.",
+    ]
+    return "\n".join(lines)
+
+
 def compress_research_evidence(packet: ResearchPacket) -> str:
     """Convert research evidence into concise structured insight:
 

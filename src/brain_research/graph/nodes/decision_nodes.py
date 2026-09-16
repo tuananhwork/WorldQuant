@@ -1156,10 +1156,11 @@ def _research_decision_impl(
             else current.reflection_feedback
         )
         field_replacements = _mutation_field_replacements(current)
+        refl_dirs = list(current.reflection_directives or [])
         mutation_feedback_payload = _bounded_mutation_feedback_payload(
             reflection_feedback,
             current.diagnostic_culprits,
-            current.reflection_directives,
+            refl_dirs,
             field_replacements,
         )
         forbidden_subtrees: list[str] = []
