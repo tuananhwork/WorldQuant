@@ -271,6 +271,7 @@ class HypothesisFormulation(StrictModel):
             "target_proxies",
             "target_categories",
             "target_field_keywords",
+            "target_data_descriptions",
             "supporting_claim_ids",
             "target_intents",
         ):
@@ -310,6 +311,7 @@ class HypothesisFormulation(StrictModel):
     falsification_thresholds: list[FalsificationMetricThreshold] = Field(default_factory=list, max_length=32)
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -422,6 +424,7 @@ class ResearchPacket(StrictModel):
     context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -1224,6 +1227,7 @@ class ResearchHypothesis(StrictModel):
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
+    target_data_descriptions: list[str] = Field(default_factory=list)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)

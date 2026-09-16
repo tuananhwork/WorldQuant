@@ -1028,7 +1028,12 @@ def retrieve_semantic_fields(
         elif norm_cat:
             mapped_target_categories.add(norm_cat)
 
-    # Query tokens from hypothesis, mechanism, topic, conditioning, and keywords.
+    # Extract target data descriptions if present
+    target_data_descs: list[str] = []
+    if hasattr(packet, "target_data_descriptions") and packet.target_data_descriptions:
+        target_data_descs.extend(str(d) for d in packet.target_data_descriptions if d)
+
+    # Query tokens from hypothesis, mechanism, topic, conditioning, keywords, and data descriptions.
     conditioning_list = list(getattr(packet, "conditioning", ()) or [])
     query_parts = [
         str(getattr(packet, "hypothesis", "") or ""),
@@ -1037,6 +1042,7 @@ def retrieve_semantic_fields(
         # Raw paper formula patterns are intentionally excluded from retrieval context.
         " ".join(conditioning_list),
         " ".join(effective_keywords),
+        " ".join(target_data_descs),
     ]
     query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS
 
@@ -1141,7 +1147,7 @@ def retrieve_semantic_fields(
         field_tokens = tokens(f"{name} {desc} {cat}")
         concept_scores = [
             len(tokens(keyword) & field_tokens) / max(1, len(tokens(keyword)))
-            for keyword in effective_keywords
+            for keyword in (effective_keywords + target_data_descs)
             if tokens(keyword)
         ]
         category_scores = [

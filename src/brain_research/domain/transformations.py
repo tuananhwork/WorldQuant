@@ -831,26 +831,25 @@ class SubUniverseStabilizer:
 
         return val.normalized_expression
 
-    def generate_stabilized_variants(self, expr: str) -> list[str]:
+    def generate_stabilized_variants(
+        self, expr: str, explicit_candidates: list[str] | None = None
+    ) -> list[str]:
         """Generate 2-4 stabilized expression variants combining weighting and group neutralization."""
         val = self.compiler.validate(expr)
         if not val.valid:
             return []
 
-        variants: list[str] = []
-        seen: set[str] = {expr, val.normalized_expression}
+        if explicit_candidates is not None:
+            variants: list[str] = []
+            seen: set[str] = {expr, val.normalized_expression}
+            for candidate in explicit_candidates:
+                v_check = self.compiler.validate(candidate)
+                if v_check.valid and v_check.normalized_expression not in seen:
+                    seen.add(v_check.normalized_expression)
+                    variants.append(v_check.normalized_expression)
+            return variants[:4]
 
-        def add_variant(v_str: str) -> None:
-            v_check = self.compiler.validate(v_str)
-            if v_check.valid and v_check.normalized_expression not in seen:
-                seen.add(v_check.normalized_expression)
-                variants.append(v_check.normalized_expression)
-
-        # Stabilized variants are intentionally explicit-only. Callers can pass
-        # catalog-valid transformations through the dedicated APIs; this helper
-        # must not invent a preferred group, field, operator, or window.
-
-        return variants[:4]
+        return []
 
 
 def apply_metric_remediation(

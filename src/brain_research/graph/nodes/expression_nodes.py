@@ -167,7 +167,9 @@ def _expression_agent(
                     raw_cands = temp_mapper._candidates(intent)
                     auth_cands = temp_mapper._authoritative_regular_candidates(current.hypothesis_card, raw_cands)
                     for f in auth_cands:
-                        req_fields_set.add(f.lower())
+                        field_obj = f[0] if isinstance(f, tuple) and len(f) > 0 else f
+                        fname = getattr(field_obj, "name", None) or getattr(field_obj, "field_name", None) or str(field_obj)
+                        req_fields_set.add(str(fname).lower())
                 if req_fields_set:
                     cleaned_excluded = [
                         f for f in current.excluded_field_names
@@ -188,6 +190,7 @@ def _expression_agent(
             if current.current_hypothesis is not None:
                 hyp_cats = list(getattr(current.current_hypothesis, "target_categories", []) or getattr(current.research_packet, "target_categories", []))[:16]
                 hyp_kws = list(getattr(current.current_hypothesis, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []))[:32]
+                hyp_descs = list(getattr(current.current_hypothesis, "target_data_descriptions", []) or getattr(current.research_packet, "target_data_descriptions", []))[:16]
                 packet_to_use = packet_to_use.model_copy(
                     update={
                         "hypothesis": current.current_hypothesis.statement[:8192],
@@ -199,6 +202,7 @@ def _expression_agent(
                         "formula_patterns": list(getattr(current.research_packet, "formula_patterns", [])),
                         "target_categories": hyp_cats,
                         "target_field_keywords": hyp_kws,
+                        "target_data_descriptions": hyp_descs,
                     }
                 )
             target_reg = (
@@ -335,6 +339,7 @@ def _expression_agent(
                         )
                         target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
                         target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
+                        target_descs = list(getattr(scoped_hyp, "target_data_descriptions", []) or getattr(current.research_packet, "target_data_descriptions", []) or [])
                         cand_packet = current.research_packet.model_copy(
                             update={
                                 "hypothesis": scoped_hyp.statement[:8192],
@@ -347,6 +352,7 @@ def _expression_agent(
                                 "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
                                 "target_categories": target_cats[:16],
                                 "target_field_keywords": target_kws[:32],
+                                "target_data_descriptions": target_descs[:16],
                                 "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
                                 "target_intents": list(scoped_hyp.target_intents)[:8],
                                 "card_hash": None,

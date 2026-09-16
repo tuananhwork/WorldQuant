@@ -165,6 +165,7 @@ def _hypothesis_agent(
             )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
+            target_descs = list(getattr(hyp, "target_data_descriptions", []) or getattr(current_packet, "target_data_descriptions", []) or [])
             hyp_theme = getattr(hyp, "theme", None) or (getattr(hyp, "tags", [None])[0] if getattr(hyp, "tags", None) else None)
 
             updated_packet = current_packet.model_copy(
@@ -180,6 +181,7 @@ def _hypothesis_agent(
                     "context_snapshot_hash": hyp.context_snapshot_hash or getattr(current_packet, "context_snapshot_hash", None),
                     "target_categories": target_cats[:16],
                     "target_field_keywords": target_kws[:32],
+                    "target_data_descriptions": target_descs[:16],
                     "supporting_claim_ids": list(hyp.supporting_claim_ids),
                     "target_intents": list(hyp.target_intents)[:8],
                     "card_hash": None,
@@ -580,7 +582,7 @@ def _hypothesis_agent(
                 f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
                 "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
                 "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above (or express them as combinations of fundamental base fields like gross_profit / sales, net_income / equity) so field mapping succeeds.\n"
-                "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+                "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "
@@ -753,6 +755,7 @@ def _hypothesis_agent(
 
             target_cats_source = list(getattr(current_packet, "target_categories", []) or [])
             target_kws_source = list(getattr(current_packet, "target_field_keywords", []) or [])
+            target_descs_source = list(getattr(current_packet, "target_data_descriptions", []) or [])
 
             if next_hyp is None:
                 fallback_claim = _fallback_packet_claim(current_packet)
@@ -795,6 +798,7 @@ def _hypothesis_agent(
                     provenance_refs=list(current_packet.provenance_refs),
                     target_categories=target_cats_source,
                     target_field_keywords=target_kws_source,
+                    target_data_descriptions=target_descs_source,
                     supporting_claim_ids=fallback_claim_ids,
                     target_intents=fallback_intents[:8],
                     tags=["pivoted_hypothesis"],
@@ -802,6 +806,7 @@ def _hypothesis_agent(
             else:
                 hyp_cats = list(getattr(next_hyp, "target_categories", []) or target_cats_source)
                 hyp_kws = list(getattr(next_hyp, "target_field_keywords", []) or target_kws_source)
+                hyp_descs = list(getattr(next_hyp, "target_data_descriptions", []) or target_descs_source)
                 next_hyp = next_hyp.model_copy(
                     update={
                         "status": (
@@ -811,6 +816,7 @@ def _hypothesis_agent(
                         ),
                         "target_categories": hyp_cats,
                         "target_field_keywords": hyp_kws,
+                        "target_data_descriptions": hyp_descs,
                     }
                 )
             if allocated_theme is not None:
@@ -823,6 +829,7 @@ def _hypothesis_agent(
             hyp = next_hyp
             active_target_cats = list(getattr(hyp, "target_categories", []) or target_cats_source)
             active_target_kws = list(getattr(hyp, "target_field_keywords", []) or target_kws_source)
+            active_target_descs = list(getattr(hyp, "target_data_descriptions", []) or target_descs_source)
             updated_packet = current_packet.model_copy(
                 update={
                     "hypothesis": next_hyp.statement[:8192],
@@ -833,6 +840,7 @@ def _hypothesis_agent(
                         "falsification_criteria": list(next_hyp.falsification_criteria),
                         "target_categories": active_target_cats[:16],
                         "target_field_keywords": active_target_kws[:32],
+                        "target_data_descriptions": active_target_descs[:16],
                         "supporting_claim_ids": list(next_hyp.supporting_claim_ids),
                         "target_intents": list(next_hyp.target_intents)[:8],
                     }
@@ -853,11 +861,13 @@ def _hypothesis_agent(
                 )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
-            if (not getattr(hyp, "target_categories", None) and target_cats) or (not getattr(hyp, "target_field_keywords", None) and target_kws):
+            target_descs = list(getattr(hyp, "target_data_descriptions", []) or getattr(current_packet, "target_data_descriptions", []) or [])
+            if (not getattr(hyp, "target_categories", None) and target_cats) or (not getattr(hyp, "target_field_keywords", None) and target_kws) or (not getattr(hyp, "target_data_descriptions", None) and target_descs):
                 hyp = hyp.model_copy(
                     update={
                         "target_categories": target_cats,
                         "target_field_keywords": target_kws,
+                        "target_data_descriptions": target_descs,
                     }
                 )
             updated_packet = current_packet.model_copy(
@@ -870,6 +880,7 @@ def _hypothesis_agent(
                     "falsification_criteria": list(hyp.falsification_criteria),
                     "target_categories": target_cats[:16],
                     "target_field_keywords": target_kws[:32],
+                    "target_data_descriptions": target_descs[:16],
                 }
             )
             current_packet = updated_packet
@@ -1062,7 +1073,7 @@ def _hypothesis_agent(
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
                     "Do not use pure macro series as single-stock features. "
                     "Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
-                    "target_proxies, target_intents, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
+                    "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
                     "target_categories, assumptions. "
                     "expected_direction must be exactly positive, negative, or null. "
                     "Use conceptual data intents only; field selection must be resolved later through the active catalog. "

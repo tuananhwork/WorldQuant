@@ -73,3 +73,5 @@
 - [57-eliminate-catalog-fallback-to-94-seed-fields.md](57-eliminate-catalog-fallback-to-94-seed-fields.md): Loại bỏ Hoàn toàn Cơ chế Fallback về Catalog 94 Fields và Nạp Toàn bộ 4.367 Fields từ Snapshot/API (2026-09-13)
 
 - [59-research-validator-and-hypothesis-refusal-architecture.md](59-research-validator-and-hypothesis-refusal-architecture.md): Research Quality Gate, Evidence Dossier Seam và Quyền Từ chối của Hypothesis Planner (2026-09-14)
+- [60-sub-universe-stabilizer-and-weight-concentration-remediation.md](60-sub-universe-stabilizer-and-weight-concentration-remediation.md): Tích hợp SubUniverseStabilizer và Khắc phục Lỗi Concentrated Weight trong Tự động hóa Nghiên cứu Alpha (2026-09-16)
+- [61-target-data-descriptions-for-vector-retrieval.md](61-target-data-descriptions-for-vector-retrieval.md): Target Data Descriptions cho Vector Retrieval và Hybrid Data Field Selection (2026-09-17)

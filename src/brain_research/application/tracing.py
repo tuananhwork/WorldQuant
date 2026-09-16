@@ -1031,6 +1031,8 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["target_categories"] = categories[:5] if isinstance(categories, list) else []
             keywords = packet.get("target_field_keywords") if "target_field_keywords" in packet else _safe_get(rp_raw, "target_field_keywords")
             output["target_field_keywords"] = keywords[:8] if isinstance(keywords, list) else []
+            descs = packet.get("target_data_descriptions") if "target_data_descriptions" in packet else _safe_get(rp_raw, "target_data_descriptions")
+            output["target_data_descriptions"] = descs[:8] if isinstance(descs, list) else []
             claims = packet.get("claims") if "claims" in packet else _safe_get(rp_raw, "claims")
             output["claims_count"] = len(claims) if isinstance(claims, list) else 0
             output["sufficient_for_promotion"] = bool(
@@ -1081,6 +1083,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             )
             output["target_categories"] = (hyp.get("target_categories") or [])[:16]
             output["target_field_keywords"] = (hyp.get("target_field_keywords") or [])[:32]
+            output["target_data_descriptions"] = (hyp.get("target_data_descriptions") or [])[:16]
         elif name == "planner_agent":
             plan = _safe_dict(result, "experiment_plan") or _safe_dict(result, "plan")
             plan_raw = _safe_get(result, "experiment_plan") or _safe_get(result, "plan")

@@ -340,14 +340,17 @@ def _sync_allocation_contract_with_hypothesis(
     contract = dict(allocation_contract or {})
     target_cats: list[str] = []
     target_kws: list[str] = []
+    target_descs: list[str] = []
 
     if hypothesis is not None:
         if isinstance(hypothesis, dict):
             target_cats = [str(v).strip() for v in hypothesis.get("target_categories", []) if str(v).strip()]
             target_kws = [str(v).strip() for v in hypothesis.get("target_field_keywords", []) if str(v).strip()]
+            target_descs = [str(v).strip() for v in hypothesis.get("target_data_descriptions", []) if str(v).strip()]
         else:
             target_cats = [str(v).strip() for v in (getattr(hypothesis, "target_categories", []) or []) if str(v).strip()]
             target_kws = [str(v).strip() for v in (getattr(hypothesis, "target_field_keywords", []) or []) if str(v).strip()]
+            target_descs = [str(v).strip() for v in (getattr(hypothesis, "target_data_descriptions", []) or []) if str(v).strip()]
 
     if not target_cats and packet is not None:
         if isinstance(packet, dict):
@@ -361,12 +364,20 @@ def _sync_allocation_contract_with_hypothesis(
         else:
             target_kws = [str(v).strip() for v in (getattr(packet, "target_field_keywords", []) or []) if str(v).strip()]
 
+    if not target_descs and packet is not None:
+        if isinstance(packet, dict):
+            target_descs = [str(v).strip() for v in packet.get("target_data_descriptions", []) if str(v).strip()]
+        else:
+            target_descs = [str(v).strip() for v in (getattr(packet, "target_data_descriptions", []) or []) if str(v).strip()]
+
     if target_cats:
         contract["target_categories"] = target_cats
     if target_kws:
         contract["target_keywords"] = target_kws
         contract["candidate_fields"] = target_kws
         contract["allocation_candidate_fields"] = target_kws
+    if target_descs:
+        contract["target_data_descriptions"] = target_descs
 
     return contract
 

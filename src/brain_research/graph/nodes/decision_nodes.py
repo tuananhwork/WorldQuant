@@ -355,12 +355,11 @@ def _research_decision_impl(
             norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
 
             remediation_candidates: list[str] = [
-                "group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, max(abs(cap), 0.001)), subindustry), group_rank(divide(subtract(open, close), max(abs(vwap), 0.001)), subindustry)), 5), subindustry)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
                 norm_ratio_expr,
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
