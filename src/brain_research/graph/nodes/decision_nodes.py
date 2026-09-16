@@ -361,22 +361,28 @@ def _research_decision_impl(
                 f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
+                wrap_high_sharpe_expression(expr, decay=8, group="subindustry", catalog=current.catalog or default_catalog()),
+                wrap_high_sharpe_expression(expr, decay=10, group="subindustry", catalog=current.catalog or default_catalog()),
+                wrap_high_sharpe_expression(expr, decay=15, group="subindustry", catalog=current.catalog or default_catalog()),
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 8)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 10)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 15)",
             ]
-            for w in (5, 10, 20):
+            for w in (5, 8, 10, 15, 20):
                 for smooth_op in ("ts_decay_linear", "ts_mean"):
-                    trans = transform_high_pnl_expression(
-                        expr,
-                        window=w,
-                        group="subindustry",
-                        catalog=current.catalog or default_catalog(),
-                        smooth_op=smooth_op,
-                    )
-                    if trans and trans != current.candidate.expression:
-                        remediation_candidates.append(trans)
+                    for use_delta in (False, True):
+                        trans = transform_high_pnl_expression(
+                            expr,
+                            window=w,
+                            group="subindustry",
+                            catalog=current.catalog or default_catalog(),
+                            smooth_op=smooth_op,
+                            use_delta=use_delta,
+                            delta_window=5,
+                        )
+                        if trans and trans != current.candidate.expression:
+                            remediation_candidates.append(trans)
             remediation_candidates.extend([
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
@@ -1457,24 +1463,28 @@ def _research_decision_impl(
                 norm_ratio_expr,
                 f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
                 f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
                 wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 5)",
+                wrap_high_sharpe_expression(expr, decay=8, group="subindustry", catalog=current.catalog or default_catalog()),
+                wrap_high_sharpe_expression(expr, decay=10, group="subindustry", catalog=current.catalog or default_catalog()),
+                wrap_high_sharpe_expression(expr, decay=15, group="subindustry", catalog=current.catalog or default_catalog()),
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 8)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 10)",
+                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 15)",
             ]
-            for w in (5, 10, 20):
+            for w in (5, 8, 10, 15, 20):
                 for smooth_op in ("ts_decay_linear", "ts_mean"):
-                    trans = transform_high_pnl_expression(
-                        expr,
-                        window=w,
-                        group="subindustry",
-                        catalog=current.catalog or default_catalog(),
-                        smooth_op=smooth_op,
-                    )
-                    if trans and trans != target_cand.expression:
-                        settings_mut_candidates.append(trans)
+                    for use_delta in (False, True):
+                        trans = transform_high_pnl_expression(
+                            expr,
+                            window=w,
+                            group="subindustry",
+                            catalog=current.catalog or default_catalog(),
+                            smooth_op=smooth_op,
+                            use_delta=use_delta,
+                            delta_window=5,
+                        )
+                        if trans and trans != target_cand.expression:
+                            settings_mut_candidates.append(trans)
             settings_mut_candidates.extend([
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",

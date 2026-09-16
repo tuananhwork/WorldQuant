@@ -1678,7 +1678,7 @@ def synthesize_remediation_directives(
         if not matched:
             if "turnover" in text_lower or "churn" in text_lower:
                 _add(
-                    "Observed turnover is high (> 0.70); smooth raw return factors with time-series transformations like ts_rank(returns, 5) or ts_decay_linear(returns, 5) to control daily noise."
+                    "Observed turnover is high (> 0.70); high-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
                 )
             elif any(token in text_lower for token in ("concentration", "weight", "exposure")):
                 _add(
@@ -2222,7 +2222,7 @@ class AlphaGenerator:
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection. Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
+            "- Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2766,7 +2766,7 @@ class AlphaGenerator:
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
+            "- Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2801,7 +2801,7 @@ class AlphaGenerator:
             ),
             dynamic_exploration_section,
             horizon_guidance,
-            "Return Factor Smoothing & Turnover Control: Raw daily return factors (such as returns or zscore(returns)) cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series transformations like ts_rank(returns, lookback) or ts_decay_linear(returns, lookback) to control daily noise while preserving signal momentum.",
+            "Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.",
         ]
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)

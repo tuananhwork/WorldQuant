@@ -2876,7 +2876,8 @@ def remove_duplicate_outer_neutralization(expr: str, catalog: BrainCatalog | Non
         ast = parse_fast_expr(expr)
 
         def _has_inner_gn(node: ASTNode) -> bool:
-            for c in getattr(node, "children", []) or getattr(node, "args", []):
+            children = getattr(node, "children", []) or getattr(node, "args", [])
+            for c in children:
                 val = getattr(c, "value", None)
                 if val == "group_neutralize":
                     return True
@@ -2884,16 +2885,61 @@ def remove_duplicate_outer_neutralization(expr: str, catalog: BrainCatalog | Non
                     return True
             return False
 
-        if ast.kind == "function" and ast.value == "group_neutralize":
-            children = getattr(ast, "children", []) or getattr(ast, "args", [])
-            if children and _has_inner_gn(children[0]):
-                inner_expr = children[0].to_expr()
-                val = compiler.validate(inner_expr)
-                if val.valid:
-                    return val.normalized_expression
+        def _clean_ast(node: ASTNode) -> ASTNode:
+            if getattr(node, "kind", None) == "function" and getattr(node, "value", None) == "group_neutralize":
+                children = getattr(node, "children", []) or getattr(node, "args", [])
+                if children and _has_inner_gn(children[0]):
+                    return _clean_ast(children[0])
+            children = getattr(node, "children", []) or getattr(node, "args", [])
+            if children:
+                node.children = [_clean_ast(c) for c in children]
+            return node
+
+        cleaned_ast = _clean_ast(ast)
+        cleaned_expr = cleaned_ast.to_expr()
+        val = compiler.validate(cleaned_expr)
+        if val.valid:
+            return val.normalized_expression
     except Exception:
         pass
     return expr
+
+
+def apply_delta_to_ast_fields(
+    node: ASTNode,
+    delta_window: int = 5,
+    parent_op: str = "",
+) -> ASTNode:
+    """Wrap fundamental/estimate fields in ts_delta(field, delta_window) if not already inside a time-series operation."""
+    if node.kind == "field":
+        if node.value.lower() in KNOWN_GROUP_FIELDS:
+            return node
+        if parent_op not in (
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_decay_exp_window",
+            "ts_zscore",
+            "ts_std_dev",
+            "ts_min",
+            "ts_max",
+            "ts_delta",
+        ):
+            return ASTNode(
+                kind="function",
+                value="ts_delta",
+                children=[node, ASTNode(kind="number", value=str(delta_window))],
+            )
+        return node
+
+    new_children: list[ASTNode] = []
+    current_op = node.value if node.kind == "function" else parent_op
+    for child in getattr(node, "children", []):
+        new_children.append(
+            apply_delta_to_ast_fields(
+                child, delta_window=delta_window, parent_op=current_op
+            )
+        )
+    return ASTNode(kind=node.kind, value=node.value, children=new_children)
 
 
 def transform_high_pnl_expression(
@@ -2903,15 +2949,21 @@ def transform_high_pnl_expression(
     convert_mult_to_add: bool = True,
     catalog: BrainCatalog | None = None,
     smooth_op: str = "ts_decay_linear",
+    use_delta: bool = False,
+    delta_window: int = 5,
 ) -> str:
     """Transform high PnL candidate expressions by applying inner field temporal decay
-    smoothing and additive rank neutralization structure without double outer wrapping.
+    smoothing, velocity/rate-of-change delta transformations, and additive rank neutralization
+    structure without double outer wrapping.
     """
     cat = catalog or default_catalog()
     compiler = ExpressionCompiler(cat)
     try:
         ast = parse_fast_expr(expr)
         inner_ast = unwrap_outer_groups(ast)
+
+        if use_delta:
+            inner_ast = apply_delta_to_ast_fields(inner_ast, delta_window=delta_window)
 
         smoothed_ast = smooth_returns_in_ast(
             inner_ast, smooth_op=smooth_op, window=window
@@ -2927,15 +2979,22 @@ def transform_high_pnl_expression(
         if "subtract(" in smoothed_expr or "-" in smoothed_expr:
             ratio_smoothed = convert_subtractions_to_financial_ratios(smoothed_expr, catalog=cat)
             candidates_to_try.extend([
+                f"{smooth_op}(group_neutralize(group_rank({ratio_smoothed}, {group}), {group}), {window})",
                 f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})",
                 f"group_neutralize({ratio_smoothed}, {group})",
             ])
 
         if _is_rank_wrapped(smoothed_ast):
-            candidates_to_try.append(f"group_neutralize({smoothed_expr}, {group})")
+            candidates_to_try.extend([
+                f"{smooth_op}(group_neutralize({smoothed_expr}, {group}), {window})",
+                f"group_neutralize({smoothed_expr}, {group})",
+            ])
         else:
-            candidates_to_try.append(f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})")
-            candidates_to_try.append(f"group_neutralize({smoothed_expr}, {group})")
+            candidates_to_try.extend([
+                f"{smooth_op}(group_neutralize(group_rank({smoothed_expr}, {group}), {group}), {window})",
+                f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})",
+                f"group_neutralize({smoothed_expr}, {group})",
+            ])
 
         candidates_to_try.append(smoothed_expr)
 
@@ -3046,13 +3105,21 @@ def normalize_financial_ratio_expression(
     group: str = "subindustry",
 ) -> str:
     """Convert unscaled dollar subtractions into financial ratio and wrap with time-series decay
-    and group rank neutralization structure:
+    and group rank neutralization structure without double outer wrapping:
     ts_decay_linear(group_neutralize(group_rank(ratio_expr, group), group), decay)
     """
     cat = catalog or default_catalog()
     compiler = ExpressionCompiler(cat)
     try:
-        ratio_expr = convert_subtractions_to_financial_ratios(expr, catalog=cat)
+        from brain_research.application.context_compiler import parse_fast_expr
+
+        ast = parse_fast_expr(expr)
+        core_expr = unwrap_outer_groups(ast).to_expr()
+    except Exception:
+        core_expr = expr
+
+    try:
+        ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=cat)
         wrapped = f"{smooth_op}(group_neutralize(group_rank({ratio_expr}, {group}), {group}), {decay})"
         val = compiler.validate(wrapped)
         if val.valid:

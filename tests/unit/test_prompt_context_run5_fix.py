@@ -70,7 +70,7 @@ def test_user_prompt_contains_return_smoothing_directive() -> None:
     user_prompt = call_args.kwargs.get("user", "")
 
     return_smoothing_directive = (
-        "Return Factor Smoothing & Turnover Control: Raw daily return factors (such as returns or zscore(returns)) cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series transformations like ts_rank(returns, lookback) or ts_decay_linear(returns, lookback) to control daily noise while preserving signal momentum."
+        "Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
     )
 
     assert return_smoothing_directive in user_prompt, "user_prompt must contain Return Factor Smoothing Directive"
