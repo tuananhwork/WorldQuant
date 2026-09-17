@@ -353,7 +353,7 @@ def test_expression_agent_queue_recovery_on_generation_blocked():
 
     class DummyFailingGenerator:
         def generate(self, *args, **kwargs):
-            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64)
+            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64, generated_at=datetime.now(timezone.utc))
 
     # Invoke node with a generator that returns 0 candidates
     node_fn = _expression_agent(generator=DummyFailingGenerator())

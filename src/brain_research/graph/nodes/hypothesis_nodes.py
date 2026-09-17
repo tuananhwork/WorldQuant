@@ -1537,7 +1537,7 @@ def _handle_hypothesis_queue_fallback(
         "allocation_contract": updated_contract,
         "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-        "hypothesis_queue": remaining_queue,
+        "hypothesis_queue": [*remaining_queue, *extra_hypotheses_to_enqueue],
         "excluded_field_names": [],
         "reflection_directives": [],
         "diagnostic_culprits": [],

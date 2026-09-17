@@ -1,259 +1,106 @@
-# Báo cáo Audit Input, Prompt, Context Assembly và Data-Flow các LLM Nodes (Run 2)
+# Báo cáo Kỹ thuật Đánh giá Context & Prompt LLM (Run 2 Specification)
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-09-16  
-**Mục tiêu:** Audit toàn bộ input, system prompt, user prompt, context assembly và data-flow của các LLM nodes trong trace Run 2 (`run-018dda8c-d2f0-41ac-b529-92148dcd3e5c`).  
+**Ngày cập nhật:** 2026-09-17  
+**Mục tiêu:** Chi tiết hóa các thông số kỹ thuật, vết thực thi (trace details), hợp đồng dữ liệu (contracts) và quy cách refactoring đối với luồng prompt và context LLM trong dự án WorldQuant BRAIN sau đợt kiểm toán lượt chạy `run-fc83a99a-bdac-4b8b-934b-0555c52bea81` (trace `7842d1dd5bf6939947102c0a3db463cd`).  
 **Nguồn tham chiếu:**  
-- SQLite Database: `.local/brain-research.db` (Bảng `runs`, `candidates`, `audit_events`, `experiment_ledger`, `submission_operations`, `evaluations`, `simulations`).  
-- Trace Logs & Audit Trail của Run ID: `run-018dda8c-d2f0-41ac-b529-92148dcd3e5c`.  
-- Source Code: `src/brain_research/graph/nodes/` (`research_nodes.py`, `hypothesis_nodes.py`, `planning_nodes.py`, `expression_nodes.py`, `decision_nodes.py`, `evaluation_nodes.py`), `src/brain_research/application/` (`dynamic_diagnostic.py`, `context_compiler.py`, `generation.py`), `src/brain_research/domain/transformations.py`.  
-**Phạm vi:** Các LLM Nodes (`ResearchAgent` -> `HypothesisAgent` -> `PlannerAgent` -> `ExpressionAgent` -> `DecisionNode`/`AnalyzeNode`) và các cơ chế Context Assembly, Deduplication, Dynamic Feedback, Fallback Mutation trong Run 2.  
-**Assumption:** Dữ liệu trong SQLite Database `.local/brain-research.db` ghi nhận trung thực và đầy đủ toàn bộ diễn biến lịch sử thực thi của Run 2 và các run tiền nhiệm (`run-01936523-1d51-4d37-b2ce-184844ecf524`, `run-cf975d72-6c0b-4265-8f9e-5cce93f7b08b`).  
-**Câu hỏi mở:** Có nên bổ sung cơ chế kiểm tra tương quan chuỗi PnL (PnL correlation) offline với cơ sở dữ liệu alpha đã submit trước khi gửi request submission chính thức lên WorldQuant Brain API?  
-**Người/agent tạo:** Auditor Subagent (Run 2 Audit Task)  
-**Change log:** 2026-09-16 — Khởi tạo báo cáo audit chi tiết dựa trên dữ liệu thực tế từ DB và codebase.
+- `docs/reports/iter2_audit_report.md`  
+- `docs/dev_rules/LLM_PROMPT_RULES.md`  
+- `docs/dev_rules/AI_DOCUMENT_RULES.md`  
+- `.local/trace_iter2_7842d1dd.json`  
+- Codebase: `src/brain_research/graph/nodes/`, `src/brain_research/application/`  
+**Assumption:** Tất cả dữ liệu kiểm toán được trích xuất từ trace JSON nguyên bản `7842d1dd5bf6939947102c0a3db463cd` của Langfuse Telemetry và cơ sở dữ liệu SQLite `.local/brain-research.db`.  
+**Câu hỏi mở:** Không có.  
+**Người/agent tạo:** Auditor Agent  
+**Change log:** 2026-09-17 — Khởi tạo tài liệu đặc tả kỹ thuật chi tiết cho prompt & context audit run 2.
 
 ---
 
-## 1. Tổng quan Thực thi Run 2 (Run Overview)
+## 1. Phạm vi Kỹ thuật & Hợp đồng Đánh giá (Technical Scope & Audit Contract)
 
-### 1.1 Thông tin Cơ bản
-- **Run ID:** `run-018dda8c-d2f0-41ac-b529-92148dcd3e5c`
-- **Trạng thái cuối (Final Status):** `COMPLETED_WITHOUT_SUBMISSION`
-- **Thời gian bắt đầu:** `2026-09-16 16:15:51.991025`
-- **Thời gian kết thúc:** `2026-09-16 16:20:01.539471` (Tổng thời gian: ~4 phút 10 giây)
-- **Policy Version:** `runtime-2026-09-16`
-- **Catalog Version:** `live-rich-2026-09-10` (4,367 fields, 66 operators)
-- **Tổng số Audit Events:** 32 events
-- **Số lượng Candidate được tạo và mô phỏng:** 3 candidates
-  1. `candidate-83910eae-b5dd-40b4-8357--1-1aa821` (INITIAL_ALPHA)
-  2. `candidate83-smut-cd7782fb` (LLM Candidate Mutation)
-  3. `candidate83-smut-4a22d30e` (Fallback Mutation - `SETTINGS_MUTATION_HIGH_PNL_FALLBACK`)
-
-### 1.2 Diễn biến Chuỗi Sự kiện (Event Timeline Summary)
-1. **Load Policy & Catalog (`16:15:51`):** Nạp chính sách đánh giá và catalog 4,367 trường dữ liệu.
-2. **ResearchAgent (`16:15:52`):** Thu thập tài liệu từ arXiv, FRED Macro, Quantpedia RSS, tạo Research Packet (`packet_id: 83910eae-b5dd-40b4-8357-de4211abe844`).
-3. **ResearchManager (`16:15:52`):** Phân bổ theme `ANALYST_SENTIMENT` với mục tiêu nghiên cứu "Analyst Consensus Revisions & Estimate Drift".
-4. **HypothesisAgent (`16:15:53`):** Sinh giả thuyết `hyp-52047c269f06e62c8aa4c8f9` về động lực phân tích ý kiến chuyên gia và biến động ước tính EPS.
-5. **PlannerAgent (`16:15:53`):** Lập kế hoạch thử nghiệm `plan-60d55460` (INITIAL_ALPHA).
-6. **ExpressionAgent (`16:16:16`):** Sinh 4 biểu thức ứng viên dựa trên `anl4_fs_detail_estimates_basic_af_v4_nd_eps_number` và `snt_buzz`.
-7. **Candidate 1 Evaluation (`16:16:18` - `16:18:10`):** Candidate 1 (`candidate-83910eae-...`) được mô phỏng. Kết quả: Sharpe=0.19, Fitness=0.05. Rejection: `THRESHOLD_FAILED:fitness`, `THRESHOLD_FAILED:sharpe`. DecisionNode quyết định `MUTATE_CANDIDATE`.
-8. **Candidate 2 Evaluation (`16:18:10` - `16:19:54`):** Candidate 2 (`candidate83-smut-cd7782fb`) được mô phỏng. Kết quả: Sharpe=0.64, Fitness=0.15. Rejection: `THRESHOLD_FAILED:fitness`, `THRESHOLD_FAILED:sharpe`, `WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE`. DecisionNode thử nghiệm LLM mutation nhưng bị trả về `MUTATION_EMPTY`.
-9. **Candidate 3 Fallback Mutation (`16:19:54` - `16:19:59`):** Kích hoạt `SETTINGS_MUTATION_HIGH_PNL_FALLBACK`. Sinh Candidate 3 (`candidate83-smut-4a22d30e`). Mô phỏng đạt Sharpe=1.70, Fitness=1.10. Internal Evaluation: `PASSED`. DecisionNode chọn `PROMOTE`.
-10. **Preflight & WQ API Submission (`16:19:59` - `16:20:01`):** Nộp Candidate 3 lên WorldQuant Brain API. Kết quả: WQ API trả về ID `1YXkRR7M` nhưng thất bại ở kiểm tra OS checks do `CHECK_FAIL:SELF_CORRELATION` (Self correlation = 0.6939 / công thức trùng lặp hoàn toàn với alpha đã nộp trước đó).
+### 1.1 Bối cảnh Môi trường Vận hành
+- **Run ID:** `run-fc83a99a-bdac-4b8b-934b-0555c52bea81`
+- **Trace ID:** `7842d1dd5bf6939947102c0a3db463cd`
+- **Model Target:** `gemini-3.8-flash-high` via OpenAI-compatible local proxy (`http://127.0.0.1:8317/v1`)
+- **Pipeline Mode:** Autonomous Research Graph (LangGraph)
+- **Total Observations:** 305 spans/generations (2 CHAIN, 216 SPAN, 18 GENERATION, 69 AGENT)
+- **Total LLM Calls:** 18 calls (2 Hypothesis Formulation, 5 Alpha Generation, 11 Synthesis Reflection)
+- **Run Outcome:** `COMPLETED_WITHOUT_SUBMISSION` (1 main iteration, 11 real WQ Brain simulations, 0 passed policy hurdles)
 
 ---
 
-## 2. Kiểm tra Tính Đầy đủ, Chính xác và Phù hợp của Context (Context Completeness, Accuracy & Relevance)
+## 2. Vết Thực thi Chi tiết của 18 Lượt gọi LLM (Trace Lineage Execution)
 
-Bảng dưới đây đánh giá chi tiết context truyền vào từng LLM node trong trace Run 2:
-
-| Node / Module | Input Context được truyền | Đánh giá Completeness & Accuracy | Nhận xét Relevance & Gaps |
-| :--- | :--- | :--- | :--- |
-| **ResearchAgent** (`research_nodes.py`, `research_agent.py`) | - Manifest nguồn allowlisted (arXiv, FRED, Quantpedia RSS)<br>- Cleaned evidence text<br>- As-of dates, metadata tags | **ĐẦY ĐỦ & CHÍNH XÁC**<br>Text được làm sạch qua `clean_evidence_text`, loại bỏ nhiễu HTML, boilerplate. | **CAO**<br>Cung cấp bằng chứng thực tế từ nghiên cứu academic và dữ liệu vĩ mô/tin tức. |
-| **HypothesisAgent** (`hypothesis_nodes.py`) | - Research Packet claims & summary<br>- Allocation Contract (`selected_theme: ANALYST_SENTIMENT`) <br>- Catalog-backed intents (`est_eps`, `snt_buzz`) <br>- Active Policy thresholds <br>- Historical Memory context | **ĐẦY ĐỦ CHỦ THỂ, THIẾU GLOBAL MEMORY**<br>Truyền đầy đủ catalog category, intent động và policy limits. | **TRUNG BÌNH - CAO**<br>**GAP:** `historical_memory_context` chỉ chứa các giả thuyết vừa chạy trong session, **không chứa danh sách các alpha đã fail WQ API (`1YXkRR7M`) từ các run trước**. |
-| **PlannerAgent** (`planning_nodes.py`) | - Hypothesis statement & ID<br>- Allocation objective & target proxies<br>- Catalog field gate status | **CHÍNH XÁC & GỌN GÀNG**<br>Truyền đúng card hash, hypothesis ID và phân loại thử nghiệm `INITIAL_ALPHA`. | **CAO**<br>Tạo được kế hoạch phù hợp với giả thuyết ban đầu. |
-| **ExpressionAgent** (`generation.py`, `expression_nodes.py`) | - Prompt fields (`anl4_fs_detail_estimates_basic_af_v4_nd_eps_number`, `snt_buzz`) <br>- Mapped catalog operators<br>- Dynamic exploration guidance<br>- Policy metric hurdles<br>- Excluded expressions (Motifs) | **ĐẦY ĐỦ CÚ PHÁP, THIẾU DỮ LIỆU SUBMISSION**<br>Truyền đúng danh sách toán tử và trường dữ liệu hợp lệ. | **TRUNG BÌNH**<br>**GAP:** `neg_directives` chỉ tổng hợp các công thức đã thử nghiệm trong run hiện tại, **không nhận được danh sách các công thức đã bị trùng lặp trên WQ API ở các run trước**. |
-| **AnalyzeNode** (`evaluation_nodes.py`, `analysis.py`) | - Candidate metrics (Sharpe, Fitness, Turnover)<br>- Target universe, delay, decay<br>- Policy rejection reasons | **CHÍNH XÁC & ĐỊNH LƯỢNG**<br>Tính toán chính xác khoảng cách (deficit) so với ngưỡng policy. | **CAO**<br>Tạo báo cáo chẩn đoán định lượng (Quantitative Diagnostic Report). |
-| **DecisionNode** (`decision_nodes.py`) | - Quantitative Diagnostic Report<br>- Rejection reasons & PnL<br>- Candidates lineage & status | **CÓ LỖ HỔNG LỚN TẠI FALLBACK**<br>Context đầu vào đầy đủ nhưng **khi LLM mutation rỗng (`MUTATION_EMPTY`), node tự nhảy vào mảng hardcode tĩnh**. | **THẤP (TẠI BƯỚC FALLBACK)**<br>Không dùng LLM hay context động mà lấy công thức chuỗi cố định ở dòng 1396. |
-
----
-
-## 3. Đánh giá Phản hồi Định lượng mới của Evaluation Nodes (Quantitative Diagnostic Feedback)
-
-### 3.1 Tính Khách quan và Định lượng (Objective Metrics)
-Trong Run 2, `AnalyzeNode` và `EvaluationAgent` đã ghi nhận phản hồi định lượng chi tiết cho từng candidate:
-- **Candidate 1 (`candidate-83910eae-...`):**  
-  `"reflection_feedback": "Candidate evaluation failed with sub-threshold Sharpe=0.19 (policy hurdle: 1.25, deficit: 1.06) or Fitness=0.05 (policy hurdle: 0.70, deficit: 0.65) (THRESHOLD_FAILED:fitness, THRESHOLD_FAILED:sharpe, WQ_CHECK_FAILED:LOW_FITNESS, WQ_CHECK_FAILED:LOW_SHARPE)."`
-- **Candidate 2 (`candidate83-smut-cd7782fb`):**  
-  `"reflection_feedback": "Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT). Observed PnL: $958,195. Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry cross-sectional neutralization wrappers..."`
-
-*Đánh giá:* Phản hồi gửi cho LLM đã báo cáo đúng các chỉ số định lượng đo lường thực tế (Sharpe, Fitness, PnL, Deficit) so với policy hurdle, đảm bảo tính đo lường được.
-
-### 3.2 Kiểm tra Việc Loại bỏ Hướng dẫn Hardcode Toán tử (Hardcoded Operator Guidance Audit)
-Khi soi chiếu thực tế mã nguồn tại `src/brain_research/application/dynamic_diagnostic.py`, **vẫn còn tồn tại các thành tố hardcode toán tử gợi ý**:
-
-**Bằng chứng Mã Nguồn (Code Evidence):**
-```python
-# Trích xuất từ src/brain_research/application/dynamic_diagnostic.py:
-Line 156:  suggested_operators=["group_rank", "rank", "quantile", "winsorize"]
-Line 231:  suggested_operators=["group_neutralize", "group_zscore"]
-Line 299:  suggested_operators=["ts_decay_linear", "ts_mean"]
-Line 308:  suggested_operators=["trade_when"]
-Line 348:  suggested_operators=["ts_delta", "ts_pct_change", "ts_momentum"]
-```
-
-Ngoài ra, chuỗi "Educational guidance" trong `evaluation_nodes.py` và `dynamic_diagnostic.py` vẫn trực tiếp định hướng tên toán tử:
-- *"apply subindustry cross-sectional neutralization wrappers and simulate over a broader universe..."*
-- *"combining cross-sectional neutralization with multi-horizon temporal decay or smoothing..."*
-
-**Kết luận Audit:** Mặc dù prompt đã có điều khoản cấm chỉ định công thức cố định ("do not prescribe fixed formula recipes"), **mã nguồn chẩn đoán chấn chỉnh (`dynamic_diagnostic.py`) vẫn còn vi phạm quy tắc định hướng toán tử hardcode (Hardcoded Operator Prescriptions)**. Cần dọn dẹp hoàn toàn thuộc tính `suggested_operators` và chuyển chuỗi guidance sang dạng mô tả hiện tượng kinh tế thuần túy.
+| Seq | Observation ID | Start Time | Node Name | LLM Generation Name | Prompt Length (Sys/User) | Summary Input Context / Hypothesis | Output Result Summary |
+|---|---|---|---|---|---|---|---|
+| 01 | `2e7e50e2f59b963c` | 00:57:50.315Z | `hypothesis_agent` | `llm:HypothesisFormulation` | 3,306 / 10,037 | Target: TOP500 (USA), Claims from arXiv paper on LLM sentiment | Formulated `hyp-f53a9c7c...` ("Cross-sectional equities exhibiting persistent upward long-horizon analyst EPS consensus migration...") |
+| 02 | `5c86ece395ef0070` | 00:58:11.081Z | `expression_agent` | `llm:GeneratedAlphaBatch` | 6,484 / 11,608 | `hyp-f53a9c7c...`, intents: `analyst_estimates`, `sentiment_score` | Generated 2 expressions. Contains invalid `ts_regression(..., 20, 0, 0)` causing `SIMULATION_ERROR`. |
+| 03 | `11180a4e85313da6` | 00:58:29.996Z | `analyze` | `llm:SynthesisReflection` | 678 / 1,904 | `hyp-f53a9c7c...`, 1 failed experiment (`SIMULATION_ERROR: lookback=0`) | Reflected error: lookback parameter 0 and noise in unsmoothed signal construct. |
+| 04 | `4c3c6033bdcf86a7` | 00:59:07.751Z | `analyze` | `llm:SynthesisReflection` | 678 / 2,624 | `hyp-f53a9c7c...`, 3 failed experiments | Reflected lookback 0 bug and severe signal noise. |
+| 05 | `844e8de9205bf796` | 00:59:58.174Z | `analyze` | `llm:SynthesisReflection` | 678 / 2,956 | `hyp-f53a9c7c...`, 5 failed experiments | Re-reflected implementation errors (zero lookback) and unmitigated signal noise. |
+| 06 | `59c5e70988db2234` | 01:00:03.273Z | `hypothesis_agent` | `llm:HypothesisFormulation` | 3,307 / 4,410 | Target: TOP500 (USA), arXiv claims + FRED macro `PPIACO` | Formulated `hyp-5fe25152...` ("Cross-sectional U.S. large-cap equities exhibiting high pre-earnings analyst forecast dispersion...") |
+| 07 | `44a7ae91170bd7bc` | 01:00:13.725Z | `expression_agent` | `llm:GeneratedAlphaBatch` | 6,488 / 13,906 | `hyp-5fe25152...`, intents: `analyst_estimates`, `sentiment_score` | Generated expressions using `anl4_fs_detail_estimates...` and `snt_buzz_bfl`. |
+| 08 | `8b8d6024bd298e31` | 01:01:35.884Z | `analyze` | `llm:SynthesisReflection` | 678 / 2,535 | `hyp-5fe25152...`, exp-5248a84cb3af (Sharpe 0.06, Fitness 0.02) | Reflected failure: weight concentration and poor sub-universe Sharpe. |
+| 09 | `6d9aa46eeb5ff3a6` | 01:04:04.860Z | `analyze` | `llm:SynthesisReflection` | 678 / 3,334 | `hyp-5fe25152...`, 3 failed experiments | Reflected failure: interaction fails to predict post-earnings drift. |
+| 10 | `328b2761323dfb2f` | 01:04:14.053Z | `analyze` | `llm:SynthesisReflection` | 678 / 3,846 | `hyp-5fe25152...`, 5 failed experiments | Reflected failure: peak Sharpe 0.06, fitness 0.02. |
+| 11 | `47744900efb21db2` | 01:04:28.040Z | `expression_agent` | `llm:GeneratedAlphaBatch` | 6,490 / 14,244 | `hyp-7695e9b5...` (recycled statement from `hyp-5fe25152...`) | Generated expressions using `anl4_fs_detail_estimates...` and `snt_buzz_ret`. |
+| 12 | `8ff38006eaf7da75` | 01:06:09.398Z | `analyze` | `llm:SynthesisReflection` | 678 / 2,686 | `hyp-06a8f500...` (recycled statement), exp-a2836eee4e70 | Reflected negative Sharpe (-0.32) and fitness (-0.07). |
+| 13 | `5529b44bb0b74cf4` | 01:06:34.937Z | `expression_agent` | `llm:GeneratedAlphaBatch` | 6,488 / 13,888 | `hyp-06a8f500...` (recycled statement), intents: analyst & sentiment | Generated interaction expressions. |
+| 14 | `12d7ee38f5900bd0` | 01:08:15.653Z | `analyze` | `llm:SynthesisReflection` | 678 / 3,074 | `hyp-7695e9b5...` (recycled statement), exp-31126fff2567 | Reflected Sharpe -0.41, Turnover 0.47, Fitness -0.06. |
+| 15 | `f9c71e31fd36a5f7` | 01:10:42.498Z | `analyze` | `llm:SynthesisReflection` | 678 / 3,513 | `hyp-7695e9b5...` (recycled statement), 3 failed iterations | Reflected peak Sharpe -0.32, peak fitness -0.04. |
+| 16 | `ad670cf18a8c1f47` | 01:11:03.945Z | `analyze` | `llm:SynthesisReflection` | 678 / 3,950 | `hyp-7695e9b5...` (recycled statement), 5 failed experiments | Reflected NOISY_SUBTERM fault and negative Sharpe -0.32. |
+| 17 | `a5e31b2175a175a9` | 01:11:17.574Z | `expression_agent` | `llm:GeneratedAlphaBatch` | 6,462 / 13,938 | `hyp-31db6b0b...` (recycled statement), intents: analyst & sentiment | Generated expressions using `sales_estimate_count_2` and `snt_buzz_ret`. |
+| 18 | `47cd540573c6eb30` | 01:14:05.998Z | `analyze` | `llm:SynthesisReflection` | 678 / 2,954 | `hyp-31db6b0b...` (recycled statement), exp-e086212c7ade | Reflected low Sharpe (0.21), fitness (0.05), turnover (0.23). |
 
 ---
 
-## 4. Kiểm tra Tính Liên tục của Luồng Dữ liệu (Data Flow Continuity)
+## 3. Đặc tả Kỹ thuật Khắc phục 6 Vấn đề Kiến trúc Prompt & Context
 
-Luồng dữ liệu giữa các node trong Run 2 diễn ra liên tục, nhất quán và có khả năng truy xuất nguồn gốc (traceability) cao qua hash và candidate lineage.
-
-### 4.1 Bảng Minh chứng Luồng Dữ liệu (Data Flow Evidence Table)
-
-| STT | Node xuất phát | Node đích | Dữ liệu/State được truyền | Evidence Event & Hash / Payload Reference |
-| :-: | :--- | :--- | :--- | :--- |
-| 1 | `load_policy` / `load_catalog` | `research_agent` | `policy_version`: runtime-2026-09-16, `catalog_version`: live-rich-2026-09-10 | Event 1 & 2 (`16:15:51`) |
-| 2 | `research_agent` | `research_manager` | `packet_id`: 83910eae-b5dd-40b4-8357-de4211abe844, target categories: Price Volume, Technical | Event 3 (`RESEARCH_PACKET_ACCEPTED`) |
-| 3 | `research_manager` | `hypothesis_agent` | `allocation_id`: alloc-826b874c, `selected_theme`: ANALYST_SENTIMENT, candidate_fields: `est_eps`, `snt_buzz` | Event 4 (`RESEARCH_ALLOCATED`) |
-| 4 | `hypothesis_agent` | `planner_agent` | `hypothesis_id`: hyp-52047c269f06e62c8aa4c8f9, `card_hash`: 4a3a8917362fb451..., statement: "Analyst Consensus Revisions..." | Event 5 (`HYPOTHESIS_ACCEPTED`) |
-| 5 | `planner_agent` | `expression_agent` | `plan_id`: plan-60d55460, `experiment_type`: INITIAL_ALPHA | Event 6 (`EXPERIMENT_PLANNED`) |
-| 6 | `expression_agent` | `static_validate` | 4 FASTEXPR candidate expressions (Candidate 1 ID: `candidate-83910eae-b5dd-40b4-8357--1-1aa821`) | Event 7 (`CANDIDATES_GENERATED`) |
-| 7 | `static_validate` | `dedupe` | Validated Candidate 1 | Event 8 (`STATIC_VALIDATION_PASSED`) |
-| 8 | `dedupe` | `browser_simulate` | Candidate 1 Fingerprint: `be3edf5e657887e7182e82102e7c5f90...` | Event 9 (`CANDIDATE_UNIQUE`) |
-| 9 | `browser_simulate` | `evaluate` | Simulation result: Sharpe=0.19, Fitness=0.05, PnL=$120,450 | Event 10 & 11 (`EVALUATION_COMPLETED`) |
-| 10 | `evaluate` | `analyze` | Rejection reasons: `THRESHOLD_FAILED:fitness`, `THRESHOLD_FAILED:sharpe` | Event 12 (`EXPERIMENT_ANALYZED`) |
-| 11 | `analyze` | `research_decision` | Quantitative Diagnostic Report -> Decision: `MUTATE_CANDIDATE` | Event 13 (`DECISION_MADE`) |
-| 12 | `research_decision` | Candidate 2 Pipeline | Candidate 2 (`candidate83-smut-cd7782fb`) generated via LLM Mutation -> Simulate -> Sharpe=0.64 -> Evaluate -> Decision: `MUTATION_EMPTY` | Event 14-20 (`16:18:10` - `16:19:53`) |
-| 13 | `research_decision` | Candidate 3 Pipeline | Fallback Mutation -> Candidate 3 (`candidate83-smut-4a22d30e`) -> Simulate -> Sharpe=1.70, Fitness=1.10 -> `PASSED` -> `PROMOTE` | Event 21-28 (`16:19:54` - `16:19:59`) |
-| 14 | `research_decision` | `submit_preflight` | Preflight check for Candidate 3 -> `operation_key`: `run-018dda8c...:iteration-1:submit:candidate83-smut-4a22d30e` | Event 29 (`SUBMISSION_PREFLIGHT_PASSED`) |
-| 15 | `submit_preflight` | `browser_submit` | WQ API Submission -> WQ API returns ID `1YXkRR7M` -> OS Self Correlation Fail -> Status `FAILED` | Event 30 (`SUBMISSION_RECORDED`) |
-| 16 | `browser_submit` | `reconcile` / `persist_memory` | State Reconciled -> Final Status: `COMPLETED_WITHOUT_SUBMISSION` | Event 31 & 32 (`16:20:01`) |
-
-*Kết luận:* Dữ liệu liên tục 100% giữa tất cả các bước trong pipeline của Run 2.
-
----
-
-## 5. Phân tích Cắt xén Context, Bias, Hardcode và Lãng phí Context (Context Loss, Truncation & Bias Analysis)
-
-### 5.1 Cắt xén Context (Context Truncation)
-- **Trong `hypothesis_nodes.py`:** Chuỗi phát biểu của giả thuyết trước đó (`prev_statement`) bị cắt xén cứng ở 400 ký tự qua hàm `_clean_boundary_truncate(prev_statement, 400)`.
-- **Trong `generation.py`:** Danh sách motif công thức cũ cần tránh (`neg_directives`) bị giới hạn tối đa 10 biểu thức gần nhất (`clean_excluded[-10:]`).
-
-### 5.2 Mất mát Context Liên-Run (Cross-Run Context Loss)
-Đây là **lỗ hổng nghiêm trọng nhất trong context assembly**:
-- Cả `HypothesisAgent` và `ExpressionAgent` chỉ nhận được ngữ cảnh thử nghiệm trong cùng 1 session/run hiện tại.
-- Toàn bộ danh sách các Alpha ID, công thức và Fingerprint đã được nộp lên WorldQuant Brain API trong các run trước (lưu tại bảng `submission_operations`) **hoàn toàn không được truyền vào LLM context dưới dạng Negative Constraints**.
-
-### 5.3 Hardcode & Bias trong Fallback Mutation
-Khi LLM Mutation bị lỗi hoặc trả về mảng rỗng (`MUTATION_EMPTY`), hệ thống nhảy vào nhánh fallback `SETTINGS_MUTATION_HIGH_PNL_FALLBACK` trong `src/brain_research/graph/nodes/decision_nodes.py`.
-Tại đây, mảng `settings_mut_candidates` sử dụng một công thức chuỗi tĩnh (literal string) được gán cố định ở chỉ số 0 (`index 0`).
-
----
-
-## 6. Phân tích Nguyên nhân Candidate `1YXkRR7M` bị từ chối do SELF_CORRELATION trên WQ API & Giải pháp Cải thiện Tính Đa dạng
-
-### 6.1 Bằng chứng Thực tế trong Database (DB Evidence Analysis)
-
-Truy vấn bảng `submission_operations` cho thấy candidate `1YXkRR7M` xuất hiện trong **3 run liên tiếp**:
-
-```sql
-SELECT operation_key, candidate_id, candidate_fingerprint, status, external_id, evidence_refs, created_at 
-FROM submission_operations 
-WHERE external_id = '1YXkRR7M';
-```
-
-**Kết quả từ DB:**
-1. **Run `run-01936523-1d51-4d37-b2ce-184844ecf524` (Lúc 14:09:42 2026-09-16):**
-   - Candidate ID: `candidate34-smut-1beb5b41`
-   - Fingerprint: `cceb78b13bc2112a28b040959eb2fcb5e7547fd10c94e015331ade82997bf28b`
-   - External Alpha ID: `1YXkRR7M`
-   - Công thức: `group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op,max(abs(cap),0.001)),subindustry),group_rank(divide(subtract(open,close),max(abs(vwap),0.001)),subindustry)),5),subindustry)`
-   - Trạng thái WQ API: Đã nộp thành công ban đầu lên platform.
-
-2. **Run `run-cf975d72-6c0b-4265-8f9e-5cce93f7b08b` (Lúc 15:58:41 2026-09-16):**
-   - Candidate ID: `candidateed-smut-2240892a`
-   - Fingerprint: `cceb78b13bc2112a28b040959eb2fcb5e7547fd10c94e015331ade82997bf28b` (GIỐNG 100%)
-   - External Alpha ID: `1YXkRR7M`
-   - Trạng thái WQ API: `FAILED` (Bị từ chối do trùng công thức đã nộp).
-
-3. **Run 2 `run-018dda8c-d2f0-41ac-b529-92148dcd3e5c` (Lúc 16:19:59 2026-09-16):**
-   - Candidate ID: `candidate83-smut-4a22d30e`
-   - Fingerprint: `cceb78b13bc2112a28b040959eb2fcb5e7547fd10c94e015331ade82997bf28b` (GIỐNG 100%)
-   - External Alpha ID: `1YXkRR7M`
-   - Evidence Refs: `["artifact://...", "CHECK_FAIL:SELF_CORRELATION"]`
-   - Trạng thái WQ API: `FAILED` (Bị từ chối do `SELF_CORRELATION` trên OS checks với Alpha `1YXkRR7M`).
-
----
-
-### 6.2 Nguyên nhân Gốc rễ (Root Causes)
-
-#### Nguyên nhân 1: Công thức Hardcode cố định tại Line 1396 `decision_nodes.py` (Primary Cause - Bằng chứng đắt giá)
-Khi soi chiếu mã nguồn tại `src/brain_research/graph/nodes/decision_nodes.py`:
-
-```python
-# Dòng 1395-1397 tại src/brain_research/graph/nodes/decision_nodes.py:
-settings_mut_candidates: list[str] = [
-    "group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, max(abs(cap), 0.001)), subindustry), group_rank(divide(subtract(open, close), max(abs(vwap), 0.001)), subindustry)), 5), subindustry)",
-    norm_ratio_expr,
-    ...
-]
-```
-
-- Trong Run 2, ở bước mutation thứ 2, LLM mutation trả về `MUTATION_EMPTY`.
-- DecisionNode kích hoạt nhánh `SETTINGS_MUTATION_HIGH_PNL_FALLBACK` để tự sinh candidate thay thế.
-- Vòng lặp kiểm tra `for cand_expr in settings_mut_candidates:` lấy ra ngay **phần tử đầu tiên (`index 0`)** vì nó là một cú pháp FASTEXPR hợp lệ!
-- Do phần tử `index 0` là một **chuỗi công thức tĩnh (literal string) hardcode trong code Python**, bất kỳ khi nào fallback này được kích hoạt ở bất kỳ run nào, hệ thống đều sinh ra **chính xác 100% công thức này**!
-
-#### Nguyên nhân 2: Thất bại của Node Deduplication đối với Cơ sở dữ liệu Submissions
-- Node `dedupe` trong graph chỉ kiểm tra Candidate Fingerprint đối với các candidate trong cùng 1 run hoặc trong bộ nhớ tạm thời (in-memory deduplication).
-- Node `dedupe` **không thực hiện SQL query vào bảng `submission_operations`** để đối chiếu xem fingerprint `cceb78b13bc2112a28b040959eb2fcb5e7547fd10c94e015331ade82997bf28b` đã từng được nộp lên WorldQuant Brain API hay chưa.
-- Dẫn đến việc candidate này vượt qua `static_validate` và `dedupe`, thực hiện simulation nội bộ thành công, được `PROMOTE`, và chỉ bị phát hiện khi đã gửi request lên WorldQuant Brain API làm lãng phí quota submission.
-
-#### Nguyên nhân 3: Thiếu Theme Rotation & Global Memory Feedback ở LLM Nodes
-- Prompt của `HypothesisAgent` và `ExpressionAgent` không được trang bị bộ nhớ toàn cục (Global Memory) về các alpha đã nộp.
-- Khi một theme/hypothesis không sinh được alpha mới qua LLM mutation, hệ thống không tự động xoay chuyển chủ đề (Theme Rotation) mà lặp lại kịch bản fallback cũ.
-
----
-
-### 6.3 Giải pháp Cải thiện Tính Đa dạng và Triệt tiêu Trùng lặp (Proposed Solutions)
-
-#### Giải pháp 1: Xóa bỏ hoàn toàn Công thức Hardcode Tĩnh ở Line 1396 `decision_nodes.py`
-- **Hành động:** Loại bỏ chuỗi công thức cố định `"group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op...` khỏi mảng `settings_mut_candidates`.
-- **Cơ chế thay thế:** Mảng `settings_mut_candidates` chỉ được phép chứa các biểu thức được biến đổi động (dynamic AST transformations) từ chính Candidate hiện tại (`target_cand.expression`), ví dụ: điều chỉnh cửa sổ lookback (decay 4 -> 8), thay đổi nhóm trung hòa (industry -> subindustry), hoặc biến đổi tỷ số tài chính dựa trên các trường của candidate đó.
-
-#### Giải pháp 2: Nâng cấp Pre-Submission Deduplication Gate (Query SQL trực tiếp)
-- **Hành động:** Cập nhật node `dedupe` (`src/brain_research/graph/nodes/dedupe_nodes.py` hoặc tương đương) để trước khi xác nhận `CANDIDATE_UNIQUE`, node này bắt buộc thực hiện kiểm tra 2 lớp:
-  1. Kiểm tra Fingerprint trùng lặp trong run hiện tại.
-  2. **Query SQL trực tiếp vào bảng `submission_operations` và `known_correlations`:**
-     ```sql
-     SELECT candidate_id, external_id, status 
-     FROM submission_operations 
-     WHERE candidate_fingerprint = :fingerprint 
-        OR expression = :normalized_expression;
-     ```
-- Nếu tìm thấy bản ghi có trạng thái `SUCCEEDED` hoặc `FAILED` do self-correlation, node `dedupe` phải lập tức đánh dấu status = `REJECTED_DUPLICATE_GLOBAL` và loại bỏ candidate ngay lập tức, không gửi lên WQ API.
-
-#### Giải pháp 3: Tích hợp Global Submission Negative Directives vào LLM Prompt
-- **Hành động:** Cập nhật `ContextCompiler` và `generation.py` để khi xây dựng `user_prompt` cho `ExpressionAgent` và `HypothesisAgent`, hệ thống tự động lấy 20-50 công thức / AST skeletons đã được submit gần nhất từ DB và nạp vào mục `STRICT GLOBAL NEGATIVE CONSTRAINTS`.
-- **Mẫu Directive:**
-  ```text
-  STRICT GLOBAL SUBMISSION NEGATIVE CONSTRAINTS:
-  Do NOT generate expressions structurally equivalent or highly correlated to these previously submitted alphas:
-  - group_neutralize(ts_decay_linear(multiply(group_rank(divide(cashflow_op, cap)), group_rank(divide(open-close, vwap))), 5), subindustry)
-  - ...
+### 3.1 Đặc tả 1: Sửa đổi Cổng `_hypothesis_statement_consistent` cho Chế độ Pivot
+- **File ảnh hưởng:** `src/brain_research/graph/nodes/hypothesis_nodes.py`
+- **Mô tả thay đổi:** Trong hàm `_hypothesis_agent`, khi điều kiện `is_pivot` được đánh giá là `True` (hoặc `research_decision` là `NEW_HYPOTHESIS` / `PIVOT`), hệ thống phải chấp nhận kết quả `pivot_formulation` từ LLM mà **KHÔNG ĐƯỢC** gọi hàm `_hypothesis_statement_consistent`.
+- **Logic refactored:**
+  ```python
+  if pivot_formulation is not None:
+      # Bypass statement consistency check during explicit pivots to allow novel orthogonal hypotheses
+      if not is_pivot and not _hypothesis_statement_consistent(current_packet.hypothesis, pivot_formulation.statement):
+          logger.warning("LLM hypothesis diverged from packet during non-pivot run; preserving packet hypothesis")
+          pivot_formulation = None
   ```
 
-#### Giải pháp 4: Cơ chế Theme Rotation & Multi-armed Bandit Memory
-- **Hành động:** Khi 1 theme (ví dụ `ANALYST_SENTIMENT`) gặp sự cố lặp công thức hoặc `MUTATION_EMPTY`, thuật toán `ThemeBanditEngine` phải tự động giảm điểm ưu tiên của theme đó và cưỡng chế xoay vòng sang chủ đề mới (ví dụ `MOMENTUM_REVERSAL`, `QUALITY_EARNINGS`, hoặc `VOLATILITY_SKEW`).
+### 3.2 Đặc tả 2: Xử lý Hàng đợi Hypotheses Queue khi Pivot
+- **File ảnh hưởng:** `src/brain_research/graph/nodes/hypothesis_nodes.py`
+- **Mô tả thay đổi:** Khi `is_pivot` là `True`, tiến hành xóa các phần tử lặp tồn đọng trong `current.hypothesis_queue` để ngăn chặn việc pop các giả thuyết cũ chưa được pivot.
+
+### 3.3 Đặc tả 3: Lọc Nguồn Dữ liệu Vĩ mô FRED trước khi Tạo Claims Context
+- **File ảnh hưởng:** `src/brain_research/application/hypothesis_planning.py`
+- **Mô tả thay đổi:** Thêm bộ lọc domain/category trong `build_evidence_dossier` hoặc `_build_claims_context` để loại bỏ các nguồn FRED Macro (như `PPIACO`, `T10Y2Y`) trước khi dựng prompt cho `llm:HypothesisFormulation`.
+
+### 3.4 Đặc tả 4: Chuẩn hóa System Prompt của `expression_agent` theo `LLM_PROMPT_RULES.md`
+- **File ảnh hưởng:** `src/brain_research/application/generation.py`
+- **Mô tả thay đổi:**
+  1. Thay thế các con số ngưỡng cứng (`1.25`, `1.00`, `0.70`) bằng các biến tiêm động từ `evaluation_policy`.
+  2. Bỏ hoàn toàn các đoạn code ví dụ hardcode (`divide(num, add(abs(denom), 1e-4))`, `divide(num, max(abs(denom), 0.001))`).
+  3. Sửa đổi `SEMANTIC INTENT CONTRACT` thành định hướng linh hoạt (cho phép candidate chỉ sử dụng 1 hoặc 2 intents chính thay vì ép nhồi 100% intents).
+
+### 3.5 Đặc tả 5: Bổ sung Operator Signature & AST Validation Guard cho `ts_regression`
+- **File ảnh hưởng:** `src/brain_research/domain/catalog.py` & `src/brain_research/graph/nodes/expression_nodes.py`
+- **Mô tả thay đổi:**
+  1. Cập nhật catalog operator metadata của `ts_regression` với danh sách tham số chuẩn: `[y, x, lookback]`.
+  2. Thêm AST static preflight check phát hiện các hàm time-series có tham số integer lookback <= 0 và loại bỏ trước khi gửi tới API WorldQuant Brain.
+
+### 3.6 Đặc tả 6: Thông luồng Phản hồi Chẩn đoán (`reflection_directives`)
+- **File ảnh hưởng:** `src/brain_research/graph/nodes/hypothesis_nodes.py`
+- **Mô tả thay đổi:** Đảm bảo `reflection_directives` thu thập từ `SynthesisReflection` được chèn đầy đủ vào User prompt của `llm:HypothesisFormulation` và không bị hủy bỏ bởi logic ghi đè statement.
 
 ---
 
-## 7. Bảng Đánh giá Tuân thủ và Acceptance Criteria (Compliance Matrix)
+## 4. Kế hoạch Kiểm chứng & Nghiệm thu (Verification & Acceptance Plan)
 
-| Yêu cầu Audit theo Nhiệm vụ | Trạng thái | Bằng chứng chi tiết (Evidence & Trace) |
-| :--- | :---: | :--- |
-| **1. Context Completeness, Accuracy, Relevance** | **ĐẠT (CÓ GAP)** | Context đầy đủ thông tin runtime, catalog động. Thiếu lịch sử submission toàn cục (Global Memory Gap). |
-| **2. Phản hồi định lượng của Evaluation Nodes** | **CẦN CẢI THIỆN** | Báo cáo metric thực tế định lượng chính xác (Sharpe=0.19, deficit=1.06). **Tuy nhiên vẫn còn hardcode list toán tử `suggested_operators` tại Line 156, 231, 299 trong `dynamic_diagnostic.py`.** |
-| **3. Data Flow Continuity** | **ĐẠT 100%** | Luồng state liên tục qua 32 audit events từ `load_policy` đến `reconcile` mà không đứt gãy. |
-| **4. Context Loss / Truncation / Hardcode** | **ĐÃ XÁC ĐỊNH** | Phát hiện cắt xén statement (400 chars), mất ngữ cảnh WQ API submissions, và **hardcode công thức tĩnh ở Line 1396 `decision_nodes.py`**. |
-| **5. Phân tích Candidate `1YXkRR7M` & Giải pháp** | **ĐÃ RÕ NGUYÊN NHÂN** | **Bằng chứng đắt giá:** Line 1396 `decision_nodes.py` chứa đúng công thức `1YXkRR7M` làm phần tử fallback 0. Đã đề xuất 4 giải pháp kiến trúc khắc phục triệt để. |
-
----
-
-## 8. Kết luận & Hướng dẫn Tiếp theo (Conclusion & Next Steps)
-
-1. **Kết luận Audit:**
-   Run 2 (`run-018dda8c-d2f0-41ac-b529-92148dcd3e5c`) đã thực thi hoàn chỉnh luồng graph 32 sự kiện, đảm bảo được tính liên tục dữ liệu và chẩn đoán định lượng khách quan. Tuy nhiên, lý do khiến Candidate 3 bị từ chối do `SELF_CORRELATION` (`1YXkRR7M`) trên WorldQuant Brain API **không phải do ngẫu nhiên**, mà là do **sự xuất hiện của 1 công thức chuỗi hardcode tĩnh tại Line 1396 của `src/brain_research/graph/nodes/decision_nodes.py`** trong kịch bản Fallback Mutation, kết hợp với việc **thiếu SQL Deduplication Gate với cơ sở dữ liệu submissions toàn cục**.
-
-2. **Khuyến nghị ưu tiên (Action Items cho Developer / Parent Agent):**
-   - **Ưu tiên 1:** Loại bỏ công thức hardcode ở Line 1396 `decision_nodes.py` và sửa `SETTINGS_MUTATION_HIGH_PNL_FALLBACK` thành biến đổi AST động.
-   - **Ưu tiên 2:** Bổ sung SQL Pre-submission Deduplication Check trong node `dedupe` đối chiếu trực tiếp với bảng `submission_operations`.
-   - **Ưu tiên 3:** Dọn dẹp hoàn toàn thuộc tính `suggested_operators` trong `dynamic_diagnostic.py` để tuân thủ 100% `LLM_PROMPT_RULES.md`.
-   - **Ưu tiên 4:** Truyền danh sách alpha đã submit gần đây vào prompt `user_prompt` của `ExpressionAgent` và `HypothesisAgent` dưới dạng negative constraints.
+Sau khi đội ngũ triển khai áp dụng các đặc tả kỹ thuật trên:
+1. **Chạy Unit Test:** `uv run pytest tests/unit -m "not slow" -q` để đảm bảo không làm gãy các contract hiện tại.
+2. **Chạy Test Suite Toàn bộ:** `uv run pytest -q`.
+3. **Chạy Lượt Nghiên cứu Mẫu:** Thực hiện 1 lượt chạy nghiên cứu thử nghiệm và kiểm tra trace log để xác nhận:
+   - Khi PIVOT, LLM sinh statement mới và statement mới được chấp nhận (không bị ghi đè statement cũ).
+   - Prompt `llm:GeneratedAlphaBatch` không còn chứa con số magic `1.25` hay snippet `add(abs(x), 1e-4)`.
+   - Không còn lỗi `SIMULATION_ERROR: Got invalid value "0" for attribute "lookback"`.

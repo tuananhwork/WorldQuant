@@ -1,197 +1,125 @@
-# BÁO CÁO AUDIT CHI TIẾT ITERATION 2 - AUTONOMOUS ALPHA RESEARCH PLATFORM
+# Báo cáo Kiểm toán Context & Prompt LLM (Iteration 2 Audit Report)
 
-## 1. THÔNG TIN QUẢN LÝ TÀI LIỆU
-- **Trạng thái (Status)**: Báo cáo chính thức (Official Audit Report)
-- **Ngày cập nhật (Update Date)**: 2026-09-15
-- **Mục tiêu (Objective)**: Phân tích, đánh giá độc lập và kiểm định bằng bằng chứng thực tế (evidence) lượt chạy Iteration 2 (run_id: `run-64fb6e94-9bd1-4bd9-810c-e6a3fa58203c`) trên cơ sở dữ liệu SQLite (`.local/brain-research.db` và `.local/checkpoints.sqlite`), log hệ thống vàLangfuse traces.
-- **Tác giả / Agent (Author/Agent)**: Subagent Auditor (Iteration 2)
-- **Tài liệu tham khảo (References)**:
-  - `docs/dev_rules/AI_DOCUMENT_RULES.md`
-  - `docs/dev_rules/CLAUDE.md`
-  - `docs/dev_rules/LLM_PROMPT_RULES.md`
-  - Cơ sở dữ liệu thực tế: `.local/brain-research.db`, `.local/checkpoints.sqlite`
-- **Giả định (Assumptions)**:
-  - Lượt chạy Iteration 2 được kích hoạt trong môi trường Pipeline V2 Enforced Mode.
-  - Quota WorldQuant Brain Direct API thực tế và cơ chế mô phỏng headless browser hoạt động đầy đủ.
-- **Lịch sử thay đổi (Change Log)**:
-  - 2026-09-15: Khởi tạo báo cáo Audit Iteration 2 hoàn chỉnh dựa trên dữ liệu định lượng DB và log thực tế.
+**Trạng thái:** ACTIVE  
+**Ngày cập nhật:** 2026-09-17  
+**Mục tiêu:** Kiểm toán chi tiết trace execution `7842d1dd5bf6939947102c0a3db463cd` của lượt chạy `run-fc83a99a-bdac-4b8b-934b-0555c52bea81`, đánh giá tính nhất quán context, luồng dữ liệu giữa các node, các vi phạm quy tắc prompt và tác động downstream đối meo chuỗi `research → hypothesis → generation → simulation`.  
+**Nguồn tham chiếu:**  
+- Trace detail JSON: `.local/trace_iter2_7842d1dd.json`  
+- Database: `.local/brain-research.db`  
+- Quy tắc thiết kế prompt: `docs/dev_rules/LLM_PROMPT_RULES.md`  
+- Quy tắc tài liệu: `docs/dev_rules/AI_DOCUMENT_RULES.md`  
+**Assumption:** Trace `7842d1dd5bf6939947102c0a3db463cd` phản ánh đầy đủ và chính xác luồng thực thi LangGraph, các sự kiện Langfuse Telemetry và tương tác LLM Direct API trong Iteration 2.  
+**Câu hỏi mở:** Không có.  
+**Người/agent tạo:** Auditor Agent  
+**Change log:** 2026-09-17 — Khởi tạo báo cáo kiểm toán Iteration 2 chi tiết theo 8 câu hỏi kiểm tra prompt & context.
 
 ---
 
-## 2. TỔNG QUAN LƯỢT CHẠY ITERATION 2 (RUN_ID: run-64fb6e94-9bd1-4bd9-810c-e6a3fa58203c)
+## 1. Tóm tắt Kết quả Kiểm toán (Executive Summary)
 
-### 2.1. Thông số tổng thể
-- **Run ID**: `run-64fb6e94-9bd1-4bd9-810c-e6a3fa58203c`
-- **Trạng thái kết thúc**: `COMPLETED_WITHOUT_SUBMISSION`
-- **Thời gian bắt đầu**: 2026-09-15 01:21:39 UTC
-- **Thời gian kết thúc**: 2026-09-15 01:31:05 UTC
-- **Tổng số Mô phỏng Thực tế (Real Simulations)**: 3/3 mô phỏng trên WQ Brain thành công (Status: `SUCCEEDED`).
-- **Tổng số Candidate được sinh ra**: 6 candidate (3 candidate ban đầu được mô phỏng thực tế, 2 candidate tối ưu hoá mutation bị `REJECTED_PREFLIGHT`, 1 tiến trình sinh bị `GENERATION_BLOCKED`).
-- **Số lượng Hypothesis đã xử lý**: 4 Giả thuyết (`hyp-51dbeaa79c7d83ae8fe14643`, `hyp-70edf8833c30df1be93b7230`, `hyp-50ffb105dfea70ea202d8561`, `hyp-03d75ab18f4a2fee01dbd4a4`).
+Lượt chạy `run-fc83a99a-bdac-4b8b-934b-0555c52bea81` (trace `7842d1dd5bf6939947102c0a3db463cd`) bao gồm **305 observations** (2 CHAIN, 216 SPAN, 18 GENERATION, 69 AGENT), thực hiện tổng cộng **18 lượt gọi LLM** (sử dụng mô hình `gemini-3.8-flash-high` qua Local Gateway Direct API `http://127.0.0.1:8317/v1`):
+- **2 lượt gọi `llm:HypothesisFormulation`** (`hypothesis_agent`)
+- **5 lượt gọi `llm:GeneratedAlphaBatch`** (`expression_agent`)
+- **11 lượt gọi `llm:SynthesisReflection`** (`analyze` / Reflection Agent)
 
-### 2.2. Luồng dữ liệu và trạng thái giữa các Node (Node-to-Node Flow)
-Luồng thực thi diễn ra qua 46 audit events ghi nhận trong SQLite DB:
-1. `load_policy` & `load_catalog`: Nạp chính sách `runtime-2026-09-15` và danh mục `live-rich-2026-09-10` (4,367 fields, 66 operators).
-2. `research_agent`: Nạp gói nghiên cứu `52528e46-5d57-4b44-91f3-4ef7d80046ca` (Hash: `5cd2965b...`).
-3. `research_manager`: Cấp phát cơ hội nghiên cứu priority 7 với theme `ANALYST_SENTIMENT`.
-4. **Vòng lặp 1 (Hypothesis 1 - `hyp-51dbeaa79c7d83ae8fe14643`)**:
-   - `hypothesis_agent` -> `planner_agent` -> `expression_agent` sinh `candidate-52528e46-5d57-4b44-91f3--1-0d72f8`.
-   - `static_validate` (PASSED) -> `dedupe` (UNIQUE) -> `browser_simulate` (SUCCEEDED).
-   - `evaluate`: Bị loại do PnL -$3.31M USD, Sharpe -0.64, Fitness -0.25.
-   - `analyze` -> `research_decision`: Quyết định `NEW_HYPOTHESIS` (`HYPOTHESIS_EXHAUSTED_CREATING_NEW`).
-5. **Vòng lặp 2 (Hypothesis 2 - `hyp-70edf8833c30df1be93b7230`)**:
-   - `hypothesis_agent` -> `planner_agent` -> `expression_agent` sinh `candidate-52528e46-5d57-4b44-91f3--1-d3a53f`.
-   - `static_validate` (PASSED) -> `dedupe` (UNIQUE) -> `browser_simulate` (SUCCEEDED).
-   - `evaluate`: PnL **+$5,955,360 USD**, Returns **+12.04%**, Sharpe **0.91**, Turnover **0.3610**, nhưng bị loại do Sharpe < 1.25, Fitness < 0.70 và vi phạm `CONCENTRATED_WEIGHT` (43 long, 42 short).
-   - `analyze` -> `research_decision`: Nhận diện PnL cao / Turnover thấp, quyết định `MUTATE_CANDIDATE` (`LOCAL_OPTIMIZATION_GROUP_NEUTRALIZATION_REDUCED_DECAY`) sinh mutated candidate `candidate52-opt-fc0fe0cf`.
-   - `static_validate` (PASSED) -> `dedupe` (UNIQUE) -> `browser_simulate`: Bị đánh rớt tại cổng kiểm tra tiền mô phỏng (`SEMANTIC_VALIDATION_FAILED`: `EXPRESSION_GATE:REQUIRED_INTENT_COVERAGE`). Candidate bị chuyển thành `REJECTED_PREFLIGHT`.
-6. **Vòng lặp 3 (Hypothesis 3 - `hyp-50ffb105dfea70ea202d8561`)**:
-   - `hypothesis_agent` -> `planner_agent` -> `expression_agent` sinh `candidate-52528e46-5d57-4b44-91f3--1-4c629e`.
-   - `static_validate` (PASSED) -> `dedupe` (UNIQUE) -> `browser_simulate` (SUCCEEDED).
-   - `evaluate`: PnL **+$2,519,969 USD**, Returns **+5.09%**, Sharpe **0.59**, Turnover **0.2030**. Bị loại do Sharpe < 1.25, Fitness < 0.70.
-   - `analyze` -> `research_decision`: Quyết định `MUTATE_CANDIDATE` sinh `candidate52-opt-d2848dbe`.
-   - `static_validate` (PASSED) -> `dedupe` (UNIQUE) -> `browser_simulate`: Bị đánh rớt tiền mô phỏng (`SEMANTIC_VALIDATION_FAILED`: `REQUIRED_INTENT_COVERAGE`) -> `REJECTED_PREFLIGHT`.
-7. **Vòng lặp 4 (Hypothesis 4 - `hyp-03d75ab18f4a2fee01dbd4a4`)**:
-   - `hypothesis_agent` -> `planner_agent` -> `expression_agent`: Gặp bẫy sinh công thức (`GENERATION_BLOCKED`: `NO_VALID_GENERATION_CANDIDATE`), toàn bộ 12 thử nghiệm công thức đều bị loại bởi hygiene rule hoặc lỗi semantic transferability.
-8. `persist_memory`: Lưu thông tin bộ nhớ và kết thúc lượt chạy với trạng thái `COMPLETED_WITHOUT_SUBMISSION`.
+Trạng thái kết thúc lượt chạy: `COMPLETED_WITHOUT_SUBMISSION` (1 iteration chính bao gồm nhiều chu kỳ sub-loop, 11 mô phỏng WorldQuant Brain thực tế, 0 candidate đạt vượt ngưỡng chính sách).
+
+### Kết quả Kiểm toán Tổng quan theo 8 Câu hỏi Yêu cầu:
+1. **Context Conflict / Mâu thuẫn Directive**: **CÓ VI PHẠM.** System prompt của `hypothesis_agent` cấm sử dụng dữ liệu chuỗi vĩ mô (`Pure Macroeconomic Series`), nhưng User prompt lại nhồi dữ liệu FRED Macro (`PPIACO`). System prompt của `expression_agent` vừa yêu cầu tạo biểu thức đơn giản 2-3 trường, vừa ép buộc tích hợp TẤT CẢ intents (`SEMANTIC INTENT CONTRACT`).
+2. **Context Sufficiency & Correctness**: **CHƯA ĐỦ.** Thiếu thông tin cú pháp toán tử chuẩn xác cho các hàm phức hợp như `ts_regression`, dẫn tới việc LLM sinh tham số `0` gây ra `SIMULATION_ERROR`.
+3. **Upstream Output Flow**: **BỊ ĐỨT GÃY SEVERE.** Mặc dù `research_agent` có truyền bài báo academic vào `hypothesis_agent`, nhưng ở các sub-loop pivot tiếp theo, node `hypothesis_agent` không gọi LLM hoặc bị cổng `_hypothesis_statement_consistent` hủy bỏ kết quả LLM pivot để ghi đè bằng statement cũ.
+4. **Context Loss / Overwrite / Stale**: **VI PHẠM NHIỀU NHẤT.** Cổng `_hypothesis_statement_consistent` yêu cầu trùng lặp từ vựng 15% với statement cũ, khiến cho mọi nỗ lực PIVOT sang giả thuyết mới của LLM bị coi là "diverged" và bị GHI ĐÈ bằng statement cũ. 4/5 giả thuyết trong lượt chạy bị lặp lại 100% nội dung.
+5. **Context Rot / Dư thừa**: System prompt của `expression_agent` quá dài (~6.5k chars) chứa nhiều chỉ thị lặp lại và các công thức ví dụ hardcode gây loãng context.
+6. **Hardcode / Bias / Restriction**: **VI PHẠM CRITICAL.** Hardcode ngưỡng con số tĩnh (`Sharpe >= 1.25`, `Fitness >= 1.00`, `Turnover <= 0.70`) và hardcode công thức mẫu `divide(num, add(abs(denom), 1e-4))` trong system prompt của `expression_agent`, vi phạm nghiêm trọng `LLM_PROMPT_RULES.md`.
+7. **Repetition of Old Research/Hypothesis**: **CÓ.** Do lỗi ghi đè ở `hypothesis_agent`, hệ thống liên tục lặp lại 1 giả thuyết duy nhất qua 4 sub-loop liên tiếp dưới các `hypothesis_id` khác nhau.
+8. **Chuỗi `research → hypothesis → generation`**: Chuỗi bị nghẽn ở mắt xích `hypothesis → generation` do giả thuyết không đổi, buộc `expression_agent` phải sinh biểu thức xoay quanh 1 ý tưởng đã thất bại.
 
 ---
 
-## 3. KHÁM PHÁ VÀ PHÂN TÍCH CHUYÊN SÂU CÁC FINDING AUDIT
+## 2. Phân tích Chi tiết từng Node Call LLM
 
-### Finding 1: Mẫu Candidate 2 Đạt PnL +$5.95M Nhưng Bị Loại Do Bố Trí Universe Hẹp (TOP500) Và Thiếu Cơ Chế Tự Động Chuyển TOP3000
-- **Hiện trạng (Current Problem)**:
-  Candidate `candidate-52528e46-5d57-4b44-91f3--1-d3a53f` (thuộc Giả thuyết DuPont Margin Decomposition) đạt kết quả mô phỏng rất xuất sắc:
-  - PnL: **+$5,955,360 USD**
-  - Returns: **+12.04%**
-  - Turnover: **0.3610** (nằm trong vùng an toàn 0.01 - 0.70)
-  - Drawdown: **0.2408**
-  - Long Count: **43.0** | Short Count: **42.0**
-  
-  Tuy nhiên, candidate này bị Evaluation Agent loại vì lý do:
-  1. Sharpe = 0.91 < ngưỡng 1.25.
-  2. Fitness = 0.53 < ngưỡng 0.70.
-  3. Vi phạm kiểm tra WorldQuant `CONCENTRATED_WEIGHT` (tỷ trọng tập trung tối đa đạt 0.50 so với giới hạn 0.10).
-- **Hành vi kỳ vọng (Expected Behavior)**:
-  Khi một candidate đạt PnL dương rất cao (+$5.95M) và Turnover thấp (0.361), lý do chính dẫn đến `CONCENTRATED_WEIGHT` và Sharpe bị nén (0.91) là vì môi trường mô phỏng bị cố định ở Universe nhỏ `TOP500` (chỉ chọn được 43 cổ phiếu Long và 42 cổ phiếu Short).
-  Kỳ vọng nghiệp vụ: Hệ thống / Evaluator / Research Decision phải nhận diện được tín hiệu này và tự động đề xuất chuyển đổi Universe mô phỏng từ `TOP500` sang `TOP3000`. Ở Universe `TOP3000`, danh mục phân bổ rộng hơn gấp 6 lần (~250 Long / ~250 Short), giải quyết triệt để lỗi `CONCENTRATED_WEIGHT`, giảm rủi ro phi hệ thống (idiosyncratic noise) và đưa Sharpe từ 0.91 vượt mốc 1.25.
-- **Bằng chứng định lượng (Evidence)**:
-  - Bảng `simulations`: Settings cố định `{"region": "USA", "universe": "TOP500", "delay": "1", "decay": "10", "neutralization": "SUBINDUSTRY"}`.
-  - Bảng `evaluations`: Scorecard ghi nhận `is.pnl = 5955360.0`, `is.returns = 0.1204`, `is.longCount = 43.0`, `is.shortCount = 42.0`. Rejection reasons: `['THRESHOLD_FAILED:fitness', 'THRESHOLD_FAILED:sharpe', 'WQ_CHECK_FAILED:CONCENTRATED_WEIGHT']`.
-- **Nguyên nhân gốc rễ (Root Cause)**:
-  Cấu hình `simulation_settings` bị hardcode/static trong GraphState (`universe: TOP500`). Cả Evaluator Node và Research Decision Node đều không có phản hồi tự động (feedback loop) để cập nhật tham số `universe` trong `simulation_settings` khi gặp lỗi `CONCENTRATED_WEIGHT`.
-- **Tác động (Impact)**:
-  Đã bỏ lỡ cơ hội chuyển đổi một alpha có alpha signal mạnh (PnL $5.95M, Returns 12%) thành Alpha hợp lệ đạt chuẩn nộp bài (Submitted Alpha).
-- **Giải pháp đề xuất (Suggested Solution)**:
-  - Xây dựng quy tắc nghiệp vụ điều chỉnh Universe động trong Node `research_decision`: Khi Candidate đạt PnL > $2M và gặp lỗi `CONCENTRATED_WEIGHT`, hệ thống sẽ tự động tạo thí nghiệm tinh chỉnh tham số (Parametric Optimization) nâng Universe từ `TOP500` lên `TOP3000` trước khi kết luận Giả thuyết bị cạn kiệt.
+### 2.1 Node 1: `hypothesis_agent` (`llm:HypothesisFormulation`)
+
+- **Số lượt gọi LLM trong trace:** 2 lượt (SEQ 01 `2e7e50e2f59b963c` và SEQ 06 `59c5e70988db2234`).
+- **Bối cảnh thực thi:** Node chịu trách nhiệm chuyển hóa bài báo nghiên cứu (`ResearchPacket`) và định hướng chủ đề (`InvestmentTheme`) thành giả thuyết kiểm chứng được (`CanonicalHypothesisCard`).
+
+#### Chi tiết Đánh giá 8 Tiêu chí tại Node 1:
+1. **Context Conflict:** System prompt chứa quy tắc cấm: `"EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on... Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices)..."`. Tuy nhiên, User prompt ở SEQ 06 lại được chèn dữ liệu FRED: `[c2836b22-3ad9-4dc8-81f8-17f5fa2b4cf5] [FRED Macroeconomic Data] Series: PPIACO | As-of: 2026-08-01 | Latest Value: 287.928`. Điều này gây ra mâu thuẫn trực tiếp trong context.
+2. **Context Sufficiency:** Context cung cấp trích dẫn bài báo và catalog intents. Tuy nhiên ở các sub-loop 3, 4, 5, node hoàn toàn bỏ qua việc thu thập context mới do không kích hoạt LLM call.
+3. **Upstream Output Flow:** Ở SEQ 01 và SEQ 06, bài báo từ `research_agent` được đưa vào prompt dưới dạng `ACADEMIC / EXTERNAL RESEARCH CLAIMS:` và có ảnh hưởng đến output của LLM. Tuy nhiên, kết quả phản hồi `reflection_directives` từ node `analyze` bị vô hiệu hóa khi pivot.
+4. **Context Loss / Overwrite:** **[RẤT SERIOUS]** Khi `research_decision` phát lệnh `PIVOT` hoặc `NEW_HYPOTHESIS`, LLM tạo ra một giả thuyết hoàn toàn mới. Tuy nhiên, đoạn code trong `src/brain_research/graph/nodes/hypothesis_nodes.py`:
+   ```python
+   if formulation is not None and not _hypothesis_statement_consistent(current_packet.hypothesis, formulation.statement):
+       logger.warning("LLM hypothesis diverged from packet; preserving packet hypothesis")
+       formulation = None
+   ```
+   Hàm `_hypothesis_statement_consistent` tính toán lexical overlap 15% giữa statement cũ và statement mới sinh. Vì giả thuyết pivot là ý tưởng mới nên tỷ lệ overlap < 15%, dẫn tới việc hệ thống bỏ kết quả của LLM và **GHI ĐÈ** lại statement cũ!
+5. **Context Rot / Dư thừa:** Dữ liệu vĩ mô FRED `PPIACO` là dư thừa đối với bài toán xây dựng alpha cổ phiếu đơn lẻ cross-sectional.
+6. **Hardcode / Bias:** Prompt giới hạn cứng vũ trụ `TOP500 (USA)` và danh mục dataset categories, làm giảm khả năng tự do khám phá các vũ trụ khác.
+7. **Repetition:** 4 giả thuyết `hyp-5fe25152...`, `hyp-06a8f500...`, `hyp-7695e9b5...`, `hyp-31db6b0b...` có phát sinh trong DB nhưng đều mang **100% cùng một nội dung statement và rationale**.
+8. **Ảnh hưởng Chuỗi Downstream:** Do `hypothesis_agent` không cập nhật được giả thuyết mới khi pivot, toàn bộ luồng sinh biểu thức downstream ở 4 sub-loop sau đều bị lặp lại ý tưởng cũ.
 
 ---
 
-### Finding 2: Mẫu Candidate Tối Ưu Hóa Mutation Bị Bẫy Preflight (`REJECTED_PREFLIGHT`) Do Xung Đột Cổng Intent Coverage
-- **Hiện trạng (Current Problem)**:
-  Hai candidate tối ưu hoá mutation (`candidate52-opt-fc0fe0cf` và `candidate52-opt-d2848dbe`) được sinh ra từ Node `research_decision` nhằm cải thiện Candidate 2 và Candidate 3. Cả 2 candidate đều đã vượt qua `static_validate` (Cú pháp AST hợp lệ) và `dedupe` (Độc nhất). Tuy nhiên, ngay khi vào Node `browser_simulate`, cả 2 đều bị chặn lại trước khi gọi API mô phỏng WQ Brain với lỗi `SEMANTIC_VALIDATION_FAILED` và chuyển thành `REJECTED_PREFLIGHT`.
-- **Hành vi kỳ vọng (Expected Behavior)**:
-  Các biểu thức được biến đổi bởi thuật toán tối ưu hoá cục bộ (Local Optimizer - như thêm `group_neutralize(..., subindustry)` hoặc điều chỉnh cửa sổ `ts_decay_linear`) phải được đảm bảo duy trì hợp đồng ý niệm (Semantic Contract) của Giả thuyết ban đầu, hoặc Cổng kiểm tra tiền mô phỏng (Preflight Gate) phải xử lý đồng bộ với cổng liên kết Candidate Binder để không chặn nhầm các biểu thức đột biến hợp lệ.
-- **Bằng chứng định lượng (Evidence)**:
-  - Audit Event #27 (`browser_simulate`): `SEMANTIC_VALIDATION_FAILED` với danh sách lỗi:
-    `["EXPRESSION_GATE:REQUIRED_INTENT_COVERAGE", "UNSUPPORTED_INTENT:fnd_roe", "UNSUPPORTED_INTENT:fnd_roa", "EXPRESSION_MISSING_INTENT:sales", "EXPRESSION_MISSING_INTENT:net_income", ...]`
-  - Phân tích code trong `src/brain_research/graph/autonomous.py` & `pipeline_contracts.py`:
-    - Tại `_bind_candidate_to_current_contract` (dòng 4771): Cho phép Candidate tiếp tục nếu độ phủ Intent đạt một phần (`gate_admitted = gate.passed or (gate.blocking_gate == "REQUIRED_INTENT_COVERAGE" and covered_intents)`).
-    - Tại `_simulation_semantic_errors` trong `browser_simulate` (dòng 4697): Lại yêu cầu nghiêm ngặt `gate.simulation_allowed == True`.
-    - Trong `ExpressionFeasibilityGate.check` (dòng 902): `simulation_allowed = (not blocked and not missing_intents)`. Do `missing_intents` không rỗng (chứa các ý niệm chưa được phủ hết từ Hypothesis Card), `simulation_allowed` bị trả về `False`.
-- **Nguyên nhân gốc rễ (Root Cause)**:
-  Mâu thuẫn quy tắc giữa 3 thành phần:
-  1. `TransformationLibrary` biến đổi chuỗi biểu thức mà không bổ sung hoặc map lại các intent bắt buộc của Hypothesis Card.
-  2. `_bind_candidate_to_current_contract` chấp nhận partial intent coverage.
-  3. `_simulation_semantic_errors` trong `browser_simulate` lại bắt buộc zero missing intents (`simulation_allowed = not missing_intents`).
-  Sự lệch pha này tạo ra luồng lặp vô tận: Candidate đột biến vượt qua static check nhưng chắc chắn bị tiêu diệt tại Preflight Gate.
-- **Tác động (Impact)**:
-  Triệt hạ 100% các Candidate được Local Optimizer sinh ra. Hệ thống không thể mô phỏng bất kỳ công thức tối ưu hoá nào nhằm cải thiện Sharpe/Turnover cho các Candidate tiềm năng.
-- **Giải pháp đề xuất (Suggested Solution)**:
-  - Đồng bộ hoá tiêu chuẩn kiểm tra Intent giữa Local Optimizer và Preflight Gate:
-    - Khi Mutation được thực hiện trên một Candidate ban đầu đã được chấp nhận mô phỏng, Mutation Candidate cần được kế thừa trạng thái chấp nhận Intent của Candidate cha.
-    - Hoặc tinh chỉnh điều kiện `simulation_allowed` trong Preflight Gate đối với các biến thể đột biến để không chặn các Intent không có sẵn trong Catalog nếu các trường cốt lõi đã được bao phủ.
+### 2.2 Node 2: `expression_agent` (`llm:GeneratedAlphaBatch`)
+
+- **Số lượt gọi LLM trong trace:** 5 lượt (SEQ 02, SEQ 07, SEQ 11, SEQ 13, SEQ 16).
+- **Bối cảnh thực thi:** Node nhận giả thuyết và danh mục trường/toán tử catalog, sinh ra từ 1 đến 4 biểu thức FASTEXPR.
+
+#### Chi tiết Đánh giá 8 Tiêu chí tại Node 2:
+1. **Context Conflict:** Mâu thuẫn giữa 2 chỉ thị trong System prompt:
+   - Directive A: `"Field Subset Selection: Construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields..."`
+   - Directive B: `SEMANTIC INTENT CONTRACT: Each generated candidate expression MUST combine and incorporate ALL required economic intents listed below using their mapped fields...`
+   Khi danh sách intent có 4-5 items, Directive B bắt buộc nhồi tất cả intent vào 1 công thức, trực tiếp vi phạm Directive A.
+2. **Context Sufficiency:** Thiếu thông tin arity/signature tham số chuẩn cho toán tử `ts_regression`. Ở SEQ 02, LLM đã sinh biểu thức: `scale(ts_regression(ts_zscore(anl4_fs_detail_estimates_basic_af_v4_nd_currency, 20), ts_zscore(snt_buzz, 20), 20, 0, 0))`. Việc truyền `0` vào tham số lookback đã khiến API WorldQuant Brain báo lỗi: `SIMULATION_ERROR: Got invalid value "0" for attribute "lookback", should be a positive integer.`.
+3. **Upstream Output Flow:** Giả thuyết từ `hypothesis_agent` được đưa vào `Research hypothesis:`. Tuy nhiên, do `hypothesis_agent` bị kẹt 1 giả thuyết, `expression_agent` phải nhận cùng một hypothesis 4 lần liên tiếp.
+4. **Context Loss / Overwrite:** Context giả thuyết cũ bị stale và lặp lại ở các call SEQ 07, 11, 13, 16.
+5. **Context Rot / Dư thừa:** System prompt kéo dài 6,488 ký tự với nhiều đoạn hướng dẫn lặp lại ("DYNAMIC SAFETY AND HYGIENE CONSTRAINTS", "METRIC OPTIMIZATION & FORMULATION DIRECTIVES").
+6. **Hardcode / Bias (Vi phạm `LLM_PROMPT_RULES.md`):**
+   - **Hardcode Magic Numbers:** `Target Sharpe ratio >= 1.25, Fitness >= 1.00, and Turnover <= 0.70.` xuất hiện trực tiếp trong system prompt thay vì tiêm động từ policy.
+   - **Hardcode Công thức Mẫu (Sample Recipe):** System prompt chứa đoạn text hardcode công thức:
+     `MANDATORY SAFE DENOMINATOR PROTECTION: ... Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).`
+     Việc này mớm bài trực tiếp cho LLM, vi phạm Mục 2 của `LLM_PROMPT_RULES.md`.
+7. **Repetition:** LLM bị quẩn quanh 2 nhóm trường chính (`anl4_fs_detail_estimates_...` và `snt_buzz_ret` / `snt_buzz_bfl`), không mở rộng sang các trường khác trong catalog.
+8. **Ảnh hưởng Chuỗi Downstream:** Các biểu thức sinh ra ở SEQ 02 chứa tham số `0` dẫn tới mô phỏng trên WQ Brain bị crash hàng loạt (`SIMULATION_ERROR`).
 
 ---
 
-### Finding 3: Sự Thiếu Độc Lập Về Tri Thức Nghiên Cứu Và Tính Lặp Lại Của Nghiên Cứu Giữa Các Iteration (Research Agent Novelty Gap)
-- **Hiện trạng (Current Problem)**:
-  Kết quả so sánh giữa Iteration 1 (`run-b1b2f771...`, `run-18f8629b...`, `run-b91fef76...`) và Iteration 2 (`run-64fb6e94...`) cho thấy:
-  1. Gói nghiên cứu (`research_packet`) ở tất cả các lượt chạy đều nạp đúng **3 tài liệu nguồn giống hệt nhau** (`c5e67698...`, `ed147e26...`, `52f54532...`).
-  2. Theme nghiên cứu luôn bị cố định ở mảng `"analyst_consensus"`.
-  3. 4 archetype Giả thuyết sinh ra ở Iteration 2 gần như trùng lặp hoàn toàn về bản chất kinh tế với Iteration 1:
-     - Iteration 1: Analyst Consensus Revisions, Cash Flow Earnings Quality, Yield Curve Transmission, Idiosyncratic Volatility Anomalies.
-     - Iteration 2: Earnings Surprise Drift, DuPont Margin Decomposition, Sovereign Spread & Currency Regime, Implied Volatility Surface Skew.
-- **Hành vi kỳ vọng (Expected Behavior)**:
-  Mỗi Iteration nghiên cứu độc lập phải mở rộng tri thức, truy xuất nguồn tư liệu mới (từ arXiv, SEC, NBER...), tạo ra các giả thuyết có chủ đề độc đáo (như Momentum, Institutional Ownership, Liquidity, High-Frequency Microstructure...) thay vì lặp lại 4 mẫu giả thuyết định sẵn.
-- **Bằng chứng định lượng (Evidence)**:
-  - Truy vấn SQLite DB bảng `research_packets`: `source_manifest` ở 4 lượt chạy gần nhất hoàn toàn trùng khớp 3 chuỗi hash nguồn.
-  - Trường `theme` trong tất cả các gói nghiên cứu luôn là `"analyst_consensus"`.
-- **Nguyên nhân gốc rễ (Root Cause)**:
-  `research_agent` bị phụ thuộc vào bộ nạp tài liệu tĩnh (static document manifest fallback) và chưa thực hiện truy vấn linh hoạt theo thời gian thực hoặc xoay vòng chủ đề nghiên cứu khi bắt đầu lượt chạy mới.
-- **Tác động (Impact)**:
-  Giảm tính sáng tạo và độ đa dạng của không gian tìm kiếm Alpha (Alpha Search Space), khiến hệ thống liên tục sinh ra các công thức lặp lại cấu trúc (Structural Repeats).
-- **Giải pháp đề xuất (Suggested Solution)**:
-  - Tích hợp cơ chế xoay vòng chủ đề nghiên cứu (Research Topic Rotation Manager) ở đầu mỗi Iteration.
-  - Bắt buộc `research_agent` cập nhật danh mục tài liệu nguồn mới dựa trên nhật ký khám phá trong `research_memory`.
+### 2.3 Node 3: `analyze` / Reflection Agent (`llm:SynthesisReflection`)
+
+- **Số lượt gọi LLM trong trace:** 11 lượt (SEQ 03, 04, 05, 08, 09, 10, 12, 14, 15, 16, 18).
+- **Bối cảnh thực thi:** Tổng hợp kết quả mô phỏng, phân tích nguyên nhân thất bại và đề xuất hướng khắc phục (`next_actions`).
+
+#### Chi tiết Đánh giá 8 Tiêu chí tại Node 3:
+1. **Context Conflict:** Không có mâu thuẫn nội bộ prompt. Prompt ngắn gọn, tập trung vào JSON schema reflection.
+2. **Context Sufficiency:** Context đủ và đúng, chứa danh sách thử nghiệm, chỉ số Sharpe/Turnover/Fitness, lý do từ chối và báo cáo chẩn đoán (`DiagnosticReport`).
+3. **Upstream Output Flow:** Nhận dữ liệu thực tế từ `evaluate` node chuẩn xác.
+4. **Context Loss / Overwrite:** Do upstream `hypothesis_agent` lặp lại 1 giả thuyết, `SynthesisReflection` bị buộc phải đánh giá 1 giả thuyết thất bại 8 lần liên tiếp, đưa ra các kết luận phản hồi tương tự nhau ("Conditioning post-earnings announcement drift on pre-earnings analyst forecast dispersion fails...").
+5. **Context Rot / Dư thừa:** Dữ liệu prompt rất sạch (~678 chars system prompt, ~2k-3k chars user prompt).
+6. **Hardcode / Bias:** Không chứa công thức mẫu hay bias hằng số.
+7. **Repetition:** Phản hồi bị lặp nội dung do đầu vào giả thuyết không thay đổi.
+8. **Ảnh hưởng Chuỗi Downstream:** Mặc dù `SynthesisReflection` sinh ra các chỉ thị hữu ích (`next_actions`), các chỉ thị này không thể giúp `hypothesis_agent` pivot sang ý tưởng mới vì cổng `_hypothesis_statement_consistent` đã chặn mất việc đổi statement.
 
 ---
 
-### Finding 4: Bẫy Sinh Công Thức (Generation Trap) Tại Giả Thuyết 4 Dẫn Đến Chặn Tiến Trình (`GENERATION_BLOCKED`)
-- **Hiện trạng (Current Problem)**:
-  Tại Giả thuyết 4 (`hyp-03d75ab18f4a2fee01dbd4a4` - "Implied Volatility Surface Skew & Tail Risk Differential"), Node `expression_agent` bị nghẽn hoàn toàn và phát ra sự kiện `GENERATION_BLOCKED` với lý do `NO_VALID_GENERATION_CANDIDATE`. Toàn bộ 12 nỗ lực sinh công thức đều bị đánh rớt.
-- **Hành vi kỳ vọng (Expected Behavior)**:
-  Khi một Giả thuyết đưa ra các ý niệm kinh tế chuyên sâu (như Implied Volatility, Options Skew), `expression_agent` phải ánh xạ chính xác các trường dữ liệu có sẵn trong Catalog (như `implied_volatility_call_30`, `implied_volatility_put_30`) hoặc chuyển đổi sang các trường biến động giá thay thế (Volatility Proxies). Nếu không thể sinh công thức hợp lệ, hệ thống phải xử lý graceful fallback thay vì bị nghẽn hoàn toàn.
-- **Bằng chứng định lượng (Evidence)**:
-  - Audit Event #45 (`expression_agent`): `GENERATION_BLOCKED`.
-  - Phân tích chi tiết `rejection_diagnostics`:
-    - 3 công thức bị loại do Hygiene Check (`too many rank transforms`, `unstable close/open spread topology`).
-    - 1 công thức bị loại do Semantic Rejection (`SOURCE_TRANSFERABILITY:UNVERIFIED`).
-    - 8 công thức bị loại do Fallback Rejection (`SOURCE_TRANSFERABILITY:UNVERIFIED; INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis`).
-- **Nguyên nhân gốc rễ (Root Cause)**:
-  `expression_agent` cố gắng sinh các công thức dựa trên các trường giá/khối lượng cơ bản (`close`, `open`, `high`, `low`, `vwap`, `split`), nhưng lại áp đặt các yêu cầu ý niệm về quyền chọn/biến động tail-risk (`iv_skew`, `beta`). Sự lệch pha giữa các trường được chọn trong Prompt và Intent bắt buộc của Giả thuyết khiến tất cả các phương án fallback đều bị Preflight Gate loại bỏ.
-- **Tác động (Impact)**:
-  Tiêu tốn tài nguyên gọi LLM (12 lượt thử nghiệm thất bại), làm dừng luồng nghiên cứu của Giả thuyết 4 mà không thu được bất kỳ candidate mô phỏng nào.
-- **Giải pháp đề xuất (Suggested Solution)**:
-  - Cải thiện thuật toán khớp Intent-to-Field trong `expression_agent`: Khi Giả thuyết liên quan đến biến động/quyền chọn, Prompt LLM chỉ được cung cấp các trường dữ liệu thực sự thuộc nhóm Option/Volatility có sẵn trong Catalog.
-  - Nếu thiếu trường dữ liệu trực tiếp, Giả thuyết phải được đánh dấu `UNSUPPORTED_METADATA` ngay tại `hypothesis_agent` thay vì đẩy xuống `expression_agent`.
+## 3. Tổng hợp các Vấn đề, Nguyên nhân Gốc rễ và Giải pháp Đề xuất
+
+| STT | Node / Span | Input / Prompt Liên quan | Bằng chứng từ Trace/DB/Code | Vấn đề (Issue) | Root Cause | Tác động (Impact) | Hướng xử lý Đề xuất |
+|---|---|---|---|---|---|---|---|
+| 1 | `hypothesis_agent` | `user_prompt` khi PIVOT (SEQ 01, 06) | DB `research_hypotheses` có 4 hypothesis mang 100% cùng statement & rationale (`hyp-5fe25152`, `hyp-06a8f500`, `hyp-7695e9b5`, `hyp-31db6b0b`). Code `hypothesis_nodes.py` & `hypothesis_contract.py`. | Cổng `_hypothesis_statement_consistent` hủy bỏ kết quả LLM pivot và GHI ĐÈ bằng statement cũ. | Hàm `_hypothesis_statement_consistent` áp dụng kiểm tra lexical overlap 15% ngay cả khi đang trong chế độ PIVOT / NEW_HYPOTHESIS. | Phá hủy toàn bộ cơ chế pivot tự động. Waster LLM calls, simulation budget để lặp lại 1 ý tưởng thất bại qua 4 sub-loop. | Bỏ qua kiểm tra `_hypothesis_statement_consistent` khi `is_pivot` là True hoặc khi `research_decision` là `NEW_HYPOTHESIS` / `PIVOT`. |
+| 2 | `hypothesis_agent` | `if current.hypothesis_queue:` trong `_hypothesis_agent` | Trace chỉ có 2 LLM calls `llm:HypothesisFormulation` dù chạy qua 5 sub-loop. | Node bỏ qua lượt gọi LLM pivot khi `hypothesis_queue` không rỗng. | Logic ưu tiên pop queue diễn ra trước khi kiểm tra điều kiện `should_formulate_llm`. | 60% lượt chạy sub-loop bị dùng lại giả thuyết cũ trong queue thay vì để LLM xây dựng giả thuyết mới từ bài báo. | Xóa / flush queue cũ hoặc ưu tiên LLM pivot formulation khi nhận signal `PIVOT` / `NEW_HYPOTHESIS`. |
+| 3 | `hypothesis_agent` | User prompt SEQ 06 (`ACADEMIC / EXTERNAL RESEARCH CLAIMS`) | Trace observation `59c5e70988db2234` chèn `PPIACO` FRED macro text. | Mâu thuẫn context: System prompt cấm vĩ mô, User prompt nhồi dữ liệu vĩ mô. | `hypothesis_planning.py` đưa toàn bộ fetched sources vào claim context mà không lọc domain vĩ mô. | Gây nhiễu LLM, lãng phí token context cho dữ liệu không dùng được trong alpha cổ phiếu. | Lọc bỏ nguồn FRED macro trước khi dựng `ACADEMIC / EXTERNAL RESEARCH CLAIMS` trong `hypothesis_planning.py`. |
+| 4 | `expression_agent` | System prompt `llm:GeneratedAlphaBatch` (tất cả 5 calls) | `generation.py` lines chứa `Target Sharpe ratio >= 1.25`, `divide(num, add(abs(denom), 1e-4))`, và `SEMANTIC INTENT CONTRACT`. | Vi phạm `LLM_PROMPT_RULES.md`: Hardcode magic numbers, hardcode công thức mẫu, và ép buộc kết hợp tất cả intents. | Prompt template tĩnh chứa con số cứng, mẫu code ví dụ và ràng buộc intent cứng nhắc. | LLM bị mớm bài sao chép mẫu `add(abs(x), 1e-4)`, sinh công thức cồng kềnh quá tải intent, mất tính sáng tạo. | Tiêm động policy thresholds; loại bỏ snippet công thức mẫu; nới lỏng intent contract cho phép 1-2 intents linh hoạt. |
+| 5 | `expression_agent` | Output SEQ 02 (`5c86ece395ef0070`) | Log lỗi WQ Brain: `SIMULATION_ERROR: Got invalid value "0" for attribute "lookback"`. | LLM sinh `ts_regression(..., 20, 0, 0)` với tham số `0` gây crash mô phỏng. | Catalog metadata thiếu thông tin arity/signature chi tiết cho `ts_regression`, prompt guardrails không chặn số 0. | Mô phỏng WQ Brain bị từ chối ngay lập tức, lãng phí lượt mô phỏng. | Bổ sung chi tiết signature toán tử đa đối số trong catalog; nâng cấp AST preflight check chặn tham số `0` ở time-series ops. |
+| 6 | `analyze` -> `hypothesis_agent` | Output `llm:SynthesisReflection` (`next_actions`) | 11 calls reflection sinh ra `next_actions` nhưng giả thuyết downstream không thay đổi. | Phản hồi chẩn đoán định lượng bị đứt gãy, không tác động được đến việc pivot giả thuyết mới. | Do Vấn đề 1 (bị ghi đè statement cũ), các `reflection_directives` không thể tạo ra giả thuyết mới tương ứng. | Hệ thống mất khả năng tự học và tự điều chỉnh qua các thử nghiệm thất bại. | Giải quyết Vấn đề 1 để thông luồng nhận `reflection_directives` vào prompt của `llm:HypothesisFormulation`. |
 
 ---
 
-### Finding 5: Đứt Gãy Phản Hồi Định Lượng Giữa Evaluator Node Và LLM Prompt Generation Node
-- **Hiện trạng (Current Problem)**:
-  Thông tin chẩn đoán chi tiết từ `evaluation_agent` (như lỗi `CONCENTRATED_WEIGHT`, `LOW_SHARPE`, `LOW_FITNESS`, chỉ số Long/Short count) không được truyền ngược lại vào Prompt của `expression_agent` hoặc `planner_agent` cho các lượt sinh tiếp theo trong cùng run.
-- **Hành vi kỳ vọng (Expected Behavior)**:
-  Theo nguyên tắc thiết kế LLM Prompt (Docs `LLM_PROMPT_RULES.md`), phản hồi từ bước đánh giá trước đó phải được tổng hợp thành chỉ dẫn định lượng khách quan (Diagnostic Feedback) để giúp LLM ở lượt sau tự động áp dụng các toán tử bao bọc thích hợp (như `group_neutralize`, `ts_decay_linear`) hoặc điều chỉnh độ dài chuỗi thời gian mà không hardcode công thức mẫu.
-- **Bằng chứng định lượng (Evidence)**:
-  - Phân tích Prompt Hash trong audit event của `expression_agent`: Prompt được tạo tự động từ `CanonicalHypothesisCard` và danh sách trường ngẫu nhiên, hoàn toàn không chứa trường dữ liệu chẩn đoán từ candidate thất bại trước đó.
-- **Nguyên nhân gốc rễ (Root Cause)**:
-  Luồng dữ liệu State (`GraphStateModel`) chưa kết nối trường `reflection_feedback` hoặc `diagnostic_culprits` từ `analyze` node sang thuộc tính đầu vào của `expression_agent`.
-- **Tác động (Impact)**:
-  LLM tiếp tục sinh ra các công thức thô (raw expressions) thiếu các toán tử trung hòa nhóm (`group_neutralize`), khiến các candidate tiếp theo dễ lặp lại thất bại về rủi ro tập trung hoặc turnover cao.
-- **Giải pháp đề xuất (Suggested Solution)**:
-  - Bổ sung cơ chế truyền ngữ cảnh chẩn đoán (Diagnostic Context Propagation): Đưa kết quả kiểm tra định lượng của candidate trước (ví dụ: `CONCENTRATED_WEIGHT: long_count=43, short_count=42`) vào phần ngữ cảnh chỉ dẫn định hướng cho `expression_agent`.
+## 4. Kết luận & Hướng phát triển
 
----
+Đợt kiểm toán Iteration 2 trên trace `7842d1dd5bf6939947102c0a3db463cd` đã làm rõ những nghẽn kiến trúc và vi phạm prompt quan trọng nhất:
+1. **Nghẽn cốt lõi ở `hypothesis_agent`**: Cổng `_hypothesis_statement_consistent` và logic pop queue đã vô tình vô hiệu hóa khả năng PIVOT của LLM, khiến hệ thống chạy lặp 1 giả thuyết thất bại qua 4 sub-loop liên tiếp.
+2. **Vi phạm `LLM_PROMPT_RULES.md` ở `expression_agent`**: System prompt vẫn còn chứa magic numbers (`1.25`, `1.00`, `0.70`), công thức mẫu hardcode (`add(abs(x), 1e-4)`), và ràng buộc nhồi nhét intent.
+3. **Lỗi tham số cú pháp toán tử**: `ts_regression` sinh tham số `0` làm sập mô phỏng do thiếu signature ràng buộc trong catalog.
 
-## 4. BẢNG TỔNG HỢP FINDINGS VA KIẾN NGHỊ KHẮC PHỤC (RECOMMENDED ACTIONS)
-
-| STT | Khía cạnh Audit | Bằng chứng (Evidence) | Nguyên nhân gốc rễ (Root Cause) | Tác động (Impact) | Giải pháp nghiệp vụ đề xuất (Suggested Solution) |
-|---|---|---|---|---|---|
-| **1** | Universe & Candidate 2 | Candidate 2 đạt PnL +$5.95M, Returns 12.04%, Sharpe 0.91 nhưng dính `CONCENTRATED_WEIGHT` (43 long/42 short). | Cấu hình Universe bị cố định ở `TOP500`; thiếu cơ chế tự động chuyển Universe sang `TOP3000`. | Bỏ lỡ cơ hội tạo Submitted Alpha thành công từ candidate có PnL rất cao. | Tự động kích hoạt thử nghiệm Parametric với Universe `TOP3000` khi candidate đạt PnL > $2M và dính `CONCENTRATED_WEIGHT`. |
-| **2** | Local Optimizer & Preflight Gate | Candidate tối ưu hoá mutation (`candidate52-opt-fc0fe0cf`) bị loại bởi Preflight Gate (`SEMANTIC_VALIDATION_FAILED`). | Mâu thuẫn tiêu chuẩn Intent Coverage giữa `_bind_candidate_to_current_contract` và `_simulation_semantic_errors`. | Triệt hạ 100% kết quả đột biến của Local Optimizer, lãng phí công sức tối ưu hoá. | Đồng bộ quy tắc Intent Coverage cho Candidate đột biến, cho phép kế thừa hợp đồng Intent của Candidate cha. |
-| **3** | Research Agent Novelty | 4/4 run vừa qua nạp cùng 3 nguồn tài liệu tĩnh; chủ đề luôn là `"analyst_consensus"`. | `research_agent` sử dụng bộ nạp tài liệu tĩnh, chưa xoay vòng chủ đề nghiên cứu thời gian thực. | Giảm độ đa dạng của Alpha Search Space, gây lặp lại giả thuyết. | Đưa cơ chế Research Topic Rotation Manager vào đầu mỗi Iteration. |
-| **4** | Generation Trap | Giả thuyết 4 bị `GENERATION_BLOCKED` sau 12 nỗ lực sinh công thức thất bại. | Lệch pha giữa Intent của Giả thuyết (Option/Volatility) và tập trường dữ liệu được cấp cho LLM (Price/Volume). | Lãng phí tài nguyên LLM, đứt gãy luồng nghiên cứu của Giả thuyết 4. | Lọc trường dữ liệu cấp cho LLM theo nhóm ý niệm của Giả thuyết; chặn Giả thuyết từ bước `hypothesis_agent` nếu thiếu trường. |
-| **5** | Feedback Propagation | Phản hồi định lượng từ `evaluation_agent` không xuất hiện trong Prompt của `expression_agent`. | Chưa nối thuộc tính chẩn đoán từ `analyze` node vào ngữ cảnh của `expression_agent`. | LLM tiếp tục sinh công thức thô thiếu toán tử trung hòa nhóm (`group_neutralize`). | Trình bày chẩn đoán định lượng của Candidate thất bại trước đó vào Prompt chỉ dẫn cho LLM. |
-
----
-
-## 5. KẾT LUẬN VÀ HƯỚNG ĐỀ XUẤT CHO ITERATION TIẾP THEO
-
-Iteration 2 ghi nhận bước tiến quan trọng khi **3/3 mô phỏng thực tế trên WorldQuant Brain Direct API đều thành công 100%** và phát hiện ra **Candidate 2 đạt PnL vượt trội +$5.95M USD**. 
-
-Tuy nhiên, hệ thống chưa chuyển đổi thành công Candidate 2 thành Submitted Alpha do 2 điểm nghẽn chính về mặt nghiệp vụ và logic:
-1. **Chưa linh hoạt bố trí Universe**: Việc giữ cố định Universe `TOP500` khiến alpha có tín hiệu tốt bị nén Sharpe (0.91) và vi phạm tỷ trọng tập trung.
-2. **Hợp đồng Intent Gate quá khắt khe đối với Mutation Candidate**: Khiến các công thức tối ưu đột biến bị triệt hạ ngay tại cổng tiền mô phỏng.
-
-Việc giải quyết 5 nhóm vấn đề nêu trong báo cáo báo cáo này sẽ giúp hệ thống khai thác tối đa tiềm năng của các candidate PnL cao ở Iteration 3 và nâng cao tỷ lệ tạo ra các Alpha nộp bài thành công trên nền tảng WorldQuant Brain.
+Việc khắc phục các điểm trên theo các hướng đề xuất sẽ mở khóa hoàn toàn khả năng sáng tạo alpha tự động, đảm bảo luồng tự học `research → hypothesis → generation → reflection` hoạt động thông suốt và tuân thủ 100% quy chuẩn dự án.
