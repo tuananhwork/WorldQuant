@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog

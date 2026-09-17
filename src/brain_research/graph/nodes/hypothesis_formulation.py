@@ -214,15 +214,23 @@ def _build_hypothesis_from_formulation(
 ) -> tuple[ResearchHypothesis, ResearchPacket]:
     packet_contract_complete = packet.has_falsifiable_contract
     parsed_criteria: list[FalsificationCriterion] = []
-    for t in formulation.falsification_thresholds:
-        parsed_criteria.append(
-            FalsificationCriterion(
-                metric=t.metric,
-                operator=t.operator,
-                threshold=float(t.threshold),
-                window="in-sample",
+    raw_thresholds = formulation.falsification_thresholds
+    if isinstance(raw_thresholds, dict):
+        threshold_items = list(raw_thresholds.values())
+    elif isinstance(raw_thresholds, (list, tuple, set)):
+        threshold_items = list(raw_thresholds)
+    else:
+        threshold_items = []
+    for t in threshold_items:
+        if hasattr(t, "metric"):
+            parsed_criteria.append(
+                FalsificationCriterion(
+                    metric=t.metric,
+                    operator=t.operator,
+                    threshold=float(t.threshold),
+                    window="in-sample",
+                )
             )
-        )
     if not parsed_criteria and formulation.falsification_criteria:
         for s in formulation.falsification_criteria:
             m = re.match(r"(\w+)\s*([<>]=?|==)\s*([0-9.]+)", s)

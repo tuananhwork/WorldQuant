@@ -225,7 +225,7 @@ def test_hypothesis_agent_prompts_prior_hypotheses_and_orthogonal_constraint():
     # Check that system prompt contains orthogonal / distinct instruction
     assert "distinct and orthogonal" in client.last_system.lower() or "orthogonal" in client.last_system.lower()
     # Check that user prompt contains prior hypothesis information
-    assert "prior / existing hypotheses" in client.last_user.lower() or "prior hypotheses" in client.last_user.lower()
+    assert "prior / existing hypotheses" in client.last_user.lower() or "prior hypotheses" in client.last_user.lower() or "previous hypothesis" in client.last_user.lower()
     assert "Operating Profitability Anomaly" in client.last_user or "High operating cash flows" in client.last_user
 
     hyp = output["current_hypothesis"]

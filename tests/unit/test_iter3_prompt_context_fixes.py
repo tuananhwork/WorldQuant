@@ -1,11 +1,19 @@
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
 from brain_research.application.generation import AlphaGenerator
-from brain_research.application.thematic_research import _is_single_stock_equity_relevant
+from brain_research.application.thematic_research import (
+    _is_single_stock_equity_relevant,
+)
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import CanonicalHypothesisCard, EvidenceQuality, ResearchHypothesis, ResearchPacket
+from brain_research.domain.models import (
+    CanonicalHypothesisCard,
+    EvidenceQuality,
+    ResearchHypothesis,
+)
 from brain_research.domain.research import SourceArtifact
-from unittest.mock import MagicMock
-from datetime import datetime, timezone
+
 
 def test_non_alpha_paper_filtered():
     paper_osha = {"title": "OSHA Inspections and Workplace Injury Rates", "summary": "Study of OSHA safety enforcement."}

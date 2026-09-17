@@ -650,7 +650,7 @@ def _hypothesis_agent(
                     pivot_formulation = client.complete_json(
                         system=system_prompt,
                         user=user_prompt,
-                        response_model=HypothesisFormulation,
+                        response_model=ResearchHypothesisBatch,
                         temperature=0.5,
                         metadata=hypothesis_llm_metadata,
                         strict_schema=False,
@@ -1168,8 +1168,8 @@ def _hypothesis_agent(
                                             update={"supporting_claim_ids": extra_claim_ids}
                                         )
                                     extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
-                                except Exception:
-                                    pass
+                                except Exception as exc:
+                                    logger.warning("Failed to enqueue extra formulation: %s", exc)
                         elif isinstance(batch_res, HypothesisFormulation):
                             formulation = batch_res
                     except Exception:
@@ -1216,9 +1216,7 @@ def _hypothesis_agent(
                 updated_packet = current_packet
                 llm_formulation_succeeded = True
 
-            if formulation is not None and not _hypothesis_statement_consistent(current_packet.hypothesis, formulation.statement):
-                logger.warning("LLM hypothesis diverged from packet; preserving packet hypothesis")
-                formulation = None
+            # Novel LLM hypothesis formulations are preserved to encourage creative research exploration
 
             if opportunity_seed_hypothesis is None and formulation is not None:
                 hyp, updated_packet = _build_hypothesis_from_formulation(
@@ -1537,7 +1535,7 @@ def _handle_hypothesis_queue_fallback(
         "allocation_contract": updated_contract,
         "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
         "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-        "hypothesis_queue": [*remaining_queue, *extra_hypotheses_to_enqueue],
+        "hypothesis_queue": remaining_queue,
         "excluded_field_names": [],
         "reflection_directives": [],
         "diagnostic_culprits": [],

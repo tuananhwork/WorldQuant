@@ -54,9 +54,9 @@ def test_generate_system_prompt_contains_run4_directives() -> None:
         "multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe."
     )
     multi_factor_directive = (
-        "Multi-Factor Product Normalization: When multiplying or combining interaction terms (e.g. multiply(A, B)), "
-        "wrap each constituent factor in group_rank(factor, group) or cross-sectional rank prior to multiplication "
-        "to ensure bounded factor distributions and prevent portfolio weight concentration (CONCENTRATED_WEIGHT)."
+        "Multi-Factor Product Normalization: When multiplying or combining interaction terms, "
+        "ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank "
+        "or scale transformations prior to multiplication to prevent portfolio weight concentration (CONCENTRATED_WEIGHT)."
     )
 
     assert field_subset_directive in sys_prompt, "system_prompt must contain Field Subset Selection Directive"

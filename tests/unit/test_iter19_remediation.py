@@ -124,7 +124,7 @@ def test_safe_denominator_prompt_directive():
     """Verify SAFE_DENOMINATOR_PROMPT_DIRECTIVE is present and required in generation system prompts."""
     assert SAFE_DENOMINATOR_PROMPT_DIRECTIVE in build_safe_denominator_directive()
     assert "MANDATORY SAFE DENOMINATOR PROTECTION" in SAFE_DENOMINATOR_PROMPT_DIRECTIVE
-    assert "add(abs(denom), 0.001)" in SAFE_DENOMINATOR_PROMPT_DIRECTIVE or "max(abs(denom), 0.001)" in SAFE_DENOMINATOR_PROMPT_DIRECTIVE
+    assert "UNCONSTRAINED_DIVIDE" in SAFE_DENOMINATOR_PROMPT_DIRECTIVE
 
 
 def test_generation_system_prompt_remediation():
@@ -140,7 +140,7 @@ def test_generation_system_prompt_remediation():
 
     # Must contain safe denominator directive
     assert "MANDATORY SAFE DENOMINATOR PROTECTION" in sys_prompt
-    assert "add(abs(denom), 0.001)" in sys_prompt or "max(abs(denom), 0.001)" in sys_prompt
+    assert "UNCONSTRAINED_DIVIDE" in sys_prompt
 
     # Must contain academic math context
     assert "ACADEMIC MATHEMATICAL FORMULAS & QUANTITATIVE OPERATORS:" in sys_prompt

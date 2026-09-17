@@ -206,8 +206,12 @@ def normalize_hypothesis_formulation(
 
     dossier_claim_ids = [claim.claim_id for claim in dossier.claims]
     claim_id_set = set(dossier_claim_ids)
-    provided_ids = list(formulation.supporting_claim_ids)
-    assumptions = list(formulation.assumptions)
+    if isinstance(formulation, dict):
+        provided_ids = list(formulation.get("supporting_claim_ids") or [])
+        assumptions = list(formulation.get("assumptions") or [])
+    else:
+        provided_ids = list(getattr(formulation, "supporting_claim_ids", []) or [])
+        assumptions = list(getattr(formulation, "assumptions", []) or [])
 
     if not dossier_claim_ids:
         supporting_claim_ids = provided_ids[:8]
@@ -227,6 +231,22 @@ def normalize_hypothesis_formulation(
                 if citation not in assumptions:
                     assumptions.append(citation)
             assumptions = list(dict.fromkeys(assumptions))[:8]
+
+    if isinstance(formulation, dict):
+        rationale = str(formulation.get("rationale") or formulation.get("mechanism") or "").strip()
+        exp_dir = formulation.get("expected_direction")
+        proxies = list(formulation.get("target_proxies") or formulation.get("target_intents") or [])
+        if not rationale:
+            raise ValueError("hypothesis proposal is missing an economic rationale")
+        form_dict = dict(formulation)
+        form_dict.update({
+            "rationale": rationale,
+            "expected_direction": normalize_expected_direction(exp_dir),
+            "target_proxies": proxies[:32],
+            "supporting_claim_ids": supporting_claim_ids,
+            "assumptions": assumptions,
+        })
+        return HypothesisFormulation.model_validate(form_dict)
 
     rationale = formulation.rationale.strip() or (formulation.mechanism or "").strip()
     target_proxies = list(formulation.target_proxies or formulation.target_intents)

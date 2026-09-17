@@ -434,10 +434,10 @@ class ResearchPacketBuilder:
             )
 
         target_categories, target_field_keywords = _research_target_metadata(artifacts)
-        mech = contract.mechanism if contract else (hypothesis_payload.economic_mechanism if hypothesis_payload else None)
-        exp_dir = contract.expected_direction if contract else (hypothesis_payload.expected_direction if hypothesis_payload else None)
-        horiz = contract.horizon if contract else (hypothesis_payload.horizon if hypothesis_payload else None)
-        cond = list(contract.conditioning) if contract else (hypothesis_payload.target_proxies if hypothesis_payload else [])
+        mech = contract.mechanism if contract else None
+        exp_dir = contract.expected_direction if contract else None
+        horiz = contract.horizon if contract else None
+        cond = list(contract.conditioning) if contract else []
         falsif = list(contract.falsification_criteria) if contract else []
         prov = list(contract.provenance_refs) if contract else []
 
@@ -457,7 +457,8 @@ class ResearchPacketBuilder:
             eq = EvidenceQuality.CITED
             fb_reason = None
 
-        target_descs = [mech[:256]] if mech else ([hypothesis[:256]] if hypothesis else [])
+        eff_hypothesis = hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None)
+        target_descs = [mech[:256]] if mech else ([eff_hypothesis[:256]] if eff_hypothesis else [])
         return ResearchPacket(
             packet_id=packet_id or str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
@@ -467,7 +468,7 @@ class ResearchPacketBuilder:
                 if artifact.snapshot_ref is not None
             ],
             claims=claims,
-            hypothesis=hypothesis,
+            hypothesis=eff_hypothesis,
             formula_patterns=sorted(formula_patterns),
             created_at=datetime.now(timezone.utc),
             evidence_quality=eq,

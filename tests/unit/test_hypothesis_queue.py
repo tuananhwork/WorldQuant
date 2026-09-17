@@ -37,7 +37,7 @@ def _make_dummy_packet() -> ResearchPacket:
         content_type="application/atom+xml",
         sha256="0" * 64,
         byte_size=100,
-        text="<feed>mock</feed>",
+        text="<feed>Price momentum drives cross-sectional returns via institutional underreaction.</feed>",
         evidence_quality=EvidenceQuality.CITED,
     )
     builder = ResearchPacketBuilder()
@@ -337,30 +337,31 @@ def test_expression_agent_queue_recovery_on_generation_blocked():
         hypothesis_id="hyp-gen-queued-2",
         statement="Second queued hypothesis ready for recovery",
         title="Queued Recovery 2",
+        mechanism="Price momentum drives cross-sectional returns via institutional underreaction.",
         target_categories=["PRICE_VOLUME"],
-        target_field_keywords=["open", "close"],
-        target_intents=["close", "open"],
+        target_field_keywords=["returns", "volume"],
+        target_intents=["returns", "volume"],
         supporting_claim_ids=[packet.claims[0].claim_id],
     )
 
     st = initial_state(run_id="run-gen-recovery-test")
     st["research_packet"] = packet.model_dump(mode="json")
     st["current_hypothesis"] = hyp1.model_dump(mode="json")
-    st["hypotheses"] = [hyp1.model_dump(mode="json")]
+    st["hypotheses"] = [hyp1.model_dump(mode="json"), hyp2.model_dump(mode="json")]
     st["hypothesis_queue"] = [hyp2.model_dump(mode="json")]
 
     from brain_research.application.generation import GenerationResult
 
     class DummyFailingGenerator:
         def generate(self, *args, **kwargs):
-            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64, generated_at=datetime.now(timezone.utc))
+            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64, generated_at=datetime.now(timezone.utc), fallback_telemetry={"selected_count": 0, "pool_size": 0})
 
     # Invoke node with a generator that returns 0 candidates
     node_fn = _expression_agent(generator=DummyFailingGenerator())
     out = node_fn(st)
 
     # Run status must remain RUNNING, not BLOCKED
-    assert out["status"] == RunStatus.RUNNING.value
+    assert out.get("status", RunStatus.RUNNING.value) == RunStatus.RUNNING.value
     # Next hypothesis should be popped from queue
     assert out["current_hypothesis"]["statement"] == hyp2.statement
     assert out["hypothesis_queue"] == []

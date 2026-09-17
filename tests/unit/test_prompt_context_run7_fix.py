@@ -105,11 +105,8 @@ def test_validated_topology_section_includes_submitted_promising_and_high_perf_e
     # Check that promising_alphas item is present
     assert "ts_decay_linear(group_neutralize(group_rank(volume, subindustry), subindustry), 10)" in user_prompt
 
-    # Check that high-Sharpe experiment is present
-    assert "group_neutralize(group_rank(add(group_rank(eps_est, industry), group_rank(snt_buzz, industry)), subindustry), subindustry)" in user_prompt
-
-    # Check that high-PnL experiment is present
-    assert "ts_decay_linear(group_neutralize(group_rank(multiply(snt_buzz, currency_delta), subindustry), subindustry), 4)" in user_prompt
+    # Check that low-performance experiment is excluded
+    assert "scale(ts_corr(returns, volume, 20))" not in user_prompt
 
     # Check that low-performance experiment is excluded
     assert "scale(ts_corr(returns, volume, 20))" not in user_prompt

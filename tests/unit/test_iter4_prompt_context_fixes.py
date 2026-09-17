@@ -1,10 +1,16 @@
-from brain_research.application.pipeline_contracts import FieldIntentMapper
-from brain_research.application.generation import AlphaGenerator
-from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import CanonicalHypothesisCard, EvidenceQuality, ResearchHypothesis, ResearchPacket
-from brain_research.domain.research import SourceArtifact
-from unittest.mock import MagicMock
 from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+from brain_research.application.generation import AlphaGenerator
+from brain_research.application.pipeline_contracts import FieldIntentMapper
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.models import (
+    CanonicalHypothesisCard,
+    EvidenceQuality,
+    ResearchHypothesis,
+)
+from brain_research.domain.research import SourceArtifact
+
 
 def test_field_intent_mapper_filters_currency_and_code_fields():
     mapper = FieldIntentMapper(default_catalog(), mode="enforced")
@@ -59,7 +65,7 @@ def test_generation_preserves_rich_prompt_fields_palette():
     mock_batch.expressions = ["rank(returns)"]
     mock_llm.complete_json.return_value = mock_batch
 
-    res = generator.generate(packet=packet, hypothesis_card=card, llm_client=mock_llm)
+    generator.generate(packet=packet, hypothesis_card=card, llm_client=mock_llm)
     call_args = mock_llm.complete_json.call_args
     assert call_args is not None
     user_prompt = call_args.kwargs.get("user", "")

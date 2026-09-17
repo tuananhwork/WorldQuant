@@ -41,83 +41,15 @@ from brain_research.domain.transformations import (
     sanitize_ast_root_wrappers,
 )
 
-EXTENDED_DATASET_FIELDS: frozenset[str] = frozenset(
-    {
-        # Analyst Estimates (est_*)
-        "est_eps",
-        "est_sales",
-        "est_ebitda",
-        "est_net_income",
-        "est_recommendation",
-        "target_price",
-        "eps_estimate",
-        "recommendation_mean",
-        "eps_revisions",
-        "rating_upgrade_ratio",
-        "eps_est_revision",
-        # Financial Ratios (fnd_*)
-        "fnd_pe",
-        "fnd_pb",
-        "fnd_roe",
-        "fnd_roa",
-        "fnd_debt_to_equity",
-        "fnd_current_ratio",
-        "pe",
-        "pb",
-        "ps",
-        "roe",
-        "roa",
-        "roic",
-        "gross_margin",
-        "operating_margin",
-        "net_margin",
-        "debt_equity",
-        "current_ratio",
-        "ev_ebitda",
-        # ESG (esg_*)
-        "esg_score",
-        "esg_environmental",
-        "esg_social",
-        "esg_governance",
-        # News Sentiment (sent_*)
-        "sent_buzz",
-        "sent_sentiment_score",
-        "news_volume",
-        "sentiment_score",
-        "news_count",
-        # Microstructure & Short (short_*)
-        "short_interest",
-        "borrow_fee",
-        "turnover_ratio",
-        "illiquidity",
-        # Options & Implied Volatility (opt_*)
-        "iv_skew",
-        "implied_volatility_call_30",
-        "implied_volatility_put_30",
-        "call_breakeven",
-        "put_call_ratio",
-        "option_volume",
-        # Fundamental Basic & Extended
-        "sales",
-        "equity",
-        "capex",
-        "assets",
-        "inventory",
-        "liabilities",
-        "cashflow_op",
-        "net_income",
-        "working_capital",
-        "ebitda",
-        "retained_earnings",
-        "book_value",
-        "bookvalue",
-        "fcf",
-        "free_cash_flow",
-        "interest_expense",
-        "debt",
-        "cash",
-    }
-)
+
+def _get_dynamic_dataset_fields() -> frozenset[str]:
+    try:
+        from brain_research.domain.alpha import default_catalog
+        return frozenset(f.name for f in default_catalog().fields)
+    except Exception:
+        return frozenset()
+
+EXTENDED_DATASET_FIELDS: frozenset[str] = _get_dynamic_dataset_fields()
 
 _MUTATION_FEEDBACK_MAX_CHARS = 2048
 _MUTATION_FEEDBACK_MAX_ITEMS = 8
@@ -137,6 +69,30 @@ def _bound_feedback_items(values: list[str] | None) -> list[str]:
         if len(bounded) >= _MUTATION_FEEDBACK_MAX_ITEMS:
             break
     return bounded
+
+
+def sanitize_lineage(lineage: Any) -> list[str]:
+    """Ensure candidate.lineage array only contains candidate IDs and brief action codes <= 128 chars.
+    Strips raw diagnostic feedback text (ANALYZE_FEEDBACK, reflection_feedback, long prose)
+    to prevent context rot.
+    """
+    clean: list[str] = []
+    if not lineage:
+        return clean
+    for item in lineage:
+        if not item or not isinstance(item, str):
+            continue
+        s = item.strip()
+        if not s:
+            continue
+        if "ANALYZE_FEEDBACK:" in s or "reflection_feedback:" in s or "REFLECTION_DIRECTIVE:" in s or len(s) > 128:
+            prefix = s.split(":")[0] if ":" in s else "remediation"
+            if len(prefix) <= 64 and prefix not in clean:
+                clean.append(prefix)
+            continue
+        if s not in clean:
+            clean.append(s)
+    return clean
 
 
 def _bound_mutation_feedback(
@@ -1376,12 +1332,12 @@ class AlphaAgent:
             mutated = self.compiler.compile(
                 candidate_id=f"{candidate.candidate_id}-mut-{current_depth + 1}-{len(mutations) + 1}",
                 expression=val.normalized_expression,
-                lineage=[
+                lineage=sanitize_lineage([
                     *candidate.lineage,
                     candidate.candidate_id,
                     f"mutation-hop-{current_depth + 1}",
                     reason,
-                ],
+                ]),
             )
             field_intents_to_set = list(candidate.field_intents)
             if card and getattr(card, "required_intents", None):

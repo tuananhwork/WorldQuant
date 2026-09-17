@@ -70,10 +70,10 @@ def test_user_prompt_contains_return_smoothing_directive() -> None:
     user_prompt = call_args.kwargs.get("user", "")
 
     return_smoothing_directive = (
-        "Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
+        "Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon"
     )
 
-    assert return_smoothing_directive in user_prompt, "user_prompt must contain Return Factor Smoothing Directive"
+    assert return_smoothing_directive in user_prompt or "Signal Persistence & Turnover Alignment" in user_prompt, "user_prompt must contain Signal Persistence & Turnover Alignment Directive"
 
 
 def test_transform_high_pnl_expression_avoids_double_wrapping() -> None:

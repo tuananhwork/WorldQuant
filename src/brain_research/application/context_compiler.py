@@ -206,9 +206,7 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
 
 SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
     "SAFE DENOMINATOR PROTECTION REQUIREMENT:\n"
-    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
-    "- Always wrap denominator using max(abs(denom), 0.001) or add(abs(denom), 1e-4).\n"
-    "- Example safe division patterns: divide(num, max(abs(denom), 0.001)) or divide(num, add(abs(denom), 1e-4)).\n"
+    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
     "- Never generate raw unconstrained divide(num, denom) without denominator protection."
 )
 

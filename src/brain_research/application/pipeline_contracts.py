@@ -342,7 +342,7 @@ class FieldIntentMapper:
         "fnd_debt_to_equity": {"liabilities", "equity", "debt", "debt_equity"},
         "target_price": {"target_price_mean", "target_price", "eps_estimate_value", "analyst_revision_rank_derivative", "anl4_detailrecv4_est", "anl4_buy"},
         "revision_velocity": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
-        "disagreement": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev"},
+        "disagreement": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev", "eps_revisions", "eps_est_revision"},
         "dispersion": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev"},
         "surprise": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
         "earnings_drift": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},

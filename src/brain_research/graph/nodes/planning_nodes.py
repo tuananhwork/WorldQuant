@@ -55,8 +55,9 @@ def _planner_agent(
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
         intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
+            mode_str = effective_mode.value if hasattr(effective_mode, "value") else str(effective_mode)
             intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=effective_mode.value
+                current.catalog or default_catalog(), mode=mode_str
             ).map(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
@@ -70,8 +71,9 @@ def _planner_agent(
                 target_universe="TOP3000",
                 target_delay="1",
             )
+            mode_str = effective_mode.value if hasattr(effective_mode, "value") else str(effective_mode)
             intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=effective_mode.value
+                current.catalog or default_catalog(), mode=mode_str
             ).map(
                 cand_card,
                 excluded_field_names=current.excluded_field_names,
@@ -357,7 +359,12 @@ def _pop_next_supported_hypothesis(
             target_universe=target_univ,
             target_region=target_reg,
         )
-        cand_card = CanonicalHypothesisCard.from_hypothesis(
+        from brain_research.application.pipeline_contracts import (
+            ResearchSourceGate,
+            card_from_inputs,
+            set_card_transferability,
+        )
+        cand_card = card_from_inputs(
             scoped_hyp,
             packet=cand_packet,
             goal=cand_goal,
@@ -365,6 +372,9 @@ def _pop_next_supported_hypothesis(
             target_universe=target_univ,
             target_delay=current.simulation_settings.get("delay", "1"),
         )
+        if cand_packet:
+            source_gate_res = ResearchSourceGate().evaluate(cand_card, cand_packet, target_universe=target_univ)
+            cand_card = set_card_transferability(cand_card, source_gate_res)
         cand_intent_map = FieldIntentMapper(
             current.catalog or default_catalog(), mode=effective_mode.value
         ).map(

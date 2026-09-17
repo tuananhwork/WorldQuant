@@ -412,97 +412,14 @@ class CrossDatasetPairingEngine:
         return [expr for expr in candidates if compiler.validate(expr).valid]
 
 
-# DEPRECATED: Retained for backward-compatibility only; dynamic catalog field retrieval should be used.
-CORE_PROMPT_FIELDS: tuple[str, ...] = (
-    # Group fields (essential for grouping & neutralization)
-    "subindustry",
-    "sector",
-    "industry",
-    # Analyst Consensus & Estimates
-    "est_eps",
-    "est_sales",
-    "est_ebitda",
-    "est_net_income",
-    "est_recommendation",
-    "target_price",
-    "eps_estimate",
-    "recommendation_mean",
-    "eps_revisions",
-    # Microstructure & Short Interest
-    "short_interest",
-    "borrow_fee",
-    "turnover_ratio",
-    "illiquidity",
-    # Options & Implied Volatility
-    "iv_skew",
-    "implied_volatility_call_30",
-    "implied_volatility_put_30",
-    "call_breakeven",
-    "put_call_ratio",
-    "option_volume",
-    # Financial Ratios & Fundamental Valuation
-    "fnd_pe",
-    "fnd_pb",
-    "fnd_roe",
-    "fnd_roa",
-    "fnd_debt_to_equity",
-    "fnd_current_ratio",
-    "pe",
-    "pb",
-    "ps",
-    "roe",
-    "roa",
-    "roic",
-    "cap",
-    "bookvalue",
-    # Fundamental - Statements & Balance Sheet
-    "sales",
-    "equity",
-    "capex",
-    "assets",
-    "liabilities",
-    "cashflow_op",
-    "net_income",
-    "working_capital",
-    "ebitda",
-    "ebit",
-    "eps",
-    "gross_profit",
-    "gross_margin",
-    "operating_income",
-    "debt",
-    "cash",
-    "fcf",
-    "interest_expense",
-    "inventory",
-    # News Sentiment & ESG
-    "sent_buzz",
-    "sent_sentiment_score",
-    "news_volume",
-    "sentiment_score",
-    "news_count",
-    "esg_score",
-    "esg_environmental",
-    "esg_social",
-    "esg_governance",
-    # Price & Volume / Market Dynamics
-    "close",
-    "open",
-    "high",
-    "low",
-    "volume",
-    "vwap",
-    "returns",
-    "adv20",
-    "adv60",
-    "turnover",
-    "sharesout",
-    "market_cap",
-    "beta",
-    "dividend",
-    "split",
-    "market",
-)
+def _get_dynamic_prompt_fields() -> tuple[str, ...]:
+    try:
+        from brain_research.domain.alpha import default_catalog
+        return tuple(f.name for f in default_catalog().fields)
+    except Exception:
+        return ()
+
+CORE_PROMPT_FIELDS: tuple[str, ...] = _get_dynamic_prompt_fields()
 
 
 def _catalog_fallback_expressions(
@@ -2219,7 +2136,7 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection. Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.\n"
@@ -2230,7 +2147,7 @@ class AlphaGenerator:
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
             "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
-            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms (e.g. multiply(A, B)), wrap each constituent factor in group_rank(factor, group) or cross-sectional rank prior to multiplication to ensure bounded factor distributions and prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
+            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms, ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
@@ -2796,7 +2713,7 @@ class AlphaGenerator:
             "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
         )
 
-        active_policy = kwargs.get("policy")
+        active_policy = policy if policy is not None else kwargs.get("policy")
         min_sh = float(getattr(active_policy, "min_sharpe", 1.25) or 1.25)
         min_fit = float(getattr(active_policy, "min_fitness", 1.00) or 1.00)
         max_to = float(getattr(active_policy, "max_turnover", 0.70) or 0.70)
@@ -2835,7 +2752,7 @@ class AlphaGenerator:
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Scale Normalization: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap, or use cross-sectional ratios/ranks to prevent large-cap outlier concentration.\n\n"
             "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
-            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms (e.g. multiply(A, B)), wrap each constituent factor in group_rank(factor, group) or cross-sectional rank prior to multiplication to ensure bounded factor distributions and prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
+            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms, ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n\n"
             "EXPLORATION AND DIVERSITY GUIDANCE:\n"
             "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
             f"{cross_dataset_sys}"
@@ -3095,48 +3012,8 @@ class AlphaGenerator:
             return fingerprint in historical_fingerprints
 
         # The live model can satisfy the semantic contract with an unstable
-        # sum/product of z-scores while ignoring the validated topology priors.
-        # Add one deterministic, catalog-validated quality motif as a bounded
-        # fallback. It is still subject to compiler, unit, semantic, dedupe,
-        # and evaluation gates; it is not a submission shortcut.
-        if required_intent_fields and all(
-            operator in self.compiler.catalog.operator_map
-            for operator in ("group_rank", "add", "ts_decay_linear", "group_neutralize")
-        ):
-            group_field = next(
-                (
-                    field.name
-                    for field in self.compiler.catalog.fields
-                    if (
-                        str(getattr(field, "data_type", "")).strip().lower()
-                        in {"group", "classification"}
-                        or str(getattr(field, "field_role", "")).strip().lower()
-                        in {"group", "classification"}
-                        or str(getattr(field, "category", "")).strip().lower()
-                        in {"group", "classification"}
-                    )
-                    and field.name.lower() in allowed_context_fields
-                ),
-                None,
-            )
-            if group_field is not None:
-                motif_fields = (
-                    required_intent_fields[:3]
-                    if len(required_intent_fields) > 3
-                    else required_intent_fields
-                )
-                components = [
-                    f"group_rank({field},{group_field})"
-                    for field in motif_fields
-                ]
 
-                def _balanced_add(items: list[str]) -> str:
-                    if len(items) == 1:
-                        return items[0]
-                    midpoint = max(1, len(items) // 2)
-                    return f"add({_balanced_add(items[:midpoint])},{_balanced_add(items[midpoint:])})"
 
-                pass
 
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}
@@ -3598,7 +3475,7 @@ class AlphaGenerator:
         return GenerationResult(
             prompt_version=self.prompt_version,
             prompt_hash=prompt_hash,
-            model_name=self.client.current_model_name,
+            model_name=str(getattr(self.client, "current_model_name", "openai-compatible-model")) if isinstance(getattr(self.client, "current_model_name", None), str) else "openai-compatible-model",
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,
             rejected_expressions=rejected,

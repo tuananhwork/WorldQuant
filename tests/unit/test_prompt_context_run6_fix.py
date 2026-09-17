@@ -58,8 +58,7 @@ def test_generation_prompt_purity_run6() -> None:
     assert "ts_decay_linear(returns, 5)" not in full_prompt_text, "Prompt must not contain hardcoded ts_decay_linear(returns, 5)"
 
     # Check that standardized English directive is present
-    assert "Return Factor Smoothing & Turnover Control:" in full_prompt_text
-    assert "High-frequency price return inputs should be smoothed with rolling time-series operators" in full_prompt_text
+    assert "Signal Persistence & Turnover Alignment" in full_prompt_text
 
 
 def test_normalize_financial_ratio_expression_unwraps_outer_groups() -> None:

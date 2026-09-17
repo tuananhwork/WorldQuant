@@ -348,7 +348,7 @@ class ResearchAgent:
                     theme_arg = category or topic or "ANALYST_SENTIMENT"
                     novel_uris = build_thematic_sources(
                         theme=theme_arg,
-                        hypothesis=getattr(existing, "hypothesis", None) if existing else None,
+                        hypothesis=topic or None,
                         start_index=start_offset,
                         max_results=3,
                         rejection_reasons=rejection_reasons,
@@ -356,7 +356,7 @@ class ResearchAgent:
                     if novel_uris:
                         fresh_packet = self.build_packet(
                             novel_uris,
-                            hypothesis=topic or (existing.hypothesis if existing else "Refreshed quantitative factor research"),
+                            hypothesis=topic or None,
                             theme=theme_arg,
                             rejection_reasons=rejection_reasons,
                         )

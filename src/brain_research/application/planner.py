@@ -726,7 +726,7 @@ class ExperimentPlanner:
                     hypothesis_id=hypothesis.hypothesis_id,
                     objective=(
                         f"Test initial baseline expression for hypothesis: "
-                        f"'{hypothesis.statement[:60]}'"
+                        f"'{hypothesis.statement}'"
                     ),
                     experiment_type=ExperimentType.INITIAL_ALPHA,
                     proposed_expression=None,
@@ -1396,7 +1396,7 @@ class ExperimentPlanner:
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
-            objective=f"Execute evolutionary mutation refinement on parent alpha expression: '{target_expr[:50]}'",
+            objective=f"Execute evolutionary mutation refinement on parent alpha expression: '{target_expr}'",
             experiment_type=ExperimentType.MUTATION,
             proposed_expression=proposed,
             parameters=plan_params,
@@ -1627,7 +1627,7 @@ def create_research_plan(
         plan = ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
-            objective=f"Test initial baseline expression for hypothesis: '{hypothesis.statement[:60]}'",
+            objective=f"Test initial baseline expression for hypothesis: '{hypothesis.statement}'",
             experiment_type=ExperimentType.INITIAL_ALPHA,
             proposed_expression=base_expression,
             target_region=resolved_region,
