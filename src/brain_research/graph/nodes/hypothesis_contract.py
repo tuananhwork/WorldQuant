@@ -544,12 +544,15 @@ def _scope_hypothesis_to_run(
     *,
     run_id: str,
     iteration_id: str,
+    packet_id: str | None = None,
 ) -> ResearchHypothesis:
-    """Prevent a seed/legacy hypothesis ID from crossing run boundaries."""
+    """Prevent a seed/legacy hypothesis ID from crossing run boundaries while retaining packet provenance."""
 
     scoped_id = f"hyp-{hashlib.sha256(f'{run_id}:{iteration_id}:{hypothesis.hypothesis_id}'.encode()).hexdigest()[:24]}"
-    if hypothesis.hypothesis_id == scoped_id and hypothesis.lineage_id == scoped_id:
+    target_packet_id = hypothesis.packet_id or packet_id
+    if hypothesis.hypothesis_id == scoped_id and hypothesis.lineage_id == scoped_id and hypothesis.packet_id == target_packet_id:
         return hypothesis
-    return hypothesis.model_copy(
-        update={"hypothesis_id": scoped_id, "lineage_id": scoped_id}
-    )
+    update_dict: dict[str, Any] = {"hypothesis_id": scoped_id, "lineage_id": scoped_id}
+    if target_packet_id is not None:
+        update_dict["packet_id"] = target_packet_id
+    return hypothesis.model_copy(update=update_dict)

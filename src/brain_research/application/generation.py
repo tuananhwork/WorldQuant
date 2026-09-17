@@ -556,10 +556,23 @@ def _catalog_fallback_expressions(
         selection_rng = None
 
     def finalize_candidates() -> list[str]:
+        required_lower = {name.lower() for name in required_field_names}
         if selection_seed is None:
-            selected = candidates[:limit]
-            required_preserved = not required_field_names or all(
-                required_field_names
+            if required_lower:
+                complete = [
+                    expression
+                    for expression in candidates
+                    if required_lower
+                    <= {
+                        str(field).lower()
+                        for field in compiler.validate(expression).referenced_fields
+                    }
+                ]
+                selected = (complete + [c for c in candidates if c not in complete])[:limit]
+            else:
+                selected = candidates[:limit]
+            required_preserved = not required_lower or all(
+                required_lower
                 <= {
                     str(field).lower()
                     for field in compiler.validate(expression).referenced_fields
@@ -628,7 +641,9 @@ def _catalog_fallback_expressions(
                 return None
             if not terms:
                 return None
-            if operator_name == "add" and len(terms) > 3:
+            if any("reverse(" in t for t in terms) and len(terms) > 2:
+                terms = terms[:2]
+            elif operator_name in ("add", "subtract") and len(terms) > 3:
                 terms = terms[:3]
             result = terms[0]
             for term in terms[1:]:
@@ -828,7 +843,7 @@ def _catalog_fallback_expressions(
         generators.append(lambda f, idx: f"signed_power({f}, 2)")
     # Extended group statistics
     if group_field and "group_mean" in operators:
-        generators.append(lambda f, idx: f"group_mean({f}, {group_field})")
+        generators.append(lambda f, idx: f"group_mean({f}, 1, {group_field})")
 
     if generators:
         for round_idx in range(len(generators)):
@@ -2132,10 +2147,10 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature.\n"
+            "- Group operators require a valid group classification field matching operator signature. Specifically, 3-argument group operators (such as weighted group statistics) require 3 arguments: op(x, weight, group) where weight can be 1 or a scaling matrix. Do NOT call 3-argument group operators with 2 arguments.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
-            "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
+            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
@@ -2737,10 +2752,10 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature.\n"
+            "- Group operators require a valid group classification field matching operator signature. Specifically, 3-argument group operators (such as weighted group statistics) require 3 arguments: op(x, weight, group) where weight can be 1 or a scaling matrix. Do NOT call 3-argument group operators with 2 arguments.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
-            "- Numeric literals are dimensionless: never mix a literal with an expression in add/subtract unless the catalog explicitly verifies compatible units.\n"
+            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"

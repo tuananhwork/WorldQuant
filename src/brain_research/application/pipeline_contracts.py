@@ -356,12 +356,15 @@ class FieldIntentMapper:
         intent: str,
         *,
         excluded_field_keys: frozenset[str] = frozenset(),
+        regular_only: bool = True,
     ) -> list[tuple[CatalogField, MappingKind, float, str]]:
         intent_key = _norm(intent)
         intent_tokens = _tokens(intent)
         exact: list[tuple[CatalogField, MappingKind, float, str]] = []
         proxies: list[tuple[CatalogField, MappingKind, float, str]] = []
         for field in self.catalog.fields:
+            if regular_only and getattr(field, "is_event", False) is True:
+                continue
             if self._is_excluded(field, excluded_field_keys):
                 continue
             if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
@@ -560,11 +563,12 @@ class FieldIntentMapper:
         card: CanonicalHypothesisCard,
         *,
         excluded_field_names: Iterable[str] | None = None,
+        regular_only: bool = True,
     ) -> FieldIntentMap:
         required = list(dict.fromkeys(card.required_intents))
         required_intent_fields_set = set()
         for intent in required:
-            raw_cands = self._candidates(intent)
+            raw_cands = self._candidates(intent, regular_only=regular_only)
             auth_cands = self._authoritative_regular_candidates(card, raw_cands)
             for f in auth_cands:
                 required_intent_fields_set.add(_norm(f))
@@ -582,10 +586,11 @@ class FieldIntentMapper:
         reasons: list[str] = []
         excluded_pool_empty = False
         for intent in required:
-            raw_candidates = self._candidates(intent)
+            raw_candidates = self._candidates(intent, regular_only=regular_only)
             candidates = self._candidates(
                 intent,
                 excluded_field_keys=excluded_field_keys,
+                regular_only=regular_only,
             )
             raw_authoritative_regular = self._authoritative_regular_candidates(card, raw_candidates)
             remaining_authoritative_regular = self._authoritative_regular_candidates(card, candidates)

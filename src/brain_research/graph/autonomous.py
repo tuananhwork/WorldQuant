@@ -811,6 +811,7 @@ def build_autonomous_workflow(
         "research_manager",
         traced_graph_route("after_manager", _route_after_manager),
         {
+            "expression_agent": "expression_agent",
             "hypothesis_agent": "hypothesis_agent",
             "robustness_agent": "robustness_agent",
             "submit_preflight": "submit_preflight",
@@ -880,6 +881,7 @@ def build_autonomous_workflow(
         "research_decision",
         traced_graph_route("after_research_decision", _route_after_research_decision),
         {
+            "expression_agent": "expression_agent",
             "optimize_agent": "optimize_agent",
             "robustness_agent": "robustness_agent",
             "promotion_agent": "promotion_agent",

@@ -37,6 +37,7 @@ from brain_research.domain.models import (
     CanonicalHypothesisCard,
     ExperimentDecision,
     ExperimentType,
+    ExternalOperationStatus,
     HypothesisStatus,
     IntentMapStatus,
     PipelineV2Mode,
@@ -1070,15 +1071,15 @@ def _expression_agent(
                     output["expression_coverage"] = passed_cov.coverage.model_dump(mode="json")
                 else:
                     pop_res = _handle_hypothesis_queue_fallback(
-                    current,
-                    effective_mode,
-                    blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
-                    event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                    gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
-                    reasons=last_coverage_result.reasons if last_coverage_result else [],
-                )
-                if pop_res is not None:
-                    return pop_res
+                        current,
+                        effective_mode,
+                        blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                        event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                        gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
+                        reasons=last_coverage_result.reasons if last_coverage_result else [],
+                    )
+                    if pop_res is not None:
+                        return pop_res
 
                 blocked = _with_event(
                     current,
@@ -1262,6 +1263,31 @@ def _expression_agent(
 
 def _static_validate(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
+    cand_st = current.candidate.status if current.candidate else None
+    sim_st = current.simulation.status if current.simulation else None
+    if (
+        (
+            cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.REJECTED_EARLY, CandidateStatus.DUPLICATE, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}
+            or sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
+        )
+        and current.candidate_queue
+    ):
+        next_cand_raw = current.candidate_queue[0]
+        next_cand_dump: dict[str, Any] = next_cand_raw if isinstance(next_cand_raw, dict) else next_cand_raw.model_dump(mode="json")
+        next_cand_id: str = str(next_cand_dump.get("candidate_id", ""))
+        output = _with_event(
+            current,
+            "static_validate",
+            "CANDIDATE_POPPED_FROM_QUEUE",
+            previous_candidate_id=current.candidate.candidate_id if current.candidate else None,
+        )
+        output["candidate"] = next_cand_dump
+        output["candidate_id"] = next_cand_id
+        output["candidate_queue"] = [c if isinstance(c, dict) else c.model_dump(mode="json") for c in current.candidate_queue[1:]]
+        output["next_candidate_queued"] = True
+        output["simulation"] = {}
+        output["evaluation"] = {}
+        return output
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)
     preflight_validator = StrictAstPreflightValidator(catalog)
@@ -1356,6 +1382,21 @@ def _static_validate(state: GraphState) -> GraphState:
 
     validation = validate_candidate(current.candidate)
     if not validation.valid:
+        if current.candidate_queue:
+            next_cand_dict = current.candidate_queue[0]
+            output = _with_event(
+                current,
+                "static_validate",
+                "STATIC_VALIDATION_FAILED_POPPED_NEXT",
+                invalid_candidate_id=current.candidate.candidate_id,
+                errors=validation.errors,
+            )
+            output["candidate"] = next_cand_dict
+            output["candidate_id"] = next_cand_dict.get("candidate_id") if isinstance(next_cand_dict, dict) else getattr(next_cand_dict, "candidate_id", None)
+            output["candidate_queue"] = current.candidate_queue[1:]
+            output["next_candidate_queued"] = True
+            return output
+
         output = _with_event(
             current,
             "static_validate",

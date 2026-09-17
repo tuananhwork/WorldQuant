@@ -443,7 +443,13 @@ class ResearchPacketBuilder:
         mech = contract.mechanism if contract else None
         exp_dir = contract.expected_direction if contract else None
         horiz = contract.horizon if contract else None
-        cond = list(contract.conditioning) if contract else []
+        from brain_research.application.hypothesis_planning import (
+            _UNSUPPORTED_INTENT_MARKERS,
+        )
+        cond = [
+            c for c in (list(contract.conditioning) if contract else [])
+            if not any(marker in str(c).lower() for marker in _UNSUPPORTED_INTENT_MARKERS)
+        ]
         falsif = list(contract.falsification_criteria) if contract else []
         prov = list(contract.provenance_refs) if contract else []
 

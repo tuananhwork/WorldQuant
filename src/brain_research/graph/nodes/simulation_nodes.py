@@ -260,6 +260,10 @@ def _screening_simulate(
                 ),
             }
         )
+        curr_excluded = list(current.excluded_expressions or [])
+        if current.candidate and current.candidate.expression and current.candidate.expression not in curr_excluded:
+            curr_excluded.append(current.candidate.expression)
+        output["excluded_expressions"] = curr_excluded[:50]
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
         return output
@@ -569,6 +573,11 @@ def _browser_simulate(
                 "status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else RunStatus.RUNNING.value,
             }
         )
+        curr_excluded = list(current.excluded_expressions or [])
+        for cand_item in candidates_to_simulate:
+            if cand_item.expression and cand_item.expression not in curr_excluded:
+                curr_excluded.append(cand_item.expression)
+        output["excluded_expressions"] = curr_excluded[:50]
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
         if primary_sim.status == ExternalOperationStatus.FAILED:

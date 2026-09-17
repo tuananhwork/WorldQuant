@@ -16,6 +16,7 @@ from brain_research.application.manager import (
     ResearchOpportunityEngine,
 )
 from brain_research.application.pipeline_contracts import (
+    FieldIntentMapper,
     ResearchSourceGate,
     set_card_transferability,
     validate_card_parity,
@@ -162,6 +163,7 @@ def _hypothesis_agent(
                 next_hyp_queued,
                 run_id=current.run_id,
                 iteration_id=current.iteration_id,
+                packet_id=current_packet.packet_id,
             )
             target_cats = list(getattr(hyp, "target_categories", []) or getattr(current_packet, "target_categories", []) or [])
             target_kws = list(getattr(hyp, "target_field_keywords", []) or getattr(current_packet, "target_field_keywords", []) or [])
@@ -566,9 +568,13 @@ def _hypothesis_agent(
                     f"max_turnover={evaluation_policy.max_turnover}."
                 )
             )
+            all_available_catalog_intents = _catalog_backed_intents(
+                current.catalog,
+                list(FieldIntentMapper._approved_proxy_names.keys()) + ["returns", "volume", "adv20", "vwap", "close", "ebitda", "net_income", "sales", "equity", "assets", "working_capital", "target_price", "eps_estimate_value", "sales_estimate_average", "sentiment"],
+            )
             pivot_catalog_intents = _catalog_backed_intents(
                 current.catalog,
-                list(getattr(current_packet, "conditioning", []) or []),
+                list(getattr(current_packet, "conditioning", []) or []) + all_available_catalog_intents,
             )
 
             system_prompt = (
@@ -1083,7 +1089,7 @@ def _hypothesis_agent(
                 claims_summary = dossier.render()
                 catalog_backed_intents = _catalog_backed_intents(
                     current.catalog,
-                    list(dossier.data_intents),
+                    list(dossier.data_intents) + list(FieldIntentMapper._approved_proxy_names.keys()),
                 )
 
                 existing_hyp_texts: list[str] = []
@@ -1343,6 +1349,7 @@ def _hypothesis_agent(
         hyp,
         run_id=current.run_id,
         iteration_id=current.iteration_id,
+        packet_id=current_packet.packet_id,
     )
 
     # The packet is the durable evidence envelope for the active hypothesis.

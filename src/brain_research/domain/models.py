@@ -460,6 +460,19 @@ class ResearchPacket(StrictModel):
         # explicitly synthetic fallback is disqualified from promotion/live submit.
         return self.evidence_quality != EvidenceQuality.SYNTHETIC_FALLBACK
 
+    @field_validator("conditioning", mode="before")
+    @classmethod
+    def sanitize_conditioning(cls, value: list[str] | None) -> list[str]:
+        if not value:
+            return []
+        from brain_research.application.hypothesis_planning import (
+            _UNSUPPORTED_INTENT_MARKERS,
+        )
+        return [
+            str(item) for item in value
+            if not any(marker in str(item).lower() for marker in _UNSUPPORTED_INTENT_MARKERS)
+        ]
+
     @field_validator("claims")
     @classmethod
     def all_claims_checked(cls, value: list[ResearchClaim]) -> list[ResearchClaim]:

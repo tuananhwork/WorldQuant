@@ -100,6 +100,14 @@ def _route_after_manager(
         elif getattr(current.evaluation, "candidate_id", None) == current.candidate.candidate_id if current.evaluation else False:
             is_processed_candidate = True
 
+    decision_val = (
+        current.research_decision.value
+        if isinstance(current.research_decision, ExperimentDecision)
+        else current.research_decision
+    )
+    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
+
     is_unprocessed_restored_candidate = (
         has_concrete_candidate
         and not is_processed_candidate
@@ -210,6 +218,9 @@ def _route_after_simulation(
     state: GraphState,
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
+    sim_st = current.simulation.status if current.simulation else None
+    if sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.FAILED.value, "FAILED"}:
+        return "persist_memory"
     if current.simulation is None and not current.simulation_batch:
         return "persist_memory"
     if current.simulation is not None or bool(current.simulation_batch):
@@ -244,6 +255,7 @@ def _route_after_analyze(
 def _route_after_research_decision(
     state: GraphState,
 ) -> Literal[
+    "expression_agent",
     "optimize_agent",
     "robustness_agent",
     "promotion_agent",
@@ -272,6 +284,8 @@ def _route_after_research_decision(
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
+    if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
     # Unconditional submission routing for passed alphas (evaluation.passed = True)
     if (
         current.evaluation is not None
@@ -422,6 +436,14 @@ def _route_after_persist(
         else current.research_decision
     )
 
+    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
+
+    if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
+        return "research_agent"
+
     if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
@@ -441,11 +463,8 @@ def _route_after_persist(
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None
 
-    # Candidate đã hoàn thành vòng đời (được evaluate hoặc failed sim)
-    is_cand_evaluated = (
-        cand_status in {CandidateStatus.EVALUATED}
-        or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
-    )
+    # Candidate đã hoàn thành vòng đời (được evaluate)
+    is_cand_evaluated = cand_status in {CandidateStatus.EVALUATED}
 
     # Nếu candidate được đánh giá xong, queue trống và chưa có quyết định mới:
     # Đi tới research_decision để lên kế hoạch tiếp theo

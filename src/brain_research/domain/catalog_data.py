@@ -324,11 +324,11 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
     {
         "name": "group_mean",
         "category": "Group",
-        "min_args": 2,
-        "max_args": 2,
-        "signature": "group_mean(x, group)",
-        "description": "Computes arithmetic mean of x within each group.",
-        "example": "group_mean(roe, sector)",
+        "min_args": 3,
+        "max_args": 3,
+        "signature": "group_mean(x, gross, group)",
+        "description": "Computes weighted arithmetic mean of x within each group.",
+        "example": "group_mean(roe, 1, sector)",
     },
     {
         "name": "group_median",

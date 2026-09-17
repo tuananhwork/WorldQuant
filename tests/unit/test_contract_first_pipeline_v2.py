@@ -182,7 +182,7 @@ def test_source_gate_blocks_unresolved_claim_and_macro_only_evidence() -> None:
 def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     catalog = _catalog()
     card = _card()
-    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(card)
+    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(card, regular_only=False)
     assert intent_map.status.value == "SUPPORTED"
     gate = ExpressionFeasibilityGate(catalog, mode=PipelineV2Mode.ENFORCED.value)
     event_result = gate.check(

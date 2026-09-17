@@ -1107,15 +1107,33 @@ class AlphaAgent:
             if self.compiler is None or self.compiler.validate(replacement_expression).valid:
                 mutation_bases.insert(0, replacement_expression)
 
+        parent_norm = (
+            self.compiler.validate(candidate.expression).normalized_expression
+            if self.compiler
+            else candidate.expression
+        )
         mutated_exprs: list[str] = []
-        seen_mutated_exprs: set[str] = set()
+        seen_mutated_exprs: set[str] = {parent_norm, candidate.expression}
 
         has_turnover_failure = any("HIGH_TURNOVER" in r or "TURNOVER" in r for r in mutation_reasons)
+        long_count = metrics.get("longCount") if (metrics and "longCount" in metrics) else (metrics.get("long_count") if metrics else None)
+        short_count = metrics.get("shortCount") if (metrics and "shortCount" in metrics) else (metrics.get("short_count") if metrics else None)
+        try:
+            long_num = float(long_count) if long_count is not None else None
+        except (ValueError, TypeError):
+            long_num = None
+        try:
+            short_num = float(short_count) if short_count is not None else None
+        except (ValueError, TypeError):
+            short_num = None
+        has_low_stock_count = (long_num is not None and long_num < 20) or (short_num is not None and short_num < 20)
         has_concentrated_weight = any(
             term in r
             for r in mutation_reasons
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
-        ) or is_high_pnl_or_promising_sharpe
+        ) or is_high_pnl_or_promising_sharpe or has_low_stock_count
+        if has_concentrated_weight or has_low_stock_count:
+            mutation_reasons.append("DIVERSIFY_FIELD_SUBSET:FIELD_EXPANSION_DIRECTIVE:add_orthogonal_liquidity_fundamental_field_or_sector_neutralization")
 
         group_candidates_raw: list[str] = []
         if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
@@ -1178,6 +1196,17 @@ class AlphaAgent:
 
             group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(candidate.expression))
             group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(core_expr))
+            # Field subset expansion & sector neutralization variants for weight concentration / low stock count
+            div_fields = [f for f in ("adv20", "volume", "returns", "sales", "assets") if self.compiler and any(c.name == f for c in self.compiler.catalog.fields)]
+            if not div_fields:
+                div_fields = ["adv20", "volume"]
+            for div_f in div_fields:
+                group_candidates_raw.extend([
+                    f"group_neutralize(add(rank({core_expr}), rank({div_f})), subindustry)",
+                    f"group_neutralize(add(rank({core_expr}), rank({div_f})), sector)",
+                    f"group_neutralize(multiply(rank({core_expr}), rank({div_f})), subindustry)",
+                    f"group_neutralize(ts_zscore({core_expr}, 10), sector)",
+                ])
 
         if has_turnover_failure:
             group_candidates_raw.extend([

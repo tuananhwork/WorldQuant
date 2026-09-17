@@ -427,7 +427,8 @@ def _evaluate_impl(
                 "EVALUATION_SKIPPED",
                 status="NO_SUCCEEDED_SIMULATIONS",
             )
-            output["status"] = RunStatus.BLOCKED.value
+            if not current.candidate_queue and not current.next_candidate_queued:
+                output["status"] = RunStatus.BLOCKED.value
             return output
 
         passing_evals = [item for item in batch_evals if item[2].passed]

@@ -34,6 +34,7 @@ _UNSUPPORTED_INTENT_MARKERS = (
     "t10y2y",
     "macro_yield_curve",
     "macro_regime",
+    "short_interest",
 )
 
 
