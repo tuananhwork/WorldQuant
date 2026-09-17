@@ -528,7 +528,12 @@ def _hypothesis_agent(
         )
         or allocation_mismatch
     )
-    if is_pivot:
+    should_formulate_llm = (
+        is_pivot
+        or current.current_hypothesis is None
+        or not getattr(current_packet, "has_falsifiable_contract", False)
+    )
+    if should_formulate_llm:
         next_hyp = None
         if client is not None and hasattr(client, "complete_json"):
             active_theme = allocated_theme or bandit.select_next_theme(recent_theme_tags)
@@ -661,6 +666,11 @@ def _hypothesis_agent(
                 logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
                 pivot_formulation = None
 
+            extra_formulations: list[HypothesisFormulation] = []
+            if isinstance(pivot_formulation, ResearchHypothesisBatch) and pivot_formulation.hypotheses:
+                extra_formulations = pivot_formulation.hypotheses[1:]
+                pivot_formulation = pivot_formulation.hypotheses[0]
+
             if pivot_formulation is not None:
                 try:
                     pivot_formulation = normalize_hypothesis_formulation(
@@ -673,6 +683,23 @@ def _hypothesis_agent(
                     logger.warning("LLM hypothesis pivot proposal rejected: %s", exc)
                     pivot_formulation = None
 
+            for extra_f in extra_formulations:
+                try:
+                    norm_extra = normalize_hypothesis_formulation(extra_f, build_evidence_dossier(current_packet))
+                    norm_extra = _reconcile_formulation_intents(norm_extra, current.catalog)
+                    extra_h, _ = _build_hypothesis_from_formulation(
+                        norm_extra,
+                        goal_id=goal.goal_id,
+                        packet=current_packet,
+                        tags=[active_theme.value, "llm_formulated_hypothesis"],
+                        policy=current.policy,
+                        valid_categories=valid_catalog_categories,
+                        allow_active=current_packet.sufficient_for_promotion,
+                    )
+                    extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
+                except Exception as exc:
+                    logger.warning("Failed to process extra LLM formulation: %s", exc)
+
             if pivot_formulation is not None:
                 next_hyp, updated_packet = _build_hypothesis_from_formulation(
                     pivot_formulation,
@@ -680,7 +707,8 @@ def _hypothesis_agent(
                     packet=current_packet,
                     tags=[
                         active_theme.value,
-                        "llm_pivoted_hypothesis",
+                        "llm_formulated_hypothesis",
+                        * (["llm_pivoted_hypothesis"] if is_pivot else ["initial_hypothesis"]),
                         *(["autonomous_opportunity"] if current.research_allocation and current.research_allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS else []),
                     ],
                     policy=current.policy,
@@ -764,8 +792,12 @@ def _hypothesis_agent(
 
             if next_hyp is None:
                 fallback_claim = _fallback_packet_claim(current_packet)
-                claim_text = fallback_claim.text
-                sanitized_title, sanitized_stmt = _sanitize_fallback_hypothesis_statement(claim_text)
+                if current_packet.hypothesis and not is_pivot:
+                    sanitized_title = "Research Packet Hypothesis"
+                    sanitized_stmt = current_packet.hypothesis
+                else:
+                    claim_text = fallback_claim.text if fallback_claim else (current_packet.hypothesis or "Default hypothesis")
+                    sanitized_title, sanitized_stmt = _sanitize_fallback_hypothesis_statement(claim_text)
                 hyp_id = f"hyp-{hashlib.sha256(f'{sanitized_stmt}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
@@ -781,7 +813,12 @@ def _hypothesis_agent(
                     if claim_id in packet_claim_ids
                 ]
                 if not fallback_claim_ids:
-                    fallback_claim_ids = [fallback_claim.claim_id]
+                    if fallback_claim:
+                        fallback_claim_ids = [fallback_claim.claim_id]
+                    elif current_packet.claims:
+                        fallback_claim_ids = [current_packet.claims[0].claim_id]
+                    else:
+                        fallback_claim_ids = list(current_packet.supporting_claim_ids)
                 next_hyp = ResearchHypothesis(
                     hypothesis_id=hyp_id,
                     packet_id=current_packet.packet_id,

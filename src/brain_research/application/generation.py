@@ -2806,11 +2806,9 @@ class AlphaGenerator:
 
         metric_optimization_guidance = (
             "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
-            f"- Performant Signal Formulation: Construct FASTEXPR expressions aggressively aimed at achieving high Sharpe ratio (target >= {min_sh:.2f}) and Fitness (target >= {min_fit:.2f}) while strictly controlling Turnover (target <= {max_to:.2f}). Combine, optimize, and scale operations to maximize historical backtest performance.\n"
-            "- Time-Series Processing: Utilize diverse time-series transformations (such as decay, rolling mean, z-score, rank, or delta with strictly positive integer lookback windows) to capture trend persistence, momentum exhaustion, or smooth high-frequency noise.\n"
-            "- Return Factor Smoothing & Turnover Control: Raw daily return factors cause HIGH_TURNOVER violations (> 0.70). Smooth return inputs with time-series rank or decay transformations to control daily noise while preserving signal momentum.\n"
-            "- Group Neutralization & Normalization: Apply cross-sectional and group transformations (such as group neutralization, group ranking, group z-score, or cross-sectional rank) across market/sector classification groups to eliminate systematic risk and prevent weight concentration.\n"
-            "- Scale & Ratio Normalization: Construct multi-factor ratios using valid catalog fields normalized by scale denominators or cross-sectional ranks.\n"
+            f"- Evaluation Policy Requirements: Target Sharpe ratio >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, and Turnover <= {max_to:.2f}. Optimize against policy targets dynamically.\n"
+            "- Time-Series & Cross-Sectional Transformations: Explore diverse statistical, rolling, rank, and normalization transformations to capture market inefficiencies, persist momentum, or reduce noise.\n"
+            "- Signal Hygiene & Risk Controls: Balance signal selectivity and turnover by combining complementary factors and applying appropriate scaling or cross-sectional normalization where helpful.\n"
         )
 
         system_prompt = (
@@ -3141,41 +3139,7 @@ class AlphaGenerator:
                     midpoint = max(1, len(items) // 2)
                     return f"add({_balanced_add(items[:midpoint])},{_balanced_add(items[midpoint:])})"
 
-                combined = _balanced_add(components)
-                motif = f"group_neutralize(ts_decay_linear({combined},5),{group_field})"
-                if motif not in raw_expressions and not _is_historical_expression(motif):
-                    raw_expressions.insert(0, motif)
-
-                # The live price/volume trace showed that the additive rank
-                # motif is often too weak, while a contrarian return impulse
-                # weighted by persistent volume produced the strongest
-                # near-pass observed in SQLite. Keep this as a bounded,
-                # catalog-validated topology prior for the exact two-intent
-                # market-data contract; it remains subject to dedupe,
-                # semantic gates, external evaluation, and WQ checks.
-                required_fields_lower = {field.lower() for field in required_intent_fields}
-                price_volume_ops = {
-                    "subtract",
-                    "multiply",
-                    "ts_mean",
-                    "ts_rank",
-                    "ts_decay_linear",
-                    "group_neutralize",
-                }
-                if (
-                    {"volume", "returns"}.issubset(required_fields_lower)
-                    and price_volume_ops.issubset(self.compiler.catalog.operator_map)
-                ):
-                    price_volume_motif = (
-                        f"group_neutralize(ts_decay_linear(multiply("
-                        f"subtract(ts_mean(returns,20),returns),"
-                        f"ts_rank(volume,20)),10),{group_field})"
-                    )
-                    if (
-                        price_volume_motif not in raw_expressions
-                        and not _is_historical_expression(price_volume_motif)
-                    ):
-                        raw_expressions.insert(0, price_volume_motif)
+                pass
 
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}

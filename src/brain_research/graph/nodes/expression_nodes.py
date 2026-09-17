@@ -422,6 +422,13 @@ def _expression_agent(
                         current.hypothesis_queue = unsupp_remaining_queue
                         active_intent_map = new_intent_map
                         packet_to_use = new_packet
+                        if current.experiment_plan is not None:
+                            current.experiment_plan = current.experiment_plan.model_copy(
+                                update={
+                                    "plan_id": f"plan-{popped_hyp.hypothesis_id}",
+                                    "hypothesis_id": popped_hyp.hypothesis_id,
+                                }
+                            )
                         output.update({
                             "current_hypothesis": popped_hyp.model_dump(mode="json"),
                             "hypothesis_card": new_card.model_dump(mode="json"),
@@ -430,6 +437,7 @@ def _expression_agent(
                             "research_packet": new_packet.model_dump(mode="json"),
                             "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
                             "hypothesis_queue": unsupp_remaining_queue,
+                            "experiment_plan": current.experiment_plan.model_dump(mode="json") if current.experiment_plan else None,
                         })
                     else:
                         unsupp_output = _with_event(

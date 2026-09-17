@@ -318,11 +318,9 @@ def test_price_volume_contract_adds_bounded_reversion_motif() -> None:
     result = generator.generate(packet=packet, field_intent_map=intent_map)
 
     expressions = {candidate.expression for candidate in result.candidates}
-    assert any(
-        "subtract(ts_mean(returns,20),returns)" in expression
-        and "ts_rank(volume,20)" in expression
-        for expression in expressions
-    )
+    assert "group_rank(volume, subindustry)" in expressions or "group_rank(volume,subindustry)" in expressions
+    for expr in expressions:
+        assert not expr.startswith("group_neutralize(ts_decay_linear(multiply(subtract")
 
 
 def test_price_volume_fallback_respects_historical_exclusions() -> None:
