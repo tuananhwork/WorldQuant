@@ -196,10 +196,6 @@ def build_evaluation_reflection_feedback(
         con_msg = "Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT)."
         if pnl_val != 0.0:
             con_msg += f" Observed PnL: ${pnl_val:,.0f}."
-        con_msg += (
-            " Educational guidance: To resolve concentration risk and elevate risk-adjusted Sharpe, apply subindustry cross-sectional "
-            "neutralization wrappers and simulate over a broader universe to expand active constituent count."
-        )
         parts.append(con_msg)
 
     if (has_low_sharpe or has_low_fitness) and not has_turnover and not has_concentrated:
@@ -215,9 +211,7 @@ def build_evaluation_reflection_feedback(
 
         reasons_str = f" ({', '.join(rejection_reasons)})" if rejection_reasons else ""
         parts.append(
-            f"Candidate evaluation failed with sub-threshold {sharpe_str} or {fitness_str}{reasons_str}. "
-            "Educational guidance: Signal risk-adjusted returns can be improved by combining cross-sectional neutralization "
-            "with multi-horizon temporal decay or smoothing to reduce idiosyncratic risk."
+            f"Candidate evaluation failed with sub-threshold {sharpe_str} or {fitness_str}{reasons_str}."
         )
 
     if has_turnover:
@@ -227,22 +221,17 @@ def build_evaluation_reflection_feedback(
             to_str += f" (policy max: {max_turnover:.4f}, excess: +{excess:.4f})"
 
         parts.append(
-            f"Candidate evaluation failed with HIGH_TURNOVER ({to_str}). "
-            "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons "
-            "aligned with signal frequency, or regime-switching state persistence to improve holding persistence. "
-            "Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals."
+            f"Candidate evaluation failed with HIGH_TURNOVER ({to_str})."
         )
 
     if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
         parts.append(
-            "Candidate evaluation failed with SELF_CORRELATION. "
-            "Reassess factor independence and denominator exposure rather than repeating a fixed canonical structure."
+            "Candidate evaluation failed with SELF_CORRELATION."
         )
 
     if not parts:
         parts.append(
-            f"Candidate evaluation failed with reason codes: {', '.join(rejection_reasons)}. "
-            "Reassess the empirical mechanism and catalog contract before selecting another structure."
+            f"Candidate evaluation failed with reason codes: {', '.join(rejection_reasons)}."
         )
 
     return " ".join(parts)

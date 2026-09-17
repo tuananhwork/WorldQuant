@@ -757,7 +757,7 @@ def test_build_evaluation_reflection_feedback_neutralized() -> None:
         metrics={"sharpe": 1.5, "turnover": 0.85, "fitness": 1.1},
         rejection_reasons=["HIGH_TURNOVER"],
     )
-    assert "Educational guidance: To reduce excessive turnover, consider temporal smoothing over lookback horizons aligned with signal frequency, or regime-switching state persistence to improve holding persistence. Cross-sectional truncations alone cannot reduce turnover for daily-reversing price signals." in feedback
+    assert "HIGH_TURNOVER" in feedback
     assert "ts_mean(x, d)" not in feedback
     assert "ts_decay_linear(x, d)" not in feedback
     assert "trade_when(condition, alpha, exit)" not in feedback

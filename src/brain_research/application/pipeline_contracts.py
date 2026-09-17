@@ -387,6 +387,49 @@ class FieldIntentMapper:
             elif intent_key in ("fnd_roe", "fnd_roa", "roe", "roa", "roic", "gross_margin", "operating_margin", "net_margin", "asset_turnover"):
                 if str(field.category or "").upper() in ("FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS", "ANALYST_ESTIMATES"):
                     proxies.append((field, MappingKind.APPROVED_PROXY, 0.70, "fundamental catalog field serves as financial ratio proxy"))
+        if not exact and not proxies:
+            # Finding 2 Fix: Fallback to proxy catalog fields in the same category
+            category_keywords = {
+                "macro": ("price_volume", "macro", "technical", "returns", "volume", "adv20", "vwap", "market_cap"),
+                "yield": ("price_volume", "macro", "returns", "volume", "adv20"),
+                "curve": ("price_volume", "macro", "returns", "volume", "adv20"),
+                "rate": ("price_volume", "macro", "returns", "volume", "adv20"),
+                "volatility": ("volatility", "option", "price_volume", "realized_volatility", "returns", "adv20"),
+                "skew": ("volatility", "option", "price_volume", "realized_volatility", "returns"),
+                "turnover": ("liquidity", "microstructure", "price_volume", "turnover", "volume", "adv20"),
+                "volume": ("liquidity", "microstructure", "price_volume", "volume", "turnover", "adv20"),
+                "shock": ("price_volume", "liquidity", "volume", "returns", "adv20"),
+                "tangibility": ("fundamental_basic", "financial_ratios", "assets", "equity", "liabilities"),
+                "asset": ("fundamental_basic", "financial_ratios", "assets", "equity", "net_income"),
+                "balance": ("fundamental_basic", "financial_ratios", "assets", "equity", "liabilities"),
+                "fundamental": ("fundamental_basic", "financial_ratios", "assets", "net_income", "sales"),
+                "analyst": ("analyst_estimates", "news_sentiment", "analyst_revision_rank_derivative", "eps_estimate_value"),
+                "sentiment": ("news_sentiment", "analyst_estimates", "snt_sentiment_score", "news_sentiment"),
+            }
+            fallback_matches: list[tuple[CatalogField, MappingKind, float, str]] = []
+            for field in self.catalog.fields:
+                if self._is_excluded(field, excluded_field_keys):
+                    continue
+                if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
+                    continue
+                f_cat = (field.category or "").lower()
+                f_name = (field.name or "").lower()
+                for token in intent_tokens:
+                    if token in category_keywords:
+                        kw_targets = category_keywords[token]
+                        if any(target in f_cat or target in f_name for target in kw_targets):
+                            fallback_matches.append((field, MappingKind.APPROVED_PROXY, 0.70, f"category proxy fallback for novel intent '{intent}'"))
+                            break
+            if not fallback_matches:
+                # Ultimate fallback: return any valid matrix catalog fields
+                for field in self.catalog.fields:
+                    if self._is_excluded(field, excluded_field_keys):
+                        continue
+                    if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
+                        continue
+                    fallback_matches.append((field, MappingKind.APPROVED_PROXY, 0.60, f"general catalog field proxy for intent '{intent}'"))
+            proxies = fallback_matches
+
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
         # Event vectors remain available when explicitly requested, but should
         # not win merely because the live endpoint returns them first.

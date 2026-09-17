@@ -1659,6 +1659,48 @@ def _research_decision_impl(
         )
         return output
 
+    # 5.5 Fresh Research Fallback: if budget remains, trigger fresh research loop instead of premature exit
+    consumed_exps = (
+        current.research_budget.experiments_consumed
+        if current.research_budget
+        else len(current.experiments)
+    )
+    max_exps = (
+        current.research_budget.max_total_experiments
+        if current.research_budget
+        else (current.policy.limits.max_iterations * 4 or 20)
+    )
+    iter_raw = str(current.iteration_id or "1").replace("iter-", "")
+    iter_num = int(iter_raw) if iter_raw.isdigit() else 1
+    max_iters = current.policy.limits.max_iterations or 10
+
+    if consumed_exps < max_exps and iter_num <= max_iters:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="FRESH_RESEARCH_LOOP_FALLBACK",
+            evidence_ids=[current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-fresh-fallback"],
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "current_hypothesis": cast(Any, None),
+                "hypothesis_card": cast(Any, None),
+                "field_intent_map": cast(Any, None),
+                "candidate": None,
+                "candidate_id": None,
+                "candidate_batch": [],
+                "candidate_queue": [],
+                "next_candidate_queued": False,
+                "simulation": cast(Any, None),
+                "evaluation": cast(Any, None),
+                "status": RunStatus.RUNNING.value,
+            }
+        )
+        return output
+
     # 6. Final Abandon: terminate cleanly
     output = _with_event(
         current,
@@ -1666,6 +1708,7 @@ def _research_decision_impl(
         "DECISION_MADE",
         decision=ExperimentDecision.ABANDON.value,
         reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
+        evidence_ids=[current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-abandon-fallback"],
     )
     output["research_decision"] = ExperimentDecision.ABANDON.value
     output["candidate_batch"] = []

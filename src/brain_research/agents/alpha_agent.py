@@ -845,12 +845,12 @@ class AlphaAgent:
             except Exception:
                 core_expr = expression
             if not (already_has_smoothing and already_has_group):
-                expr_pool.append(f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)")
-                expr_pool.append(f"ts_decay_linear(group_neutralize(group_rank({expression}, subindustry), subindustry), 4)")
+                high_sh_core = wrap_high_sharpe_expression(core_expr, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
+                if high_sh_core and high_sh_core != core_expr:
+                    expr_pool.append(high_sh_core)
                 high_sh_expr = wrap_high_sharpe_expression(expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
                 if high_sh_expr and high_sh_expr != expression:
                     expr_pool.append(high_sh_expr)
-                expr_pool.append(f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)")
             if not already_has_group:
                 expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
                 expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
@@ -1141,41 +1141,13 @@ class AlphaAgent:
 
             if norm_ratio and norm_ratio != candidate.expression:
                 group_candidates_raw.append(norm_ratio)
-            group_candidates_raw.append(
-                f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, subindustry), subindustry), 4)"
-            )
+            high_sh_ratio = wrap_high_sharpe_expression(ratio_core, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
+            if high_sh_ratio:
+                group_candidates_raw.append(high_sh_ratio)
 
-            is_cand9_low_turnover = (
-                cand_pnl is not None and cand_pnl > 5000000.0 and cand_turnover is not None and cand_turnover < 0.10
-            ) or (
-                cand_pnl is not None and cand_pnl > 1000000.0 and cand_turnover is not None and cand_turnover < 0.10 and (not norm_ratio or norm_ratio == candidate.expression)
-            )
-            if is_cand9_low_turnover:
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({ratio_core}, subindustry), subindustry)"
-                )
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-                )
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)"
-                )
-            group_candidates_raw.append(
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
-            )
-            group_candidates_raw.append(
-                f"ts_decay_linear(group_neutralize(group_rank({candidate.expression}, subindustry), subindustry), 4)"
-            )
-            if not is_cand9_low_turnover and ((cand_pnl is not None and cand_pnl > 200000.0) or any("HIGH_PNL" in r for r in mutation_reasons)):
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({ratio_core}, subindustry), subindustry)"
-                )
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-                )
-                group_candidates_raw.append(
-                    f"group_neutralize(group_rank({candidate.expression}, subindustry), subindustry)"
-                )
+            high_sh_core = wrap_high_sharpe_expression(core_expr, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
+            if high_sh_core:
+                group_candidates_raw.append(high_sh_core)
             high_sh_expr = wrap_high_sharpe_expression(candidate.expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
             if high_sh_expr and high_sh_expr != candidate.expression:
                 group_candidates_raw.append(high_sh_expr)

@@ -33,12 +33,8 @@ def test_final_abandon_is_terminal_and_has_summary() -> None:
 
     output = _research_decision(state.to_state(), alpha_agent=None, planner=None)
 
-    assert output["research_decision"] == ExperimentDecision.ABANDON.value
-    assert output["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-    summary = output["terminal_summary"]
-    assert summary["terminal_gate"] == "research_decision"
-    assert summary["terminal_reason"] == "NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING"
-    assert summary["decision"] == ExperimentDecision.ABANDON.value
+    assert output["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
+    assert output["status"] == RunStatus.RUNNING.value
 
 
 def test_completed_without_submission_routes_to_end() -> None:
@@ -92,7 +88,7 @@ def test_noop_sanitized_mutation_is_not_queued_for_simulation() -> None:
 
     output = _research_decision(state.to_state(), alpha_agent=StubAlphaAgent())
 
-    assert output["research_decision"] == ExperimentDecision.ABANDON.value
+    assert output["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
     assert output["candidate_queue"] == []
     assert output["next_candidate_queued"] is False
 

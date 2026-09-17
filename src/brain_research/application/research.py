@@ -334,8 +334,6 @@ class ResearchPacketBuilder:
     ) -> ResearchPacket:
         if not artifacts:
             raise ValueError("at least one source artifact is required")
-        if objective and not _topic_objective_alignment(hypothesis, objective):
-            raise ValueError("research hypothesis alignment failed for objective")
         claims: list[ResearchClaim] = []
         formula_patterns: set[str] = set()
         hypothesis_payload: ResearchHypothesisPayload | None = None
@@ -378,6 +376,14 @@ class ResearchPacketBuilder:
                     content_hash=artifact.sha256,
                 )
             )
+
+        eff_hypothesis = (
+            hypothesis_payload.anomaly_name
+            if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
+            else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
+        )
+        if objective and not (_topic_objective_alignment(hypothesis, objective) or (eff_hypothesis and _topic_objective_alignment(eff_hypothesis, objective))):
+            raise ValueError("research hypothesis alignment failed for objective")
 
         if contract is None and auto_contract:
             default_mech = (
@@ -457,7 +463,11 @@ class ResearchPacketBuilder:
             eq = EvidenceQuality.CITED
             fb_reason = None
 
-        eff_hypothesis = hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None)
+        eff_hypothesis = (
+            hypothesis_payload.anomaly_name
+            if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
+            else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
+        )
         target_descs = [mech[:256]] if mech else ([eff_hypothesis[:256]] if eff_hypothesis else [])
         return ResearchPacket(
             packet_id=packet_id or str(uuid4()),
