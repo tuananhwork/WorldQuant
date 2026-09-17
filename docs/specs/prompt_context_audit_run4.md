@@ -1,168 +1,136 @@
-# Báo cáo Kiểm toán Prompt Context & Data-Flow LLM (Run 4)
+# Đặc tả Kỹ thuật: Luồng Chuyển đổi Ngữ cảnh Prompt LLM và Quy chuẩn Kiểm toán Run 4
 
-**Trạng thái:** COMPLETED  
-**Ngày cập nhật:** 2026-09-16  
-**Mục tiêu:** Kiểm toán toàn bộ luồng dữ liệu (data-flow), system prompt, user prompt, context assembly và các LLM nodes trong Run 4 (`run-8a2fffaf-a749-4ec7-85a0-af328b4de4bd`), đánh giá hiệu quả của `Field Subset Selection Directive`, phân tích nguyên nhân Candidate 2 (`candidatea1-smut-af41f00a`, PnL +$10.6M, Sharpe 0.93) bị dính vi phạm `CONCENTRATED_WEIGHT`, và đề xuất giải pháp khắc phục triệt để nhằm nâng Sharpe >= 1.25.  
+**Trạng thái:** ACTIVE  
+**Ngày cập nhật:** 2026-09-17  
+**Mục tiêu:** Xây dựng đặc tả kỹ thuật chi tiết về cấu trúc prompt, luồng ngữ cảnh (context flow), hợp đồng dữ liệu giữa các node LLM, và phương án khắc phục các điểm đứt gãy ngữ cảnh dựa trên kết quả kiểm toán Trace `ef9594db77847eae277b06ae9d321bf1` (Run `run-2ec54c28-7091-45f7-a160-cb85509a8a95`).  
 **Nguồn tham chiếu:**  
+- `docs/reports/iter4_audit_report.md`  
 - `docs/dev_rules/LLM_PROMPT_RULES.md`  
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`  
-- SQLite Database: `.local/brain-research.db` (Run ID: `run-8a2fffaf-a749-4ec7-85a0-af328b4de4bd`)  
-- Source Code: `src/brain_research/application/generation.py`, `src/brain_research/graph/nodes/decision_nodes.py`  
-**Assumption:**  
-- Dữ liệu audit_events, candidates, simulations, evaluations trong SQLite DB phản ánh chính xác 100% luồng thực thi thực tế của Run 4.  
-**Câu hỏi mở:** Không có.  
-**Người/agent tạo:** Auditor Subagent  
-**Change log:** 2026-09-16 — Khởi tạo báo cáo kiểm toán chi tiết cho Run 4.
+- `docs/dev_rules/CLAUDE.md`  
+**Phạm vi (Scope):** Tất cả các node có gọi LLM trong graph nghiên cứu alpha (`hypothesis_agent`, `expression_agent`, `analyze`), bộ biên dịch ngữ cảnh (`context_compiler.py`, `generation.py`), bộ ánh xạ intent (`pipeline_contracts.py`), và bộ ghi nhận phản hồi (`hypothesis_contract.py`).  
+**Contract / Acceptance Criteria:**  
+1. 100% prompt gửi tới LLM tuân thủ tiêu chuẩn Tiếng Anh kỹ thuật định lượng (English Purity).  
+2. Không còn biểu thức mẫu hardcode (Sample Alphas) hoặc chỉ thị khắc phục cưỡng bức (Prescriptive Remediation) trong bất kỳ prompt nào.  
+3. Bộ lọc `Allowed fields` phải bảo toàn được các trường dữ liệu catalog khớp với từ khóa của giả thuyết (`target_keywords`).  
+4. Node `analyze` (`llm:SynthesisReflection`) bắt buộc phải nhận được công thức FASTEXPR thực tế và danh sách trường dữ liệu thực tế đã mô phỏng.  
+5. Giảm kích thước prompt của Expression Agent xuống < 8,000 chars bằng cách loại bỏ nhiễu tích tụ.  
+**Assumption:** Tất cả mô hình LLM (`gemini-3.8-flash-high`) đạt hiệu suất tối ưu khi prompt thuần tiếng Anh, dữ liệu trường chính xác và không bị giới hạn bởi các bẫy logic cứng.  
+**Câu hỏi mở:** Có nên mở rộng danh mục intent tĩnh sang bộ truy xuất ngữ nghĩa tự động (Semantic Retrieval) cho toàn bộ 100+ trường catalog hay không.  
+**Người/agent tạo:** Context Audit Subagent (Codex)  
+**Change log:** 2026-09-17 — Khởi tạo đặc tả kỹ thuật kiểm toán và cải tiến luồng ngữ cảnh prompt cho Run 4.
 
 ---
 
-## 1. Tổng quan Luồng thực thi Run 4 (Run-Level Overview)
+## 1. Kiến trúc Luồng Ngữ cảnh Thực tế (Observed) vs Kỳ vọng (Target)
 
-Run 4 (`run-8a2fffaf-a749-4ec7-85a0-af328b4de4bd`) được thực thi trên 2 Giả thuyết Nghiên cứu (Research Hypotheses) với 12 ứng viên Alpha Candidates được khởi tạo và biến đổi (mutation):
+### 1.1 Sơ đồ Luồng Ngữ cảnh Thực tế (Bị Đứt Gãy trong Run 4)
 
-1. **Giả thuyết 1 (`hyp-9ebef9ab295904fb4ef7378a`):**  
-   *Title:* "Sell-Side Disagreement & Target Price Revision Velocity: Exploiting rate-of-change in broker target prices and estimate dispersion ahead of scheduled quarterly updates."  
-   *Kết quả nổi bật:* Tạo ra Candidate 2 (`candidatea1-smut-af41f00a`) đạt **PnL = +$10,604,518**, **Sharpe = 0.93**, **Fitness = 0.82**, **Returns = 21.43%**, **Turnover = 0.2768**, nhưng bị dính vi phạm **`CONCENTRATED_WEIGHT`** và chưa vượt ngưỡng Sharpe policy (1.25).
-2. **Giả thuyết 2 (`hyp-a7c13df620cb47e7a3a227e9`):**  
-   *Title:* "High-Quality Capital Efficiency & Profitability Spread: High ROIC, margin expansion, and asset turnover compounding over distressed and low-quality sector peers."  
-   *Kết quả nổi bật:* Baseline Candidate 6 (`candidate-4303b074-9d22-410b-b028--1-032b41`) nhồi toàn bộ 7 trường dữ liệu vào 1 biểu thức (`subtract` 7 terms), dẫn đến PnL = -$2.02M, Sharpe = -0.35. Khi được mutation rã về 2 trường (`operating_income` / `assets`), PnL đảo chiều dương sang **+$1.38M** và Sharpe tăng lên **+0.29**.
+```
+[ Research Agent ] (Lấy bài báo arXiv, tin tức)
+       │
+       ▼ (Chuyển claims tiếng Anh)
+[ Hypothesis Agent ] ──► Tự sinh Giả thuyết: "Target Price Revision & Broker Dispersion"
+       │                 Intents: target_price_revision_velocity, broker_dispersion
+       ▼
+[ FieldIntentMapper & Contract Gate ] ──► BẮT BẤY: Ép intents thành 2 trường cố định:
+       │                                  - sales_estimate_count_2 (Analyst)
+       │                                  - snt_buzz_bfl / snt_buzz_ret (Social Media)
+       ▼ (Cắt bỏ trường Target Price trong catalog)
+[ Expression Agent ] ──► Cưỡng chế prompt: Allowed fields CHỈ CÓ 2 trường trên.
+       │                 LLM buộc phải SỬA GIẢ THUYẾT THÀNH: "Analyst coverage stability..."
+       │                 Sinh công thức: eps_number * snt_buzz_ret
+       ▼
+[ Simulation & Evaluation ] ──► Mô phỏng thất bại (Sharpe = 0.06 - 0.52, Turnover = 0.76)
+       │
+       ▼ (Gửi metrics thất bại + Giả thuyết GỐC)
+[ Analyze Node (Reflection) ] ──► Đánh giá MÙ: Kết luận "Target Price Revision thất bại"
+       │                           (Dù chưa từng mô phỏng Target Price!)
+       ▼
+[ Memory / Database ] ──► Ghi kết luận sai vào DB -> Khóa dải nghiên cứu Target Price!
+```
 
----
+### 1.2 Sơ đồ Luồng Ngữ cảnh Kỳ vọng (Target Architecture)
 
-## 2. Kết quả Audit Chi tiết 5 Hạng mục
-
-### Hạng mục 1: Context Completeness, Accuracy & Đánh giá `Field Subset Selection Directive`
-
-#### Dẫn chứng & Phát hiện Cốt lõi (Critical Finding):
-1. **Phát hiện Mã chết (Dead Code Leak) trong `generation.py`:**  
-   Chỉ thị `Field Subset Selection Directive` được bổ sung vào hàm `_build_system_prompt()` tại dòng 2189 của `src/brain_research/application/generation.py`:
-   > *"Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe."*
-   
-   Tuy nhiên, qua kiểm toán mã nguồn, hàm `_build_system_prompt()` **KHÔNG BẤT KỲ ĐÂU ĐƯỢC GỌI** trong toàn bộ dự án (xuất hiện duy nhất 1 lần tại nơi khai báo)!  
-   Trong phương thức `generate()` (dòng 2730), chuỗi `system_prompt` gửi tới API LLM được dựng lại trực tiếp bằng biến cục bộ `cross_dataset_sys` (dòng 2715), và chuỗi cục bộ này **HOÀN TOÀN BỎ QUÊN `Field Subset Selection Directive`**!
-   
-2. **Hệ quả thực tế trên Candidate 2 vs Candidate 6:**
-   - **Ở Giả thuyết 1 (Candidate 2):** LLM ngẫu nhiên chọn đúng tập 2 trường (`snt_buzz` x `anl4_fs_detail_estimates_basic_af_v4_nd_currency`). Khi được DecisionNode điều chỉnh settings mô phỏng sang TOP3000 / decay=4 / subindustry (`candidatea1-smut-af41f00a`), PnL bùng nổ vọt lên **+$10,604,518** và Sharpe đạt **0.93**!
-   - **Ở Giả thuyết 2 (Candidate 6):** Do `system_prompt` thực sự gửi tới LLM không hề chứa `Field Subset Selection Directive`, ExpressionAgent đã lấy **toàn bộ 7 trường** có trong prompt context (`sales`, `min_net_income_guidance`, `working_capital`, `ebitda`, `equity`, `operating_income`, `assets`) và xâu chuỗi thành biểu thức "nồi lẩu" 7 toán tử trừ:
-     `group_neutralize(subtract(subtract(subtract(subtract(subtract(subtract(zscore(sales),rank(min_net_income_guidance)),zscore(working_capital)),rank(ebitda)),zscore(equity)),rank(operating_income)),zscore(assets)),sector)`  
-     Kết quả: PnL thảm hại **-$2,025,741**, Sharpe **-0.35**.
-   - **Khi Mutation ở Giả thuyết 2 (Candidate 8 - `candidate43-smut-a4022a38-mut-1-1`):** Khi LLM thu gọn biểu thức từ 7 trường xuống còn 2 trường (`operating_income` / `assets`), PnL lập tức đảo chiều sang dương **+$1,384,480** và Sharpe tăng lên **+0.29**.
-
-#### Kết luận Hạng mục 1:
-- Việc tương tác từ **2-3 trường** được chứng minh bằng thực nghiệm là vượt trội hoàn toàn so với biểu thức ôm đồm 6-7 trường (+10.6M$ vs -$2.02M$).
-- `Field Subset Selection Directive` chưa hoạt động đồng nhất trên mọi giả thuyết do bị mắc kẹt tại hàm mã chết `_build_system_prompt()`.
-
----
-
-### Hạng mục 2: Phân tích Nguyên nhân Candidate 2 (`candidatea1-smut-af41f00a`) bị dính `CONCENTRATED_WEIGHT` & Chưa đạt Sharpe 1.25
-
-#### Thông số Chi tiết từ SQLite DB:
-- **Candidate ID:** `candidatea1-smut-af41f00a`
-- **Expression:** `ts_decay_linear(group_neutralize(group_rank(multiply(ts_decay_linear(snt_buzz,5),ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10)),subindustry),subindustry),4)`
-- **Simulation Metrics:**  
-  - PnL: +$10,604,518  
-  - Sharpe: 0.93  
-  - Fitness: 0.82  
-  - Returns: 21.43%  
-  - Turnover: 0.2768  
-  - Drawdown: 0.2267  
-  - Long Count: **323.0**  
-  - Short Count: **90.0** (Tổng vị thế active: 413 / 3,000 cổ phiếu)  
-- **Rejection Reasons:** `["THRESHOLD_FAILED:sharpe", "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT", "WQ_CHECK_FAILED:LOW_FITNESS", "WQ_CHECK_FAILED:LOW_SHARPE", "CONCENTRATED_WEIGHT"]`
-
-#### Phân tích Nguyên nhân Cốt lõi (Root Causes):
-1. **Phép nhân Trực tiếp 2 Nhân tố Thô Chưa Bọc Rank (Unranked Heavy-Tailed Multiplication):**  
-   Cụm nhân `multiply(ts_decay_linear(snt_buzz,5), ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10))` nhân trực tiếp 2 biến chuỗi thời gian thô có phân phối đuôi dày (heavy-tailed outliers).  
-   Khi một cổ phiếu có điểm `snt_buzz` cực lớn và đồng thời có `ts_delta` ước tính tăng mạnh, tích số nhân lên gấp hàng ngàn lần so với cổ phiếu trung bình, tạo ra các điểm cực trị (extreme outliers) áp đảo hoàn toàn tín hiệu.
-2. **Mất Cân bằng Nghiêm trọng Vị thế Long/Short (3.6:1):**  
-   Dữ liệu mô phỏng cho thấy `longCount = 323` trong khi `shortCount = 90`. Do `snt_buzz` và `ts_delta` có xu hướng dương ở các mã được chú ý, tích số $A 	imes B$ bị lệch hẳn về phía dương.  
-   Trong thuật toán tối ưu hóa danh mục của WorldQuant Brain, sự lệch tỷ lệ Long/Short 3.6:1 khiến vốn bị dồn nén cực độ vào 323 mã Long, đẩy trọng số của các cổ phiếu top đầu vượt ngưỡng giới hạn tối đa (ví dụ > 1% tổng danh mục), kích hoạt lỗi `CONCENTRATED_WEIGHT`.
-3. **Sai lệch Thứ tự Toán tử Trung hòa Cross-Sectional và Decay Thời gian:**  
-   Cấu trúc: `ts_decay_linear(group_neutralize(group_rank(...), subindustry), 4)`  
-   Việc áp dụng `ts_decay_linear` BÊN NGOÀI `group_neutralize` khiến tín hiệu đã được trung hòa cross-sectionally ngày $t-1, t-2$ bị cộng dồn theo trọng số suy giảm. Tổng tích lũy này **không còn đảm bảo trung bình bằng 0** trên mặt cắt ngang ở ngày $t$, dẫn đến lệch ngành/yếu tố hệ thống và tập trung vị thế.
-4. **Sharpe dừng ở 0.93 (chưa đạt 1.25):**  
-   Nhiễu từ biến thô `snt_buzz` chưa được chuẩn hóa làm tăng turnover lên 0.2768, đồng thời biến động danh mục dồn vào ít mã Long làm tăng rủi ro phi hệ thống (idiosyncratic risk), kìm hãm Sharpe dừng ở 0.93.
+```
+[ Research Agent ] 
+       │
+       ▼
+[ Hypothesis Agent ] ──► Giả thuyết: "Target Price Revision & Broker Dispersion"
+       │                 Keywords: target_price, revision_velocity, dispersion, broker
+       ▼
+[ Catalog Semantic Resolver ] ──► Truy xuất TOÀN BỘ trường catalog khớp keywords:
+       │                          - target_price, target_price_mean
+       │                          - sales_estimate_dispersion, anl4_fs_detail_estimates...
+       ▼
+[ Expression Agent ] ──► Prompt Generic: Allowed fields chứa ĐẦY ĐỦ các trường trên.
+       │                 Không ép buộc Intent Contract duy nhất.
+       │                 LLM tự do sáng tạo công thức kết hợp Target Price + Dispersion.
+       │                 Giữ nguyên Giả thuyết gốc.
+       ▼
+[ Simulation & Evaluation ] ──► Mô phỏng công thức Target Price thực sự.
+       │
+       ▼ (Gửi metrics + BIỂU THỨC THỰC TẾ + TRƯỜNG THỰC TẾ)
+[ Analyze Node (Reflection) ] ──► Đánh giá CHÍNH XÁC công thức và trường dữ liệu đã chạy.
+       │
+       ▼
+[ Memory / Database ] ──► Ghi nhận bài học chuẩn xác vào DB.
+```
 
 ---
 
-### Hạng mục 3: Data Flow Continuity (Tính Liên tục và Dòng Dữ liệu Giữa Các Nodes)
+## 2. Chi tiết 16 Thế hệ LLM (Generations) trong Trace `ef9594db`
 
-Kiểm toán luồng truyền dữ liệu qua các bảng `audit_events` và `experiment_ledger`:
+Dưới đây là bảng đặc tả chi tiết 16 lượt gọi LLM trong lượt chạy vừa qua, ghi nhận vai trò, mô hình, mục tiêu và đứt gãy ngữ cảnh tại từng điểm:
 
-1. **`ResearchAgent` $ightarrow$ `HypothesisAgent` $ightarrow$ `PlannerAgent`:**  
-   Dữ liệu truyền mượt mà. JSON packet (`claims`, `target_keywords`, `target_categories`) được `hypothesis_agent` tổng hợp thành `ResearchHypothesis` và được `planner_agent` chuyển thành `ExperimentPlan` kèm `card_hash`.
-2. **`PlannerAgent` $ightarrow$ `ExpressionAgent`:**  
-   `prompt_fields` được truy xuất động qua `_select_prompt_fields(...)`. Dữ liệu intent map và contract được đưa vào context.  
-   *Điểm nghẽn:* Như đã phát hiện ở Hạng mục 1, chỉ thị `Field Subset Selection Directive` bị rơi khỏi `system_prompt` thực tế khi gọi API LLM.
-3. **`ExpressionAgent` $ightarrow$ `SimulationNode` $ightarrow$ `EvaluationNode`:**  
-   Biểu thức được parse, static validate, dedupe và gửi mô phỏng WQ thành công. Kết quả scorecard và rejection reasons được truyền đầy đủ về `EvaluationNode`.
-4. **`EvaluationNode` $ightarrow$ `AnalyzeNode` $ightarrow$ `DecisionNode`:**  
-   *Điểm nghẽn nghiêm trọng:* Khi Candidate 2 dính `CONCENTRATED_WEIGHT` với PnL +$10.6M, `decision_nodes.py` can thiệp bằng logic bọc cứng regex/AST:
-   `ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)`  
-   Tạo ra Candidate 3 (`candidatea1-smut-af41f00a`).  
-   Tuy nhiên, ở vòng lặp tiếp theo khi Candidate 3 vẫn dính `CONCENTRATED_WEIGHT`, do lineage đã chứa mảng `"smut"`, code bỏ qua logic remediation và chuyển sang hỏi ExpressionAgent. Nhưng ExpressionAgent **KHÔNG ĐƯỢC CUNG CẤP CHỈ THỊ KHẮC PHỤC CỤ THỂ** (như bọc `group_rank` cho từng nhân tố trước khi nhân), dẫn đến LLM chỉ biết bọc nối tiếp các lớp `group_neutralize(group_rank(...))` bên ngoài (Candidate 4 & 5), làm suy giảm PnL từ $10.6M xuống $4.99M và $5.99M!
-
----
-
-### Hạng mục 4: Đánh giá Tuân thủ `docs/dev_rules/LLM_PROMPT_RULES.md` & Phán hiện Context Bottlenecks
-
-1. **Nguyên tắc 1 (100% Thuần nhất Tiếng Anh - Pure Standard English):**  
-   **PASSED.** 100% prompt hệ thống, user prompt, feedback và diagnostic cues gửi tới LLM đều sử dụng tiếng Anh kỹ thuật định lượng chuẩn. Ký tự tiếng Việt chỉ xuất hiện ở comment code Python và docstring nội bộ.
-2. **Nguyên tắc 2 (Không Hardcode Sample Alpha & Không Prescriptive Fixes trong Prompt):**  
-   **PASSED đối với Prompt.** LLM prompt không chứa công thức thô từ bài báo hoặc sample alpha hardcode.  
-   *Lưu ý:* Mã nguồn Python tại `decision_nodes.py` có chứa các mẫu bọc biểu thức cứng (remediation recipes), nhưng đây là logic code fallback chứ không nằm trong prompt gửi LLM.
-3. **Nguyên tắc 3 (Generic & Creative Exploration):**  
-   **PARTIALLY FAILED.** Do lỗi hàm mã chết `_build_system_prompt()`, các quy tắc hướng dẫn cấu trúc tổng quát như `Field Subset Selection` đã không tới được LLM, khiến LLM rơi vào hai thái cực: nhồi nhét 7 trường (Candidate 6) hoặc bọc trùng lặp toán tử nhóm (Candidate 4, 5).
-4. **Nguyên tắc 4 (Dynamic Policy & Dynamic Catalog Injection):**  
-   **PASSED đối với Prompt.** Ngưỡng chính sách (`min_sharpe=1.25`, `min_fitness=1.00`, `max_turnover=0.70`) được tiêm động từ đối tượng `policy`.  
-   *Lưu ý ở Code Level:* File `decision_nodes.py` còn tồn tại các magic numbers viết cứng trong code Python như `cand_pnl_val > 200000.0`, `decay = "4"`, `truncation = "0.05"`.
+| STT | Timestamp | Node Name | Model | Input Length | Key Content / Mapped Fields | Đứt gãy Ngữ cảnh / Phản mẫu (Anti-Pattern) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | 01:55:08 | `llm:HypothesisFormulation` | `gemini-3.8-flash-high` | System: 3,306<br>User: 9,965 | Theme: `ANALYST_SENTIMENT`<br>Title: *Analyst Target Price Revision Velocity and Dispersion Duality* | Trích dẫn claim arXiv nhưng sinh giả thuyết dựa hoàn toàn vào từ khóa theme. |
+| **2** | 01:55:30 | `llm:GeneratedAlphaBatch` | `gemini-3.8-flash-high` | System: 6,480<br>User: 12,149 | Allowed fields: `sales_estimate_count_2`, `snt_buzz_bfl`<br>Output hypothesis bị ghi đè. | Ép 2 trường không khớp giả thuyết; LLM bị buộc phải sửa giả thuyết trong output JSON. |
+| **3** | 01:57:08 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 2,001 | Evaluated: candidate-8a8a586c (Sharpe 0.06)<br>Hypothesis: Target Price & Dispersion | Reflection đánh giá sai lệch: phán xét Giả thuyết Target Price dựa trên biểu thức `eps_count - snt_buzz`. |
+| **4** | 01:58:57 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 2,765 | Summary 3 experiments failed.<br>Peak Sharpe: 0.06 | Tích tụ kết luận sai lệch vào memory suy ngẫm. |
+| **5** | 01:59:05 | `llm:HypothesisFormulation` | `gemini-3.8-flash-high` | System: 3,308<br>User: 4,463 | Theme: `ANALYST_SENTIMENT`<br>Title: *Analyst Target Price Consensus Convergence* | Lặp lại 90% ý tưởng của Gen 1 do prompt trói chặt vào các từ khóa cũ. |
+| **6** | 01:59:16 | `llm:GeneratedAlphaBatch` | `gemini-3.8-flash-high` | System: 6,508<br>User: 14,588 | Allowed fields: `anl4_fs_detail_estimates...eps_number`, `snt_buzz_ret` | Tiếp tục ép 2 trường đếm EPS và return sentiment; lặp lại motif công thức nhân thô. |
+| **7** | 02:01:08 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 2,101 | Evaluated: exp-a1d93764 (Sharpe 0.60, Fitness 0.17) | Ghi nhận Sharpe 0.60 nhưng gán lỗi do "compound subterms" của Target Price (dù biểu thức không có Target Price). |
+| **8** | 02:02:47 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 2,773 | Summary 3 experiments failed. | Khóa dải nghiên cứu multi-component sentiment. |
+| **9** | 02:02:56 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 3,059 | Summary 5 experiments failed. | Đẩy dữ liệu sai vào `research_findings`. |
+| **10** | 02:03:11 | `llm:GeneratedAlphaBatch` | `gemini-3.8-flash-high` | System: 6,508<br>User: 14,124 | Allowed fields: `eps_number`, `snt_buzz_ret` | Prompt bắt đầu phình to với các remediation directives chỉ định ép buộc. |
+| **11** | 02:05:10 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 2,290 | Evaluated candidate (Sharpe 0.14) | Phản hồi suy ngẫm bị trùng lặp. |
+| **12** | 02:07:08 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 3,172 | Summary 3 variations failed. | Ghi nhận lỗi "timing mismatches between data series". |
+| **13** | 02:08:42 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 3,498 | Summary 5 variations failed. | Phán xét "Discontinue multi-source composite interaction alphas". |
+| **14** | 02:08:57 | `llm:GeneratedAlphaBatch` | `gemini-3.8-flash-high` | System: 6,508<br>User: 18,309 | Allowed fields: `eps_number`, `snt_buzz_ret`<br>15+ remediation lines, 8 exemplars | Context Rot cực đỉnh: Prompt chứa 18,309 chars, đầy lỗi AST mutation thô (`group_neutralize... found '4'`). |
+| **15** | 02:10:29 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 4,281 | Summary 9 executed experiments. | Suy ngẫm phình to theo chuỗi thực nghiệm thất bại. |
+| **16** | 02:12:00 | `llm:SynthesisReflection` | `gemini-3.8-flash-high` | System: 678<br>User: 4,586 | Final summary: 11 experiments failed. | Đóng lượt chạy `COMPLETED_WITHOUT_SUBMISSION`. |
 
 ---
 
-## 3. Đề xuất Giải pháp Kỹ thuật Khắc phục `CONCENTRATED_WEIGHT` cho Công thức PnL $10.6M (Nâng Sharpe $\ge$ 1.25)
+## 3. Quy chuẩn Sửa đổi Luồng Ngữ cảnh và Prompt (Remediation Requirements)
 
-Để khắc phục triệt để vi phạm `CONCENTRATED_WEIGHT` trên công thức $10.6M của Candidate 2 và đưa Sharpe từ 0.93 vượt ngưỡng 1.25, chúng tôi đề xuất 4 giải pháp biến đổi công thức toán học và thiết lập mô phỏng:
+Để chấm dứt hoàn toàn các lỗi đứt gãy ngữ cảnh trên trong các lượt chạy tiếp theo, hệ thống cần tuân thủ 5 quy chuẩn sửa đổi sau:
 
-### Giải pháp 1: Bọc `group_rank` Cho Từng Nhân Tố Trước Khi Nhân (Multiplicative Uniform Rank Interaction) - **ĐỀ XUẤT NÒNG CỐT**
+### 3.1 Cấu trúc lại Bộ chọn Trường Dữ liệu (`Allowed Fields Gate`)
+- **Yêu cầu:** Loại bỏ logic lọc cứng loại trừ trong `generation.py` (dòng 2380-2440).
+- **Quy tắc:** Mọi trường trong catalog có tên hoặc từ khóa khớp với `target_field_keywords` của giả thuyết MUST được đưa vào danh sách `Allowed fields` gửi cho LLM. Không để `FieldIntentMapper` đơn phương cắt bỏ các trường Target Price hay Dispersion.
 
-- **Công thức gốc (Candidate 2 smut):**  
-  `ts_decay_linear(group_neutralize(group_rank(multiply(ts_decay_linear(snt_buzz,5),ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10)),subindustry),subindustry),4)`
-- **Biểu thức Đề xuất Sửa đổi (Solution 1):**  
-  `group_neutralize(ts_decay_linear(group_rank(multiply(group_rank(ts_decay_linear(snt_buzz,5),subindustry), group_rank(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10),subindustry)),subindustry),4),subindustry)`
+### 3.2 Chuẩn hóa Rào cản Intent Contract (`Semantic Intent Contract`)
+- **Yêu cầu:** Chuyển `SEMANTIC INTENT CONTRACT` từ dạng chỉ thị cưỡng chế (Mandatory Instruction) sang dạng định hướng mềm (Soft Guidance).
+- **Quy tắc:** Không bắt buộc 100% biểu thức trong batch phải chứa cùng lúc tất cả các trường đại diện. Cho phép LLM tạo ra các biểu thức đơn trường (single-field) hoặc tiểu tổ hợp (sub-combinations) 2 trường để kiểm chứng độc lập tác động của từng nhân tố.
 
-- **Cơ chế Lý thuyết & Định lượng:**  
-  1. Chuyển đổi cả 2 biến thô `ts_decay_linear(snt_buzz,5)` và `ts_delta(...)` về phân phối thứ hạng đều (uniform rank $[0, 1]$) trong từng phân ngành (`subindustry`) trước khi nhân.  
-  2. Tích số của 2 thứ hạng đều $[0, 1] 	imes [0, 1]$ nằm gọn trong khoảng $[0, 1]$, triệt tiêu hoàn toàn các điểm cực trị (fat-tailed outliers). Một cổ phiếu bắt buộc phải đứng top ở CẢ HAI nhân tố mới đạt thứ hạng tích số cao.  
-  3. Đưa `group_neutralize` ra LỚP NGOÀI CÙNG (sau `ts_decay_linear`) để đảm bảo tính trung hòa trung bình bằng 0 tuyệt đối trên mặt cắt ngang tại mọi ngày giao dịch $t$.
+### 3.3 Loại bỏ Hoàn toàn Biểu thức Mẫu Hardcode (`Zero Sample Alpha Rule`)
+- **Yêu cầu:** Xóa bỏ toàn bộ section `HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY` chứa 8 công thức mẫu khỏi User Prompt của Expression Agent.
+- **Quy tắc:** Tuân thủ Nguyên tắc 2 của `LLM_PROMPT_RULES.md`. Chỉ cung cấp cho LLM danh mục toán tử hợp lệ, cú pháp FASTEXPR, số lượng đối số, và mô tả ngữ nghĩa của trường.
 
-### Giải pháp 2: Chuyển Sang Phép Cộng Thứ Hạng (Additive Rank Combination)
+### 3.4 Cấu trúc lại Node Reflection (`SynthesisReflection`)
+- **Yêu cầu:** Cập nhật schema input của node `analyze`.
+- **Quy tắc:** Prompt gửi cho `SynthesisReflection` BẮT BỘC phải bao gồm:
+  1. Biểu thức FASTEXPR thực tế đã chạy (`candidate.expression`).
+  2. Danh sách trường thực tế đã sử dụng (`candidate.fields_used`).
+  3. Chỉ số mô phỏng thực tế (`sharpe`, `fitness`, `turnover`, `drawdown`).
+  Node suy ngẫm chỉ được đưa ra kết luận dựa trên mối quan hệ giữa công thức thực tế và kết quả thực tế.
 
-- **Biểu thức Đề xuất (Solution 2):**  
-  `group_neutralize(ts_decay_linear(group_rank(add(group_rank(ts_decay_linear(snt_buzz,5),subindustry), group_rank(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10),subindustry)),subindustry),4),subindustry)`
-
-- **Cơ chế Lý thuyết & Định lượng:**  
-  Phép cộng 2 thứ hạng `group_rank(A) + group_rank(B)` tạo ra phân phối đối xứng quanh trung vị 1.0. Điều này tự động phân bổ cân bằng 50% vị thế Long và 50% vị thế Short (`longCount` $pprox$ `shortCount`), loại bỏ triệt để tình trạng lệch Long 3.6:1, giúp Sharpe vọt lên mạnh mẽ.
-
-### Giải pháp 3: Áp dụng Standardized Scaling / Truncation Trong Biểu thức
-
-- **Biểu thức Đề xuất (Solution 3):**  
-  `group_neutralize(ts_decay_linear(group_zscore(multiply(group_rank(snt_buzz,subindustry), group_rank(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_currency,10),subindustry))),4),subindustry)`
-
-### Giải pháp 4: Điều chỉnh Tham số Mô phỏng Truncation Limit
-
-- **Cấu hình mô phỏng:**  
-  Trong `simulation_settings`, điều chỉnh `truncation` từ `0.05` xuống **`0.02`** hoặc **`0.03`**.  
-- **Cơ chế:** Cưỡng chế bộ dựng danh mục của WorldQuant Brain giới hạn trọng số tối đa của bất kỳ cổ phiếu đơn lẻ nào ở mức 2%-3% vốn, ngăn chặn tình trạng cô đọng trọng số mà không làm thay đổi bản chất tín hiệu alpha.
-
----
-
-## 4. Đề xuất Sửa đổi Kiến trúc Codebase (Code Remediation Plan)
-
-1. **Sửa lỗi Mã chết trong `generation.py`:**  
-   Cập nhật hàm `generate()` trong `AlphaExpressionGenerator` để gọi `_build_system_prompt()` hoặc tích hợp trực tiếp `Field Subset Selection Directive` vào chuỗi `system_prompt` thực tế được truyền cho API LLM.
-2. **Nâng cấp Logic Khắc phục Lỗi Concentration trong `decision_nodes.py`:**  
-   Khi phát hiện ứng viên có PnL cao nhưng bị dính `CONCENTRATED_WEIGHT` và chứa phép nhân `multiply(A, B)`, bổ sung quy tắc tự động bọc `group_rank` cho từng đối số con:  
-   `multiply(A, B)` $ightarrow$ `multiply(group_rank(A, subindustry), group_rank(B, subindustry))`  
-   đồng thời chuyển `group_neutralize` ra lớp ngoài cùng sau `ts_decay_linear`.
-
----
+### 3.5 Tái cấu trúc Bộ tích tụ Phản hồi (Remediation Prompt Pruning)
+- **Yêu cầu:** Giới hạn phình dung lượng prompt (Context Pruning).
+- **Quy tắc:**
+  - Chỉ giữ lại tối đa **2 thông điệp phản hồi định lượng gần nhất** (Observed Metrics vs Policy Thresholds).
+  - Loại bỏ tất cả các câu phán xét định tính mang tính cưỡng bức (*"Abandon complex models..."*, *"Discontinue multi-source..."*).
+  - Loại bỏ tất cả các thông báo lỗi cú pháp AST Validation thô do engine mutation gây ra trước khi đưa vào prompt LLM.

@@ -409,4 +409,4 @@ def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
 
     user_p = str(captured_kwargs.get("user", ""))
     assert "SEMANTIC INTENT CONTRACT:" in user_p
-    assert "Ensure generated candidate expressions incorporate the required economic intent" in user_p
+    assert "Construct FASTEXPR candidate expressions incorporating the target economic intents" in user_p

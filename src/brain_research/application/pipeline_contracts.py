@@ -340,6 +340,15 @@ class FieldIntentMapper:
         "fnd_current_ratio": {"working_capital", "assets", "liabilities", "current_ratio"},
         "debt_equity": {"liabilities", "equity", "debt", "debt_equity"},
         "fnd_debt_to_equity": {"liabilities", "equity", "debt", "debt_equity"},
+        "target_price": {"target_price_mean", "target_price", "eps_estimate_value", "analyst_revision_rank_derivative", "anl4_detailrecv4_est", "anl4_buy"},
+        "revision_velocity": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
+        "disagreement": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev"},
+        "dispersion": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev"},
+        "surprise": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
+        "earnings_drift": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
+        "consensus_migration": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "sales_estimate_count_2"},
+        "upgrade": {"analyst_revision_rank_derivative", "anl4_buy", "anl4_detailrecv4_est", "eps_estimate_value"},
+        "analyst_estimates": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "sales_estimate_dispersion"},
     }
 
     def _candidates(
@@ -354,6 +363,8 @@ class FieldIntentMapper:
         proxies: list[tuple[CatalogField, MappingKind, float, str]] = []
         for field in self.catalog.fields:
             if self._is_excluded(field, excluded_field_keys):
+                continue
+            if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
                 continue
             field_keys = {_norm(field.name), _norm(field.field_name), _norm(field.field_role)}
             if intent_key in field_keys:

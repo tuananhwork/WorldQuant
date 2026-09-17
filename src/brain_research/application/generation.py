@@ -2438,12 +2438,12 @@ class AlphaGenerator:
         )
         raw_selected_prompt_fields = list(prompt_fields)
         if prompt_contract_fields:
-            authoritative_set = {str(f).lower() for f in prompt_contract_fields}
-            filtered_prompt_fields = [f for f in prompt_fields if str(f).lower() in authoritative_set]
-            for f in prompt_contract_fields:
-                if f not in filtered_prompt_fields:
-                    filtered_prompt_fields.append(f)
-            prompt_fields = CompatibleFieldList(filtered_prompt_fields or list(prompt_contract_fields), compatibility=compatibility)
+            contract_set = {str(f).lower() for f in prompt_contract_fields}
+            combined_fields = list(prompt_contract_fields)
+            for f in prompt_fields:
+                if str(f).lower() not in contract_set and len(combined_fields) < 20:
+                    combined_fields.append(f)
+            prompt_fields = CompatibleFieldList(combined_fields, compatibility=compatibility)
         else:
             prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
         raw_prompt_field_set = {str(field).lower() for field in raw_selected_prompt_fields}
@@ -2488,14 +2488,9 @@ class AlphaGenerator:
             )
         intent_contract_section = ""
         if intent_contract_lines:
-            if len(intent_contract_lines) > 1:
-                intent_contract_instruction = (
-                    "Each generated candidate expression MUST combine and incorporate ALL required economic intents listed below using their mapped fields (e.g. via ratios, spreads, differences, products, or multi-field operations) so that each individual candidate satisfies the feasibility contract. Do not generate single-intent expressions when multiple intents are required. Keep AST depth <= 8.\n"
-                )
-            else:
-                intent_contract_instruction = (
-                    "Ensure generated candidate expressions incorporate the required economic intent using its mapped fields. Keep AST depth <= 8.\n"
-                )
+            intent_contract_instruction = (
+                "Construct FASTEXPR candidate expressions incorporating the target economic intents listed below using catalog-supported fields. Combine complementary factors where appropriate. Keep AST depth <= 8.\n"
+            )
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
                 + intent_contract_instruction

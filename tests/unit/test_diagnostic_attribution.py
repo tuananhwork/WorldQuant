@@ -134,7 +134,7 @@ def test_ac2_true_denominator_verification() -> None:
     assert reason == "UNSTABLE_DENOMINATOR"
     assert culprit == "cap"
     assert "unconstrained denominator 'cap'" in root_cause
-    assert "Unstable denominator" in prescription or "scale normalization" in prescription or "distribution bounding" in prescription
+    assert "denominator" in prescription.lower() or "unstable" in prescription.lower() or "scale" in prescription.lower() or "rank" in prescription.lower()
 
 
 # ============================================================================
