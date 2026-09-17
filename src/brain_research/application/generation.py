@@ -2222,7 +2222,7 @@ class AlphaGenerator:
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division to avoid UNCONSTRAINED_DIVIDE static gate rejection. Always wrap denominator using max(abs(denom), 1e-4) or add(abs(denom), 1e-4) (e.g. divide(num, add(abs(denom), 1e-4)) or divide(num, max(abs(denom), 0.001)).\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.\n"
+            "- Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2456,11 +2456,13 @@ class AlphaGenerator:
         regular_allocation_fields = {
             str(field).lower() for field in regular_allocation_candidate_fields
         }
+        canonical_group_fields = {"subindustry", "industry", "sector", "exchange", "market", "country"}
         allowed_context_fields = (
             raw_prompt_field_set
             | regular_prompt_contract_fields
             | regular_required_intent_fields
             | regular_allocation_fields
+            | (canonical_group_fields & set(self.compiler.catalog.field_names))
         )
         if not field_intent_map and not allocation_contract_data and not sim_keywords:
             canonical_market_fields = {"close", "open", "volume", "returns", "vwap", "high", "low"}
@@ -2680,7 +2682,7 @@ class AlphaGenerator:
                     except (ValueError, TypeError):
                         pnl = 0.0
 
-                if sharpe >= 0.80 or pnl >= 1000000.0:
+                if sharpe >= 1.25 and pnl > 0.0:
                     if isinstance(exp, dict):
                         expr_val = exp.get("expression")
                         if not expr_val and isinstance(exp.get("candidate"), dict):
@@ -2830,7 +2832,7 @@ class AlphaGenerator:
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.\n"
+            "- Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.\n"
             "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
             "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
             "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
@@ -2865,7 +2867,7 @@ class AlphaGenerator:
             ),
             dynamic_exploration_section,
             horizon_guidance,
-            "Return Factor Smoothing & Turnover Control: High-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence.",
+            "Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.",
         ]
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)

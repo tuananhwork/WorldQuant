@@ -681,7 +681,7 @@ def extract_thematic_evidence(
 
 
 def _is_single_stock_equity_relevant(paper: dict[str, Any]) -> bool:
-    """Check if paper focuses on single-stock / firm-level anomalies rather than macro asset allocation."""
+    """Check if paper focuses on single-stock / firm-level anomalies rather than macro asset allocation or non-financial economics."""
     title = (paper.get("title") or "").lower()
     summary = (paper.get("summary") or "").lower()
     combined = f"{title} {summary}"
@@ -695,6 +695,16 @@ def _is_single_stock_equity_relevant(paper: dict[str, Any]) -> bool:
         "stock/bond",
         "bond portfolio",
         "sovereign bond",
+        "osha",
+        "workplace safety",
+        "disability insurance",
+        "flood insurance",
+        "public housing",
+        "medicaid",
+        "medicare",
+        "minimum wage",
+        "unemployment benefits",
+        "child tax credit",
     )
     return not any(sig in combined for sig in macro_multi_asset_signatures)
 
