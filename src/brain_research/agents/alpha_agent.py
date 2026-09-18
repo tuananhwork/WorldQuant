@@ -269,20 +269,20 @@ def check_extended_field_coverage(expressions: list[str], catalog: BrainCatalog 
 # Preserved for backward/import compatibility only as legacy data
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
-        "divide(liabilities, assets)",
-        "divide(working_capital, assets)",
-        "divide(retained_earnings, assets)",
+        "divide(liability_field, asset_field)",
+        "divide(working_capital_field, asset_field)",
+        "divide(retained_earnings_field, asset_field)",
     ],
     "cashflow_profit": [
-        "divide(capex, equity)",
-        "divide(cashflow_op, assets)",
-        "divide(ebitda, assets)",
-        "divide(gross_profit, assets)",
+        "divide(capex_field, equity_field)",
+        "divide(cashflow_op_field, asset_field)",
+        "divide(ebitda_field, asset_field)",
+        "divide(gross_profit_field, asset_field)",
     ],
     "efficiency_turnover": [
-        "divide(inventory, equity)",
-        "divide(sales, assets)",
-        "divide(sales, liabilities)",
+        "divide(inventory_field, equity_field)",
+        "divide(sales_field, asset_field)",
+        "divide(sales_field, liability_field)",
     ],
 }
 

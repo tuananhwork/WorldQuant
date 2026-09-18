@@ -278,16 +278,41 @@ def _research_target_metadata(artifacts: list[SourceArtifact]) -> tuple[list[str
         "risk", "valuation", "earnings", "profitability", "sentiment", "microstructure",
     )
     for artifact in artifacts:
-        if artifact.tier != "academic-paper" or "<feed" not in artifact.text:
-            continue
-        for category in re.findall(r'<category[^>]+term=["\']([^"\']+)', artifact.text):
-            for target in _ARXIV_CATEGORY_TARGETS.get(category, ()):
-                if target not in categories:
-                    categories.append(target)
+        if artifact.tier == "academic-paper" and "<feed" in artifact.text:
+            for category in re.findall(r'<category[^>]+term=["\']([^"\']+)', artifact.text):
+                for target in _ARXIV_CATEGORY_TARGETS.get(category, ()):
+                    if target not in categories:
+                        categories.append(target)
         plain = clean_research_text(artifact.text).lower()
         for keyword in keyword_candidates:
             if keyword in plain and keyword not in keywords:
                 keywords.append(keyword)
+
+    if not categories and artifacts:
+        plain_text = " ".join(clean_research_text(a.text).lower() for a in artifacts)
+        cat_map = {
+            "momentum": ["momentum"],
+            "reversal": ["momentum"],
+            "sentiment": ["sentiment"],
+            "earnings": ["analyst_estimates"],
+            "analyst": ["analyst_estimates"],
+            "volatility": ["volatility"],
+            "liquidity": ["volume_liquidity"],
+            "volume": ["volume_liquidity"],
+            "valuation": ["fundamental"],
+            "profitability": ["fundamental"],
+            "leverage": ["fundamental"],
+            "macro": ["macro"],
+            "yield": ["macro"],
+        }
+        for kw, mapped_cats in cat_map.items():
+            if kw in plain_text:
+                for c in mapped_cats:
+                    if c not in categories:
+                        categories.append(c)
+        if not categories:
+            categories = ["fundamental", "momentum"]
+
     return categories[:16], keywords[:32]
 
 
@@ -506,7 +531,12 @@ class ResearchPacketBuilder:
             else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
         )
         eff_hypothesis = _clean_paper_abstract_to_mechanism(raw_eff_hyp) if raw_eff_hyp else raw_eff_hyp
-        target_descs = [mech[:256]] if mech else ([eff_hypothesis[:256]] if eff_hypothesis else [])
+        eff_hypothesis_str = eff_hypothesis or hypothesis or "Cross-sectional alpha signal exploiting market anomaly"
+        target_descs = [mech[:256]] if mech else ([eff_hypothesis_str[:256]])
+        pkt_title = (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else hypothesis)[:256]
+        pkt_abstract = (hypothesis_payload.economic_mechanism if hypothesis_payload and hypothesis_payload.economic_mechanism else (claims[0].text if claims else hypothesis))[:4096]
+        clean_mech = _clean_paper_abstract_to_mechanism(mech) if mech else None
+
         return ResearchPacket(
             packet_id=packet_id or str(uuid4()),
             source_manifest=[artifact.sha256 for artifact in artifacts],
@@ -516,12 +546,14 @@ class ResearchPacketBuilder:
                 if artifact.snapshot_ref is not None
             ],
             claims=claims,
-            hypothesis=eff_hypothesis,
+            hypothesis=eff_hypothesis_str,
             formula_patterns=sorted(formula_patterns),
             created_at=datetime.now(timezone.utc),
             evidence_quality=eq,
             fallback_reason=fb_reason,
-            mechanism=mech,
+            title=pkt_title,
+            abstract=pkt_abstract,
+            mechanism=clean_mech,
             expected_direction=exp_dir,
             horizon=horiz,
             conditioning=cond,

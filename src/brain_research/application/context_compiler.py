@@ -255,24 +255,23 @@ def extract_academic_math_context(packet: ResearchPacket) -> str:
 
     # 3. Domain topic quantitative pattern inferencing if explicit patterns are sparse
     if "downside" in corpus_lower or "semivariance" in corpus_lower or "asymmetry" in corpus_lower:
-        math_patterns.append("ts_std_dev(min(returns, 0), window) [Downside Semivariance / Risk Asymmetry]")
-        math_patterns.append("divide(ts_std_dev(min(returns, 0), 20), add(abs(ts_std_dev(max(returns, 0), 20)), 1e-4)) [Downside Volatility Ratio]")
+        math_patterns.append("Downside risk asymmetry mechanism directive: conditional downside volatility filtering using operators such as min, ts_std_dev")
     if "yield" in corpus_lower or "macro" in corpus_lower or "rate" in corpus_lower:
-        math_patterns.append("ts_delta(yield_curve_slope, 20) [Macro Yield Curve Steepening]")
+        math_patterns.append("Macro yield curve mechanism directive: time-series change tracking using operators such as ts_delta, ts_decay_linear")
     if "revision" in corpus_lower or "consensus" in corpus_lower or "analyst" in corpus_lower:
-        math_patterns.append("ts_step(eps_revision_consensus, 5) [Analyst Revision Signal]")
+        math_patterns.append("Analyst revision mechanism directive: step change detection using operators such as ts_step, ts_delta")
     if "fundamental" in corpus_lower or "roic" in corpus_lower or "ebitda" in corpus_lower or "efficiency" in corpus_lower:
-        math_patterns.append("divide(ebitda, add(abs(enterprise_value), 1e-4)) [Fundamental Efficiency Ratio]")
+        math_patterns.append("Fundamental efficiency mechanism directive: ratio normalization using operators such as divide, group_neutralize")
 
     if not math_patterns:
-        math_patterns.append("ts_std_dev(returns, 20) [Time-Series Return Volatility]")
+        math_patterns.append("Quantitative mechanism directive: time-series/cross-sectional signal modeling using catalog operators")
 
     unique_patterns = list(dict.fromkeys(math_patterns))[:8]
 
     lines = [
         "ACADEMIC MATHEMATICAL FORMULAS & QUANTITATIVE OPERATORS:",
         "- Formula / Mathematical Operator Patterns: " + " | ".join(unique_patterns),
-        "- Academic Math Preservation Directive: Operationalize the academic mathematical mechanisms and formulas above directly using valid catalog operators (e.g., downside semivariance ts_std_dev(min(returns, 0), window)). Avoid falling back into generic price/volume field smoothing.",
+        "- Academic Math Preservation Directive: Operationalize the academic mathematical mechanisms and extracted operator patterns directly using valid catalog operators and dynamically selected fields. Avoid falling back into generic price/volume field smoothing.",
     ]
     return "\n".join(lines)
 

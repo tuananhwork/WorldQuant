@@ -147,20 +147,20 @@ OPERATOR_FAMILIES: dict[str, set[str]] = {
 
 FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
     "leverage_assets": [
-        "divide(liabilities, add(abs(assets), 0.001))",
-        "divide(working_capital, add(abs(assets), 0.001))",
-        "divide(retained_earnings, add(abs(assets), 0.001))",
+        "divide(liability_field, add(abs(asset_field), epsilon))",
+        "divide(working_capital_field, add(abs(asset_field), epsilon))",
+        "divide(retained_earnings_field, add(abs(asset_field), epsilon))",
     ],
     "cashflow_profit": [
-        "divide(capex, add(abs(equity), 0.001))",
-        "divide(cashflow_op, add(abs(assets), 0.001))",
-        "divide(ebitda, add(abs(assets), 0.001))",
-        "divide(gross_profit, add(abs(assets), 0.001))",
+        "divide(capex_field, add(abs(equity_field), epsilon))",
+        "divide(cashflow_op_field, add(abs(asset_field), epsilon))",
+        "divide(ebitda_field, add(abs(asset_field), epsilon))",
+        "divide(gross_profit_field, add(abs(asset_field), epsilon))",
     ],
     "efficiency_turnover": [
-        "divide(inventory, add(abs(equity), 0.001))",
-        "divide(sales, add(abs(assets), 0.001))",
-        "divide(sales, add(abs(liabilities), 0.001))",
+        "divide(inventory_field, add(abs(equity_field), epsilon))",
+        "divide(sales_field, add(abs(asset_field), epsilon))",
+        "divide(sales_field, add(abs(liability_field), epsilon))",
     ],
 }
 
@@ -2097,6 +2097,58 @@ class AlphaGenerator:
         self.max_candidates = max(1, min(max_candidates, 32))
         self.temperature = max(0.0, min(float(temperature), 2.0))
 
+    def _build_parent_telemetry(
+        self,
+        parent_candidate: Any,
+        policy: Any | None = None,
+        mutation_targets: list[str] | None = None,
+    ) -> str:
+        """Build structured parent telemetry lines for exploitation mutation."""
+        if not parent_candidate:
+            return ""
+        if isinstance(parent_candidate, dict):
+            parent_id = str(parent_candidate.get("candidate_id") or parent_candidate.get("experiment_id") or "unknown")
+            parent_expr = str(parent_candidate.get("expression") or parent_candidate.get("alpha") or "")
+            metrics = parent_candidate.get("metrics") or {}
+            parent_sharpe = float(metrics.get("sharpe", 0.0))
+            parent_turnover = float(metrics.get("turnover", 0.0))
+            parent_fitness = float(metrics.get("fitness", 0.0))
+        else:
+            cand = getattr(parent_candidate, "candidate", None) or parent_candidate
+            parent_expr = str(getattr(cand, "expression", str(cand)))
+            parent_id = str(getattr(cand, "candidate_id", getattr(parent_candidate, "experiment_id", "unknown")))
+            sim = getattr(parent_candidate, "simulation", None)
+            metrics = (getattr(sim, "metrics", {}) if sim else None) or getattr(parent_candidate, "metrics", {}) or {}
+            parent_sharpe = float(metrics.get("sharpe", 0.0))
+            parent_turnover = float(metrics.get("turnover", 0.0))
+            parent_fitness = float(metrics.get("fitness", 0.0))
+
+        targets = list(mutation_targets) if mutation_targets else []
+        if not targets:
+            max_to_thresh = float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
+            if parent_turnover > max_to_thresh:
+                targets.append("REDUCE_TURNOVER")
+            targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
+
+        parent_fingerprint = hashlib.sha256(
+            re.sub(r"\s+", "", parent_expr.lower()).encode("utf-8")
+        ).hexdigest()[:16] if parent_expr else "unknown"
+        parent_token_count = len(re.findall(r"[a-z_][a-z0-9_]*", parent_expr.lower()))
+        parent_telemetry_lines = [
+            "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
+            "- Parent Lineage Target: Structural Topology",
+            f"- Parent Alpha ID: {parent_id}",
+            f"- Parent Structural Fingerprint: {parent_fingerprint}; token_count={parent_token_count}",
+            f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
+            f"- Targeted Mutation Goals: {', '.join(targets)}",
+            "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
+        ]
+        if 0.80 <= parent_sharpe < 1.0:
+            parent_telemetry_lines.append(
+                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching target threshold (0.85-0.87) but may be bottlenecked by linear/additive structures (e.g. add(rank(...), rank(...))). Experiment with non-linear transformations (such as signed_power, ts_zscore, multiply interaction terms, or volatility scale ratios) to break out of additive bottlenecks while preserving core economic intuition."
+            )
+        return "\n".join(parent_telemetry_lines)
+
     def _build_system_prompt(self, packet: ResearchPacket, prompt_fields: list[str]) -> str:
         cat_op_categories = sorted(
             {op.category for op in self.compiler.catalog.operators if op.category}
@@ -2455,11 +2507,6 @@ class AlphaGenerator:
 
         parent_telemetry_section = ""
         if is_exploitation:
-            parent_expr = ""
-            parent_id = "unknown"
-            parent_sharpe = 0.0
-            parent_turnover = 0.0
-            parent_fitness = 0.0
             parent_item = (
                 parent_candidate
                 or kwargs.get("parent_experiment")
@@ -2467,50 +2514,11 @@ class AlphaGenerator:
                 or (prior_experiments[-1] if prior_experiments else None)
             )
             if parent_item is not None:
-                if isinstance(parent_item, dict):
-                    cand = parent_item.get("candidate", {})
-                    if isinstance(cand, dict):
-                        parent_expr = str(cand.get("expression", ""))
-                        parent_id = str(cand.get("candidate_id", "unknown"))
-                    else:
-                        parent_expr = getattr(cand, "expression", str(parent_item.get("expression", "")))
-                        parent_id = getattr(cand, "candidate_id", str(parent_item.get("candidate_id", "unknown")))
-                    sim = parent_item.get("simulation", {})
-                    metrics = sim.get("metrics", {}) if isinstance(sim, dict) else getattr(sim, "metrics", {})
-                    parent_sharpe = float(metrics.get("sharpe", 0.0))
-                    parent_turnover = float(metrics.get("turnover", 0.0))
-                    parent_fitness = float(metrics.get("fitness", 0.0))
-                else:
-                    cand = getattr(parent_item, "candidate", None) or parent_item
-                    parent_expr = getattr(cand, "expression", str(cand))
-                    parent_id = getattr(cand, "candidate_id", getattr(parent_item, "experiment_id", "unknown"))
-                    sim = getattr(parent_item, "simulation", None)
-                    metrics = getattr(sim, "metrics", {}) or {} if sim is not None else {}
-                    parent_sharpe = float(metrics.get("sharpe", 0.0))
-                    parent_turnover = float(metrics.get("turnover", 0.0))
-                    parent_fitness = float(metrics.get("fitness", 0.0))
-
-            targets = list(mutation_targets) if mutation_targets else []
-            if not targets:
-                max_to_thresh = float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
-                if parent_turnover > max_to_thresh:
-                    targets.append("REDUCE_TURNOVER")
-                targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
-
-            parent_fingerprint = hashlib.sha256(
-                re.sub(r"\s+", "", parent_expr.lower()).encode("utf-8")
-            ).hexdigest()[:16] if parent_expr else "unknown"
-            parent_token_count = len(re.findall(r"[a-z_][a-z0-9_]*", parent_expr.lower()))
-            parent_telemetry_lines = [
-                "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
-                "- Parent Lineage Target: Structural Topology",
-                f"- Parent Alpha ID: {parent_id}",
-                f"- Parent Structural Fingerprint: {parent_fingerprint}; token_count={parent_token_count}",
-                f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
-                f"- Targeted Mutation Goals: {', '.join(targets)}",
-                "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
-            ]
-            parent_telemetry_section = "\n".join(parent_telemetry_lines)
+                parent_telemetry_section = self._build_parent_telemetry(
+                    parent_candidate=parent_item,
+                    policy=policy,
+                    mutation_targets=mutation_targets,
+                )
 
         feedback_section = ""
         # Every post-simulation generation must see compact outcome telemetry.
@@ -2885,8 +2893,9 @@ class AlphaGenerator:
         compat_dict.setdefault("matched_proxies", [])
         compat_dict.setdefault("unmatched_proxies", [])
 
-        if (sim_keywords or sim_categories) and not compat_dict.get("catalog_supported", False):
-            mandatory = compat_dict.get("mandatory_status", {})
+        mandatory = compat_dict.get("mandatory_status", {})
+        has_missing_mandatory = bool(mandatory) and not all(mandatory.values())
+        if has_missing_mandatory or (allocation_contract_data and not compat_dict.get("catalog_supported", False)):
             missing = ", ".join(name for name, ok in mandatory.items() if not ok)
             suffix = f"; missing mandatory drivers: {missing}" if missing else ""
             raise CatalogContextUnsupportedError(

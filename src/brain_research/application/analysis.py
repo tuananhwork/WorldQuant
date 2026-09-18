@@ -559,6 +559,17 @@ class AlphaDiagnosticEngine:
 class ExperimentAnalyzer:
     """Quantitative analyzer evaluating experiment metrics against domain criteria."""
 
+    @staticmethod
+    def _get_unresolved_failure_reasons(experiments: list[Any]) -> list[str]:
+        """Return active unresolved rejection reasons from the latest candidate, excluding resolved historical codes."""
+        if not experiments:
+            return []
+        latest = experiments[-1]
+        reasons = getattr(latest, "rejection_reasons", None)
+        if isinstance(reasons, (list, tuple, set)):
+            return list(dict.fromkeys(str(r) for r in reasons if str(r).strip()))
+        return []
+
     def __init__(
         self,
         diagnostic_engine: AlphaDiagnosticEngine | None = None,
@@ -888,6 +899,17 @@ class FindingSynthesizer:
         self.last_diagnostic_report: DiagnosticReport | None = None
 
     @staticmethod
+    def _get_unresolved_failure_reasons(experiments: list[Any]) -> list[str]:
+        """Return active unresolved rejection reasons from the latest candidate, excluding resolved historical codes."""
+        if not experiments:
+            return []
+        latest = experiments[-1]
+        reasons = getattr(latest, "rejection_reasons", None)
+        if isinstance(reasons, (list, tuple, set)):
+            return list(dict.fromkeys(str(r) for r in reasons if str(r).strip()))
+        return []
+
+    @staticmethod
     def _fallback_next_actions(
         failure_reasons: list[str],
         diag_report: DiagnosticReport | None,
@@ -1022,6 +1044,7 @@ class FindingSynthesizer:
             "has_passed": has_passed,
         }
 
+        active_unresolved_failures = self._get_unresolved_failure_reasons(hyp_exps)
         reflection: SynthesisReflection | None = None
         if self.generator is not None:
             try:
@@ -1029,7 +1052,7 @@ class FindingSynthesizer:
                     hypothesis=hypothesis,
                     experiments=hyp_exps,
                     peak_metrics=peak_metrics,
-                    failure_reasons=all_failures,
+                    failure_reasons=active_unresolved_failures,
                     diag_report=diag_report,
                     prior_findings=prior_findings,
                     trace_metadata=trace_metadata,

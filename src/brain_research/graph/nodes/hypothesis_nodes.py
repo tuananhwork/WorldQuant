@@ -40,6 +40,7 @@ from brain_research.domain.models import (
     HypothesisFormulation,
     HypothesisStatus,
     InvestmentThemeEnum,
+    PipelineV2Mode,
     ResearchDecision,
     ResearchGoal,
     ResearchHypothesis,
@@ -91,6 +92,7 @@ __all__ = [
     "_build_hypothesis_from_formulation",
     "_catalog_backed_intents",
     "_clean_boundary_truncate",
+    "_enforce_hypothesis_intent_feasibility",
     "_extract_available_catalog_categories",
     "_fallback_intents_for_packet",
     "_fallback_packet_claim",
@@ -106,6 +108,52 @@ __all__ = [
     "_supply_reflection_next_actions",
     "_sync_allocation_contract_with_hypothesis",
 ]
+
+
+def _enforce_hypothesis_intent_feasibility(
+    card: CanonicalHypothesisCard,
+    catalog: Any | None,
+) -> CanonicalHypothesisCard:
+    """Feasibility Gate: Ensure 100% of required_intents resolve to valid catalog fields."""
+    if not catalog or not card.required_intents:
+        return card
+
+    from brain_research.domain.alpha import BrainCatalog
+    if isinstance(catalog, dict):
+        try:
+            active_catalog = BrainCatalog.model_validate(catalog)
+        except Exception:
+            return card
+    else:
+        active_catalog = catalog
+
+    mapper = FieldIntentMapper(active_catalog, mode=PipelineV2Mode.ENFORCED.value)
+    if not mapper.has_authoritative_fields():
+        return card
+
+    from brain_research.application.pipeline_contracts import _field_authoritative
+    def _is_intent_resolvable(intent: str) -> bool:
+        cands = mapper._candidates(intent, regular_only=True)
+        return any(score >= 0.85 and _field_authoritative(f) for f, _, score, _ in cands)
+
+    resolvable = [i for i in card.required_intents if _is_intent_resolvable(i)]
+    if len(resolvable) == len(card.required_intents):
+        return card
+
+    unresolvable = [i for i in card.required_intents if i not in resolvable]
+    logger.info(
+        "Feasibility Gate: Filtering unresolvable intents %s for hypothesis card",
+        unresolvable,
+    )
+    if resolvable:
+        return card.model_copy(update={"required_intents": resolvable[:4]})
+
+    fallback_intents = mapper.supported_intents(
+        _CATALOG_INTENT_FALLBACKS, require_authoritative=True, regular_only=True
+    )[:2]
+    if fallback_intents:
+        return card.model_copy(update={"required_intents": fallback_intents})
+    return card
 
 
 def _hypothesis_agent(
@@ -236,6 +284,7 @@ def _hypothesis_agent(
                     current.catalog,
                 )
                 card = card.model_copy(update={"required_intents": reconciled_form.target_intents[:4]})
+            card = _enforce_hypothesis_intent_feasibility(card, current.catalog)
             source_result = ResearchSourceGate().evaluate(
                 card,
                 updated_packet,
@@ -1420,6 +1469,7 @@ def _hypothesis_agent(
         target_universe=target_univ,
         target_delay=current.simulation_settings.get("delay", "1"),
     )
+    card = _enforce_hypothesis_intent_feasibility(card, current.catalog)
     source_result = ResearchSourceGate().evaluate(
         card,
         updated_packet,

@@ -411,6 +411,8 @@ class ResearchPacket(StrictModel):
     created_at: datetime
     evidence_quality: EvidenceQuality = EvidenceQuality.UNKNOWN
     fallback_reason: str | None = Field(default=None, max_length=512)
+    title: str | None = Field(default=None, max_length=512)
+    abstract: str | None = Field(default=None, max_length=8_192)
     # Optional for legacy packets: absence means not specified, never inferred evidence.
     mechanism: str | None = Field(default=None, max_length=8_192)
     expected_direction: ExpectedDirection | None = None
