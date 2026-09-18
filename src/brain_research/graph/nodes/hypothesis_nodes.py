@@ -222,6 +222,20 @@ def _hypothesis_agent(
                 target_universe=target_univ,
                 target_delay=current.simulation_settings.get("delay", "1"),
             )
+            if current.catalog and card.required_intents:
+                reconciled_form = _reconcile_formulation_intents(
+                    HypothesisFormulation(
+                        title=card.statement[:64],
+                        statement=card.statement,
+                        rationale=card.economic_mechanism,
+                        expected_direction=str(card.expected_direction),
+                        holding_horizon_days=card.holding_horizon_days,
+                        target_proxies=card.allowed_proxy_intents,
+                        target_intents=card.required_intents,
+                    ),
+                    current.catalog,
+                )
+                card = card.model_copy(update={"required_intents": reconciled_form.target_intents[:4]})
             source_result = ResearchSourceGate().evaluate(
                 card,
                 updated_packet,

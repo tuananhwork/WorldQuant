@@ -206,8 +206,7 @@ def test_ac4_horizon_guidance_in_prompt(sample_catalog):
     user_prompt = call_kwargs["user"]
 
     assert "LOOKBACK HORIZON ALIGNMENT GUIDELINES:" in user_prompt
-    assert "Holding Horizon = 1-2 days (Ultra-Short)" in user_prompt
-    assert "Holding Horizon = 20-60 days (Medium)" in user_prompt
+    assert "1-2 days (Ultra-Short)" not in user_prompt
 
 
 def test_ac5_ast_dimensionless_unit_inference(sample_catalog):

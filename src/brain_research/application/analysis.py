@@ -329,12 +329,12 @@ class AlphaDiagnosticEngine:
             fault_reason = "DATA_FREQUENCY_STEP_DISCONTINUITY"
             fault_culprit = step_culprit
             root_cause_attribution = (
-                f"Step discontinuity detected in quarterly signal '{step_culprit}' under short {step_window}-day window, "
-                f"causing weight concentration and noise discontinuities."
+                f"Step discontinuity detected in quarterly signal '{step_culprit}' under short {step_window}-day window "
+                f"(observed turnover: {turnover:.2f})."
             )
             actionable_prescription = (
-                f"Align time-series differential lookbacks to longer horizons (>= 60 days) for quarterly field '{step_culprit}', "
-                "or compare quarterly ratios instead of short daily deltas."
+                f"Observed turnover ({turnover:.2f}) reflects high daily variation from short-window quarterly field '{step_culprit}'. "
+                "Signal alignment requires temporal parameter adjustment to match fundamental update frequency."
             )
             for a in attributions:
                 if step_culprit and step_culprit in a.component_expression:
@@ -346,12 +346,12 @@ class AlphaDiagnosticEngine:
             fault_reason = "UNSMOOTHED_HIGH_NOISE_SIGNAL"
             fault_culprit = snt_field
             root_cause_attribution = (
-                f"High-frequency sentiment signal '{snt_field}' is used without time-series smoothing, "
-                f"generating high turnover ({turnover:.2f}) and signal noise."
+                f"High-frequency sentiment signal '{snt_field}' exhibits rapid daily variation, "
+                f"generating high observed turnover ({turnover:.2f}) vs maximum policy limit."
             )
             actionable_prescription = (
-                f"Apply time-series moving average smoothing (e.g. ts_mean({snt_field}, 5)) "
-                "or decay filtering to reduce daily turnover noise."
+                f"Observed turnover ({turnover:.2f}) exceeds policy maximum limit. "
+                f"Signal variation is concentrated in high-frequency daily components of '{snt_field}'."
             )
             for a in attributions:
                 if snt_field in a.component_expression:
@@ -377,29 +377,11 @@ class AlphaDiagnosticEngine:
                 f"High turnover is driven by sub-term '{fault_culprit}' "
                 f"(Daily turnover contribution ~ {pct:.0f}%)."
             )
-            active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
-            smooth_ops = [
-                op for op in active_ops
-                if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
-            ]
-            if "volume" in fault_culprit:
-                if smooth_ops:
-                    actionable_prescription = (
-                        f"Smooth volatile '{fault_culprit}' using '{smooth_ops[0]}' or increase lookback window."
-                    )
-                else:
-                    actionable_prescription = (
-                        f"Smooth volatile '{fault_culprit}' using time-series averaging or increase lookback window."
-                    )
-            else:
-                if smooth_ops:
-                    actionable_prescription = (
-                        f"Apply smoothing '{smooth_ops[0]}({fault_culprit}, ...)' or increase lookback window."
-                    )
-                else:
-                    actionable_prescription = (
-                        f"Apply time-series smoothing to '{fault_culprit}' or increase lookback window."
-                    )
+            actionable_prescription = (
+                f"Observed turnover ({turnover:.2f}) exceeds policy limit. "
+                f"Sub-term '{fault_culprit}' contributes ~{pct:.0f}% of total daily turnover. "
+                "Trade-off exists between short-term responsiveness and execution churn."
+            )
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 2. Toxic Denominator failure (Strict AST division & denominator check)
@@ -411,10 +393,10 @@ class AlphaDiagnosticEngine:
             fault_reason = "UNSTABLE_DENOMINATOR"
 
             root_cause_attribution = (
-                f"Instability/Drawdown is driven by unconstrained denominator '{fault_culprit}'."
+                f"Instability/Drawdown is driven by unconstrained denominator '{fault_culprit}' approaching zero."
             )
             actionable_prescription = (
-                f"Wrap denominator with 'max(abs({fault_culprit}), 0.01)' or apply rank normalization."
+                f"Denominator sub-term '{fault_culprit}' approaches zero values, creating magnitude instability and elevated drawdown."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
@@ -431,12 +413,11 @@ class AlphaDiagnosticEngine:
             fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
 
             root_cause_attribution = (
-                f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}' "
-                "without adequate market/sector neutralization."
+                f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}'."
             )
             actionable_prescription = (
-                f"Apply sector neutralization 'group_neutralize({fault_culprit}, subindustry)' "
-                "or add risk-bounding via 'clip' / 'quantile'."
+                f"Observed drawdown ({drawdown:.1%}) exceeds risk policy limits. "
+                f"Sub-term '{fault_culprit}' exhibits high cross-sectional unhedged variance."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
@@ -451,11 +432,11 @@ class AlphaDiagnosticEngine:
             fault_reason = "LOW_TURNOVER_STAGNATION"
 
             root_cause_attribution = (
-                f"Low turnover ({turnover:.2f}) is driven by stagnant/over-smoothed sub-term '{fault_culprit}'."
+                f"Low turnover ({turnover:.2f}) is driven by persistent sub-term '{fault_culprit}'."
             )
             actionable_prescription = (
-                f"Shorten lookback window in '{fault_culprit}', reduce excessive smoothing, "
-                "or introduce price/volume dynamics."
+                f"Observed turnover ({turnover:.2f}) is below minimum policy threshold. "
+                f"Sub-term '{fault_culprit}' exhibits high temporal persistence across trading days."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
@@ -469,22 +450,12 @@ class AlphaDiagnosticEngine:
             fault_reason = "NOISY_SUBTERM"
 
             root_cause_attribution = (
-                f"Weak signal strength is driven by noisy sub-term '{fault_culprit}'."
+                f"Weak signal strength (observed Sharpe {sharpe:.2f}) is driven by noisy sub-term '{fault_culprit}'."
             )
-            active_ops = list(catalog_operators) if catalog_operators is not None else (self.catalog_operators or [])
-            norm_ops = [
-                op for op in active_ops
-                if op in ("group_rank", "ts_zscore", "group_neutralize", "group_scale", "ts_rank", "rank")
-            ]
-            if norm_ops:
-                ops_str = " / ".join(f"'{op}'" for op in norm_ops[:2])
-                actionable_prescription = (
-                    f"Replace '{fault_culprit}' with orthogonal feature or apply {ops_str}."
-                )
-            else:
-                actionable_prescription = (
-                    f"Replace '{fault_culprit}' with orthogonal feature or apply cross-sectional/time-series normalization."
-                )
+            actionable_prescription = (
+                f"Observed Sharpe ({sharpe:.2f}) is below policy hurdle. "
+                f"Signal quality is constrained by high noise in sub-term '{fault_culprit}'."
+            )
             culprit_attr.actionable_prescription = actionable_prescription
 
         return attributions, fault_culprit, fault_reason, root_cause_attribution, actionable_prescription

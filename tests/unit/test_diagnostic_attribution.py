@@ -107,7 +107,7 @@ def test_ac1_zero_division_drawdown_protection() -> None:
         "rank(cashflow_efficiency_rank_derivative)",
     )
     if reason == "HIGH_DRAWDOWN_VOLATILITY":
-        assert "neutralization" in prescription.lower() or "clip" in prescription.lower()
+        assert "drawdown" in prescription.lower() or "variance" in prescription.lower() or "exceeds" in prescription.lower()
 
 
 # ============================================================================

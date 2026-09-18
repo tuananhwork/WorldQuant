@@ -704,6 +704,7 @@ class AlphaAgent:
     ) -> list[str]:
         """Generate candidate expression strings tailored to evaluation failure
         modes."""
+        from brain_research.domain.transformations import ASTGeneticEngine
 
         if self.compiler is not None:
             val = self.compiler.validate(expression)
@@ -834,6 +835,9 @@ class AlphaAgent:
 
         # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness / positive candidate optimization
         has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE", "CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL"))
+        if has_low_sharpe or has_turnover:
+            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
+
         if has_low_sharpe:
             try:
                 from brain_research.application.context_compiler import parse_fast_expr
@@ -844,6 +848,14 @@ class AlphaAgent:
                 core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
             except Exception:
                 core_expr = expression
+
+            expr_pool.extend([
+                f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
+                f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 20)",
+                f"ts_mean(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
+                f"ts_mean(multiply(rank({core_expr}), rank(volume)), 10)",
+                f"ts_decay_linear(multiply(rank({core_expr}), rank(volume)), 5)",
+            ])
             if not (already_has_smoothing and already_has_group):
                 high_sh_core = wrap_high_sharpe_expression(core_expr, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
                 if high_sh_core and high_sh_core != core_expr:
@@ -852,14 +864,26 @@ class AlphaAgent:
                 if high_sh_expr and high_sh_expr != expression:
                     expr_pool.append(high_sh_expr)
             if not already_has_group:
-                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
                 expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
             if not already_has_smoothing:
                 expr_pool.append(f"ts_decay_linear({expression}, 5)")
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_zscore({expression}, 20)")
-            if not already_has_group and not already_has_smoothing:
-                expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
+
+
+            genetic_engine = ASTGeneticEngine(catalog)
+            ast_candidates = (
+                genetic_engine.operator_perturbation(expression)
+                + genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
+                + _generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl)
+            )
+            for cand in ast_candidates:
+                if self.compiler is not None:
+                    val = self.compiler.validate(cand)
+                    if val.valid and val.normalized_expression != expression:
+                        expr_pool.append(val.normalized_expression)
+                else:
+                    expr_pool.append(cand)
 
         if has_turnover:
             if not already_has_smoothing:
@@ -915,12 +939,14 @@ class AlphaAgent:
                     norm_expr = val.normalized_expression
                 else:
                     norm_expr = raw_expr
+                if any(f"{op}({op}(" in norm_expr for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale", "ts_decay_linear", "ts_mean")):
+                    continue
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
                     valid_exprs.append(norm_expr)
             valid_exprs.sort(
                 key=lambda item: (
-                    not (has_turnover and any(item.startswith(f"{op}(") for op in ("ts_decay_linear", "ts_mean", "group_rank"))),
+                    not is_pure_field_preserving(item),
                     extract_signal_structural_fingerprint(item) == parent_structural_fp,
                     not is_aux_preserving(item)
                 )
@@ -945,7 +971,7 @@ class AlphaAgent:
 
         valid_exprs = []
         seen = set()
-        max_allowed_depth = max(6, expr_depth + 2) if has_turnover else max(4, expr_depth)
+        max_allowed_depth = max(6, expr_depth + 2) if (has_turnover or has_low_sharpe) else max(4, expr_depth)
 
         for raw_expr in expr_pool:
             if len(valid_exprs) >= max(limit * 8, 24):
@@ -977,6 +1003,8 @@ class AlphaAgent:
                 for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
             ) and cand_depth > expr_depth:
                 continue
+            if any(f"{op}({op}(" in norm_expr for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale", "ts_decay_linear", "ts_mean")):
+                continue
 
             if norm_expr not in seen and norm_expr != expression:
                 seen.add(norm_expr)
@@ -985,7 +1013,7 @@ class AlphaAgent:
         # Enforce AST Topology Fingerprint Novelty: prioritize novel AST topology over identical parent AST structure
         valid_exprs.sort(
             key=lambda item: (
-                not (has_turnover and any(item.startswith(f"{op}(") for op in ("ts_decay_linear", "ts_mean", "group_rank"))),
+                not ((has_turnover or has_low_sharpe) and any(op in item for op in ("ts_decay_linear", "ts_mean", "group_rank", "volume", "ts_std_dev"))),
                 extract_signal_structural_fingerprint(item) == parent_structural_fp,
                 not is_aux_preserving(item)
             )
@@ -1301,6 +1329,16 @@ class AlphaAgent:
                     if mut_expr.replace(" ", "") == forb.replace(" ", ""):
                         return True
             return False
+
+        if self.compiler is not None:
+            parent_fields = set(self.compiler.validate(candidate.expression).referenced_fields)
+            group_fields = {"subindustry", "sector", "industry", "market", "exchange"}
+            def _is_extra_fields(e: str) -> bool:
+                v = self.compiler.validate(e)
+                if not v.valid:
+                    return True
+                return bool((set(v.referenced_fields) - group_fields) - parent_fields)
+            mutated_exprs.sort(key=_is_extra_fields)
 
         mutations: list[AlphaCandidate] = []
         seen: set[str] = set()

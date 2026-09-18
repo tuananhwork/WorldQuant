@@ -109,17 +109,16 @@ def _reconcile_formulation_intents(
         return formulation
 
     raw_intents = list(formulation.target_intents or formulation.target_proxies)
-    valid_intents = mapper.supported_intents(
-        raw_intents,
-        require_authoritative=True,
-        regular_only=True,
-    )
+    from brain_research.application.pipeline_contracts import _field_authoritative
+    def _has_authoritative_match(intent: str) -> bool:
+        cands = mapper._candidates(intent, regular_only=True)
+        return any(score >= 0.85 and _field_authoritative(f) for f, _, score, _ in cands)
+
+    valid_intents = [item for item in raw_intents if _has_authoritative_match(item)]
     unavailable = [item for item in raw_intents if item not in valid_intents]
     for item in unavailable:
         replacement = _INTENT_GENERALIZATIONS.get(re.sub(r"[^a-z0-9]+", "_", item.lower()).strip("_"))
-        if replacement and replacement not in valid_intents and mapper.supported_intents(
-            [replacement], require_authoritative=True, regular_only=True
-        ):
+        if replacement and replacement not in valid_intents and _has_authoritative_match(replacement):
             valid_intents.append(replacement)
     if not valid_intents:
         valid_intents = _catalog_backed_intents(active_catalog, [])[:2]

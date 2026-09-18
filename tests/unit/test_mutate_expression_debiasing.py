@@ -103,14 +103,12 @@ def test_mutate_forwards_bounded_analysis_feedback_to_ast_mutation(monkeypatch) 
 
 
 def test_build_evaluation_reflection_feedback_high_turnover_guidance() -> None:
-    """Ensure reflection feedback for HIGH_TURNOVER includes educational guidance."""
+    """Ensure reflection feedback for HIGH_TURNOVER includes quantitative guidance."""
     feedback = build_evaluation_reflection_feedback(
         candidate_expr="rank((open - close) / (high - low))",
         metrics={"sharpe": 1.5, "turnover": 0.85, "fitness": 1.1},
         rejection_reasons=["HIGH_TURNOVER"],
     )
 
-    assert "temporal smoothing" in feedback
-    assert "regime-switching state persistence" in feedback
-    assert "holding persistence" in feedback
-    assert "Cross-sectional truncations" in feedback
+    assert "HIGH_TURNOVER" in feedback
+    assert "0.85" in feedback

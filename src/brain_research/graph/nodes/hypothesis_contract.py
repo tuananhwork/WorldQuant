@@ -556,3 +556,78 @@ def _scope_hypothesis_to_run(
     if target_packet_id is not None:
         update_dict["packet_id"] = target_packet_id
     return hypothesis.model_copy(update=update_dict)
+
+_UNSUPPORTED_DOMAIN_KEYWORDS = (
+    "sovereign",
+    "currency regime",
+    "fx volatility",
+    "fx_volatility",
+    "yield differential",
+    "sovereign spread",
+    "cds spread",
+    "foreign exchange",
+    "crypto",
+)
+
+
+def check_hypothesis_catalog_feasibility(
+    hypothesis: Any,
+    catalog: BrainCatalog | None = None,
+) -> tuple[bool, str]:
+    """Check if the hypothesis relies on unsupported domain fields (e.g. FX/Sovereign) missing in catalog."""
+    if hypothesis is None:
+        return True, ""
+
+    statement = str(getattr(hypothesis, "statement", "") or "").lower()
+    mechanism = str(getattr(hypothesis, "economic_mechanism", "") or getattr(hypothesis, "mechanism", "") or "").lower()
+    req_intents = [str(i).lower() for i in (getattr(hypothesis, "required_intents", []) or [])]
+
+    text_to_check = f"{statement} {mechanism} {' '.join(req_intents)}"
+    found_unsupported = [kw for kw in _UNSUPPORTED_DOMAIN_KEYWORDS if kw in text_to_check]
+
+    if found_unsupported:
+        if catalog is not None and hasattr(catalog, "fields"):
+            field_names = {f.name.lower() for f in catalog.fields}
+            has_matching = any(any(kw in fn for fn in field_names) for kw in found_unsupported)
+            if has_matching:
+                return True, ""
+        return False, f"Catalog lacks domain fields for FX/Sovereign asset class (found unsupported concepts: {', '.join(found_unsupported)})"
+
+    return True, ""
+
+
+def pivot_hypothesis_to_catalog_domain(
+    hypothesis: Any,
+    catalog: BrainCatalog | None = None,
+) -> Any:
+    """Pivot an infeasible FX/Sovereign hypothesis card to supported single-stock equity domain."""
+    if hypothesis is None:
+        return hypothesis
+
+    feasible, _ = check_hypothesis_catalog_feasibility(hypothesis, catalog)
+    if feasible:
+        return hypothesis
+
+    statement = str(getattr(hypothesis, "statement", "") or "")
+    for kw in _UNSUPPORTED_DOMAIN_KEYWORDS:
+        pattern = re.compile(re.escape(kw), re.IGNORECASE)
+        statement = pattern.sub("equity cross-sectional market", statement)
+
+    pivoted_intents = ["sentiment_score", "analyst_estimates", "returns", "volume"]
+    if catalog is not None:
+        from brain_research.graph.nodes.hypothesis_formulation import (
+            _catalog_backed_intents,
+        )
+        pivoted_intents = _catalog_backed_intents(catalog, pivoted_intents)[:4]
+
+    if hasattr(hypothesis, "model_copy"):
+        return hypothesis.model_copy(update={
+            "statement": statement,
+            "required_intents": pivoted_intents,
+        })
+    elif isinstance(hypothesis, dict):
+        hyp_copy = dict(hypothesis)
+        hyp_copy["statement"] = statement
+        hyp_copy["required_intents"] = pivoted_intents
+        return hyp_copy
+    return hypothesis

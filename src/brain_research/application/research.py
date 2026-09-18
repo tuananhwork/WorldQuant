@@ -308,6 +308,36 @@ def topic_objective_alignment(topic: str, objective: str) -> bool:
 _topic_objective_alignment = topic_objective_alignment
 
 
+def _clean_paper_abstract_to_mechanism(text: str) -> str:
+    """Summarize raw paper abstract into a concise 1-2 sentence economic mechanism statement."""
+    if not text or len(text.strip()) == 0:
+        return ""
+    cleaned = re.sub(
+        r"(?i)\b(?:sharpe|information ratio|fitness|turnover|cagr|annualized return|bps|basis points)\s*[:=]?\s*[-+]?\d+(?:\.\d+)?%?",
+        "",
+        text,
+    )
+    cleaned = re.sub(
+        r"(?i)\b(?:student-t|gpt-4o(?:-mini)?|russell\s*\d+|s&p\s*\d+|crsp|taq|\d+-day holding period|\d+\s*bps)\b",
+        "",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"(?i)\b(?:we study|we evaluate|we examine|in this paper|the paper|authors?|recent work has explored|our findings? show|we propose|we demonstrate)\b[^.!?]*[.!?]?",
+        "",
+        cleaned,
+    )
+    raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) > 8]
+    if not raw_sentences:
+        cleaned_fallback = re.sub(r"\s+", " ", cleaned).strip()
+        return cleaned_fallback[:250] if cleaned_fallback else text[:250]
+    mechanism = " ".join(raw_sentences[:2]).strip()
+    mechanism = re.sub(r"\s+", " ", mechanism)
+    if len(mechanism) > 350:
+        mechanism = mechanism[:350].rsplit(" ", 1)[0] + "."
+    return mechanism or text[:250]
+
+
 class ResearchPacketBuilder:
     """Build a cited packet without allowing uncited model assertions."""
 
@@ -377,11 +407,12 @@ class ResearchPacketBuilder:
                 )
             )
 
-        eff_hypothesis = (
+        raw_eff_hyp = (
             hypothesis_payload.anomaly_name
             if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
             else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
         )
+        eff_hypothesis = _clean_paper_abstract_to_mechanism(raw_eff_hyp) if raw_eff_hyp else raw_eff_hyp
         if objective and not (_topic_objective_alignment(hypothesis, objective) or (eff_hypothesis and _topic_objective_alignment(eff_hypothesis, objective))):
             raise ValueError("research hypothesis alignment failed for objective")
 
@@ -469,11 +500,12 @@ class ResearchPacketBuilder:
             eq = EvidenceQuality.CITED
             fb_reason = None
 
-        eff_hypothesis = (
+        raw_eff_hyp = (
             hypothesis_payload.anomaly_name
             if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
             else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
         )
+        eff_hypothesis = _clean_paper_abstract_to_mechanism(raw_eff_hyp) if raw_eff_hyp else raw_eff_hyp
         target_descs = [mech[:256]] if mech else ([eff_hypothesis[:256]] if eff_hypothesis else [])
         return ResearchPacket(
             packet_id=packet_id or str(uuid4()),

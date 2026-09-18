@@ -53,6 +53,21 @@ def _planner_agent(
             catalog=current.catalog or default_catalog()
         )
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+
+        from brain_research.graph.nodes.hypothesis_contract import (
+            check_hypothesis_catalog_feasibility,
+            pivot_hypothesis_to_catalog_domain,
+        )
+        if current.hypothesis_card is not None:
+            feasible, reason = check_hypothesis_catalog_feasibility(
+                current.hypothesis_card, current.catalog or default_catalog()
+            )
+            if not feasible:
+                pivoted = pivot_hypothesis_to_catalog_domain(
+                    current.hypothesis_card, current.catalog or default_catalog()
+                )
+                current = current.model_copy(update={"hypothesis_card": pivoted})
+
         intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
             mode_str = effective_mode.value if hasattr(effective_mode, "value") else str(effective_mode)

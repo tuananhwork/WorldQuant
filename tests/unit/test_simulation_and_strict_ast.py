@@ -42,16 +42,16 @@ def test_ac1_bucket_invalid_3_arguments_blocked_locally():
 
 
 def test_ac1_group_operator_invalid_grouping_field_blocked_locally():
-    """AC-1: group_mean with continuous field as group (e.g. volume or non-group field) must be rejected locally."""
-    invalid_group_expr = "group_mean(returns, volume)"
+    """AC-1: group_rank with continuous field as group (e.g. volume or non-group field) must be rejected locally."""
+    invalid_group_expr = "group_rank(returns, volume)"
     validator = StrictAstPreflightValidator()
     is_valid, errors = validator.validate_expression(invalid_group_expr)
 
     assert is_valid is False
-    assert any("group_mean" in err and "volume" in err and "group classification field" in err for err in errors)
+    assert any("group_rank" in err and "volume" in err and "group classification field" in err.lower() for err in errors)
 
     # Valid group field (e.g. subindustry, sector, industry, market) should pass
-    valid_group_expr = "group_mean(returns, subindustry)"
+    valid_group_expr = "group_rank(returns, subindustry)"
     is_valid_ok, errors_ok = validator.validate_expression(valid_group_expr)
     assert is_valid_ok is True
     assert len(errors_ok) == 0
@@ -97,7 +97,7 @@ def test_ac2_simulation_semantic_errors_blocks_graph_dispatch():
         iteration_id="test-iter-1",
         candidate=AlphaCandidate(
             candidate_id="cand-1",
-            expression="group_mean(returns, volume)",
+            expression="group_rank(returns, volume)",
             fingerprint="fp1",
             status=CandidateStatus.GENERATED,
         ),
@@ -105,7 +105,7 @@ def test_ac2_simulation_semantic_errors_blocks_graph_dispatch():
 
     errors = _simulation_semantic_errors(state)
     assert len(errors) > 0
-    assert any("group classification field" in err for err in errors)
+    assert any("group classification field" in err.lower() for err in errors)
 
 
 def test_ac3_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():

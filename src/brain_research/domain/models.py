@@ -547,7 +547,7 @@ class CanonicalHypothesisCard(StrictModel):
     target_region: str = Field(default="USA", min_length=1, max_length=64)
     target_universe: str = Field(default="TOP3000", min_length=1, max_length=128)
     target_delay: str = Field(default="1", min_length=1, max_length=16)
-    required_intents: list[str] = Field(default_factory=list, max_length=32)
+    required_intents: list[str] = Field(default_factory=list, max_length=4)
     allowed_proxy_intents: list[str] = Field(default_factory=list, max_length=32)
     target_categories: list[str] = Field(default_factory=list, max_length=32)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=32)
@@ -560,6 +560,13 @@ class CanonicalHypothesisCard(StrictModel):
         default_factory=list, max_length=32
     )
     assumptions: list[str] = Field(default_factory=list, max_length=32)
+
+    @field_validator("required_intents", mode="before")
+    @classmethod
+    def _validate_required_intents(cls, value: Any) -> list[str]:
+        if isinstance(value, (list, set, tuple)):
+            return [str(item) for item in value if str(item).strip()][:4]
+        return []
 
     @field_validator("target_delay", mode="before")
     @classmethod
@@ -661,7 +668,7 @@ class CanonicalHypothesisCard(StrictModel):
             target_region=str(target_region or goal_data.get("target_region") or "USA"),
             target_universe=str(target_universe or goal_data.get("target_universe") or "TOP3000"),
             target_delay=str(target_delay if target_delay is not None else goal_data.get("target_delay") or "1"),
-            required_intents=[str(item) for item in required if str(item).strip()],
+            required_intents=[str(item) for item in required if str(item).strip()][:4],
             allowed_proxy_intents=[str(item) for item in proxies if str(item).strip()],
             target_categories=list(raw.get("target_categories") or packet_data.get("target_categories") or []),
             supporting_claim_ids=list(raw.get("supporting_claim_ids") or packet_data.get("supporting_claim_ids") or []),

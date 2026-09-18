@@ -342,7 +342,7 @@ def test_browser_simulate_server_error_marks_candidate_rejected_early_and_keeps_
     # Router should route to persist_memory instead of reconcile
     merged_state = {**state_dict, **output_state}
     route = _route_after_simulation(merged_state)
-    assert route == "evaluate"
+    assert route == "persist_memory"
 
 
 def test_browser_simulate_fail_fast_keeps_failed_simulation_details():

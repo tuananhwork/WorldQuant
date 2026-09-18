@@ -2147,7 +2147,7 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature. Specifically, 3-argument group operators (such as weighted group statistics) require 3 arguments: op(x, weight, group) where weight can be 1 or a scaling matrix. Do NOT call 3-argument group operators with 2 arguments.\n"
+            "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
@@ -2752,7 +2752,7 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature. Specifically, 3-argument group operators (such as weighted group statistics) require 3 arguments: op(x, weight, group) where weight can be 1 or a scaling matrix. Do NOT call 3-argument group operators with 2 arguments.\n"
+            "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
@@ -2779,8 +2779,8 @@ class AlphaGenerator:
         )
 
         horizon_guidance = (
-            "LOOKBACK HORIZON ALIGNMENT GUIDELINES: Holding Horizon = 1-2 days (Ultra-Short), Holding Horizon = 5-10 days (Short), Holding Horizon = 20-60 days (Medium). Choose temporal parameters from the research horizon and catalog contracts; "
-            "do not assume a fixed lookback recipe."
+            "LOOKBACK HORIZON ALIGNMENT GUIDELINES: Select temporal lookback parameters dynamically to align with research horizon and catalog operator contracts; "
+            "do not assume static lookback recipes."
         )
 
         user_prompt_parts = [
