@@ -3,17 +3,24 @@
 Logs raw prompts, raw LLM outputs, vector retrieval scores, and final selected prompt fields to real_llm_10_runs_hypothesis_field_selection.log.
 """
 
-import os
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from brain_research.adapters.vector_store import (
+    index_catalog_datafields,
+    search_vector_datafields,
+)
+from brain_research.application.context_compiler import retrieve_semantic_fields
+from brain_research.application.generation import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchPacket, ResearchClaim, HypothesisFormulation
-from brain_research.application.generation import OpenAICompatibleClient
-from brain_research.application.context_compiler import retrieve_semantic_fields
-from brain_research.adapters.vector_store import index_catalog_datafields, search_vector_datafields
+from brain_research.domain.models import (
+    HypothesisFormulation,
+    ResearchClaim,
+    ResearchPacket,
+)
 
 # Ensure environment has LLM API key for local proxy
 os.environ["LLM_API_KEY"] = os.environ.get("LLM_API_KEY", "sk-cliproxy-local")
