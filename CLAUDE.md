@@ -191,7 +191,7 @@ The system is organized into modular vertical components under `src/brain_resear
 - Write PRDs, plans, specifications, research reports, decisions, runbooks, and reports in Vietnamese.
 - Put each document directly under the matching type directory (`docs/prds/`, `plans/`, `specs/`, `research/`, `decisions/`, `runbooks/`, `reports/`, or `dev_rules/`); do not create project- or agent-named document folders.
 - New documents require status, update date, objective, references, assumptions, open questions, author/agent, and a short change log. Technical documents should also state scope and contracts or acceptance criteria when applicable.
-- Every major architecture or operating decision must be recorded in a new file under `docs/decisions/<slug>.md`, and its timeline entry must be updated in the index file `docs/decisions/README.md`.
+- Every major architecture or operating decision must be recorded in a new file under `docs/decisions/<id>-<kebab-case-slug>.md` (where `<id>` is a sequential integer, e.g. `62-...`), and its timeline row must be added into the table in `docs/decisions/README.md`.
 - Separate verified facts, assumptions, proposals, decisions, and open questions. Keep source URI, publication/retrieval/as-of dates, and snapshot hashes for research claims used in alpha generation.
 - Do not place credentials, cookies, tokens, passwords, or unredacted personal data in code, logs, prompts, screenshots, artifacts, or documentation.
 

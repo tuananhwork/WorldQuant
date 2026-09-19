@@ -1,7 +1,7 @@
 # Nhật ký Quyết định Kiến trúc & Vận hành (Decision Log)
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-09-03  
+**Ngày cập nhật:** 2026-09-19  
 **Mục tiêu:** Cung cấp dòng thời gian (timeline) và bảng tra cứu tập trung cho toàn bộ các quyết định kiến trúc, công nghệ và vận hành quan trọng của WorldQuant BRAIN Alpha Factory.  
 **Nguyên tắc:** Mỗi quyết định lớn phải có 1 file tài liệu độc lập trong thư mục này và bắt buộc phải được ghi nhận vào bảng Timeline dưới đây.
 
@@ -32,8 +32,8 @@
 | **2026-09-07** | [`worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`](./worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md) | **APPROVED** | Chuẩn hóa Toán tử Densify, Phân loại Lỗi Simulation & Xử lý Graceful Orphaned Experiments: Chữ ký 'densify(group)' nhận Unit[Group:1] kết hợp quy tắc kiểm tra AST Unit tĩnh chặn densify(<matrix_field>); phân định dứt khoát Server Error (status='ERROR' -> REJECTED_EARLY) khỏi Timeout để không nghẽn loop; và xử lý êm dịu + dọn dẹp DB cho các bản ghi mồ côi. | AST Validator, Catalog Domain, Prompt Assembly, Direct API, Autonomous Graph, Persistence |
 | **2026-09-07** | [`worldquant-brain-dual-band-research-and-memory-sanitization.md`](./worldquant-brain-dual-band-research-and-memory-sanitization.md) | **APPROVED** | Kiến trúc Nghiên cứu Alpha Hai Băng tần & Vệ sinh Ngữ cảnh Bộ nhớ: Tách biệt Band 1 (Stateless Exploration không chứa công thức lỗi quá khứ) và Band 2 (Stateful MCTS Exploitation cho Sharpe >= 1.0 / Fitness >= 0.8); vệ sinh feedback (_build_prior_feedback <= 2 items, giảm token > 80%), nâng ngưỡng bão hòa Theme N >= 20 tại Cartography, lọc phantom fields và bảo vệ toán tử nguyên thủy trong quy tắc phủ định (depth >= 3). | Autonomous Graph, Generation, Context Compiler, Factor Cartography, Memory, AST Gate |
 | **2026-09-08** | [`worldquant-brain-hypothesis-diversity-and-paper-rotation.md`](./worldquant-brain-hypothesis-diversity-and-paper-rotation.md) | **APPROVED** | Đa dạng hóa nguồn nghiên cứu arXiv và xoay vòng bài báo (Paper Rotation), phân trang động và ràng buộc trực giao trong Prompt để loại bỏ hoàn toàn hiện tượng lặp Hypothesis. | Thematic Research, Research Agent, Hypothesis Agent, Autonomous Graph, Service Loop |
-| **2026-09-08** | [`36-hierarchical-vector-hybrid-data-field-retrieval.md`](./36-hierarchical-vector-hybrid-data-field-retrieval.md) | **APPROVED** | Thiết lập Kiến trúc Phễu Lọc Phân Cấp (Dataset -> Category -> Region -> Universe -> Delay) và Truy Xuất Lai Ghép (Vector + BM25) cho Data Fields. | Context Compiler, Catalog Domain, Hypothesis Agent, Generation, Direct API |
 | **2026-09-08** | [`35-fix-pipeline-feedback-contract-and-hypothesis-propagation.md`](./35-fix-pipeline-feedback-contract-and-hypothesis-propagation.md) | **APPROVED** | Sửa Lỗi Diễn Giải Feedback (PASS không thành FAIL), Chuẩn Hóa Contract Toán Tử Catalog từ BRAIN_OPERATORS_CATALOG, Khắc Phục Exploration Jump Lặp Motif, và Khôi Phục Luồng Truyền Giả Thuyết & Target Proxies sang Generator. | Analysis, Evaluation Agent, Direct API, Transformations, Autonomous Graph, Context Compiler |
+| **2026-09-08** | [`36-hierarchical-vector-hybrid-data-field-retrieval.md`](./36-hierarchical-vector-hybrid-data-field-retrieval.md) | **APPROVED** | Thiết lập Kiến trúc Phễu Lọc Phân Cấp (Dataset -> Category -> Region -> Universe -> Delay) và Truy Xuất Lai Ghép (Vector + BM25) cho Data Fields. | Context Compiler, Catalog Domain, Hypothesis Agent, Generation, Direct API |
 | **2026-09-08** | [`37-unbiased-alpha-quality-and-diversification-architecture.md`](./37-unbiased-alpha-quality-and-diversification-architecture.md) | **APPROVED** | Kiến Trúc Ba Trụ Cột Nâng Cao Hiệu Quả Sinh Alpha Không Thiên Lệch: (A) Phản hồi chẩn đoán động định lượng không ép khuôn biểu thức, (B) Cơ chế phòng vệ kỹ thuật ở tầng mô phỏng & tiền kiểm tra độ phủ dữ liệu, (C) Đa dạng hóa đề tài giả thuyết trên 84 Datasets và tiền kiểm tra tương quan nội bộ. | Autonomous Graph, Evaluation, Simulation Guardrails, Hypothesis Agent, Context Compiler, AST Evaluator |
 | **2026-09-08** | [`38-pure-english-prompt-debiasing-and-creative-exploration.md`](./38-pure-english-prompt-debiasing-and-creative-exploration.md) | **APPROVED** | Chuẩn hóa 100% Tiếng Anh Kỹ thuật, Triệt tiêu Hoàn toàn Sample Alpha và Khôi phục Tính Generic Sáng tạo trong Luồng Prompt LLM: Dịch 100% theme descriptions, xóa bỏ sample alpha expressions trong diagnostic, gỡ bỏ formula_patterns bypass và +100 bonus, trung lập hóa remediation directives, tiêm động policy thresholds. | Theme Diversification, Generation, Dynamic Diagnostic, Autonomous Graph, Context Compiler, Analysis |
 | **2026-09-08** | [`39-orthogonal-alpha-generation-and-retrieval-debiasing.md`](./39-orthogonal-alpha-generation-and-retrieval-debiasing.md) | **APPROVED** | Khử Thiên Kiến Raw String, Phân Tầng Danh Mục Trường Dữ Liệu và Động Hóa Giả Thuyết Alpha: Cấm inject raw formula vào prompt, Stratified Quota & Stem Deduplication cho data fields, thanh trừng tàn dư f-string trong mutation, động hóa Opportunity Engine và đồng bộ state packet. | Context Compiler, Generation, Alpha Agent, Manager, Autonomous Graph |
@@ -52,11 +52,14 @@
 | **2026-09-09** | [`52-prompt-truncation-debiasing-and-catalog-hypothesis-alignment.md`](./52-prompt-truncation-debiasing-and-catalog-hypothesis-alignment.md) | **APPROVED** | Khắc Phục Lỗi Cắt Cụt Prompt, Khử Thiên Kiến Biểu Thức Mẫu và Đồng Bộ Ngữ Nghĩa Giữa Giả Thuyết & Danh Mục Trường: Cắt chuỗi tôn trọng ranh giới câu (xóa bỏ str[:300] gây câu què), khử triệt để mẫu công thức hardcoded và pseudo-regex lồng ghép (*(*(*(...))), ts_decay_linear), gỡ bỏ 5 fixed archetypes, đồng bộ hypothesis cập nhật từ generator sang simulation/reflection, và bảo đảm trường next_actions trong reflection. | Context Compiler, Generation, Autonomous Graph, Diagnosis, Observability |
 | **2026-09-09** | [`53-research-engine-catalog-awareness-and-feasibility-gate.md`](./53-research-engine-catalog-awareness-and-feasibility-gate.md) | **APPROVED** | Khắc Phục Kiến Trúc Research Engine: Nhận Biết Catalog Thực Tế, Lọc Bài Báo Cổ Phiếu Riêng Lẻ và Rào Chắn Khả Thi Dữ Liệu: Loại bỏ bài báo phân bổ tài sản vĩ mô (Stock/Bond/Gold), tiêm động danh mục dữ liệu thực tế vào prompt hypothesis, thiết lập rào chắn khả thi dữ liệu và sửa lỗi cắt cụt chuỗi văn bản. | Thematic Research, Research Agent, Hypothesis Agent, Autonomous Graph, Catalog Domain |
 | **2026-09-11** | [`54-multi-agent-reasoning-continuity-and-memory-feedback.md`](./54-multi-agent-reasoning-continuity-and-memory-feedback.md) | **APPROVED** | Khắc phục Đứt gãy Luồng Tư duy Đa Tác tử (Multi-Agent Reasoning Continuity) và Đóng Kín Vòng lặp Phản hồi Bộ nhớ: Xử lý linh hoạt citation ngoại vi trong normalize_hypothesis_formulation, đóng kín reflection feedback và blacklist excluded_fields, đồng bộ context packet khi pivot, và hướng dẫn scale normalization. | Hypothesis Agent, Autonomous Graph, Context Compiler, Generation, Analysis, Memory |
+| **2026-09-11** | [`worldquant-brain-alpha-effectiveness-guardrails.md`](./worldquant-brain-alpha-effectiveness-guardrails.md) | **PROPOSED** | Thiết lập guardrail fail-closed cho semantic admission, loại remediation no-op sau sanitize, yêu cầu holdout độc lập cho promotion và ghi trạng thái terminal đầy đủ sau ABANDON. | Autonomous Graph, Generation, Transformations, Evaluation, Persistence, Observability |
 | **2026-09-12** | [`55-dynamic-research-engine-and-cross-run-deduplication.md`](./55-dynamic-research-engine-and-cross-run-deduplication.md) | **APPROVED** | Động hóa Động cơ Nghiên cứu (Dynamic Query Synthesis & Rotation), Trích xuất Bằng chứng Ngữ nghĩa, Thêm cột `packet_id` vào `ResearchHypothesisRecord`, Thanh trừng Abstract Fallback Thô, và Chặn Trùng Candidate Cross-Run Bắt buộc. | Research Agent, Research Pipeline, Hypothesis Agent, Autonomous Graph, Candidate Deduplication, Persistence |
 | **2026-09-12** | [`56-local-vector-rag-and-guardrailed-agent-field-selection.md`](./56-local-vector-rag-and-guardrailed-agent-field-selection.md) | **APPROVED** | Nâng cấp Cơ chế Chọn Datafields bằng Local Dense Vector RAG, Bảo vệ Group Anchor và Agent Reranking có Ràng buộc (Guardrails): Mô hình 3 Tầng Hybrid (Scope Gate + Dense/Sparse Retrieval, Group & Fundamental Anchor Injection, Guardrailed Agent Reranker). | Context Compiler, Pipeline Contracts, Generation, Alpha Agent, Catalog Domain |
-| **2026-09-11** | [`worldquant-brain-alpha-effectiveness-guardrails.md`](./worldquant-brain-alpha-effectiveness-guardrails.md) | **PROPOSED** | Thiết lập guardrail fail-closed cho semantic admission, loại remediation no-op sau sanitize, yêu cầu holdout độc lập cho promotion và ghi trạng thái terminal đầy đủ sau ABANDON. | Autonomous Graph, Generation, Transformations, Evaluation, Persistence, Observability |
+| **2026-09-13** | [`57-eliminate-catalog-fallback-to-94-seed-fields.md`](./57-eliminate-catalog-fallback-to-94-seed-fields.md) | **APPROVED** | Loại bỏ Hoàn toàn Cơ chế Fallback về Catalog 94 Fields và Nạp Toàn bộ 4.367 Fields từ Snapshot/API: Đảm bảo `default_catalog()`, `BrainDirectApiAdapter.read_catalog()`, và `_load_default_catalog()` của Qdrant Vector Store luôn ưu tiên nạp đầy đủ 4.367 fields từ snapshot JSON hoặc Live API. | Catalog Domain, Vector Store, Service Runner, Autonomous Graph |
 | **2026-09-13** | [`58-multi-hypothesis-funnel-and-evolutionary-refinement-pipeline.md`](./58-multi-hypothesis-funnel-and-evolutionary-refinement-pipeline.md) | **APPROVED** | Kiến Trúc Phễu Nghiên Cứu Đa Giả Thuyết & Vòng Lặp Tiến Hóa Đột Phá: Sinh N giả thuyết lưu vào hypothesis_queue, sinh M candidate alphas per hypothesis, lọc CPU local AST/semantic dedup trước sim, và tiến hóa đột phá (Mutation/Crossover) các candidate đạt Sharpe threshold. | Research Engine, Hypothesis Agent, Autonomous Graph, State Contract, Planner |
 | **2026-09-14** | [`59-research-validator-and-hypothesis-refusal-architecture.md`](./59-research-validator-and-hypothesis-refusal-architecture.md) | **PROPOSED** | Research Quality Gate, Evidence Dossier Seam & Hypothesis Refusal Architecture: Thêm Research Validator giữa Research và Hypothesis; cấm sinh giả thuyết từ raw research; chuẩn hóa Evidence Dossier; trao quyền INSUFFICIENT_EVIDENCE cho Hypothesis Planner để kích hoạt Research Recovery. | Research Agent, Research Validator, Hypothesis Planner, Evidence Dossier, Autonomous Graph |
+| **2026-09-16** | [`60-sub-universe-stabilizer-and-weight-concentration-remediation.md`](./60-sub-universe-stabilizer-and-weight-concentration-remediation.md) | **ACTIVE** | Tích hợp bộ ổn định SubUniverseStabilizer và rank-stabilization vào luồng quyết định LangGraph, giải quyết tuple attribute error và tự động áp dụng biến đổi phân bổ trọng số danh mục nhằm bảo toàn các Alpha Sharpe cao bị vướng CONCENTRATED_WEIGHT. | Decision Nodes, Evaluation Nodes, Transformations, Evaluation Agent, Autonomous Graph |
+| **2026-09-17** | [`61-target-data-descriptions-for-vector-retrieval.md`](./61-target-data-descriptions-for-vector-retrieval.md) | **APPROVED** | Bổ sung trường target_data_descriptions vào ResearchHypothesis và Context Compiler để nâng cao độ chính xác embedding ngữ nghĩa Dense Sentence Similarity cho Vector Store mà vẫn bảo toàn BM25 lexical match. | Domain Models, Research Hypothesis, Context Compiler, Vector Store, Alpha Agent |
 
 ---
 
@@ -66,12 +69,34 @@
    - Thay đổi kiến trúc dữ liệu, luồng trạng thái LangGraph hoặc adapter kết nối sàn WorldQuant.
    - Bổ sung cơ chế bảo vệ, quota guard hoặc chính sách an toàn mới.
    - Thay đổi cách tích hợp LLM, sinh biểu thức, hoặc kiểm tra rủi ro.
-2. **Quy trình thực hiện:**
-   - Bước 1: Tạo file mới `docs/decisions/<kebab-case-slug>.md` theo cấu trúc chuẩn tiếng Việt và metadata bắt buộc.
-   - Bước 2: Thêm 1 dòng mới vào bảng Timeline ở file này (`docs/decisions/README.md`) tương ứng với ngày ra quyết định.
-   - Bước 3: Cập nhật các tài liệu liên quan trong `docs/specs/`, `docs/ops/` hoặc `docs/prds/`.
-- [57-eliminate-catalog-fallback-to-94-seed-fields.md](57-eliminate-catalog-fallback-to-94-seed-fields.md): Loại bỏ Hoàn toàn Cơ chế Fallback về Catalog 94 Fields và Nạp Toàn bộ 4.367 Fields từ Snapshot/API (2026-09-13)
 
-- [59-research-validator-and-hypothesis-refusal-architecture.md](59-research-validator-and-hypothesis-refusal-architecture.md): Research Quality Gate, Evidence Dossier Seam và Quyền Từ chối của Hypothesis Planner (2026-09-14)
-- [60-sub-universe-stabilizer-and-weight-concentration-remediation.md](60-sub-universe-stabilizer-and-weight-concentration-remediation.md): Tích hợp SubUniverseStabilizer và Khắc phục Lỗi Concentrated Weight trong Tự động hóa Nghiên cứu Alpha (2026-09-16)
-- [61-target-data-descriptions-for-vector-retrieval.md](61-target-data-descriptions-for-vector-retrieval.md): Target Data Descriptions cho Vector Retrieval và Hybrid Data Field Selection (2026-09-17)
+2. **Quy tắc đặt tên file bắt buộc (File Naming Convention):**
+   - Định dạng: `docs/decisions/<id>-<kebab-case-slug>.md`
+   - Trong đó `<id>` là số nguyên tăng dần liên tục, được xác định bằng: `max(id hiện có trong bảng) + 1` (ví dụ hiện tại là `61`, quyết định tiếp theo bắt buộc là `62-<kebab-case-slug>.md`).
+   - Tuyệt đối **không** tạo file không có số thứ tự (như `worldquant-brain-*.md`, `alpha-*.md` hay `fix-*.md`).
+   - Tên slug phải ngắn gọn, súc tích, phản ánh chính xác nội dung kỹ thuật cốt lõi bằng tiếng Anh kebab-case.
+
+3. **Cấu trúc nội dung chuẩn của một Decision Record:**
+   - **Tiêu đề:** `# Quyết định Kiến trúc <id>: <Tiêu đề Tiếng Việt>`
+   - **Metadata bắt buộc ở đầu file:**
+     ```markdown
+     **Trạng thái:** DRAFT | PROPOSED | APPROVED | ACTIVE | SUPERSEDED
+     **Ngày cập nhật:** YYYY-MM-DD
+     **Tác giả / Agent:** <Tên agent/role>
+     **Mục tiêu:** <1-2 câu tóm tắt mục tiêu cốt lõi>
+     **Nguồn tham chiếu:** <Danh sách file specs/plans/code liên quan>
+     **Phạm vi tác động:** <Danh sách module/files bị ảnh hưởng>
+     ```
+   - **Các phần nội dung bắt buộc:**
+     - `## 1. Bối cảnh & Vấn đề Thực tế (Context & Problem Statement)`
+     - `## 2. Quyết định Kiến trúc (Architectural Decision)`
+     - `## 3. Tác động Hệ thống & Rủi ro (Impact & Risks)`
+     - `## 4. Tiêu chí Nghiệm thu & Kế hoạch Kiểm chứng (Acceptance Criteria & Verification)`
+
+4. **Quy trình Re-index bắt buộc vào `docs/decisions/README.md`:**
+   - Ngay sau khi tạo file decision mới, **bắt buộc** phải thêm một dòng mới vào bảng Markdown `Decision Timeline` ở trên theo đúng mẫu:
+     ```markdown
+     | **YYYY-MM-DD** | [`<id>-<kebab-case-slug>.md`](./<id>-<kebab-case-slug>.md) | **<STATUS>** | <Tóm tắt cốt lõi 1-2 câu> | <Phạm vi / Tác động> |
+     ```
+   - Tuyệt đối **không** viết ghi chú tự do, không để link dạng bullet list ở ngoài bảng.
+   - Đảm bảo bảng luôn được sắp xếp theo đúng dòng thời gian / số thứ tự quyết định.

@@ -74,8 +74,8 @@ implementation.
 1. **Write the document first.** Create or update the appropriate Vietnamese
    document under `docs/` before changing implementation code. Use a plan/spec/PRD
    for implementation scope and acceptance criteria; use a decision record under
-   `docs/decisions/` for an architectural or operational decision, including the
-   required `docs/decisions/README.md` timeline entry. The document MUST state
+   `docs/decisions/<id>-<kebab-case-slug>.md` for an architectural or operational decision, including the
+   required `docs/decisions/README.md` timeline table row. The document MUST state
    scope, assumptions, dependencies, acceptance criteria, risks, and rollback or
    stop conditions. The prerequisite document MUST exist and satisfy
    `docs/dev_rules/AI_DOCUMENT_RULES.md` before implementation or delegation

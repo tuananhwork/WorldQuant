@@ -44,18 +44,33 @@ phải ghi thêm phạm vi, contract hoặc acceptance criteria khi phù hợp.
 Mọi quyết định kiến trúc, công nghệ hoặc thay đổi quy trình vận hành lớn của hệ thống
 **bắt buộc phải được tài liệu hóa** để các AI agent và developer kế thừa có đầy đủ ngữ cảnh:
 
-1. **Một file riêng cho mỗi quyết định lớn:**
-   - Mỗi quyết định lớn phải được lưu trong 1 file mới độc lập: `docs/decisions/<kebab-case-slug>.md`.
-   - Cấu trúc chuẩn gồm: Metadata bắt buộc, Bối cảnh & Vấn đề thực tế (với dẫn chứng/probe kiểm chứng), Các phương án cân nhắc (Tradeoffs), Quyết định chốt, Tác động kiến trúc, Kế hoạch kiểm chứng và Rollback.
-2. **Cơ chế quản lý Timeline Decisions (`docs/decisions/README.md`):**
+1. **Quy tắc đặt tên file bắt buộc (Mandatory File Naming Convention):**
+   - Định dạng: `docs/decisions/<id>-<kebab-case-slug>.md`.
+   - Trong đó `<id>` là số nguyên tăng dần liên tục, được xác định bằng: `max(id hiện có trong bảng README.md) + 1` (ví dụ hiện tại là `61`, quyết định tiếp theo bắt buộc là `62-<kebab-case-slug>.md`).
+   - Tuyệt đối **không** tạo file không có số thứ tự (như `worldquant-brain-*.md`, `alpha-*.md` hay `fix-*.md`).
+   - Slug dùng tiếng Anh kebab-case, mô tả đúng bản chất kỹ thuật cốt lõi (ngắn gọn dưới 8 từ).
+2. **Cấu trúc nội dung chuẩn của Decision Record:**
+   - Tiêu đề: `# Quyết định Kiến trúc <id>: <Tiêu đề Tiếng Việt>`
+   - Metadata bắt buộc ở đầu file:
+     ```markdown
+     **Trạng thái:** DRAFT | PROPOSED | APPROVED | ACTIVE | SUPERSEDED
+     **Ngày cập nhật:** YYYY-MM-DD
+     **Tác giả / Agent:** <Tên agent/role>
+     **Mục tiêu:** <1-2 câu tóm tắt mục tiêu cốt lõi>
+     **Nguồn tham chiếu:** <Danh sách file specs/plans/code liên quan>
+     **Phạm vi tác động:** <Danh sách module/files bị ảnh hưởng>
+     ```
+   - Các phần nội dung bắt buộc:
+     - `## 1. Bối cảnh & Vấn đề Thực tế (Context & Problem Statement)` (kèm số liệu probe/audit cụ thể)
+     - `## 2. Quyết định Kiến trúc (Architectural Decision)` (chi tiết giải pháp kỹ thuật)
+     - `## 3. Tác động Hệ thống & Rủi ro (Impact & Risks)` (trade-offs, backward compatibility)
+     - `## 4. Tiêu chí Nghiệm thu & Kế hoạch Kiểm chứng (Acceptance Criteria & Verification)`
+3. **Cơ chế Re-index bắt buộc vào bảng Timeline (`docs/decisions/README.md`):**
    - Bắt buộc duy trì file index tổng hợp cùng cấp: `docs/decisions/README.md`.
-   - Mỗi khi tạo một quyết định mới, **phải cập nhật bảng Timeline** trong `docs/decisions/README.md` gồm:
-     - `Ngày` (Date)
-     - `Mã / Quyết định` (Tên file kèm liên kết markdown)
-     - `Trạng thái` (DRAFT / PROPOSED / APPROVED / ACTIVE / SUPERSEDED)
-     - `Tóm tắt` (Mục tiêu cốt lõi trong 1-2 câu)
-     - `Phạm vi / Tác động` (Các module/agent bị ảnh hưởng)
-   - File `README.md` này là nguồn tra cứu dòng thời gian duy nhất (Single Source of Truth) giúp AI coding nắm bắt lịch sử quyết định nhanh chóng mà không cần duyệt toàn bộ cây thư mục.
+   - Mỗi khi tạo một quyết định mới, **bắt buộc phải thêm ngay một hàng mới vào bảng Markdown Decision Timeline** trong `docs/decisions/README.md` theo đúng định dạng:
+     `| **YYYY-MM-DD** | [`<id>-<kebab-case-slug>.md`](./<id>-<kebab-case-slug>.md) | **<STATUS>** | <Tóm tắt cốt lõi 1-2 câu> | <Phạm vi / Tác động> |`
+   - Tuyệt đối **không** để dạng bullet list hoặc ghi chú ngoài bảng.
+   - Luôn đảm bảo bảng Timeline được sắp xếp đúng thứ tự thời gian và số thứ tự quyết định, phản ánh chính xác 1:1 với tất cả các file có trong `docs/decisions/`.
 
 ## Tính trung thực của nội dung
 
