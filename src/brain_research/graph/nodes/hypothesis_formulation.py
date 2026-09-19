@@ -79,11 +79,7 @@ def _catalog_backed_intents(
         regular_only=True,
     )
     if resolved_requested:
-        # Do not broaden every hypothesis with unrelated catalog intents.  The
-        # old union with all fallbacks forced a cash-flow thesis to include
-        # sentiment, volume, liquidity, returns, and volatility, which in turn
-        # made expression generation combine many weak fields in one AST.
-        return resolved_requested[:8]
+        return resolved_requested
     return mapper.supported_intents(
         _CATALOG_INTENT_FALLBACKS,
         require_authoritative=True,

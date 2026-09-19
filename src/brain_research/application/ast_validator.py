@@ -20,6 +20,7 @@ from brain_research.domain.unit_validation import (
 
 __all__ = [
     "StrictAstPreflightValidator",
+    "check_derivative_zscore_safety",
     "check_group_operator_unit_and_arity",
     "check_normalize_arity",
     "validate_ast_expression",
@@ -303,6 +304,24 @@ def check_normalize_arity(expression: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def check_derivative_zscore_safety(expression: str) -> tuple[bool, str | None]:
+    """Check if expression applies direct ts_zscore on sparse derivative fields prone to zero variance.
+
+    Returns:
+        (True, None) if safe.
+        (False, error_message) if expression directly wraps ts_zscore over discrete step/derivative fields.
+    """
+    pattern = r"ts_zscore\s*\(\s*([a-zA-Z0-9_]+)\s*,"
+    for match in re.finditer(pattern, expression, re.IGNORECASE):
+        field_name = match.group(1).lower()
+        if any(suffix in field_name for suffix in ("_derivative", "_diff", "_change", "revision_rank", "sparse")):
+            return False, (
+                f"SPARSE_DERIVATIVE_ZSCORE: Field '{field_name}' has discrete step-variance; "
+                f"use ts_rank({field_name}, window) or regularized division instead of ts_zscore."
+            )
+    return True, None
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -321,6 +340,10 @@ class StrictAstPreflightValidator:
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:
             return False, [add_err]
+
+        is_safe_zscore, zscore_err = check_derivative_zscore_safety(expression)
+        if not is_safe_zscore and zscore_err:
+            return False, [zscore_err]
 
         has_grp_err, grp_err = check_group_logical_operators(expression, self.catalog)
         if has_grp_err and grp_err:

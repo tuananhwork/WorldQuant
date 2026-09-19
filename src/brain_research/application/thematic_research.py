@@ -130,6 +130,24 @@ def _clean_query_string(query: str) -> str:
     return urllib.parse.quote_plus(query, safe=":+()")
 
 
+def compute_dynamic_arxiv_offset(
+    run_id: str | None = None,
+    historical_runs_count: int = 0,
+    iteration_index: int | None = None,
+) -> int:
+    """Compute dynamic arXiv start index preventing 24h cache lock-in."""
+    seed_int = 0
+    if run_id:
+        seed_int = int(hashlib.md5(run_id.encode("utf-8")).hexdigest()[:4], 16)
+    iter_offset = int(iteration_index or 0) * 3
+    base_offset = (historical_runs_count * 3) % 45
+    hash_offset = ((seed_int % 15) * 3) if seed_int else 0
+    raw_offset = (hash_offset + base_offset + iter_offset) % 50
+    if (run_id or historical_runs_count > 0 or (iteration_index is not None and iteration_index > 0)) and raw_offset == 0:
+        raw_offset = 3
+    return raw_offset
+
+
 def build_thematic_sources(
     theme: FactorTheme | str | None,
     hypothesis: str | None = None,
@@ -141,6 +159,8 @@ def build_thematic_sources(
     rejection_reasons: Iterable[str] | None = None,
     custom_queries: dict[Any, str] | None = None,
     dynamic_keywords: list[str] | None = None,
+    run_id: str | None = None,
+    historical_runs_count: int = 0,
 ) -> list[str]:
     """Build structured query URIs tailored to the factor theme or hypothesis with dynamic pagination."""
     th_enum: FactorTheme | None = None
@@ -156,11 +176,15 @@ def build_thematic_sources(
         h.lower().rstrip(".") for h in (allowed_hosts or []) if isinstance(h, str) and h.strip()
     }
 
-    # Dynamic pagination: 0 <= start <= 200 with dynamic offset (supports explicit start_index offset or iteration_index)
+    # Dynamic pagination: 0 <= start <= 200 with dynamic offset (supports explicit start_index offset or dynamic run context)
     if start_index is not None:
         effective_start = max(0, int(start_index))
-    elif iteration_index is not None:
-        effective_start = (int(iteration_index) * 3) % 50
+    elif run_id is not None or historical_runs_count > 0 or iteration_index is not None:
+        effective_start = compute_dynamic_arxiv_offset(
+            run_id=run_id,
+            historical_runs_count=historical_runs_count,
+            iteration_index=iteration_index,
+        )
     elif start > 0:
         effective_start = max(0, int(start))
     else:
@@ -582,32 +606,61 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
 
 
 def extract_thematic_evidence(
-    text: str, uri: str = ""
+    text: str,
+    uri: str = "",
+    seen_titles: Iterable[str] | None = None,
+    seen_ids: Iterable[str] | None = None,
 ) -> tuple[str, set[str], datetime | None]:
     """Extract structured evidence and publication date without fake FASTEXPR extraction."""
     patterns: set[str] = set()
     pub_date: datetime | None = None
 
+    seen_titles_norm = {t.strip().lower() for t in (seen_titles or []) if isinstance(t, str) and t.strip()}
+    seen_ids_norm = {i.strip().lower() for i in (seen_ids or []) if isinstance(i, str) and i.strip()}
+
+    def _is_paper_seen(title: str, pid: str = "", plink: str = "") -> bool:
+        t_norm = title.strip().lower()
+        id_norm = pid.strip().lower()
+        link_norm = plink.strip().lower()
+        if t_norm and t_norm in seen_titles_norm:
+            return True
+        if id_norm and id_norm in seen_ids_norm:
+            return True
+        if link_norm and link_norm in seen_ids_norm:
+            return True
+        if t_norm and seen_titles_norm:
+            for st in seen_titles_norm:
+                if len(st) >= 20 and (t_norm.startswith(st) or st in t_norm):
+                    return True
+        return False
+
     # Check 1: arXiv Atom XML
     if "<feed" in text and "<entry" in text and not ("edgar" in uri.lower() or "sec.gov" in uri.lower()):
         papers = parse_arxiv_atom(text)
         if papers:
-            lines: list[str] = ["[Academic Quantitative Research via arXiv]"]
-            for i, p in enumerate(papers[:3]):
-                cats = ', '.join(p['categories'])
-                paper_title = p['title']
-                lines.append(f"- Paper {i+1}: '{paper_title}' (Categories: {cats})")
-                if p.get("published"):
-                    lines.append(f"  Published: {p['published']}")
-                    if pub_date is None:
-                        try:
-                            # arXiv format: 2023-08-22T09:15:43Z
-                            pub_date = datetime.fromisoformat(p["published"].replace("Z", "+00:00"))
-                        except Exception:
-                            pass
-                lines.append(f"  Abstract: {p['summary'][:1500]}")
+            fresh_papers = [
+                p for p in papers
+                if not _is_paper_seen(p.get("title", ""), p.get("id", ""), p.get("link", ""))
+            ]
+            candidate_papers = fresh_papers if (seen_titles_norm or seen_ids_norm) else papers
+            if candidate_papers:
+                lines: list[str] = ["[Academic Quantitative Research via arXiv]"]
+                for i, p in enumerate(candidate_papers[:3]):
+                    cats = ', '.join(p.get('categories', []))
+                    paper_title = p.get('title', '')
+                    lines.append(f"- Paper {i+1}: '{paper_title}' (Categories: {cats})")
+                    if p.get("published"):
+                        lines.append(f"  Published: {p['published']}")
+                        if pub_date is None:
+                            try:
+                                # arXiv format: 2023-08-22T09:15:43Z
+                                pub_date = datetime.fromisoformat(p["published"].replace("Z", "+00:00"))
+                            except Exception:
+                                pass
+                    lines.append(f"  Abstract: {p.get('summary', '')[:1500]}")
 
-            return "\n".join(lines), patterns, pub_date
+                return "\n".join(lines), patterns, pub_date
+            return "", patterns, None
 
     # Check 2: FRED CSV Series
     if "observation_date" in text:
@@ -650,32 +703,45 @@ def extract_thematic_evidence(
     if "<feed" in text and ("edgar" in uri.lower() or "sec.gov" in uri.lower() or "10-k" in text.lower()):
         filings = parse_sec_atom(text)
         if filings:
-            lines: list[str] = ["[SEC EDGAR Corporate Filings (10-K)]"]
-            for i, f in enumerate(filings[:3]):
-                lines.append(f"- Filing {i+1}: '{f['title']}'")
-                if f.get("published"):
-                    lines.append(f"  Filed: {f['published']}")
-                    if pub_date is None:
-                        try:
-                            pub_date = datetime.fromisoformat(f["published"].replace("Z", "+00:00"))
-                        except Exception:
-                            pass
-                lines.append(f"  Summary: {f['summary'][:1000]}")
-            return "\n".join(lines), patterns, pub_date
+            fresh_filings = [
+                f for f in filings
+                if not _is_paper_seen(f.get("title", ""), f.get("id", ""), f.get("link", ""))
+            ]
+            candidate_filings = fresh_filings if (seen_titles_norm or seen_ids_norm) else filings
+            if candidate_filings:
+                sec_lines = ["[SEC EDGAR Corporate Filings (10-K)]"]
+                for i, f in enumerate(candidate_filings[:3]):
+                    sec_lines.append(f"- Filing {i+1}: '{f['title']}'")
+                    if f.get("published"):
+                        sec_lines.append(f"  Filed: {f['published']}")
+                        if pub_date is None:
+                            try:
+                                pub_date = datetime.fromisoformat(f["published"].replace("Z", "+00:00"))
+                            except Exception:
+                                pass
+                    sec_lines.append(f"  Summary: {f['summary'][:1000]}")
+                return "\n".join(sec_lines), patterns, pub_date
+            return "", patterns, None
 
     # Check 5: RSS 2.0 Feed XML (NBER, Bank of England, Quantpedia, Fed Board, ECB, EIA)
     if "<rss" in text or "<channel" in text:
         rss_items = parse_rss_feed(text)
         if rss_items:
-            host_label = urllib.parse.urlparse(uri).hostname or "Research Feed"
-            lines: list[str] = [f"[Research Publications / RSS Feed: {host_label}]"]
-            for i, p in enumerate(rss_items[:3]):
-                lines.append(f"- Article {i+1}: '{p['title']}'")
-                if p.get("published"):
-                    lines.append(f"  Published: {p['published']}")
-                lines.append(f"  Summary: {p['summary'][:1000]}")
-            return "\n".join(lines), patterns, pub_date
-
+            fresh_items = [
+                p for p in rss_items
+                if not _is_paper_seen(p.get("title", ""), p.get("id", ""), p.get("link", ""))
+            ]
+            candidate_items = fresh_items if (seen_titles_norm or seen_ids_norm) else rss_items
+            if candidate_items:
+                host_label = urllib.parse.urlparse(uri).hostname or "Research Feed"
+                rss_lines = [f"[Research Publications / RSS Feed: {host_label}]"]
+                for i, p in enumerate(candidate_items[:3]):
+                    rss_lines.append(f"- Article {i+1}: '{p['title']}'")
+                    if p.get("published"):
+                        rss_lines.append(f"  Published: {p['published']}")
+                    rss_lines.append(f"  Summary: {p['summary'][:1000]}")
+                return "\n".join(rss_lines), patterns, pub_date
+            return "", patterns, None
     # Fallback to general text
     return text, patterns, pub_date
 

@@ -22,6 +22,7 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
+    CandidateStatus,
     ExperimentDecision,
     ExperimentType,
     HypothesisStatus,
@@ -33,14 +34,18 @@ from brain_research.domain.transformations import (
     ASTGeneticEngine,
 )
 from brain_research.graph.nodes.common import (
+    _alpha_inversion_is_warranted,
     _bind_candidate_to_current_contract,
     _bounded_mutation_feedback_payload,
     _candidate_is_noop_for_current_request,
+    _extract_metric_number,
     _mutation_field_replacements,
     _rank_candidate_variant,
     _rank_stabilization_is_warranted,
     _research_memory_from_payload,
     _with_event,
+    extract_quarantine_culprits,
+    is_quarantine_trigger_failure,
     safe_candidate_id,
 )
 from brain_research.graph.nodes.decision_promotion import (
@@ -66,7 +71,7 @@ from brain_research.graph.workflow import (
 )
 
 
-def _research_decision_impl(
+def _inner_research_decision_impl(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
@@ -240,6 +245,92 @@ def _research_decision_impl(
         output["simulation_settings"] = current.simulation_settings
         output["status"] = RunStatus.RUNNING.value
         output["consecutive_jump_failures"] = 0
+        return output
+
+    # 1.5 Automated Alpha Inversion Gate:
+    # If candidate has broad, balanced coverage (longCount >= 300, shortCount >= 300, turnover <= 0.70)
+    # and deep negative Sharpe (sharpe <= -0.75), automatically invert the expression.
+    if _alpha_inversion_is_warranted(current) and current.candidate:
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        inverted_expr = f"multiply(-1.0, {current.candidate.expression})"
+        val = compiler.validate(inverted_expr)
+        if not val.valid:
+            inverted_expr = f"subtract(0, {current.candidate.expression})"
+            val = compiler.validate(inverted_expr)
+
+        norm_expr = val.normalized_expression if val.valid else inverted_expr
+        fp = compiler.fingerprint(
+            expression=norm_expr,
+            catalog_version=compiler.catalog.catalog_version,
+        )
+        inv_cand_id = safe_candidate_id(
+            base_id=current.candidate.candidate_id,
+            action="invert",
+        )
+        inverted_cand = AlphaCandidate(
+            candidate_id=inv_cand_id,
+            expression=inverted_expr,
+            fingerprint=fp,
+            status=CandidateStatus.STATIC_VALID,
+            lineage=[
+                *(getattr(current.candidate, "lineage", []) or []),
+                current.candidate.candidate_id,
+                "automated_inversion",
+            ],
+            hypothesis_id=(
+                current.candidate.hypothesis_id
+                or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1")
+            ),
+            version=getattr(current.candidate, "version", 1) + 1,
+        )
+        inverted_cand = _bind_candidate_to_current_contract(current, inverted_cand) or inverted_cand
+
+        metrics_map = current.simulation.metrics if current.simulation else {}
+        orig_sharpe = _extract_metric_number(metrics_map, "sharpe", "test_sharpe", default=cand_sharpe_val)
+        orig_turnover = _extract_metric_number(metrics_map, "turnover", default=cand_turnover_val)
+        orig_long = _extract_metric_number(metrics_map, "longCount", "long_count")
+        orig_short = _extract_metric_number(metrics_map, "shortCount", "short_count")
+        orig_pnl = _extract_metric_number(metrics_map, "pnl", default=cand_pnl_val)
+        expected_pnl = -orig_pnl if orig_pnl is not None else None
+
+        output = _with_event(
+            current,
+            "research_decision",
+            "ALPHA_INVERSION_TRIGGERED",
+            original_candidate_id=current.candidate.candidate_id,
+            inverted_candidate_id=inverted_cand.candidate_id,
+            original_sharpe=orig_sharpe,
+            turnover=orig_turnover,
+            long_count=orig_long,
+            short_count=orig_short,
+            expected_inverted_pnl=expected_pnl,
+        )
+        output.update({
+            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+            "research_decision_reason": "DEEP_NEGATIVE_SHARPE_INVERSION",
+            "candidate": inverted_cand.model_dump(mode="json"),
+            "candidate_id": inverted_cand.candidate_id,
+            "candidate_batch": [],
+            "candidate_queue": [
+                inverted_cand.model_dump(mode="json"),
+                *[
+                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                    for c in current.candidate_queue
+                ],
+            ],
+            "simulation": cast(Any, None),
+            "evaluation": cast(Any, None),
+            "submission_request": cast(Any, None),
+            "parent_candidate": (
+                current.candidate.model_dump(mode="json")
+                if hasattr(current.candidate, "model_dump")
+                else current.candidate
+            ),
+            "next_candidate_queued": True,
+            "status": RunStatus.RUNNING.value,
+            "consecutive_jump_failures": 0,
+            "quarantined_fields": list(current.quarantined_fields or []),
+        })
         return output
 
     # 1.8 Early Research Pruning: If candidate has severe negative Sharpe (Sharpe <= -0.50),
@@ -1747,6 +1838,80 @@ def _research_decision_impl(
         decision=ExperimentDecision.ABANDON.value,
         metrics_completeness=("complete" if current.simulation else "none"),
     ).model_dump(mode="json")
+    return output
+
+
+def _research_decision_impl(
+    state: GraphState,
+    alpha_agent: AlphaAgent | None = None,
+    planner: ExperimentPlanner | None = None,
+) -> GraphState:
+    """Public decision entrypoint wrapping inner decision logic with quarantine defense."""
+    current = GraphStateModel.from_state(state)
+    eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
+    failed_checks_list = [
+        str(chk.get("name", "")).upper()
+        for chk in (
+            current.simulation.checks
+            if current.simulation and current.simulation.checks
+            else []
+        )
+        if chk.get("result") == "FAIL"
+    ]
+    new_quarantined_fields: list[str] = []
+    if is_quarantine_trigger_failure(eval_reasons, failed_checks_list) and current.candidate:
+        culprits = extract_quarantine_culprits(
+            expression=current.candidate.expression,
+            fault_culprit=(
+                current.diagnostic_report.fault_culprit
+                if current.diagnostic_report
+                else None
+            ),
+            reasons=eval_reasons,
+            failed_checks=failed_checks_list,
+            catalog=current.catalog or default_catalog(),
+        )
+        if culprits:
+            existing = list(current.quarantined_fields or [])
+            new_quarantined_fields = [c for c in culprits if c not in existing]
+            if new_quarantined_fields:
+                current = current.model_copy(
+                    update={"quarantined_fields": existing + new_quarantined_fields}
+                )
+                state = current.to_state()
+
+    output = _inner_research_decision_impl(
+        state, alpha_agent=alpha_agent, planner=planner
+    )
+
+    current_quarantine = list(current.quarantined_fields or [])
+    if "quarantined_fields" in output and isinstance(output["quarantined_fields"], list):
+        output["quarantined_fields"] = list(
+            dict.fromkeys(current_quarantine + output["quarantined_fields"])
+        )
+    else:
+        output["quarantined_fields"] = current_quarantine
+
+    if new_quarantined_fields:
+        existing_events = list(output.get("audit_events", []) or [])
+        for q_field in new_quarantined_fields:
+            q_state = _with_event(
+                current,
+                "research_decision",
+                "FIELD_QUARANTINED",
+                quarantined_field=q_field,
+                reason="CONCENTRATED_WEIGHT_OR_SPARSITY",
+            )
+            for ev in q_state.get("audit_events", []):
+                ev_type = (
+                    ev.get("event_type")
+                    if isinstance(ev, dict)
+                    else getattr(ev, "event_type", None)
+                )
+                if ev_type == "FIELD_QUARANTINED" and ev not in existing_events:
+                    existing_events.append(ev)
+        output["audit_events"] = existing_events
+
     return output
 
 

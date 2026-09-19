@@ -357,7 +357,6 @@ class AutonomousRunService:
                 if stmt and isinstance(stmt, str) and stmt.strip():
                     seen_titles.add(stmt.strip())
 
-        selected_theme: FactorTheme | str | None = theme
         iter_num = 0
         if iteration_id:
             if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
@@ -370,12 +369,25 @@ class AutonomousRunService:
                 import hashlib
                 iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
 
-        if selected_theme is None:
-            theme_selector = ThemeSelector(strategy="round_robin")
-            selected_theme = theme_selector.select_next_theme(
-                cartography=cartography,
-                iteration_index=iter_num,
-            )
+        repo = getattr(self, "repository", None)
+        historical_offset = 0
+        if repo is not None:
+            if hasattr(repo, "count_completed_runs"):
+                try:
+                    historical_offset = int(repo.count_completed_runs())
+                except Exception:
+                    historical_offset = 0
+            elif hasattr(repo, "list_runs"):
+                try:
+                    historical_offset = len(repo.list_runs(limit=200))
+                except Exception:
+                    historical_offset = 0
+
+        selected_theme = self._resolve_theme_cross_run(
+            theme=theme,
+            iteration_id=iteration_id,
+            cartography=cartography,
+        )
 
         with LangfuseTracer.trace_span(
             "research:resolve_sources",
@@ -389,10 +401,18 @@ class AutonomousRunService:
             metadata={"run_id": run_id, "iteration_id": iteration_id},
             trace_context=trace_context,
         ) as source_obs:
-            resolved_sources = source_uris or self._resolve_sources(
-                selected_theme,
-                iteration_index=iter_num,
-            )
+            try:
+                resolved_sources = source_uris or self._resolve_sources(
+                    selected_theme,
+                    iteration_index=iter_num,
+                    run_id=run_id,
+                    historical_runs_count=historical_offset,
+                )
+            except TypeError:
+                resolved_sources = source_uris or self._resolve_sources(
+                    selected_theme,
+                    iteration_index=iter_num,
+                )
             if source_obs is not None and hasattr(source_obs, "update"):
                 try:
                     source_obs.update(
@@ -879,12 +899,58 @@ class AutonomousRunService:
             with sqlite_checkpointer(str(self._checkpoint_path())) as checkpointer:
                 yield checkpointer
 
+    def _resolve_theme_cross_run(
+        self,
+        theme: FactorTheme | str | None = None,
+        iteration_id: str | None = None,
+        cartography: FactorCartography | None = None,
+        strategy: str | None = None,
+    ) -> FactorTheme | str:
+        """Resolve FactorTheme across runs using historical database run count."""
+        if theme is not None:
+            return theme
+
+        iter_num = 0
+        if iteration_id:
+            if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
+                raw_idx = int(iteration_id.split("-")[-1])
+                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
+            elif iteration_id.isdigit():
+                raw_idx = int(iteration_id)
+                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
+            else:
+                import hashlib
+                iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+
+        repo = getattr(self, "repository", None)
+        historical_offset = 0
+        if repo is not None:
+            if hasattr(repo, "count_completed_runs"):
+                try:
+                    historical_offset = int(repo.count_completed_runs())
+                except Exception:
+                    historical_offset = 0
+            elif hasattr(repo, "list_runs"):
+                try:
+                    historical_offset = len(repo.list_runs(limit=200))
+                except Exception:
+                    historical_offset = 0
+
+        theme_strategy = str(strategy or getattr(self.settings, "theme_selection_strategy", "round_robin"))
+        theme_selector = ThemeSelector(strategy=theme_strategy)
+        return theme_selector.select_next_theme(
+            cartography=cartography,
+            iteration_index=historical_offset + iter_num,
+        )
+
     def _resolve_sources(
         self,
         theme: FactorTheme | str | None = None,
         hypothesis: str | None = None,
         start_index: int | None = None,
         iteration_index: int | None = None,
+        run_id: str | None = None,
+        historical_runs_count: int = 0,
     ) -> list[str]:
         thematic = build_thematic_sources(
             theme,
@@ -892,6 +958,8 @@ class AutonomousRunService:
             allowed_hosts=self.settings.research_allowed_hosts,
             start_index=start_index,
             iteration_index=iteration_index,
+            run_id=run_id,
+            historical_runs_count=historical_runs_count,
         )
         return thematic or _default_sources(self.settings.research_allowed_hosts)
 

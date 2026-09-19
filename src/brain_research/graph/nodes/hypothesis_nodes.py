@@ -595,12 +595,7 @@ def _hypothesis_agent(
         )
         or allocation_mismatch
     )
-    should_formulate_llm = (
-        is_pivot
-        or current.current_hypothesis is None
-        or not getattr(current_packet, "has_falsifiable_contract", False)
-    )
-    if should_formulate_llm:
+    if is_pivot:
         next_hyp = None
         if client is not None and hasattr(client, "complete_json"):
             active_theme = allocated_theme or bandit.select_next_theme(recent_theme_tags)
@@ -1098,7 +1093,7 @@ def _hypothesis_agent(
                             fallback_claim = _fallback_packet_claim(current_packet)
                             if fallback_claim is not None:
                                 seed_claim_ids = [fallback_claim.claim_id]
-                        if seed_claim_ids:
+                        if current_packet.has_falsifiable_contract and seed_claim_ids:
                             opportunity_hypothesis = opportunity_hypothesis.model_copy(
                                 update={
                                     "supporting_claim_ids": seed_claim_ids,
@@ -1214,8 +1209,7 @@ def _hypothesis_agent(
                     "target_categories, assumptions. "
                     "expected_direction must be exactly positive, negative, or null. "
                     "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
-                    f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(catalog_backed_intents) or 'unspecified'}. "
-                    "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
+                    "Every target_intents value must come from the catalog-backed list supplied in user context; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
                     "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
                 user_prompt = (

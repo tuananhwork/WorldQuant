@@ -13,6 +13,7 @@ from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
 )
 from brain_research.domain.alpha import (
+    BrainCatalog,
     ExpressionCompiler,
     default_catalog,
 )
@@ -528,3 +529,141 @@ def _rank_stabilization_is_warranted(current: GraphStateModel) -> bool:
     ):
         return False
     return True
+
+
+def _extract_metric_number(
+    mapping: dict[str, Any] | None, *keys: str, default: float | None = None
+) -> float | None:
+    if not mapping:
+        return default
+    for k in keys:
+        if k in mapping and mapping[k] is not None:
+            try:
+                return float(mapping[k])
+            except (TypeError, ValueError):
+                pass
+    return default
+
+
+def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
+    """Predicate checking if automated alpha inversion is warranted.
+
+    Criteria:
+    1. evaluation is present and passed is False.
+    2. simulation is present and status is SUCCEEDED.
+    3. candidate is present and lineage does not already contain 'automated_inversion' or 'inverted_variant'.
+    4. Deep negative Sharpe (sharpe <= -0.75).
+    5. Broad coverage: longCount >= 300 and shortCount >= 300.
+    6. Safe turnover: 0.0 < turnover <= 0.70.
+    """
+    evaluation = current.evaluation
+    simulation = current.simulation
+    candidate = current.candidate
+    if evaluation is None or evaluation.passed:
+        return False
+    if simulation is None or candidate is None:
+        return False
+    sim_status = simulation.status
+    if sim_status is not ExternalOperationStatus.SUCCEEDED and str(getattr(sim_status, "value", sim_status)).upper() not in ("SUCCEEDED", "SUCCESS"):
+        return False
+
+    lineage = getattr(candidate, "lineage", []) or []
+    if any(tag in lineage for tag in ("automated_inversion", "inverted_variant")):
+        return False
+
+    metrics = simulation.metrics or {}
+    sharpe_val = _extract_metric_number(metrics, "sharpe", "test_sharpe", "train_sharpe")
+    if sharpe_val is None and evaluation.scorecard:
+        sharpe_val = _extract_metric_number(evaluation.scorecard, "sharpe", "test_sharpe", "train_sharpe")
+
+    if sharpe_val is None or sharpe_val > -0.75:
+        return False
+
+    long_val = _extract_metric_number(metrics, "longCount", "long_count")
+    short_val = _extract_metric_number(metrics, "shortCount", "short_count")
+
+    if long_val is None or short_val is None or long_val < 300 or short_val < 300:
+        return False
+
+    turnover_val = _extract_metric_number(metrics, "turnover")
+
+    if turnover_val is None or not (0.0 < turnover_val <= 0.70):
+        return False
+
+    return True
+
+
+_KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset({
+    "close", "open", "high", "low", "volume", "vwap", "returns", "cap", "sharesout",
+    "subindustry", "industry", "sector", "exchange", "market", "country",
+    "rank", "zscore", "ts_rank", "ts_zscore", "ts_mean", "ts_std_dev", "ts_sum",
+    "ts_decay_linear", "ts_delta", "ts_delay", "ts_min", "ts_max", "multiply",
+    "divide", "add", "subtract", "abs", "log", "sign", "signed_power", "sqrt",
+    "power", "densify", "group_neutralize", "group_rank", "group_zscore", "group_scale",
+    "normalize", "scale", "if_else", "and", "or", "not", "equal", "not_equal",
+    "greater", "less", "greater_equal", "less_equal", "true", "false", "nan", "sub_universe",
+})
+
+
+def is_quarantine_trigger_failure(
+    reasons: list[str] | None, failed_checks: list[str] | None = None
+) -> bool:
+    """Check if rejection reasons or failed simulation checks trigger field quarantine."""
+    all_items = [str(r).upper() for r in (list(reasons or []) + list(failed_checks or []))]
+    trigger_terms = (
+        "CONCENTRATED_WEIGHT",
+        "WEIGHT_CONCENTRATION",
+        "ZERO_DIVISION",
+        "DIV_BY_ZERO",
+        "DIVISION_BY_ZERO",
+        "DIVIDE_BY_ZERO",
+        "NAN",
+        "NAN_VALUES",
+        "NAN_HANDLING",
+        "MATH_ERROR",
+    )
+    return any(term in item for item in all_items for term in trigger_terms)
+
+
+def extract_quarantine_culprits(
+    expression: str | None = None,
+    fault_culprit: str | None = None,
+    reasons: list[str] | None = None,
+    failed_checks: list[str] | None = None,
+    catalog: BrainCatalog | None = None,
+) -> list[str]:
+    """Extract culprit dataset field names to quarantine upon concentration or sparsity failure."""
+    culprits: list[str] = []
+
+    # 1. Direct fault_culprit from diagnostic report
+    if fault_culprit:
+        clean_c = str(fault_culprit).strip()
+        tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", clean_c)
+        for t in tokens:
+            if t.lower() not in _KNOWN_NON_DATA_IDENTIFIERS and not t.isdigit():
+                if t not in culprits:
+                    culprits.append(t)
+
+    # 2. From candidate expression
+    if expression:
+        tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", expression)
+        field_tokens = [
+            t for t in tokens
+            if t.lower() not in _KNOWN_NON_DATA_IDENTIFIERS and not t.isdigit()
+        ]
+
+        # Suspect fields: _derivative, _diff, _change, revision_rank, sparse
+        suspects = [
+            t for t in field_tokens
+            if any(pat in t.lower() for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse"))
+        ]
+        if suspects:
+            for s in suspects:
+                if s not in culprits:
+                    culprits.append(s)
+        else:
+            for f in field_tokens:
+                if f not in culprits:
+                    culprits.append(f)
+
+    return culprits

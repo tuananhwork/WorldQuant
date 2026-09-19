@@ -6,6 +6,7 @@ import hashlib
 import html
 import ipaddress
 import logging
+import random
 import re
 import socket
 import sqlite3
@@ -67,6 +68,8 @@ def _get_ttl_seconds(uri: str) -> int:
 class SourceCollector:
     """Fetch bounded public sources while preventing private-network access with resilient caching & backoff."""
 
+    _last_arxiv_fetch_timestamp: float = 0.0
+
     def __init__(
         self,
         settings: Settings,
@@ -88,6 +91,7 @@ class SourceCollector:
         )
         self.max_retries = max_retries
         self.backoff_factor = backoff_factor
+        self._last_arxiv_fetch_timestamp = SourceCollector._last_arxiv_fetch_timestamp
         self.cache_db_path = Path(cache_db_path) if cache_db_path else (
             Path(getattr(settings, "artifact_root", ".local/artifacts")) / "research_cache.sqlite"
         )
@@ -192,11 +196,22 @@ class SourceCollector:
                 content = None
                 content_type_str = "application/octet-stream"
                 for attempt in range(max(1, self.max_retries)):
+                    if "arxiv.org" in host:
+                        elapsed = time.time() - SourceCollector._last_arxiv_fetch_timestamp
+                        if elapsed < 3.0:
+                            time.sleep(3.0 - elapsed)
+                        SourceCollector._last_arxiv_fetch_timestamp = time.time()
+                        self._last_arxiv_fetch_timestamp = SourceCollector._last_arxiv_fetch_timestamp
+
                     try:
                         with httpx.Client(
+                            http2=True,
                             timeout=float(self.settings.source_timeout_seconds),
                             follow_redirects=True,
-                            headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
+                            headers={
+                                "User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com; quantitative-research)",
+                                "Accept": "application/atom+xml, application/xml, text/xml, */*",
+                            },
                         ) as client:
                             response = client.get(source.uri)
                             response.raise_for_status()
@@ -214,7 +229,8 @@ class SourceCollector:
                     except Exception as exc:
                         last_exc = exc
                         if attempt < self.max_retries - 1:
-                            time.sleep(self.backoff_factor * (2 ** attempt))
+                            jitter = random.uniform(0.1, 0.5) if self.backoff_factor < 0.5 else random.uniform(0.5, 1.5)
+                            time.sleep(self.backoff_factor * (2 ** attempt) + jitter)
                 if content is None:
                     raise SourcePolicyError(
                         f"failed to fetch source {source.uri} after {self.max_retries} attempts: {last_exc}"
@@ -393,7 +409,12 @@ class ResearchPacketBuilder:
         formula_patterns: set[str] = set()
         hypothesis_payload: ResearchHypothesisPayload | None = None
         for artifact in artifacts:
-            excerpt, patterns = _research_excerpt(artifact.text, uri=artifact.uri)
+            excerpt, patterns = _research_excerpt(
+                artifact.text,
+                uri=artifact.uri,
+                seen_titles=seen_titles,
+                seen_ids=seen_ids,
+            )
             formula_patterns.update(patterns)
             if hypothesis_payload is None:
                 hypothesis_payload = extract_economic_hypothesis(
@@ -405,7 +426,12 @@ class ResearchPacketBuilder:
                 )
             pub_date = artifact.publication_date
             if pub_date is None:
-                _, _, extracted_pub = extract_thematic_evidence(artifact.text, uri=artifact.uri)
+                _, _, extracted_pub = extract_thematic_evidence(
+                    artifact.text,
+                    uri=artifact.uri,
+                    seen_titles=seen_titles,
+                    seen_ids=seen_ids,
+                )
                 if extracted_pub is not None and extracted_pub <= artifact.retrieved_at:
                     pub_date = extracted_pub
             leakage_reasons = _leakage_reasons(
@@ -790,9 +816,16 @@ def _extract_formula_patterns(text: str) -> set[str]:
     return patterns
 
 
-def _research_excerpt(text: str, uri: str = "") -> tuple[str, set[str]]:
+def _research_excerpt(
+    text: str,
+    uri: str = "",
+    seen_titles: Iterable[str] | None = None,
+    seen_ids: Iterable[str] | None = None,
+) -> tuple[str, set[str]]:
     """Extract readable bounded text and formula-shaped evidence from APIs or HTML."""
-    thematic_text, thematic_patterns, _ = extract_thematic_evidence(text, uri=uri)
+    thematic_text, thematic_patterns, _ = extract_thematic_evidence(
+        text, uri=uri, seen_titles=seen_titles, seen_ids=seen_ids
+    )
     if thematic_text != text:
         formula_context = (
             " Formula patterns: " + "; ".join(sorted(thematic_patterns)) if thematic_patterns else ""

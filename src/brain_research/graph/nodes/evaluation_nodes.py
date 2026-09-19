@@ -36,7 +36,11 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     has_division_operator,
 )
-from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.nodes.common import (
+    _with_event,
+    extract_quarantine_culprits,
+    is_quarantine_trigger_failure,
+)
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
@@ -664,6 +668,7 @@ def _evaluate_impl(
     output["evaluation"] = decision.model_dump(mode="json")
     output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
     output["reflection_feedback"] = single_feedback
+    output["quarantined_fields"] = list(current.quarantined_fields or [])
     if not decision.passed:
         if decision.failure_context is not None:
             output["failure_context"] = decision.failure_context.model_dump(mode="json")
@@ -676,6 +681,29 @@ def _evaluate_impl(
             if fc_val and fc_val not in culprits:
                 culprits.append(fc_val)
         output["diagnostic_culprits"] = culprits
+
+        failed_chks = (
+            [str(chk.get("name", "")).upper() for chk in current.simulation.checks if chk.get("result") == "FAIL"]
+            if current.simulation and current.simulation.checks
+            else []
+        )
+        if is_quarantine_trigger_failure(decision.rejection_reasons, failed_chks) and current.candidate:
+            q_culprits = extract_quarantine_culprits(
+                expression=current.candidate.expression,
+                fault_culprit=(
+                    getattr(decision.diagnostic_feedback, "fault_culprit", None)
+                    if decision.diagnostic_feedback
+                    else None
+                ),
+                reasons=decision.rejection_reasons,
+                failed_checks=failed_chks,
+                catalog=current.catalog or default_catalog(),
+            )
+            if q_culprits:
+                existing_q = list(current.quarantined_fields or [])
+                new_q = [c for c in q_culprits if c not in existing_q]
+                if new_q:
+                    output["quarantined_fields"] = existing_q + new_q
     evaluated_candidate = current.candidate.model_copy(
         update={"status": CandidateStatus.EVALUATED}
     )
@@ -905,6 +933,7 @@ def _analyze(
     evaluation_failed = (not eval_passed) or has_concentrated_weight or has_severe_negative
 
     updated_excluded_fields = list(getattr(current, "excluded_field_names", []) or [])
+    offending_fields: list[str] = []
 
     if evaluation_failed:
         active_catalog = current.catalog or default_catalog()
@@ -1032,6 +1061,16 @@ def _analyze(
     output["reflection_directives"] = updated_directives
     output["diagnostic_culprits"] = updated_culprits
     output["excluded_field_names"] = updated_excluded_fields
+
+    suspect_quarantine = [
+        f for f in offending_fields
+        if any(pat in f.lower() for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse"))
+    ]
+    if suspect_quarantine:
+        output["quarantined_fields"] = list(dict.fromkeys((current.quarantined_fields or []) + suspect_quarantine))
+    else:
+        output["quarantined_fields"] = list(current.quarantined_fields or [])
+
     if eval_passed and not evaluation_failed:
         output["workflow_mode"] = "exploitation"
         parent_cand = latest_exp.candidate or current.candidate

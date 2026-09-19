@@ -124,6 +124,7 @@ class GraphState(TypedDict, total=False):
     diagnostic_culprits: list[str]
     selected_prompt_fields: list[str]
     excluded_field_names: list[str]
+    quarantined_fields: list[str]
     failure_context: dict[str, Any]
     # Additive v2 contract state. Legacy checkpoints simply omit these keys.
     hypothesis_card: dict[str, Any]
@@ -405,6 +406,12 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
         bounded["excluded_field_names"] = bound_list(
             _dedupe_list(bounded["excluded_field_names"]), MAX_PAYLOAD_LIST_ITEMS
         )
+    if "quarantined_fields" in bounded and isinstance(
+        bounded["quarantined_fields"], list
+    ):
+        bounded["quarantined_fields"] = bound_list(
+            _dedupe_list(bounded["quarantined_fields"]), MAX_PAYLOAD_LIST_ITEMS
+        )
     return bounded
 
 
@@ -516,6 +523,7 @@ class GraphStateModel(StrictModel):
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)
     excluded_field_names: list[str] = Field(default_factory=list)
+    quarantined_fields: list[str] = Field(default_factory=list)
     failure_context: FailureContext | None = None
     hypothesis_card: CanonicalHypothesisCard | None = None
     field_intent_map: FieldIntentMap | None = None
@@ -566,6 +574,7 @@ def initial_state(
     adapter_mode: str = "fixture",
     research_topic: str | None = None,
     parent_candidate: AlphaCandidate | dict[str, Any] | None = None,
+    quarantined_fields: list[str] | None = None,
 ) -> GraphState:
     """Create a valid graph input for local runs and tests."""
 
@@ -605,6 +614,7 @@ def initial_state(
         research_topic=research_topic or "market-neutral price signal",
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         parent_candidate=parent_candidate,
+        quarantined_fields=list(quarantined_fields or []),
         research_budget=ResearchBudget(
             max_total_experiments=20,
             experiments_consumed=0,

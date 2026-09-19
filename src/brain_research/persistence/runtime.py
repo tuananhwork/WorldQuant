@@ -406,8 +406,12 @@ class DomainStateRepository:
 
     MAX_HISTORICAL_CANDIDATE_EXPRESSION_LIMIT = 512
 
-    def __init__(self, engine: Engine) -> None:
-        self.engine = engine
+    def __init__(self, engine: Engine | str) -> None:
+        if isinstance(engine, str):
+            self.engine = create_runtime_engine(Settings(database_url=engine))
+            initialize_database(self.engine)
+        else:
+            self.engine = engine
 
     def save_state(
         self,
@@ -415,17 +419,26 @@ class DomainStateRepository:
         run_id: str,
         iteration_id: str,
         policy_version: str,
-        status: RunStatus,
+        status: RunStatus | str,
         state: dict[str, object],
     ) -> None:
         now = utc_now()
+        status_val = status.value if hasattr(status, "value") else str(status)
+        is_terminal = status_val in {
+            "COMPLETED",
+            "COMPLETED_WITHOUT_SUBMISSION",
+            "COMPLETED_SUBMITTED",
+            "FAILED",
+            "BLOCKED",
+            "NEEDS_REVIEW",
+        }
         with Session(self.engine) as session, session.begin():
             run = session.get(RunRecord, run_id)
             if run is None:
                 session.add(
                     RunRecord(
                         run_id=run_id,
-                        status=status.value,
+                        status=status_val,
                         policy_version=policy_version,
                         state_json=state,
                         created_at=now,
@@ -433,7 +446,7 @@ class DomainStateRepository:
                     )
                 )
             else:
-                run.status = status.value
+                run.status = status_val
                 run.state_json = state
                 run.updated_at = now
             iteration_record_id = _iteration_record_key(run_id, iteration_id)
@@ -443,33 +456,16 @@ class DomainStateRepository:
                     IterationRecord(
                         iteration_id=iteration_record_id,
                         run_id=run_id,
-                        status=status.value,
+                        status=status_val,
                         state_version=1,
                         started_at=now,
-                        completed_at=(
-                            now
-                            if status
-                            in {
-                                RunStatus.COMPLETED,
-                                RunStatus.COMPLETED_WITHOUT_SUBMISSION,
-                                RunStatus.FAILED,
-                                RunStatus.BLOCKED,
-                                RunStatus.NEEDS_REVIEW,
-                            }
-                            else None
-                        ),
+                        completed_at=now if is_terminal else None,
                     )
                 )
             else:
-                iteration.status = status.value
+                iteration.status = status_val
                 iteration.state_version += 1
-                if status in {
-                    RunStatus.COMPLETED,
-                    RunStatus.COMPLETED_WITHOUT_SUBMISSION,
-                    RunStatus.FAILED,
-                    RunStatus.BLOCKED,
-                    RunStatus.NEEDS_REVIEW,
-                }:
+                if is_terminal:
                     iteration.completed_at = now
 
     def save_research_packet(self, *, run_id: str, packet: ResearchPacket) -> None:
@@ -1436,10 +1432,14 @@ class DomainStateRepository:
             theme=theme_str, limit=effective_limit
         )
         cartography = (
-            latest_snapshot.get("cartography_json", {})
-            if latest_snapshot
+            dict(latest_snapshot.get("cartography_json", {}))
+            if latest_snapshot and latest_snapshot.get("cartography_json")
             else {}
         )
+        if not cartography.get("theme_experiment_counts"):
+            theme_counts = self.get_theme_exploration_counts()
+            if theme_counts:
+                cartography["theme_experiment_counts"] = theme_counts
         contextual_patterns = (
             latest_snapshot.get("patterns_json", [])
             if latest_snapshot
@@ -1605,6 +1605,55 @@ class DomainStateRepository:
             },
             "audit_events": len(audit_count),
         }
+
+    def count_completed_runs(self) -> int:
+        """Return the total count of terminal or recorded runs in the database."""
+        with Session(self.engine) as session:
+            stmt = select(func.count()).select_from(RunRecord)
+            count = session.scalar(stmt)
+            if count is not None and count > 0:
+                return int(count)
+            iter_stmt = select(func.count()).select_from(IterationRecord)
+            iter_count = session.scalar(iter_stmt)
+            return int(iter_count or 0)
+
+    def get_completed_run_themes(self) -> list[str]:
+        """Return list of factor themes explored in past runs."""
+        with Session(self.engine) as session:
+            rows = session.execute(
+                select(RunRecord.state_json).order_by(RunRecord.created_at)
+            ).scalars().all()
+            themes: list[str] = []
+            for state in rows:
+                if isinstance(state, dict):
+                    t = state.get("theme") or state.get("selected_theme")
+                    if t and isinstance(t, str):
+                        themes.append(t)
+            return themes
+
+    def get_theme_exploration_counts(self) -> dict[str, int]:
+        """Return exploration frequency count per FactorTheme from past findings and runs."""
+        counts: dict[str, int] = {}
+        with Session(self.engine) as session:
+            finding_themes = session.execute(
+                select(ResearchFindingRecord.theme, func.count())
+                .where(ResearchFindingRecord.theme.is_not(None))
+                .group_by(ResearchFindingRecord.theme)
+            ).all()
+            for th, cnt in finding_themes:
+                if th:
+                    norm = th.value if hasattr(th, "value") else str(th)
+                    counts[norm] = counts.get(norm, 0) + int(cnt)
+
+            run_states = session.execute(
+                select(RunRecord.state_json).where(RunRecord.state_json.is_not(None))
+            ).scalars().all()
+            for state in run_states:
+                if isinstance(state, dict):
+                    t = state.get("theme") or state.get("selected_theme")
+                    if t and isinstance(t, str):
+                        counts[t] = counts.get(t, 0) + 1
+        return counts
 
     def list_runs(self, *, limit: int = 50) -> list[dict[str, object]]:
         """Return a bounded, secret-free run index for local operations."""

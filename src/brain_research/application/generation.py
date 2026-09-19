@@ -1184,6 +1184,7 @@ def _select_prompt_fields(
     target_keywords: list[str] | None = None,
     target_categories: list[str] | None = None,
     excluded_field_names: list[str] | set[str] | None = None,
+    quarantined_fields: list[str] | set[str] | None = None,
     expected_lineage_id: str | None = None,
     expected_context_snapshot_hash: str | None = None,
     regular_inputs_only: bool = True,
@@ -1195,6 +1196,12 @@ def _select_prompt_fields(
     min_k = min(10, target_k)
     effective_kws = target_keywords or getattr(packet, "target_field_keywords", None)
     effective_cats = target_categories or getattr(packet, "target_categories", None)
+    effective_excluded = list(
+        set(
+            (list(excluded_field_names) if excluded_field_names is not None else [])
+            + (list(quarantined_fields) if quarantined_fields is not None else [])
+        )
+    )
     fields = retrieve_semantic_fields(
         catalog=catalog,
         packet=packet,
@@ -1207,11 +1214,17 @@ def _select_prompt_fields(
         min_coverage=min_coverage,
         target_keywords=effective_kws,
         target_categories=effective_cats,
-        excluded_field_names=excluded_field_names,
+        excluded_field_names=effective_excluded,
         expected_lineage_id=expected_lineage_id,
         expected_context_snapshot_hash=expected_context_snapshot_hash,
         regular_inputs_only=regular_inputs_only,
     )
+    if quarantined_fields:
+        quarantine_lower = {str(q).strip().lower() for q in quarantined_fields}
+        fields = [
+            f for f in fields
+            if getattr(f, "name", str(f)).lower() not in quarantine_lower
+        ]
     # retrieve_semantic_fields is the single source of truth for compatibility
     # and telemetry; do not recompute it here (which can erase mandatory gates).
     telemetry = dict(getattr(fields, "telemetry", {}) or {})
@@ -2303,6 +2316,7 @@ class AlphaGenerator:
             )
         sim_min_cov = kwargs.get("min_coverage", 0.30)
         sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
+        quarantined_fields = kwargs.get("quarantined_fields")
         if negative_constraints is None:
             negative_constraints = kwargs.get("negative_constraints")
 
@@ -2320,6 +2334,11 @@ class AlphaGenerator:
         if sim_excluded_fields and pre_req_fields:
             sim_excluded_fields = [f for f in sim_excluded_fields if str(f).lower() not in {p.lower() for p in pre_req_fields}]
 
+        effective_excluded = list(set(
+            (list(sim_excluded_fields) if sim_excluded_fields else []) +
+            (list(quarantined_fields) if quarantined_fields else [])
+        ))
+
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog,
             packet,
@@ -2331,7 +2350,8 @@ class AlphaGenerator:
             min_coverage=sim_min_cov,
             target_keywords=sim_keywords,
             target_categories=sim_categories,
-            excluded_field_names=sim_excluded_fields,
+            excluded_field_names=effective_excluded,
+            quarantined_fields=quarantined_fields,
             expected_lineage_id=getattr(packet, "lineage_id", None),
             expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
             regular_inputs_only=True,

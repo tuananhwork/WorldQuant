@@ -585,6 +585,7 @@ def _expression_agent(
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
+                            quarantined_fields=list(current.quarantined_fields or []),
                             negative_constraints=generation_constraints,
                             failure_context=current.failure_context or state.get("failure_context"),
                         )
@@ -612,6 +613,7 @@ def _expression_agent(
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
                             excluded_field_names=list(current.excluded_field_names or []),
+                            quarantined_fields=list(current.quarantined_fields or []),
                             negative_constraints=generation_constraints,
                             failure_context=current.failure_context or state.get("failure_context"),
                         )
