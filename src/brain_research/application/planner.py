@@ -50,7 +50,7 @@ from brain_research.domain.transformations import (
 
 
 def detect_stagnation(
-    experiments: list[Experiment],
+    experiments: list[Experiment] | list[Any],
     min_generations: int = 3,
     min_improvement: float = 0.05,
 ) -> bool:
@@ -58,23 +58,31 @@ def detect_stagnation(
 
     Returns True if at least `min_generations` experiments have completed and
     the Sharpe ratio improvement across the window is less than `min_improvement`.
+    Filters out dummy/in-flight experiments without valid metrics.
     """
-    if len(experiments) < min_generations:
+    if not experiments:
         return False
 
-    recent = experiments[-min_generations:]
-    sharpes: list[float] = []
-    for exp in recent:
-        s = exp.metrics.get("sharpe")
-        if s is not None:
-            sharpes.append(float(s))
+    completed: list[float] = []
+    for exp in experiments:
+        metrics = getattr(exp, "metrics", None)
+        if metrics is None and isinstance(exp, dict):
+            metrics = exp.get("metrics")
+        if metrics and isinstance(metrics, dict):
+            sharpe_val = metrics.get("sharpe")
+            if sharpe_val is not None:
+                try:
+                    completed.append(float(sharpe_val))
+                except (ValueError, TypeError):
+                    continue
 
-    if len(sharpes) < min_generations:
+    if len(completed) < min_generations:
         return False
 
-    net_gain = sharpes[-1] - sharpes[0]
-    total_spread = max(sharpes) - min(sharpes)
-    return net_gain < min_improvement or total_spread < min_improvement
+    recent_sharpes = completed[-min_generations:]
+    net_gain = recent_sharpes[-1] - recent_sharpes[0]
+    total_spread = max(recent_sharpes) - min(recent_sharpes)
+    return (net_gain < min_improvement) or (total_spread < min_improvement)
 
 
 def _is_overly_nested(expr: str | None, max_ops: int = 3) -> bool:

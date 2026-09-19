@@ -656,6 +656,23 @@ class AutonomousRunService:
                     )
                 result_model = GraphStateModel.from_state(result)
                 if result_model.status == RunStatus.RUNNING:
+                    # Remediation BUG-02: Two-tier defensive reconciliation if research budget was fulfilled
+                    max_budget_exps = (
+                        result_model.research_budget.max_total_experiments
+                        if result_model.research_budget and result_model.research_budget.max_total_experiments > 0
+                        else max(result_model.policy.limits.max_iterations * 4, 4)
+                    )
+                    if len(result_model.experiments) >= max_budget_exps or result_model.consecutive_duplicates >= 5:
+                        reconciled = result_model.model_copy(
+                            update={
+                                "status": RunStatus.COMPLETED_WITHOUT_SUBMISSION,
+                                "graph_status": RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+                                "current_node": "persist_memory",
+                            }
+                        )
+                        self._persist(reconciled)
+                        return reconciled
+
                     return self._finalize_incomplete_graph(
                         result_model,
                         reason="GRAPH_RETURNED_NON_TERMINAL",

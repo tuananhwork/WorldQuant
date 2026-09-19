@@ -128,7 +128,6 @@ def _research_decision_impl(
         current = current.model_copy(
             update={
                 "simulation_settings": new_settings,
-                "candidate_queue": [],
                 "parent_candidate": parent_cand,
             }
         )
@@ -503,7 +502,10 @@ def _research_decision_impl(
                         "candidate": compiled_smut.model_dump(mode="json"),
                         "candidate_id": compiled_smut.candidate_id,
                         "candidate_batch": [],
-                        "candidate_queue": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
+                        ],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),
                         "submission_request": cast(Any, None),
@@ -542,7 +544,10 @@ def _research_decision_impl(
                     "candidate": ranked_variant.model_dump(mode="json"),
                     "candidate_id": ranked_variant.candidate_id,
                     "candidate_batch": [],
-                    "candidate_queue": [],
+                    "candidate_queue": [
+                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                        for c in current.candidate_queue
+                    ],
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
@@ -841,7 +846,10 @@ def _research_decision_impl(
                         "candidate": compiled_jump.model_dump(mode="json"),
                         "candidate_id": compiled_jump.candidate_id,
                         "candidate_batch": [],
-                        "candidate_queue": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
+                        ],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),
                         "submission_request": cast(Any, None),
@@ -877,11 +885,15 @@ def _research_decision_impl(
         if current.research_goal
         else 4
     )
+    completed_experiments = [
+        e for e in current.experiments
+        if e.metrics and e.metrics.get("sharpe") is not None
+    ]
 
     if (
         is_promising
         and current.current_hypothesis
-        and len(current.experiments) < max_exps
+        and len(completed_experiments) < max_exps
     ):
         from brain_research.domain.transformations import TransformationLibrary
 
@@ -990,7 +1002,10 @@ def _research_decision_impl(
                             "candidate": compiled_mf.model_dump(mode="json"),
                             "candidate_id": compiled_mf.candidate_id,
                             "candidate_batch": [],
-                            "candidate_queue": [],
+                            "candidate_queue": [
+                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                for c in current.candidate_queue
+                            ],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
                             "submission_request": cast(Any, None),
@@ -1107,7 +1122,10 @@ def _research_decision_impl(
                             "candidate": compiled_opt.model_dump(mode="json"),
                             "candidate_id": compiled_opt.candidate_id,
                             "candidate_batch": [],
-                            "candidate_queue": [],
+                            "candidate_queue": [
+                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                for c in current.candidate_queue
+                            ],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
                             "submission_request": cast(Any, None),
@@ -1119,7 +1137,7 @@ def _research_decision_impl(
                     return output
 
     # 3. Dynamic experiment planning based on failure evidence & findings
-    if current.current_hypothesis and len(current.experiments) < max_exps:
+    if current.current_hypothesis and len(completed_experiments) < max_exps:
         plan = active_planner.plan_next_experiment(
             hypothesis=current.current_hypothesis,
             prior_experiments=current.experiments,
@@ -1219,7 +1237,10 @@ def _research_decision_impl(
                         "candidate": mod_compiled.model_dump(mode="json"),
                         "candidate_id": mod_compiled.candidate_id,
                         "candidate_batch": [],
-                        "candidate_queue": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
+                        ],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),
                         "submission_request": cast(Any, None),
@@ -1420,16 +1441,14 @@ def _research_decision_impl(
         is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
         is_high_pnl_empty = (cand_sharpe_val >= 1.25) or cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
 
-        has_tried_settings_mut = target_cand is not None and any(
-            isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
+        smut_count = sum(
+            1
             for item in getattr(target_cand, "lineage", [])
+            if isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
         )
-        has_tried_mf_crossover = target_cand is not None and any(
-            isinstance(item, str) and ("promising_mf_crossover" in item or "mf_crossover" in item)
-            for item in getattr(target_cand, "lineage", [])
-        )
+        can_try_settings_mut = smut_count < 1
 
-        if target_cand is not None and is_high_pnl_empty and (not has_tried_settings_mut or not has_tried_mf_crossover):
+        if target_cand is not None and is_high_pnl_empty and can_try_settings_mut:
             base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
             new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"
@@ -1604,7 +1623,10 @@ def _research_decision_impl(
                             "candidate": compiled_smut.model_dump(mode="json"),
                             "candidate_id": compiled_smut.candidate_id,
                             "candidate_batch": [],
-                            "candidate_queue": [],
+                            "candidate_queue": [
+                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                for c in current.candidate_queue
+                            ],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
                             "submission_request": cast(Any, None),
@@ -1777,6 +1799,8 @@ def _improve_or_queue(
 
 
 
+research_decision_node = _research_decision
+
 __all__ = [
     "_browser_submit",
     "_improve_or_queue",
@@ -1786,4 +1810,5 @@ __all__ = [
     "_research_decision_impl",
     "_robustness_agent",
     "_submit_preflight_full",
+    "research_decision_node",
 ]

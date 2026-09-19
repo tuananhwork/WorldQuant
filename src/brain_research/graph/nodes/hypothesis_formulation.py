@@ -378,6 +378,7 @@ def _build_hypothesis_from_formulation(
             "context_snapshot_hash": context_snapshot_hash,
             "target_categories": target_cats[:16],
             "target_field_keywords": target_kws[:32],
+            "target_data_descriptions": target_descs[:16],
             "supporting_claim_ids": supporting_claim_ids,
             "target_intents": list(formulation.target_intents)[:8],
             "assumptions": list(formulation.assumptions)[:8],
@@ -414,6 +415,7 @@ def _build_hypothesis_from_formulation(
         provenance_refs=list(packet.provenance_refs),
         target_categories=target_cats,
         target_field_keywords=target_kws,
+        target_data_descriptions=target_descs[:16],
         supporting_claim_ids=supporting_claim_ids,
         target_intents=list(formulation.target_intents)[:8],
         assumptions=list(formulation.assumptions)[:8],
@@ -422,8 +424,28 @@ def _build_hypothesis_from_formulation(
     return hyp, updated_packet
 
 
+_PERF_METRIC_PATTERN = re.compile(
+    r"\b(sharpe|information\s+ratio|t-stat(istic)?|p\s*[-<>=]\s*0?\.\d+|p-value|bps|basis\s+points?|annualized\s+return|excess\s+return|cagr|drawdown)\b",
+    re.IGNORECASE,
+)
+
+
+def _filter_out_performance_sentences(text: str) -> str:
+    """Strip sentences containing backtest metrics, Sharpe numbers, bps or p-values."""
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    clean_sentences = []
+    for s in sentences:
+        s_strip = s.strip()
+        if not s_strip:
+            continue
+        if _PERF_METRIC_PATTERN.search(s_strip):
+            continue
+        clean_sentences.append(s_strip)
+    return " ".join(clean_sentences).strip()
+
+
 def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
-    """Extract clean title and statement without raw paper abstracts or headers."""
+    """Extract clean title and statement without raw paper abstracts, headers, or dead performance metrics."""
     if not claim_text:
         return "Exploratory Alpha Hypothesis", "Cross-sectional asset mispricing driven by operational and fundamental factor divergence."
 
@@ -448,14 +470,23 @@ def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
             title = "Academic Research Hypothesis"
 
         if abstract_body:
-            statement = _clean_boundary_truncate(abstract_body, 256)
+            clean_body = _filter_out_performance_sentences(abstract_body)
+            if clean_body:
+                statement = _clean_boundary_truncate(clean_body, 256)
+            elif paper_title:
+                statement = f"Cross-sectional equities exhibiting anomalies aligned with '{paper_title}' generate persistent excess returns."
+            else:
+                statement = "Cross-sectional equities exhibiting signal divergence generate persistent excess returns."
         elif paper_title:
             statement = f"Cross-sectional equities exhibiting anomalies aligned with '{paper_title}' generate persistent excess returns."
         else:
             statement = "Cross-sectional equities exhibiting signal divergence generate persistent excess returns over a 20-day horizon."
         return title, statement
 
-    title = clean[:60]
-    statement = clean
+    filtered_clean = _filter_out_performance_sentences(clean)
+    if not filtered_clean:
+        filtered_clean = "Cross-sectional asset mispricing driven by operational and fundamental factor divergence."
+    title = filtered_clean[:60]
+    statement = _clean_boundary_truncate(filtered_clean, 300)
     return title, statement
 

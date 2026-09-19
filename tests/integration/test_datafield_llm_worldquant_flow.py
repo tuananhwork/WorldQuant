@@ -137,7 +137,8 @@ def test_catalog_metadata_and_feedback_reach_llm_without_raw_panel_data(
     result = generator.generate(_packet(), prior_experiments=[prior_exp])
     body = json.dumps(captured[0], sort_keys=True)
 
-    allowed_fields = body.split("Allowed fields: ", 1)[1].split("\n", 1)[0]
+    assert "Allowed fields by Category:" in body
+    allowed_fields = body.split("Allowed fields by Category:\\n", 1)[1].split("Allowed operators by Category:\\n", 1)[0]
     assert all(f"{name} [" in allowed_fields for name in _catalog().field_names)
     assert "Closing price" in body
     assert "Volume confirms" in body
@@ -332,6 +333,9 @@ def test_enabled_tracing_boundary_receives_no_raw_panel_bait(monkeypatch: pytest
             observed.append(kwargs)
 
     class FakeTraceClient:
+        def get_current_trace_id(self) -> str:
+            return "fake-trace-id"
+
         def start_as_current_observation(self, **kwargs: object):
             observed.append(kwargs["input"])
 

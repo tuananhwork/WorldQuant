@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
@@ -18,7 +17,6 @@ from brain_research.domain.manager import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AuditEvent,
-    CandidateExperiment,
     CandidateStatus,
     ExperimentDecision,
     ExternalOperationStatus,
@@ -725,18 +723,12 @@ def _persist_memory(
         )
         output["status"] = status.value
         output["research_memory"] = memory.model_dump(mode="json")
-        if current.research_decision in {
-            ExperimentDecision.PROMOTE,
-            ExperimentDecision.PORTFOLIO_TEST,
-            ExperimentDecision.ABANDON,
-            ExperimentDecision.PROMOTE.value,
-            ExperimentDecision.PORTFOLIO_TEST.value,
-            ExperimentDecision.ABANDON.value,
-        }:
+        # Remediation BUG-04: Preserve research_decision for downstream routing and history
+        if current.research_decision is not None:
             output["research_decision"] = (
                 current.research_decision.value
                 if isinstance(current.research_decision, ExperimentDecision)
-                else current.research_decision
+                else str(current.research_decision)
             )
         else:
             output["research_decision"] = None
@@ -747,25 +739,26 @@ def _persist_memory(
             RunStatus.RATE_LIMITED.value,
             RunStatus.AUTH_REQUIRED.value,
         }
-        if current.candidate and current.candidate.candidate_id and not current.candidate.candidate_id.startswith("candidate-pending-"):
-            if not any(getattr(e, "candidate", None) and e.candidate.candidate_id == current.candidate.candidate_id for e in current.experiments):
-                dummy_exp = CandidateExperiment(
-                    candidate=current.candidate,
-                    simulation=current.simulation,
-                    evaluation=current.evaluation,
-                    experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-                    hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else "default-hypothesis",
-                    rejection_reasons=[current.candidate.status.value],
-                    lineage=list(current.candidate.lineage),
-                )
-                current = current.model_copy(update={"experiments": [*current.experiments, dummy_exp]})
-                output["experiments"] = [e.model_dump(mode="json") for e in current.experiments]
+        # Remediation BUG-01: Tuyệt đối không chèn dummy experiment cho candidate mới tại đây.
+        # Danh sách experiments chỉ được cập nhật bởi node evaluate_candidate khi mô phỏng hoàn tất.
+
+        # Remediation BUG-02: Check budget exhausted status
+        final_exps = current.experiments
+        final_exps_count = len(final_exps)
+        final_budget_exhausted = (
+            (final_exps_count >= max_exps)
+            or _run_budget_expired(current)
+            or (current.consecutive_duplicates >= 5)
+        )
 
         if (
             is_cand_done
             and not current.next_candidate_queued
             and current.candidate_queue
             and status.value not in hard_system_stops
+            and status != RunStatus.COMPLETED_WITHOUT_SUBMISSION
+            and status.value != RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            and not final_budget_exhausted
         ):
             next_cand = current.candidate_queue[0]
             remaining_queue = current.candidate_queue[1:]
@@ -793,8 +786,13 @@ def _persist_memory(
                     "diagnostic_culprits": list(current.diagnostic_culprits or []),
                 }
             )
-        if status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
+
+        # Remediation BUG-02: Terminal State Guard at end of persist_memory
+        if final_budget_exhausted or status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
+            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+            output["status"] = status.value
             output["graph_status"] = status.value
+            output["next_candidate_queued"] = False
             terminal_reason = (
                 "DUPLICATE_CIRCUIT_BREAKER"
                 if current.consecutive_duplicates >= 5

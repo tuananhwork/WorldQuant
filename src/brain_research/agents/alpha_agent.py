@@ -39,6 +39,7 @@ from brain_research.domain.transformations import (
     contains_operator_family,
     get_ast_depth,
     sanitize_ast_root_wrappers,
+    stabilize_unstable_denominators,
 )
 
 
@@ -1043,10 +1044,44 @@ class AlphaAgent:
             1
             for item in candidate.lineage
             if isinstance(item, str)
-            and (item.startswith("mutation-hop-") or item == "mutation-v1")
+            and (item.startswith("mutation-hop-") or item == "mutation-v1" or item.startswith("mcts-mutation-"))
         )
-        if self.compiler is None or current_depth >= max_mutation_depth:
+
+        current_param_depth = sum(
+            1
+            for item in candidate.lineage
+            if isinstance(item, str)
+            and any(p in item.lower() for p in ("param", "decay", "window", "smooth", "ts_decay"))
+            and not any(s in item.lower() for s in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural"))
+        )
+        current_structural_depth = sum(
+            1
+            for item in candidate.lineage
+            if isinstance(item, str)
+            and any(s in item.lower() for s in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "group_rank"))
+        )
+
+        is_structural_change = any(
+            keyword in str(r).lower()
+            for r in rejection_reasons
+            for keyword in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "sub_universe", "concentrated", "diversify")
+        ) or any(
+            keyword in str(d).lower()
+            for d in (reflection_directives or [])
+            for keyword in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "sub_universe", "concentrated", "diversify")
+        )
+
+        if self.compiler is None:
             return []
+
+        if is_structural_change:
+            effective_max_depth = max(max_mutation_depth, 4)
+            if current_structural_depth >= effective_max_depth or current_depth >= effective_max_depth:
+                return []
+        else:
+            effective_max_depth = min(max_mutation_depth, 2)
+            if current_param_depth >= effective_max_depth or current_depth >= effective_max_depth:
+                return []
 
         mutation_context, bounded_culprits, bounded_directives = _bound_mutation_feedback(
             reflection_feedback,
@@ -1345,7 +1380,8 @@ class AlphaAgent:
         for expr in mutated_exprs:
             if len(mutations) >= candidate_limit:
                 break
-            val = self.compiler.validate(expr)
+            clean_expr = stabilize_unstable_denominators(expr, catalog=self.compiler.catalog if self.compiler else None)
+            val = self.compiler.validate(clean_expr)
             if not val.valid:
                 continue
 

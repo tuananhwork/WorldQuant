@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from brain_research.application.experiment_controller import ExperimentController
+from brain_research.application.planner import detect_stagnation as detect_stagnation
 from brain_research.domain.evaluation import (
     ComponentAttribution,
     DiagnosticReport,
@@ -793,22 +794,72 @@ def _build_reflection_prompt(
         if diag_report.fault_reason:
             lines.append(f"Diagnostic Fault Reason: {diag_report.fault_reason}")
         if diag_report.root_cause_attribution:
-            lines.append("Root Cause Attribution: Structural details withheld; use the observed metrics and fault reason.")
+            lines.append(f"Root Cause Attribution: {diag_report.root_cause_attribution}")
+        if diag_report.fault_culprit:
+            lines.append(f"Diagnostic Culprit: {diag_report.fault_culprit}")
+        if diag_report.actionable_prescription:
+            lines.append(f"Diagnostic Prescription: {diag_report.actionable_prescription}")
         if diag_report.stability_flag:
             lines.append(
-                f"Stability Flag: {diag_report.stability_flag} ({diag_report.stability_summary})"
+                f"Stability Flag: {diag_report.stability_flag}"
+                + (f" ({diag_report.stability_summary})" if diag_report.stability_summary else "")
             )
 
-    lines.append("\nExperiment Details:")
-    for exp in experiments:
+    window_size = 8
+    recent_experiments = (
+        experiments[-window_size:] if len(experiments) > window_size else experiments
+    )
+    lines.append(
+        f"\nExperiment Details (Recent {len(recent_experiments)} of {len(experiments)} Trials):"
+        if len(experiments) > window_size
+        else "\nExperiment Details:"
+    )
+    for exp in recent_experiments:
         exp_passed = exp.evaluation.passed if exp.evaluation else False
         status_str = "PASSED" if exp_passed else "REJECTED"
+
+        cand = getattr(exp, "candidate", None) or getattr(exp, "alpha", None)
+        expr = ""
+        if cand is not None:
+            expr = getattr(cand, "expression", "")
+        elif isinstance(exp, dict):
+            cand_dict = exp.get("candidate", {})
+            expr = cand_dict.get("expression", "") if isinstance(cand_dict, dict) else ""
+        if not expr and hasattr(exp, "expression"):
+            expr = str(getattr(exp, "expression", ""))
+
+        sig = getattr(exp, "semantic_signature", None) or (
+            getattr(cand, "semantic_signature", None) if cand else None
+        )
+        if not sig and isinstance(exp, dict):
+            sig = exp.get("semantic_signature")
+
+        expr_part = f"Expression={expr} | " if expr else ""
+        sig_part = f"AST={sig} | " if sig else ""
+
+        metrics_dict = (
+            exp.metrics
+            if hasattr(exp, "metrics") and isinstance(exp.metrics, dict)
+            else (exp.get("metrics", {}) if isinstance(exp, dict) else {})
+        )
+        rejection_reasons = (
+            exp.rejection_reasons
+            if hasattr(exp, "rejection_reasons")
+            else (exp.get("rejection_reasons", []) if isinstance(exp, dict) else [])
+        )
+        exp_id = (
+            exp.experiment_id
+            if hasattr(exp, "experiment_id")
+            else (exp.get("experiment_id", "") if isinstance(exp, dict) else "")
+        )
+
         lines.append(
-            f"- Experiment {exp.experiment_id}: Sharpe={exp.metrics.get('sharpe', 0.0):.2f}, "
-            f"Turnover={exp.metrics.get('turnover', 0.0):.2f}, "
-            f"Fitness={exp.metrics.get('fitness', 0.0):.2f}, "
+            f"- Experiment {exp_id}: {expr_part}{sig_part}"
+            f"Sharpe={metrics_dict.get('sharpe', 0.0):.2f}, "
+            f"Turnover={metrics_dict.get('turnover', 0.0):.2f}, "
+            f"Fitness={metrics_dict.get('fitness', 0.0):.2f}, "
             f"Status={status_str}, "
-            f"Rejections={exp.rejection_reasons}"
+            f"Rejections={rejection_reasons}"
         )
 
     if prior_findings:

@@ -415,7 +415,14 @@ class CrossDatasetPairingEngine:
 def _get_dynamic_prompt_fields() -> tuple[str, ...]:
     try:
         from brain_research.domain.alpha import default_catalog
-        return tuple(f.name for f in default_catalog().fields)
+        fields = tuple(f.name for f in default_catalog().fields)
+        if fields:
+            return fields
+    except Exception:
+        pass
+    try:
+        from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
+        return tuple(f["name"] for f in BRAIN_FIELDS_CATALOG if "name" in f)
     except Exception:
         return ()
 
@@ -1385,8 +1392,10 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
             field_entry = format_field(name, field)
         else:
-            category = "OTHER"
-            field_entry = name
+            from brain_research.domain.catalog_data import infer_field_metadata
+            inf_cat, _, _ = infer_field_metadata(name)
+            category = inf_cat if inf_cat else "OTHER"
+            field_entry = format_field(name, None)
 
         category_groups.setdefault(category, []).append(field_entry)
 
@@ -1410,16 +1419,7 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
     )
 
     lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
-    flat_fields = "; ".join(
-        format_field(name, by_name.get(name)) for name in sorted(set(field_names))
-    )
-    return (
-        "Allowed fields: "
-        + flat_fields
-        + "\n"
-        + "Allowed fields by Category:\n"
-        + "\n".join(lines)
-    )
+    return "Allowed fields by Category:\n" + "\n".join(lines)
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -2202,7 +2202,7 @@ class AlphaGenerator:
             "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
-            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
+            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
@@ -2763,7 +2763,7 @@ class AlphaGenerator:
             "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
-            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract (e.g. add(cap, 1.0) is invalid). Apply rank or scale normalization first before adding/subtracting numeric constants.\n"
+            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
             "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"

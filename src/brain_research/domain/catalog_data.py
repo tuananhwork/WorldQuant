@@ -1638,6 +1638,15 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
         "unit": "dimensionless",
     },
     {
+        "name": "sales_estimate_average",
+        "field_name": "sales_estimate_average",
+        "category": DatasetCategory.ANALYST_ESTIMATES.value,
+        "data_type": "matrix",
+        "description": "Consensus average sales estimate in USD",
+        "recommended_operators": ["group_rank", "ts_zscore"],
+        "unit": "currency_usd",
+    },
+    {
         "name": "sales_estimate_count_2",
         "field_name": "sales_estimate_count_2",
         "category": DatasetCategory.ANALYST_ESTIMATES.value,

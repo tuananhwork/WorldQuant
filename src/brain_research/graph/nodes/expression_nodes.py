@@ -1285,8 +1285,9 @@ def _static_validate(state: GraphState) -> GraphState:
         output["candidate_id"] = next_cand_id
         output["candidate_queue"] = [c if isinstance(c, dict) else c.model_dump(mode="json") for c in current.candidate_queue[1:]]
         output["next_candidate_queued"] = True
-        output["simulation"] = {}
-        output["evaluation"] = {}
+        # Remediation BUG-05: Use None instead of empty dict {} for simulation and evaluation
+        output["simulation"] = cast(Any, None)
+        output["evaluation"] = cast(Any, None)
         return output
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)

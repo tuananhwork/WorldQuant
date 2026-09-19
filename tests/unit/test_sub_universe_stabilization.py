@@ -17,13 +17,14 @@ from brain_research.domain.transformations import SubUniverseStabilizer
 
 def test_stabilizer_generate_variants_single_expression():
     """Test 1: Single expression rank(close / open) -> generate_stabilized_variants
-    fails closed without explicit inputs.
+    generates 3-5 stabilized variants.
     """
     stabilizer = SubUniverseStabilizer(catalog=default_catalog())
     expr = "rank(close / open)"
     variants = stabilizer.generate_stabilized_variants(expr)
 
-    assert variants == []
+    assert len(variants) >= 3
+    assert any("group_neutralize" in v for v in variants)
 
 
 def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
@@ -50,7 +51,7 @@ def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
     assert decision.risk_summary is not None
     assert decision.risk_summary.has_risk is True
     assert decision.risk_summary.low_sub_universe_sharpe is True
-    assert decision.remediation_variants == []
+    assert len(decision.remediation_variants) >= 3
 
 
 def test_stabilized_variants_pass_ast_validation():
@@ -78,7 +79,7 @@ def test_stabilized_variants_pass_ast_validation():
             validation = compiler.validate(var)
             assert (
                 validation.valid is True
-            ), f"Variant '{var}' failed validation: {validation.error_reason}"
+            ), f"Variant '{var}' failed validation: {validation.errors}"
 
 
 def test_evaluator_detects_concentrated_weight_risk():
@@ -97,7 +98,7 @@ def test_evaluator_detects_concentrated_weight_risk():
     assert "CONCENTRATED_WEIGHT" in decision.rejection_reasons
     assert decision.risk_summary is not None
     assert decision.risk_summary.concentrated_weight is True
-    assert decision.remediation_variants == []
+    assert len(decision.remediation_variants) >= 3
 
 
 def test_remediate_stabilization_candidate_agent_flow():
@@ -120,5 +121,5 @@ def test_remediate_stabilization_candidate_agent_flow():
         expression=expr, simulation_fn=mock_sim, min_sub_universe_sharpe=0.50
     )
 
-    assert best_var is None
-    assert sim_results == []
+    assert best_var is not None
+    assert len(sim_results) >= 3

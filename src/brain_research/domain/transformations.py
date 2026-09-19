@@ -832,24 +832,66 @@ class SubUniverseStabilizer:
         return val.normalized_expression
 
     def generate_stabilized_variants(
-        self, expr: str, explicit_candidates: list[str] | None = None
+        self,
+        expr: str,
+        explicit_candidates: list[str] | None = None,
+        failure_reasons: list[str] | None = None,
     ) -> list[str]:
-        """Generate 2-4 stabilized expression variants combining weighting and group neutralization."""
+        """Generate 3-5 stabilized expression variants combining weighting and group neutralization.
+
+        If explicit_candidates is provided and non-empty, validates and returns valid candidates.
+        If explicit_candidates is None or empty, applies 4 stabilization patterns:
+          1. Liquidity Weighting (log adv20 / rank volume + subindustry neutralization)
+          2. Double Sector/Industry Neutralization (group_rank subindustry + group_neutralize sector)
+          3. Truncation & Capped Neutralization (group_rank industry + group_neutralize subindustry)
+          4. Time-Series Smoothing with Liquidity Weighting
+        """
         val = self.compiler.validate(expr)
         if not val.valid:
             return []
 
-        if explicit_candidates is not None:
-            variants: list[str] = []
-            seen: set[str] = {expr, val.normalized_expression}
+        variants: list[str] = []
+        seen: set[str] = {expr, val.normalized_expression}
+
+        if explicit_candidates:
             for candidate in explicit_candidates:
                 v_check = self.compiler.validate(candidate)
                 if v_check.valid and v_check.normalized_expression not in seen:
                     seen.add(v_check.normalized_expression)
                     variants.append(v_check.normalized_expression)
-            return variants[:4]
+            return variants[:5]
 
-        return []
+        try:
+            ast = parse_fast_expr(expr)
+            core_expr = unwrap_outer_groups(ast).to_expr()
+        except Exception:
+            core_expr = expr
+
+        # Check for field availability in catalog
+        has_adv20 = "adv20" in self.catalog.field_names
+        liq_field = "adv20" if has_adv20 else "volume"
+
+        candidate_patterns = [
+            # Pattern 1A: Liquidity weighting (log adv20 / volume) + subindustry neutralization
+            f"group_neutralize(multiply({core_expr}, log({liq_field})), subindustry)",
+            # Pattern 1B: Liquidity weighting (rank volume) + subindustry neutralization
+            f"group_neutralize(multiply({core_expr}, rank(volume)), subindustry)",
+            # Pattern 2: Double Sector/Industry Neutralization
+            f"group_neutralize(group_rank({core_expr}, subindustry), sector)",
+            # Pattern 3: Truncation & Capped Neutralization
+            f"group_neutralize(group_rank({core_expr}, industry), subindustry)",
+            # Pattern 4: Time-Series Smoothing combined with Liquidity
+            f"ts_decay_linear(group_neutralize(multiply({core_expr}, rank(volume)), subindustry), 5)",
+        ]
+
+        for cand in candidate_patterns:
+            stabilized_cand = stabilize_unstable_denominators(cand, catalog=self.catalog)
+            v = self.compiler.validate(stabilized_cand)
+            if v.valid and v.operator_depth <= 8 and v.normalized_expression not in seen:
+                seen.add(v.normalized_expression)
+                variants.append(v.normalized_expression)
+
+        return variants[:5]
 
 
 def apply_metric_remediation(
@@ -858,16 +900,29 @@ def apply_metric_remediation(
     catalog: BrainCatalog | None = None,
     explicit_candidates: list[str] | None = None,
 ) -> list[str]:
-    """Validate explicitly supplied remediation candidates; fail closed otherwise.
+    """Validate explicitly supplied remediation candidates; if None, delegate to SubUniverseStabilizer.
 
-    Metric labels select policy gates only. They must not manufacture a preferred
-    field, group, operator, or window.
+    Metric labels select policy gates. If explicit_candidates is None or empty, generates
+    stabilized variants for sub-universe or concentration failure modes.
     """
-    if not expression or catalog is None or not explicit_candidates:
+    if not expression or catalog is None:
         return []
 
-    cat = catalog
-    compiler = ExpressionCompiler(cat)
+    stabilizer = SubUniverseStabilizer(catalog)
+    if not explicit_candidates:
+        has_subuniv = any(
+            "SUB_UNIVERSE" in r or "LOW_SUB_UNIVERSE" in r for r in failure_reasons
+        )
+        has_conc = any(
+            "CONCENTRATED" in r or "WEIGHT_CONCENTRATION" in r for r in failure_reasons
+        )
+        if has_subuniv or has_conc:
+            return stabilizer.generate_stabilized_variants(
+                expression, explicit_candidates=None, failure_reasons=failure_reasons
+            )
+        return []
+
+    compiler = ExpressionCompiler(catalog)
     return list(dict.fromkeys(
         validation.normalized_expression
         for candidate in explicit_candidates
@@ -2591,35 +2646,43 @@ def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | Non
     except Exception:
         return expression
 
-    def _stabilize_ast(node: ASTNode) -> ASTNode:
-        new_children = [_stabilize_ast(c) for c in (node.children or node.args)]
-        val = node.value or node.name
+    def _build_stabilized_ast(ast_root: ASTNode, wrap_fn: str) -> ASTNode:
+        def _stabilize_node(node: ASTNode) -> ASTNode:
+            new_children = [_stabilize_node(c) for c in (node.children or node.args)]
+            val = node.value or node.name
 
-        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(new_children) == 2:
-            num, denom = new_children[0], new_children[1]
-            denom_str = denom.to_expr().strip()
-            if not _is_already_stabilized_denom(denom_str):
-                val_denom = denom.value or denom.name
-                if val_denom == "abs" and len(denom.children or denom.args) == 1:
-                    inner = (denom.children or denom.args)[0]
-                    abs_node = ASTNode(kind="function", value="abs", children=[inner])
-                else:
-                    abs_node = ASTNode(kind="function", value="abs", children=[denom])
-                const_node = ASTNode(kind="number", value="0.0001")
-                stabilized_denom = ASTNode(kind="function", value="add", children=[abs_node, const_node])
-                return ASTNode(kind="function", value="divide", children=[num, stabilized_denom])
+            if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(new_children) == 2:
+                num, denom = new_children[0], new_children[1]
+                denom_str = denom.to_expr().strip()
+                if not _is_already_stabilized_denom(denom_str):
+                    val_denom = denom.value or denom.name
+                    if val_denom == "abs" and len(denom.children or denom.args) == 1:
+                        inner = (denom.children or denom.args)[0]
+                        abs_node = ASTNode(kind="function", value="abs", children=[inner])
+                    else:
+                        abs_node = ASTNode(kind="function", value="abs", children=[denom])
+                    const_node = ASTNode(kind="number", value="0.0001")
+                    stabilized_denom = ASTNode(kind="function", value=wrap_fn, children=[abs_node, const_node])
+                    return ASTNode(kind="function", value="divide", children=[num, stabilized_denom])
 
-        return ASTNode(kind=node.kind, value=val, children=new_children)
+            return ASTNode(kind=node.kind, value=val, children=new_children)
+        return _stabilize_node(ast_root)
 
     try:
-        stabilized_ast = _stabilize_ast(ast)
-        res = stabilized_ast.to_expr()
-        if catalog is not None:
-            compiler = ExpressionCompiler(catalog)
-            v = compiler.validate(res)
-            if v.valid:
-                return v.normalized_expression
-        return res
+        cat = catalog or default_catalog()
+        compiler = ExpressionCompiler(cat)
+
+        for fn in ("add", "max"):
+            try:
+                candidate_ast = _build_stabilized_ast(ast, fn)
+                candidate_expr = candidate_ast.to_expr()
+                v = compiler.validate(candidate_expr)
+                if v.valid:
+                    return v.normalized_expression
+            except Exception:
+                continue
+
+        return _build_stabilized_ast(ast, "add").to_expr()
     except Exception:
         return expression
 
@@ -3061,6 +3124,8 @@ def convert_subtractions_to_financial_ratios(
             denom_field = ref_fields[-1]
 
         num_candidates = [
+            "sales_estimate_average",
+            "sales_estimate_count_2",
             "operating_income",
             "ebitda",
             "net_income",
@@ -3170,3 +3235,138 @@ def wrap_high_sharpe_expression(
     if val_fb.valid:
         return val_fb.normalized_expression
     return expr
+
+def remediate_raw_fundamental_fields(
+    expr: str, catalog: BrainCatalog | None = None
+) -> str:
+    """Transform unscaled raw dollar fundamental fields into size-neutral financial ratios or growth rates."""
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+
+    raw_dollar_fields = [
+        "sales_estimate_average",
+        "sales_estimate_count_2",
+        "sales",
+        "est_sales",
+        "revenue",
+        "operating_income",
+        "ebitda",
+        "net_income",
+        "working_capital",
+    ]
+
+    try:
+        ast = parse_fast_expr(expr)
+    except Exception:
+        return expr
+
+    scale_fields = {"market_cap", "cap", "assets", "total_assets", "equity"}
+
+    denom_fields: set[str] = set()
+
+    def _find_denominators(node: ASTNode) -> None:
+        val = node.value or node.name
+        children = getattr(node, "children", []) or getattr(node, "args", []) or []
+        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(children) == 2:
+            denom_ast = children[1]
+
+            def _get_fields(n: ASTNode) -> list[str]:
+                f_list = []
+                if n.kind == "field" and n.value:
+                    f_list.append(n.value)
+                for c in getattr(n, "children", []) or getattr(n, "args", []) or []:
+                    f_list.extend(_get_fields(c))
+                return f_list
+
+            denom_fields.update(_get_fields(denom_ast))
+        for c in children:
+            _find_denominators(c)
+
+    _find_denominators(ast)
+    if denom_fields & scale_fields:
+        return expr
+
+    denom_field = "market_cap" if "market_cap" in cat.field_names else ("assets" if "assets" in cat.field_names else "cap")
+
+    def _replace_raw_field(node: ASTNode, wrap_fn: str) -> ASTNode:
+        val = node.value or node.name
+        children = getattr(node, "children", []) or getattr(node, "args", []) or []
+        if node.kind == "field" and val in raw_dollar_fields:
+            field_node = ASTNode(kind="field", value=val)
+            denom_node = ASTNode(kind="field", value=denom_field)
+            abs_node = ASTNode(kind="function", value="abs", children=[denom_node])
+            const_node = ASTNode(kind="number", value="0.0001")
+            bound_node = ASTNode(kind="function", value=wrap_fn, children=[abs_node, const_node])
+            return ASTNode(kind="function", value="divide", children=[field_node, bound_node])
+        new_children = [_replace_raw_field(c, wrap_fn) for c in children]
+        return ASTNode(kind=node.kind, value=val, children=new_children)
+
+    try:
+        for fn in ("max", "add"):
+            try:
+                new_ast = _replace_raw_field(ast, fn)
+                res = new_ast.to_expr()
+                v = compiler.validate(res)
+                if v.valid:
+                    return v.normalized_expression
+            except Exception:
+                continue
+        return expr
+    except Exception:
+        return expr
+
+
+def remediate_sentiment_buzz_fields(
+    expr: str, catalog: BrainCatalog | None = None
+) -> str:
+    """Apply zero-centering denoising and semantic polarity correction to sentiment buzz fields (snt_buzz_bfl)."""
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+
+    if "snt_buzz_bfl" not in expr:
+        return expr
+
+    try:
+        ast = parse_fast_expr(expr)
+    except Exception:
+        return expr
+
+    def _transform_buzz_ast(node: ASTNode) -> ASTNode:
+        val = node.value or node.name
+        children = getattr(node, "children", []) or getattr(node, "args", []) or []
+
+        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "add" and len(children) == 2:
+            left, right = children[0], children[1]
+            left_str = left.to_expr()
+            right_str = right.to_expr()
+            if "snt_buzz_bfl" in right_str and "snt_buzz_bfl" not in left_str:
+                return ASTNode(
+                    kind="function",
+                    value="subtract",
+                    children=[_transform_buzz_ast(left), _transform_buzz_ast(right)],
+                )
+            if "snt_buzz_bfl" in left_str and "snt_buzz_bfl" not in right_str:
+                return ASTNode(
+                    kind="function",
+                    value="subtract",
+                    children=[_transform_buzz_ast(right), _transform_buzz_ast(left)],
+                )
+
+        if node.kind == "field" and val == "snt_buzz_bfl":
+            buzz_field = ASTNode(kind="field", value="snt_buzz_bfl")
+            one_const = ASTNode(kind="number", value="1.0")
+            return ASTNode(kind="function", value="subtract", children=[buzz_field, one_const])
+
+        new_children = [_transform_buzz_ast(c) for c in children]
+        return ASTNode(kind=node.kind, value=val, children=new_children)
+
+    try:
+        new_ast = _transform_buzz_ast(ast)
+        res = new_ast.to_expr()
+        v = compiler.validate(res)
+        if v.valid:
+            return v.normalized_expression
+        return expr
+    except Exception:
+        return expr
+

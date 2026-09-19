@@ -6,12 +6,14 @@ import hashlib
 import re
 from typing import Any, cast
 
+from pydantic import ValidationError
+
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_hypothesis_formulation,
     sanitize_english_context,
 )
-from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
 from brain_research.application.manager import (
     ResearchOpportunityEngine,
 )
@@ -660,8 +662,9 @@ def _hypothesis_agent(
                 "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
                 f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
                 "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
-                "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above (or express them as combinations of fundamental base fields like gross_profit / sales, net_income / equity) so field mapping succeeds.\n"
-                "Return one JSON object only, with no Markdown and no prose outside JSON. Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+                "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
+                "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
+                "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "
@@ -714,9 +717,10 @@ def _hypothesis_agent(
             )
 
             pivot_formulation: HypothesisFormulation | None = None
+            raw_pivot: Any = None
             try:
                 try:
-                    pivot_formulation = client.complete_json(
+                    raw_pivot = client.complete_json(
                         system=system_prompt,
                         user=user_prompt,
                         response_model=ResearchHypothesisBatch,
@@ -724,21 +728,33 @@ def _hypothesis_agent(
                         metadata=hypothesis_llm_metadata,
                         strict_schema=False,
                     )
-                except TypeError:
-                    pivot_formulation = client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=HypothesisFormulation,
-                        temperature=0.5,
-                    )
+                except (TypeError, LLMContractError, ValidationError):
+                    try:
+                        raw_pivot = client.complete_json(
+                            system=system_prompt,
+                            user=user_prompt,
+                            response_model=HypothesisFormulation,
+                            temperature=0.5,
+                            metadata=hypothesis_llm_metadata,
+                            strict_schema=False,
+                        )
+                    except TypeError:
+                        raw_pivot = client.complete_json(
+                            system=system_prompt,
+                            user=user_prompt,
+                            response_model=HypothesisFormulation,
+                            temperature=0.5,
+                        )
             except Exception as exc:
                 logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
-                pivot_formulation = None
+                raw_pivot = None
 
             extra_formulations: list[HypothesisFormulation] = []
-            if isinstance(pivot_formulation, ResearchHypothesisBatch) and pivot_formulation.hypotheses:
-                extra_formulations = pivot_formulation.hypotheses[1:]
-                pivot_formulation = pivot_formulation.hypotheses[0]
+            if isinstance(raw_pivot, ResearchHypothesisBatch) and raw_pivot.hypotheses:
+                pivot_formulation = raw_pivot.hypotheses[0]
+                extra_formulations = raw_pivot.hypotheses[1:]
+            elif isinstance(raw_pivot, HypothesisFormulation):
+                pivot_formulation = raw_pivot
 
             if pivot_formulation is not None:
                 try:
@@ -846,10 +862,14 @@ def _hypothesis_agent(
                             except Exception:
                                 pass
                     packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
-                    if opportunity_hyp.supporting_claim_ids and set(
-                        opportunity_hyp.supporting_claim_ids
-                    ).issubset(packet_claim_ids):
+                    if (
+                        current_packet.has_falsifiable_contract
+                        and opportunity_hyp.supporting_claim_ids
+                        and set(opportunity_hyp.supporting_claim_ids).issubset(packet_claim_ids)
+                    ):
                         next_hyp = opportunity_hyp
+                    else:
+                        next_hyp = None
                 else:
                     next_hyp = None
             else:
@@ -1188,7 +1208,8 @@ def _hypothesis_agent(
                     f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
                     "Do not use pure macro series as single-stock features. "
-                    "Exact keys: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
+                    "Return a JSON object containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
+                    "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
                     "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
                     "target_categories, assumptions. "
                     "expected_direction must be exactly positive, negative, or null. "
@@ -1218,35 +1239,9 @@ def _hypothesis_agent(
                             metadata=hypothesis_llm_metadata,
                             strict_schema=False,
                         )
-                        if isinstance(batch_res, ResearchHypothesisBatch) and batch_res.hypotheses:
-                            formulation = batch_res.hypotheses[0]
-                            for extra_f in batch_res.hypotheses[1:]:
-                                try:
-                                    extra_h, _ = _build_hypothesis_from_formulation(
-                                        extra_f,
-                                        goal_id=goal.goal_id,
-                                        packet=current_packet,
-                                        tags=[active_theme.value, "llm_formulated_hypothesis"],
-                                        policy=current.policy,
-                                        valid_categories=valid_catalog_categories,
-                                        allow_active=current_packet.sufficient_for_promotion,
-                                    )
-                                    if not extra_h.supporting_claim_ids and current_packet.claims:
-                                        extra_claim_ids = [c.claim_id for c in current_packet.claims]
-                                        extra_h = extra_h.model_copy(
-                                            update={"supporting_claim_ids": extra_claim_ids}
-                                        )
-                                    extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
-                                except Exception as exc:
-                                    logger.warning("Failed to enqueue extra formulation: %s", exc)
-                        elif isinstance(batch_res, HypothesisFormulation):
-                            formulation = batch_res
-                    except Exception:
-                        formulation = None
-
-                    if formulation is None:
+                    except (TypeError, LLMContractError, ValidationError):
                         try:
-                            formulation = client.complete_json(
+                            batch_res = client.complete_json(
                                 system=system_prompt,
                                 user=user_prompt,
                                 response_model=HypothesisFormulation,
@@ -1255,12 +1250,35 @@ def _hypothesis_agent(
                                 strict_schema=False,
                             )
                         except TypeError:
-                            formulation = client.complete_json(
+                            batch_res = client.complete_json(
                                 system=system_prompt,
                                 user=user_prompt,
                                 response_model=HypothesisFormulation,
                                 temperature=0.5,
                             )
+                    if isinstance(batch_res, ResearchHypothesisBatch) and batch_res.hypotheses:
+                        formulation = batch_res.hypotheses[0]
+                        for extra_f in batch_res.hypotheses[1:]:
+                            try:
+                                extra_h, _ = _build_hypothesis_from_formulation(
+                                    extra_f,
+                                    goal_id=goal.goal_id,
+                                    packet=current_packet,
+                                    tags=[active_theme.value, "llm_formulated_hypothesis"],
+                                    policy=current.policy,
+                                    valid_categories=valid_catalog_categories,
+                                    allow_active=current_packet.sufficient_for_promotion,
+                                )
+                                if not extra_h.supporting_claim_ids and current_packet.claims:
+                                    extra_claim_ids = [c.claim_id for c in current_packet.claims]
+                                    extra_h = extra_h.model_copy(
+                                        update={"supporting_claim_ids": extra_claim_ids}
+                                    )
+                                extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
+                            except Exception as exc:
+                                logger.warning("Failed to enqueue extra formulation: %s", exc)
+                    elif isinstance(batch_res, HypothesisFormulation):
+                        formulation = batch_res
                 except Exception as exc:
                     logger.warning(
                         "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",

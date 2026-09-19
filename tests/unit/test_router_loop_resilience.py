@@ -391,8 +391,8 @@ def test_dedupe_tracks_consecutive_duplicates() -> None:
 # ============================================================================
 
 
-def test_persist_memory_resets_transient_research_decision() -> None:
-    """Transient decisions like EXPLORATION_JUMP or CONTINUE_HYPOTHESIS are cleared in _persist_memory."""
+def test_persist_memory_preserves_transient_research_decision() -> None:
+    """Transient decisions like EXPLORATION_JUMP or CONTINUE_HYPOTHESIS are preserved in _persist_memory for router."""
     c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1", status=CandidateStatus.EVALUATED)
     state = GraphStateModel(
         run_id="run-persist-reset",
@@ -401,7 +401,7 @@ def test_persist_memory_resets_transient_research_decision() -> None:
     )
     node = _persist_memory(persist=None)
     out = node(state.to_state())
-    assert out["research_decision"] is None
+    assert out["research_decision"] == ExperimentDecision.EXPLORATION_JUMP.value
 
 
 def test_persist_memory_preserves_terminal_promotion_decision() -> None:

@@ -69,10 +69,11 @@ def test_concentrated_weight_mutation() -> None:
     assert len(remediated) > 0
     assert all(compiler.validate(r).valid for r in remediated)
 
-    # 2. Via TransformationLibrary
+    # 2. Via TransformationLibrary (delegates to SubUniverseStabilizer on CONCENTRATED_WEIGHT)
     library = TransformationLibrary(catalog=catalog)
     lib_remediated = library.apply_metric_remediation(expr, reasons)
-    assert lib_remediated == []
+    assert len(lib_remediated) > 0
+    assert all(compiler.validate(r).valid for r in lib_remediated)
 
 
 def test_low_sharpe_mutation() -> None:
