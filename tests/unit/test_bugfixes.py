@@ -377,9 +377,10 @@ def test_submit_verification_two_step_and_failed_status():
     from brain_research.adapters.direct_api import BrainDirectApiAdapter
     from brain_research.domain.models import SubmissionRequest, SubmissionStatus
 
-    settings = Settings(wqb_browser_automation_enabled=True)
+    settings = Settings(wqb_browser_automation_enabled=True, wqb_check_submission_before_submit=False)
     adapter = BrainDirectApiAdapter(settings=settings)
     adapter.submit_delay_seconds = 0
+    adapter.check_submission = MagicMock(return_value={})
 
     # Case 1: HTTP 201 returned, but GET /alphas/{id} shows UNSUBMITTED
     mock_post_resp = MagicMock()

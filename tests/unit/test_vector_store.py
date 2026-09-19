@@ -144,7 +144,48 @@ def test_index_and_search_custom_catalog(tmp_path, embedding_model):
     assert res_volume[0]["name"] == "volume_liquidity_ratio"
 
 
-def test_index_and_search_default_catalog(tmp_path, embedding_model):
+def test_index_and_search_default_catalog_sample(tmp_path, embedding_model):
+    from brain_research.adapters.vector_store import _load_default_catalog
+    client = get_vector_store_client(path=str(tmp_path / "qdrant_sample"))
+
+    sample_fields = _load_default_catalog()[:50]
+    count = index_catalog_datafields(
+        catalog=sample_fields,
+        collection_name="wq_datafields",
+        client=client,
+        model=embedding_model,
+    )
+    assert count == len(sample_fields)
+    assert count > 0
+
+    queries = [
+        "capital efficiency",
+        "news sentiment score",
+        "analyst revision",
+        "volume liquidity",
+    ]
+
+    for q in queries:
+        results = search_vector_datafields(
+            query=q,
+            top_k=10,
+            collection_name="wq_datafields",
+            client=client,
+            model=embedding_model,
+        )
+        assert len(results) > 0
+        top_item = results[0]
+        assert "name" in top_item
+        assert "score" in top_item
+        assert top_item["score"] > 0
+        assert "payload" in top_item
+        payload = top_item["payload"]
+        for key in ["name", "category", "data_type", "is_event", "coverage", "delay", "region", "universe"]:
+            assert key in payload
+
+
+@pytest.mark.slow
+def test_index_and_search_full_default_catalog(tmp_path, embedding_model):
     client = get_vector_store_client(path=str(tmp_path / "qdrant_default"))
 
     count = index_catalog_datafields(

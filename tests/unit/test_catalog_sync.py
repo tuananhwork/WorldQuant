@@ -94,7 +94,8 @@ def test_check_catalog_delta_detects_new_fields(tmp_path: Path):
     assert delta.removed_fields == []
 
 
-def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path):
+def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("brain_research.adapters.catalog_sync.time.sleep", lambda _: None)
     settings = _mock_settings(tmp_path)
     call_counts = {"page1": 0}
 
