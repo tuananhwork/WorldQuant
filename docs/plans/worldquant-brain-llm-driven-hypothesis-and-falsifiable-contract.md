@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Thiết lập kế hoạch triển khai chi tiết từng pha theo chu trình TDD (Red - Green - Refactor) nhằm loại bỏ hoàn toàn cơ chế ghép chuỗi template tĩnh, tích hợp LLM suy luận giả thuyết từ bài báo arXiv thực tế, và tự động tạo Hợp đồng Bác bỏ (`HypothesisContract`) đưa trạng thái lên `ACTIVE`.  
 **Nguồn tham chiếu:**
-- Đặc tả kỹ thuật: `docs/specs/worldquant-brain-llm-driven-hypothesis-and-falsifiable-contract.md`.
-- Quyết định kiến trúc: `docs/decisions/worldquant-brain-llm-driven-hypothesis-and-falsifiable-contract.md`.
+- Đặc tả kỹ thuật: `docs/specs/31-llm-driven-hypothesis-and-falsifiable-contract.md`.
+- Quyết định kiến trúc: `docs/decisions/31-llm-driven-hypothesis-and-falsifiable-contract.md`.
 - Quy tắc kiểm thử TDD: `CLAUDE.md` và `docs/dev_rules/AI_DOCUMENT_RULES.md`.  
 **Assumption:**
 - Proxy LLM cục bộ hoạt động ổn định trên port 8317.

@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc: Chuyển dịch từ Paper Formula Scraping sang Economic Hypothesis & Mechanism Ingestion
+# Quyết định Kiến trúc 30: Chuyển dịch từ Paper Formula Scraping sang Economic Hypothesis & Mechanism Ingestion
 
 - **Trạng thái**: APPROVED
 - **Ngày quyết định**: 2026-09-07
@@ -12,8 +12,8 @@
   - `src/brain_research/application/context_compiler.py`
   - `src/brain_research/agents/research_agent.py`
 - **Tài liệu tham chiếu**:
-  - `docs/specs/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-  - `docs/plans/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
+  - `docs/specs/30-lean-research-and-hypothesis-pipeline.md`
+  - `docs/plans/30-lean-research-and-hypothesis-pipeline.md`
   - `docs/decisions/README.md`
 
 ---

@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc: Refactor Prompt/Context Compiler cho Alpha Generation
+# Quyết định Kiến trúc 14: Refactor Prompt/Context Compiler cho Alpha Generation
 
 - **Trạng thái**: Accepted
 - **Ngày quyết định**: 2025-03-31

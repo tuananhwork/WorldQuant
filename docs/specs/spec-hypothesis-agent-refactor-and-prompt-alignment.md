@@ -7,7 +7,7 @@
 - `docs/dev_rules/LLM_PROMPT_RULES.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
-- `docs/decisions/worldquant-brain-prompt-debiasing-and-english-standardization.md`
+- `docs/decisions/29-prompt-debiasing-and-english-standardization.md`
 - Langfuse Trace Audit: `03a9d854f2f467798f8ba9f592e7e703` (`.local/trace_03a9d854f2f467798f8ba9f592e7e703.json`)  
 **Giả định (Assumptions):**
 - Foundation LLM (Gemini 3.7 Flash, Claude 3.5 Sonnet, GPT-4o) tuân thủ JSON Schema chính xác nhất khi các trường nghiệp vụ quan trọng được thiết lập bắt buộc (`min_length >= 1`) thay vì sử dụng `default_factory=list`.

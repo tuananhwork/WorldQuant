@@ -5,8 +5,8 @@
 - **Mục tiêu**: Kế hoạch chi tiết từng bước (step-by-step) cho Agent thực thi việc tái cấu trúc tầng Research Task và Thematic Research sang kiến trúc tinh gọn: loại bỏ PDF scraping và regex công thức rác, chỉ trích xuất 4 thành phần kinh tế (Anomaly, Mechanism, Direction, Horizon), gỡ bỏ trần timeout 3.0s, chuẩn hóa RESEARCH_ALLOWED_HOSTS, và nâng cấp Context Compiler.
 - **Tác giả / Agent**: Agent 1 (Audit & Probe Lead)
 - **Đặc tả liên quan**:
-  - docs/specs/worldquant-brain-lean-research-and-hypothesis-pipeline.md
-  - docs/decisions/worldquant-brain-lean-research-and-hypothesis-pipeline.md
+  - docs/specs/30-lean-research-and-hypothesis-pipeline.md
+  - docs/decisions/30-lean-research-and-hypothesis-pipeline.md
 
 ---
 

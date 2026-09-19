@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Đặc tả kỹ thuật chi tiết cho việc tái cấu trúc kiến trúc nghiên cứu alpha WorldQuant BRAIN thành hệ thống Hai Băng tần (Dual-Band: Stateless Exploration vs Stateful MCTS Exploitation) kết hợp cơ chế Vệ sinh Ngữ cảnh Bộ nhớ (Memory Context Sanitization) nhằm tối ưu hóa chi phí token, triệt tiêu thiên kiến học vẹt công thức lỗi, ngăn chặn khóa non Factor Theme và bảo vệ các toán tử nguyên thủy trong bộ quy tắc phủ định.  
 **Nguồn tham chiếu:**
-- `docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-- `docs/plans/worldquant-brain-dual-band-research-and-memory-sanitization.md`
+- `docs/decisions/33-dual-band-research-and-memory-sanitization.md`
+- `docs/plans/33-dual-band-research-and-memory-sanitization.md`
 - `src/brain_research/graph/autonomous.py` (Multi-fidelity Autonomous Graph)
 - `src/brain_research/application/generation.py` (Alpha Generator & Feedback Assembly)
 - `src/brain_research/application/context_compiler.py` (Context Compiler & Correlation Directives)

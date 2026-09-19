@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc: Tách biệt Pool Lai ghép Crossover và Xoay tua Đa dạng hóa Theme & Data Field
+# Quyết định Kiến trúc 09: Tách biệt Pool Lai ghép Crossover và Xoay tua Đa dạng hóa Theme & Data Field
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  
@@ -8,7 +8,7 @@
 - `src/brain_research/domain/memory.py` (Lines 1141-1235)
 - `src/brain_research/application/service.py` (Lines 278-290, 473-480)
 - `src/brain_research/application/manager.py` (`ResearchOpportunityEngine`, `FactorTheme`)
-- `docs/decisions/worldquant-brain-remediation-and-crossover-enhancements.md`
+- `docs/decisions/07-remediation-and-crossover-enhancements.md`
 - Báo cáo Audit nhận định "Vấn đề 4: Cơ chế Lai ghép vô tình lây nhiễm bias cũ"
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 

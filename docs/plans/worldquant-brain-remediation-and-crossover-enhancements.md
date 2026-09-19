@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Kế hoạch triển khai mã nguồn theo quy trình TDD (Red-Green-Refactor) cho 2 module: (1) Anti-bloat & Depth Guard trong `alpha_agent.py` và (2) AST Distance Selection cho Crossover trong `autonomous.py`.  
 **Nguồn tham chiếu:**
-- Đặc tả kỹ thuật `docs/specs/worldquant-brain-remediation-and-crossover-enhancements.md`
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-remediation-and-crossover-enhancements.md`
+- Đặc tả kỹ thuật `docs/specs/07-remediation-and-crossover-enhancements.md`
+- Quyết định kiến trúc `docs/decisions/07-remediation-and-crossover-enhancements.md`
 - `src/brain_research/agents/alpha_agent.py`
 - `src/brain_research/graph/autonomous.py`
 - `src/brain_research/domain/portfolio.py`

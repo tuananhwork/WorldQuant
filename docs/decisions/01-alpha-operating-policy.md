@@ -1,4 +1,4 @@
-# Quyết định vận hành — WorldQuant Brain Alpha Factory
+# Quyết định Vận hành 01: Chính Sách Vận Hành WorldQuant Brain Alpha Factory
 
 **Trạng thái:** OBSERVED — live write chưa mở
 **Ngày cập nhật:** 2026-08-29

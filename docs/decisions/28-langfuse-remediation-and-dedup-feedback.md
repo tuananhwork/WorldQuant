@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc: Nâng cấp Độ tin cậy Observability Langfuse và Cơ chế Phản hồi Tránh Trùng lặp Động
+# Quyết định Kiến trúc 28: Nâng cấp Độ tin cậy Observability Langfuse và Cơ chế Phản hồi Tránh Trùng lặp Động
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-07  
@@ -6,7 +6,7 @@
 **Nguồn tham chiếu:**
 - Dữ liệu trace thực tế: `90c964ca27f30dcde63bc6d4769d363a` (Session: `audit-trace-probe-01`).
 - Tài liệu quy tắc: `docs/dev_rules/AI_DOCUMENT_RULES.md`.
-- Đặc tả kỹ thuật: `docs/specs/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`.  
+- Đặc tả kỹ thuật: `docs/specs/28-langfuse-remediation-and-dedup-feedback.md`.  
 **Assumption:** Hệ thống tuân thủ nguyên tắc "Docs-first" và các quy định an toàn submitting của nền tảng WorldQuant BRAIN.  
 **Câu hỏi mở:** Không có. Các giải pháp đều nằm trong ranh giới kiểm soát cục bộ của runtime.  
 **Người/agent tạo:** Agent 3 (Langfuse Audit & Observability Specialist)  

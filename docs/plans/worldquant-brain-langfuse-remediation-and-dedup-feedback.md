@@ -5,8 +5,8 @@
 **Mục tiêu:** Lập kế hoạch chi tiết từng bước (theo chuẩn TDD và Docs-first) để khắc phục toàn diện các khiếm khuyết trong tầng Langfuse Observability và triển khai cơ chế Adaptive Deduplication Feedback Loop nhằm giải phóng điểm nghẽn chu trình nghiên cứu.  
 **Nguồn tham chiếu:**
 - Bằng chứng thực tế: Trace Langfuse `90c964ca27f30dcde63bc6d4769d363a` (Run ID: `audit-trace-probe-01`).
-- Đặc tả kỹ thuật: `docs/specs/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`.
-- Quyết định kiến trúc: `docs/decisions/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`.  
+- Đặc tả kỹ thuật: `docs/specs/28-langfuse-remediation-and-dedup-feedback.md`.
+- Quyết định kiến trúc: `docs/decisions/28-langfuse-remediation-and-dedup-feedback.md`.  
 **Assumption:**
 - Các thay đổi code sẽ được thực hiện ở các lượt kế tiếp sau khi tài liệu này được phê duyệt.
 - Môi trường chạy kiểm thử cục bộ có interpreter `uv`, container Langfuse và proxy LLM đang hoạt động.  

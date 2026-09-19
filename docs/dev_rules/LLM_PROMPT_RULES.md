@@ -7,7 +7,7 @@
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
 - `CLAUDE.md`
-- `docs/decisions/worldquant-brain-prompt-debiasing-and-english-standardization.md`
+- `docs/decisions/29-prompt-debiasing-and-english-standardization.md`
 **Assumption:**
 - Các mô hình Foundation LLM (Gemini 3.8 Flash High, Claude 3.5 Sonnet, GPT-4o) đạt hiệu suất suy luận tài chính định lượng, tuân thủ JSON schema và sinh biểu thức toán học FASTEXPR chuẩn xác nhất khi context thuần nhất tiếng Anh chuyên ngành.
 - Tiếng Việt được bảo lưu độc quyền cho các bề mặt giao tiếp với con người (tài liệu dự án trong `docs/`, giao diện UI Dashboard, và CLI log cho developer/researcher).

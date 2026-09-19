@@ -5,7 +5,7 @@
 **Mục tiêu:** Xóa bỏ triệt để việc bọc chuỗi tĩnh `group_neutralize(ts_decay_linear(...))` trong `alpha_agent.py:mutate_expression`, thay thế bằng cơ chế đột biến AST có kiểm chứng từ catalog kết hợp LLM Reflection Loop tại `autonomous.py`, đồng thời chuẩn hóa định lượng các toán tử giảm turnover (`trade_when`, `ts_mean`, `quantile`).  
 **Nguồn tham chiếu:**
 - `docs/specs/worldquant-brain-two-branch-trap-and-turnover-remediation.md`
-- `docs/decisions/worldquant-brain-mutation-debiasing-and-turnover-mechanisms.md`
+- `docs/decisions/10-mutation-debiasing-and-turnover-mechanisms.md`
 - `docs/specs/worldquant-brain-orthogonal-portfolio-selection.md`
 - `src/brain_research/agents/alpha_agent.py`
 - `src/brain_research/graph/autonomous.py`

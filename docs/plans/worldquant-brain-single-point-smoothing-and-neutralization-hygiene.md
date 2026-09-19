@@ -4,7 +4,7 @@
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Xây dựng bộ chuẩn hóa AST (AST Normalizer / Sanitizer) và tái cấu trúc các module sinh/đột biến alpha, nhằm loại bỏ 100% hiện tượng Double Neutralization và Double Decay, giải phóng từ 2–4 operators trên mỗi biểu thức, và ngăn ngừa trễ pha (phase lag) do tích chập làm mịn bậc 2.  
 **Nguồn tham chiếu:**
-- Quyết định kiến trúc: `docs/decisions/worldquant-brain-single-point-smoothing-and-neutralization-hygiene.md`
+- Quyết định kiến trúc: `docs/decisions/08-single-point-smoothing-and-neutralization-hygiene.md`
 - Module AST Parser: `src/brain_research/domain/transformations.py`
 - Bộ biến dị & sinh alpha: `src/brain_research/agents/alpha_agent.py`, `src/brain_research/domain/robustness.py`
 - Đồ thị nghiên cứu tự động: `src/brain_research/graph/autonomous.py`  

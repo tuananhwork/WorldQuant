@@ -1,9 +1,9 @@
-# Quyết định Kiến trúc — Chiến lược Đa dạng hóa Toán tử và Xóa bỏ Định kiến Mẫu (De-biasing) trong Sinh Alpha
+# Quyết định Kiến trúc 05: Chiến lược Đa dạng hóa Toán tử và Xóa bỏ Định kiến Mẫu (De-biasing) trong Sinh Alpha
 
 **Trạng thái:** APPROVED
 **Ngày cập nhật:** 2026-09-04
 **Mục tiêu:** Xóa bỏ triệt để hiện tượng thiên lệch hẹp (Prompt & Sampling Bias) đối với cụm toán tử `ts_decay_linear` / `group_neutralize` / `group_rank` / `multiply`, khai phóng toàn diện kho 66 toán tử WorldQuant BRAIN thông qua cơ chế Archetype Diversity, Roulette Grammar Exploration và cân bằng Novelty-Quality Scoring.
-**Tài liệu liên quan:** [`worldquant-brain-operators-local-cache.md`](./worldquant-brain-operators-local-cache.md), [`worldquant-brain-self-improving-alpha-generation.md`](../plans/worldquant-brain-self-improving-alpha-generation.md), [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md).
+**Tài liệu liên quan:** [`04-operators-local-cache.md`](./04-operators-local-cache.md), [`worldquant-brain-self-improving-alpha-generation.md`](../plans/worldquant-brain-self-improving-alpha-generation.md), [`worldquant-brain-alpha.md`](../prds/worldquant-brain-alpha.md).
 **Assumption:** Kho 66 toán tử đã được tải và lưu trữ an toàn trong local snapshot `operators_snapshot.json`. Compiler và Static Validator chịu trách nhiệm kiểm tra hợp lệ arity/token; tầng sinh prompt có nhiệm vụ dẫn dắt LLM mở rộng không gian tìm kiếm đa chiều mà vẫn đảm bảo tính khả thi trên WorldQuant Platform.
 **Câu hỏi mở:** Tỷ lệ phân bổ tối ưu giữa Exploration (thử nghiệm toán tử mới) và Exploitation (cấu trúc bền vững đã chứng minh) theo từng regime thị trường.
 **Người/agent tạo:** Codex / Claude Code

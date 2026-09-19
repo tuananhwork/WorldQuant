@@ -1,9 +1,9 @@
-# Quyết định Kiến trúc — Cơ chế Local-First Caching và Rich Metadata cho Toán tử WorldQuant BRAIN
+# Quyết định Kiến trúc 04: Cơ chế Local-First Caching và Rich Metadata cho Toán tử WorldQuant BRAIN
 
 **Trạng thái:** APPROVED
 **Ngày cập nhật:** 2026-09-03
 **Mục tiêu:** Thiết lập cơ chế lưu trữ snapshot cục bộ và quản lý metadata phong phú cho 66 toán tử WorldQuant BRAIN (`/operators`), ngăn chặn việc gọi API mạng lặp lại trong chu kỳ nghiên cứu, đồng thời bảo toàn độ chính xác contract arity và an toàn bảo mật.
-**Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`worldquant-brain-hybrid-data-catalog.md`](./worldquant-brain-hybrid-data-catalog.md), [`worldquant-brain-runtime.md`](../ops/worldquant-brain-runtime.md).
+**Tài liệu liên quan:** [`worldquant-brain-ui-api.md`](../worldquant_api/worldquant-brain-ui-api.md), [`02-hybrid-data-catalog.md`](./02-hybrid-data-catalog.md), [`worldquant-brain-runtime.md`](../ops/worldquant-brain-runtime.md).
 **Assumption:** Endpoint `GET https://api.worldquantbrain.com/operators` trả về mảng JSON đúng 66 phần tử với các trường `name`, `category`, `scope`, `definition`, `description`, `documentation`, `level`. Endpoint là read-only qua browser session auth, không cần bypass hay thêm security gate.
 **Câu hỏi mở:** Tần suất sàn cập nhật toán tử mới (toán tử FASTEXPR rất ổn định, ước tính rất hiếm khi thay đổi).
 **Người/agent tạo:** Codex / Claude Code

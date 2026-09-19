@@ -1,4 +1,4 @@
-# Quyết định kiến trúc: Đa dạng hóa nguồn nghiên cứu và cơ chế xoay vòng bài báo arXiv
+# Quyết định Kiến trúc 34: Đa dạng hóa nguồn nghiên cứu và cơ chế xoay vòng bài báo arXiv
 
 **Trạng thái:** APPROVED
 **Ngày cập nhật:** 2026-09-08

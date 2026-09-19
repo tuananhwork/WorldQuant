@@ -5,8 +5,8 @@
 **Tác giả:** WorldQuant Brain Alpha Engineering Agent  
 **Tham chiếu:**
 - Probe thực tế live API WorldQuant: `/data-fields`, `/data-sets`, `/data-categories`
-- Quyết định 02: `docs/decisions/worldquant-brain-hybrid-data-catalog.md`
-- Quyết định 33: `docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md`
+- Quyết định 02: `docs/decisions/02-hybrid-data-catalog.md`
+- Quyết định 33: `docs/decisions/33-dual-band-research-and-memory-sanitization.md`
 - Quyết định 35: `docs/decisions/35-fix-pipeline-feedback-contract-and-hypothesis-propagation.md`
 
 ---

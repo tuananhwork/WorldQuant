@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Thiết lập kế hoạch chi tiết 5 giai đoạn theo phương pháp TDD (Red -> Green -> Refactor) để hiện thực hóa Kiến trúc Nghiên cứu Alpha Hai Băng tần (Band 1: Stateless Exploration vs Band 2: Stateful MCTS Exploitation) và Vệ sinh Ngữ cảnh Bộ nhớ (Memory Context Sanitization), đảm bảo giảm >80% token overhead, triệt tiêu false positive theme lockout, bảo vệ toán tử nguyên thủy và loại bỏ hoàn toàn phantom fields.  
 **Nguồn tham chiếu:**
-- `docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-- `docs/specs/worldquant-brain-dual-band-research-and-memory-sanitization.md`
+- `docs/decisions/33-dual-band-research-and-memory-sanitization.md`
+- `docs/specs/33-dual-band-research-and-memory-sanitization.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
 - `src/brain_research/graph/autonomous.py`
@@ -25,7 +25,7 @@
 - Cơ chế AST Fingerprint Deduplication tại backend hoạt động độc lập và không phụ thuộc vào LLM in-context memory.
 - Việc phân tách băng tần không làm thay đổi các safety gates hiện có (Submit Verification Protocol, Quota Guard, Policy Thresholds).
 **Hợp đồng & Giao diện Kỹ thuật (Contracts):**
-- Tuân thủ 100% các hợp đồng dữ liệu đã định nghĩa tại `docs/specs/worldquant-brain-dual-band-research-and-memory-sanitization.md`.
+- Tuân thủ 100% các hợp đồng dữ liệu đã định nghĩa tại `docs/specs/33-dual-band-research-and-memory-sanitization.md`.
 **Tiêu chí Chấp thuận Nghiệm thu (Acceptance Criteria):**
 - **AC-1:** `_build_prior_feedback` chỉ sinh tối đa 2 items ngắn gọn dạng single-line, loại bỏ các mục trùng lặp AST fingerprint; số lượng token của khối này giảm >80%.
 - **AC-2:** `cartography.is_theme_saturated()` không trả về `True` khi `count < 20` (tránh khóa non theme).
@@ -173,9 +173,9 @@
 
 Khi hoàn thành việc triển khai, bộ bằng chứng nghiệm thu bắt buộc phải bao gồm:
 1. **Đường dẫn tài liệu cập nhật:**
-   - Decision 33: `docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-   - Technical Spec: `docs/specs/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-   - Implementation Plan: `docs/plans/worldquant-brain-dual-band-research-and-memory-sanitization.md`
+   - Decision 33: `docs/decisions/33-dual-band-research-and-memory-sanitization.md`
+   - Technical Spec: `docs/specs/33-dual-band-research-and-memory-sanitization.md`
+   - Implementation Plan: `docs/plans/33-dual-band-research-and-memory-sanitization.md`
    - Decision Timeline Index: `docs/decisions/README.md`
 2. **Bằng chứng Kiểm thử & Chất lượng Mã nguồn:**
    - Kết quả đầu ra của `pytest` xác nhận 100% test cases passed.

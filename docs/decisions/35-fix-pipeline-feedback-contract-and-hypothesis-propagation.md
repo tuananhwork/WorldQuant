@@ -5,9 +5,9 @@
 **Tác giả:** WorldQuant Brain Alpha Engineering Agent  
 **Tham chiếu:**
 - Audit báo cáo: `docs/reports/worldquant-alpha-performance-bias-audit-2026-09-07.md`
-- Quyết định 31: `docs/decisions/worldquant-brain-llm-driven-hypothesis-and-falsifiable-contract.md`
-- Quyết định 33: `docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-- Quyết định 34: `docs/decisions/worldquant-brain-hypothesis-diversity-and-paper-rotation.md`
+- Quyết định 31: `docs/decisions/31-llm-driven-hypothesis-and-falsifiable-contract.md`
+- Quyết định 33: `docs/decisions/33-dual-band-research-and-memory-sanitization.md`
+- Quyết định 34: `docs/decisions/34-hypothesis-diversity-and-paper-rotation.md`
 
 ---
 

@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc — Cơ chế Hybrid Data Catalog cho WorldQuant BRAIN
+# Quyết định Kiến trúc 02: Cơ chế Hybrid Data Catalog cho WorldQuant BRAIN
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-03  

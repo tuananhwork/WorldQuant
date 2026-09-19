@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Kế hoạch hành động chi tiết 4 pha để thực thi, kiểm thử (TDD) và nghiệm thu 3 hạng mục: (1) Chuẩn hóa toán tử 'densify', chỉ dẫn prompt và quy tắc kiểm tra AST Unit tĩnh; (2) Phân định chuẩn mã lỗi simulation (Server Error vs Network Timeout) giúp autonomous research loop vận hành thông suốt; (3) Khử warning spam khi nạp memory và cung cấp công cụ dọn dẹp cơ sở dữ liệu cho các bản ghi thực nghiệm mồ côi.  
 **Nguồn tham chiếu:**
-- `docs/specs/worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`
-- `docs/decisions/worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`
+- `docs/specs/32-densify-unit-validation-and-simulation-error-resilience.md`
+- `docs/decisions/32-densify-unit-validation-and-simulation-error-resilience.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
 **Assumption:**

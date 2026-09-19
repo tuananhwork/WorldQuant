@@ -1,4 +1,4 @@
-# Quyết định kiến trúc — Đóng Băng Phạm Vi Cấp Phép Nền Tảng và Kiến Trúc Trực Giao Động
+# Quyết định Kiến trúc 06: Đóng Băng Phạm Vi Cấp Phép Nền Tảng và Kiến Trúc Trực Giao Động
 
 **Trạng thái:** APPROVED  
 **Ngày quyết định:** 2026-09-05  
@@ -28,7 +28,8 @@
    - **Tầng 1 (Generation)**: LLM sinh tự do theo giả thuyết và bối cảnh danh mục động (không có lệnh cấm).
    - **Tầng 2 (Downstream Selection & Screening)**:
      - Lọc trùng lặp cấu trúc (AST / Token Jaccard Distance) với 31 alpha OS.
-     - Lọc tương quan PnL tại chỗ (`LocalCorrelationProxy` với ngưỡng $ho < 0.68$) trước khi gửi submit lên WQB.
+     - Lọc tương quan PnL tại chỗ (`LocalCorrelationProxy` với ngưỡng $
+ho < 0.68$) trước khi gửi submit lên WQB.
 
 4. **Tăng cường Độ bền Vận hành (Runtime Resilience)**:
    - Xử lý giới hạn tốc độ theo giờ của WQB (2.000 req/giờ) thông qua tự động chờ theo header `Retry-After`.

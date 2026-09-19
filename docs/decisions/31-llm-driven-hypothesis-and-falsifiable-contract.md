@@ -1,11 +1,11 @@
-# Quyết định Kiến trúc: Chuyển dịch từ Template Tĩnh sang Sinh Giả thiết Bằng LLM & Hợp đồng Bác bỏ Định lượng
+# Quyết định Kiến trúc 31: Chuyển dịch từ Template Tĩnh sang Sinh Giả thiết Bằng LLM & Hợp đồng Bác bỏ Định lượng
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Quyết định thay thế hoàn toàn cơ chế ghép chuỗi giả thuyết tĩnh (Hardcoded Template) bằng quy trình suy luận giả thuyết kinh tế tài chính có cấu trúc dựa trên mô hình ngôn ngữ lớn (LLM-Driven Hypothesis Formulation) và tự động thiết lập Hợp đồng Bác bỏ Định lượng (Falsifiable Contract) để kích hoạt trạng thái `ACTIVE` cho toàn bộ chu trình nghiên cứu.  
 **Nguồn tham chiếu:**
 - Báo cáo kiểm toán Langfuse qua nhiều lượt chạy thực tế: `audit-trace-probe-01`, `run-audit-hyp-01`, `run-audit-hyp-03`, `run-audit-hyp-04`.
-- Đặc tả kỹ thuật: `docs/specs/worldquant-brain-llm-driven-hypothesis-and-falsifiable-contract.md`.
+- Đặc tả kỹ thuật: `docs/specs/31-llm-driven-hypothesis-and-falsifiable-contract.md`.
 - Quy chuẩn tài liệu kiến trúc: `docs/dev_rules/AI_DOCUMENT_RULES.md`.  
 **Assumption:**
 - Proxy LLM cục bộ (`gemini-3.8-flash-high` qua port 8317) hỗ trợ tốt định dạng JSON schema cho structured outputs.

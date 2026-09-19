@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc — Guardrail Hiệu quả Alpha và Tính Toàn vẹn Vòng lặp
+# Quyết định Kiến trúc 54b: Guardrail Hiệu quả Alpha và Tính Toàn vẹn Vòng lặp
 
 **Trạng thái:** PROPOSED
 **Ngày cập nhật:** 2026-09-11

@@ -5,7 +5,7 @@
 **Mục tiêu:** Xử lý triệt để 5 nguyên nhân gây thiên kiến cốt lõi trong pipeline sinh Alpha WorldQuant BRAIN, chuẩn hóa prompt và memory hoàn toàn generic/trừu tượng hóa, khắc phục hàm phạt turnover quá mức và nâng cấp AST Sanitizer thành bộ duyệt đệ quy (Deep Recursive AST Sanitizer) xử lý triệt để biểu thức nhị phân và nhánh con.  
 **Nguồn tham chiếu:**
 - Báo cáo Audit 5 nguyên nhân thiên kiến cốt lõi của WorldQuant BRAIN Pipeline.
-- `docs/decisions/worldquant-brain-single-point-smoothing-and-neutralization-hygiene.md`.
+- `docs/decisions/08-single-point-smoothing-and-neutralization-hygiene.md`.
 - `docs/plans/worldquant-brain-residual-expression-bias-fix.md`.
 - Mã nguồn: `src/brain_research/application/generation.py`, `src/brain_research/domain/memory.py`, `src/brain_research/domain/transformations.py`, `src/brain_research/application/planner.py`.  
 **Assumption:**

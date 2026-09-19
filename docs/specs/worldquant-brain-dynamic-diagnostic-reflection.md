@@ -10,7 +10,7 @@
 - `src/brain_research/application/analysis.py`
 - `src/brain_research/application/generation.py`
 - `src/brain_research/application/context_compiler.py`
-- `docs/specs/worldquant-brain-prompt-debiasing-and-english-standardization.md`
+- `docs/specs/29-prompt-debiasing-and-english-standardization.md`
 - `docs/specs/worldquant-brain-two-branch-trap-and-turnover-remediation.md`
 - `docs/specs/worldquant-brain-diagnostic-attribution-spec.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`

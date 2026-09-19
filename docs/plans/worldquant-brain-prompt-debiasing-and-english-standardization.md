@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Kế hoạch hành động chi tiết theo từng pha để chuẩn hóa 100% tiếng Anh cho ngữ cảnh LLM, triệt tiêu toàn bộ thiên kiến (positive/negative bias), tiêm động chính sách đánh giá (Dynamic Policy Injection), và thay thế 89 trường tĩnh bằng tuyển chọn động từ catalog.  
 **Nguồn tham chiếu:**
-- `docs/specs/worldquant-brain-prompt-debiasing-and-english-standardization.md`
-- `docs/decisions/worldquant-brain-prompt-debiasing-and-english-standardization.md`
+- `docs/specs/29-prompt-debiasing-and-english-standardization.md`
+- `docs/decisions/29-prompt-debiasing-and-english-standardization.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
 **Assumption:**

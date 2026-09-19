@@ -1,10 +1,10 @@
-# Quyết định: Nâng Cấp Động Cơ Khai Phá Sáng Tạo cho LLM (Creative Exploration Engine)
+# Quyết định Kiến trúc 13: Nâng Cấp Động Cơ Khai Phá Sáng Tạo cho LLM (Creative Exploration Engine)
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Tối ưu hóa kiến trúc nạp Data Fields và Operators vào Prompt: Chuyển đổi danh sách phẳng 85+ toán tử thành cấu trúc phân nhóm kèm Chữ ký thu gọn (Compact Signatures), tái cấu trúc Data Fields theo Category Header để giải quyết triệt để hiệu ứng "Lost in the Middle", và thiết lập Chỉ thị Phối hợp Dữ liệu Đa tầng (Cross-Dataset Synergy Mandate).  
 **Nguồn tham chiếu:**
-- `docs/plans/worldquant-brain-creative-exploration-engine.md`.
+- `docs/plans/13-creative-exploration-engine.md`.
 - `src/brain_research/domain/catalog_data.py`.
 - `src/brain_research/domain/alpha.py`.
 - `src/brain_research/application/generation.py`.  

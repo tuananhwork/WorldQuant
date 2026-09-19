@@ -68,7 +68,7 @@ Mọi quyết định kiến trúc, công nghệ hoặc thay đổi quy trình v
 3. **Cơ chế Re-index bắt buộc vào bảng Timeline (`docs/decisions/README.md`):**
    - Bắt buộc duy trì file index tổng hợp cùng cấp: `docs/decisions/README.md`.
    - Mỗi khi tạo một quyết định mới, **bắt buộc phải thêm ngay một hàng mới vào bảng Markdown Decision Timeline** trong `docs/decisions/README.md` theo đúng định dạng:
-     `| **YYYY-MM-DD** | [`<id>-<kebab-case-slug>.md`](./<id>-<kebab-case-slug>.md) | **<STATUS>** | <Tóm tắt cốt lõi 1-2 câu> | <Phạm vi / Tác động> |`
+     `| **YYYY-MM-DD** | [`<id>-<kebab-case-slug>.md`](#) | **<STATUS>** | <Tóm tắt cốt lõi 1-2 câu> | <Phạm vi / Tác động> |`
    - Tuyệt đối **không** để dạng bullet list hoặc ghi chú ngoài bảng.
    - Luôn đảm bảo bảng Timeline được sắp xếp đúng thứ tự thời gian và số thứ tự quyết định, phản ánh chính xác 1:1 với tất cả các file có trong `docs/decisions/`.
 

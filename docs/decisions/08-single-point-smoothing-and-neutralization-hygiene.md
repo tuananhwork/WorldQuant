@@ -1,4 +1,4 @@
-# Quyết định: Chuẩn hóa Vệ sinh Toán tử (Operator Hygiene) & Cơ chế Làm mịn Đơn điểm (Single-Point Smoothing) cho WorldQuant BRAIN Alpha
+# Quyết định Kiến trúc 08: Chuẩn hóa Vệ sinh Toán tử & Cơ chế Làm mịn Đơn điểm (Single-Point Smoothing)
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  

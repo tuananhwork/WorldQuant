@@ -5,7 +5,7 @@
 **Mục tiêu:** Loại bỏ hoàn toàn bẫy thu hẹp catalog (94 seed fields) trên toàn bộ hệ thống. Đảm bảo `default_catalog()`, `BrainDirectApiAdapter.read_catalog()`, và `_load_default_catalog()` của Qdrant Vector Store luôn ưu tiên nạp đầy đủ **4.367 fields** từ `.local/artifacts/catalog_snapshot.json` hoặc Live API.  
 
 **Nguồn tham chiếu:**
-- `docs/decisions/worldquant-brain-hybrid-data-catalog.md`
+- `docs/decisions/02-hybrid-data-catalog.md`
 - `docs/decisions/44-catalog-field-expansion-and-formula-debiasing.md`
 - `docs/decisions/README.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`

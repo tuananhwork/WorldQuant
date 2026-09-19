@@ -1,4 +1,4 @@
-# Quyết định kiến trúc — nâng cao hiệu quả alpha research
+# Quyết định Kiến trúc 03: Nâng Cao Hiệu Quả Alpha Research
 
 **Trạng thái:** PROPOSED
 **Ngày cập nhật:** 2026-09-03

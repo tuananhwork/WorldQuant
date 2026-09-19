@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Kế hoạch triển khai mã nguồn theo quy trình TDD (Red-Green-Refactor) cho 4 hợp phần: (1) Cô lập `submitted_alphas` khỏi pool lai ghép di truyền trong `memory.py`, (2) Kiểm duyệt tương quan danh mục trong AST Crossover ở `autonomous.py`, (3) Xóa bỏ hardcoded hypothesis và bổ sung bộ chọn Theme xoay tua (Round-Robin/MAB) trong `service.py` & `manager.py`, và (4) Thực thi hạn ngạch tối thiểu 50% Data Fields phi giá (Non-Price/Volume).  
 **Nguồn tham chiếu:**
-- Đặc tả kỹ thuật `docs/specs/worldquant-brain-crossover-debiasing-and-theme-round-robin.md`
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-crossover-debiasing-and-theme-round-robin.md`
+- Đặc tả kỹ thuật `docs/specs/09-crossover-debiasing-and-theme-round-robin.md`
+- Quyết định kiến trúc `docs/decisions/09-crossover-debiasing-and-theme-round-robin.md`
 - `src/brain_research/domain/memory.py`
 - `src/brain_research/graph/autonomous.py`
 - `src/brain_research/application/service.py`

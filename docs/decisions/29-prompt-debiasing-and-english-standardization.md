@@ -1,10 +1,10 @@
-# Quyết định Kiến trúc: Chuẩn hóa Ngôn ngữ LLM Thuần nhất Tiếng Anh, Xóa bỏ Thiên kiến và Hardcode trong Sinh Alpha
+# Quyết định Kiến trúc 29: Chuẩn hóa Ngôn ngữ LLM Thuần nhất Tiếng Anh, Xóa bỏ Thiên kiến và Hardcode trong Sinh Alpha
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-07  
 **Mục tiêu:** Thiết lập nguyên tắc bất biến: 100% LLM Prompts và phản hồi ngữ cảnh (Context / Feedback / Reflection) chạy hoàn toàn bằng tiếng Anh kỹ thuật định lượng; triệt tiêu hoàn toàn positive/negative bias và các hằng số chết (magic constants) trong prompt; thay thế danh sách trường tĩnh bằng tuyển chọn trường danh mục động (Dynamic Catalog Selection).  
 **Nguồn tham chiếu:**
-- `docs/specs/worldquant-brain-prompt-debiasing-and-english-standardization.md`
+- `docs/specs/29-prompt-debiasing-and-english-standardization.md`
 - `docs/decisions/README.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 **Assumption:**

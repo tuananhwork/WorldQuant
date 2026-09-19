@@ -100,7 +100,7 @@ external adapter.
 
 **Việc làm:**
 
-- Tạo `docs/decisions/worldquant-brain-alpha-operating-policy.md` bằng tiếng Việt.
+- Tạo `docs/decisions/01-alpha-operating-policy.md` bằng tiếng Việt.
 - Probe read-only Brain catalog/settings và ghi fixture; không click submit.
 - Probe LLM `/models` và một structured completion fixture.
 - Ghi rõ auth mode, credential source, quotas, DOM selectors/role và stop

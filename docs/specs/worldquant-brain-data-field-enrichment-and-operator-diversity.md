@@ -5,8 +5,8 @@
 **Mục tiêu:** Định nghĩa hợp đồng dữ liệu cho nhóm trường Options / Implied Volatility, chuẩn hóa quy tắc ghép cặp chéo đa trường phái dữ liệu (Cross-Dataset Pairing Guidance), và chuẩn hóa cú pháp toán tử bậc cao (Statistical Moments, Time Series Residuals, Non-linear Transformations) tuân thủ nguyên tắc Expression-Neutrality.  
 **Nguồn tham chiếu:**
 - Báo cáo Audit Nhận định Vấn đề 5
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-operator-debiasing-and-diversity.md`
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-data-field-enrichment-and-operator-diversity.md`
+- Quyết định kiến trúc `docs/decisions/05-operator-debiasing-and-diversity.md`
+- Quyết định kiến trúc `docs/decisions/11-data-field-enrichment-and-operator-diversity.md`
 - Đặc tả kỹ thuật `docs/specs/worldquant-brain-expression-neutral-generation.md`
 - Mã nguồn `src/brain_research/domain/catalog_data.py`, `alpha_agent.py`, `generation.py`
 

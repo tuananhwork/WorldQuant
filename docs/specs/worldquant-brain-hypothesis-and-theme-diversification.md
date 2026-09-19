@@ -5,8 +5,8 @@
 **Mục tiêu:** Thiết lập cơ chế đa dạng hóa không gian giả thuyết đầu tư (Theme Diversification & Rotation) kết hợp khai thác triệt để 84 datasets (4,367 data fields phân cấp) và bộ tiền kiểm tra tương quan nội bộ (In-Memory Decorrelation Pre-Check) nhằm triệt tiêu hoàn toàn rủi ro trùng lặp Self-Correlation (> 0.70) với 28 alpha đã submit trên WorldQuant BRAIN.
 **Nguồn tham chiếu:**
 - Quyết định 36: docs/decisions/36-hierarchical-vector-hybrid-data-field-retrieval.md (Kiến trúc phễu lọc phân cấp và truy xuất lai ghép Vector + BM25)
-- Quyết định 02: docs/decisions/worldquant-brain-hybrid-data-catalog.md
-- Quyết định 33: docs/decisions/worldquant-brain-dual-band-research-and-memory-sanitization.md
+- Quyết định 02: docs/decisions/02-hybrid-data-catalog.md
+- Quyết định 33: docs/decisions/33-dual-band-research-and-memory-sanitization.md
 - Quyết định 35: docs/decisions/35-fix-pipeline-feedback-contract-and-hypothesis-propagation.md
 - Đặc tả kiểm tra tương quan: docs/specs/worldquant-brain-self-improving-decorrelation-spec.md
 - Báo cáo trạng thái submission: WorldQuant BRAIN API Queue Check ("1 PENDING: Self-correlation check pending")

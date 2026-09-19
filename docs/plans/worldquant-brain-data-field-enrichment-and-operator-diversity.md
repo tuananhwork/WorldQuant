@@ -4,8 +4,8 @@
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Kế hoạch thực thi TDD Red-Green-Refactor chi tiết cho 4 giai đoạn: (1) Bổ sung 6 trường Options / Implied Volatility vào Catalog và Compiler, (2) Tích hợp nhóm Options vào Prompt Field Stratification, (3) Nâng cấp Hướng dẫn Khám phá Ghép cặp Chéo Dataset (Cross-Dataset Exploration Guidance) trung lập, và (4) Mở rộng Giám sát Đa dạng Cấu trúc AST & Đa dạng Trường Dữ liệu.  
 **Nguồn tham chiếu:**
-- Đặc tả kỹ thuật `docs/specs/worldquant-brain-data-field-enrichment-and-operator-diversity.md`
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-data-field-enrichment-and-operator-diversity.md`
+- Đặc tả kỹ thuật `docs/specs/11-data-field-enrichment-and-operator-diversity.md`
+- Quyết định kiến trúc `docs/decisions/11-data-field-enrichment-and-operator-diversity.md`
 - `src/brain_research/domain/catalog_data.py`
 - `src/brain_research/domain/alpha.py`
 - `src/brain_research/agents/alpha_agent.py`

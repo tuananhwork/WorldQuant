@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc (Decision 33): Kiến trúc Nghiên cứu Alpha Hai Băng tần (Dual-Band Alpha Research Architecture) & Vệ sinh Ngữ cảnh Bộ nhớ (Memory Context Sanitization)
+# Quyết định Kiến trúc 33: Kiến trúc Nghiên cứu Alpha Hai Băng tần (Dual-Band Alpha Research Architecture) & Vệ sinh Ngữ cảnh Bộ nhớ (Memory Context Sanitization)
 
 - **Trạng thái:** APPROVED  
 - **Ngày cập nhật:** 2026-09-07  
@@ -13,11 +13,11 @@
   - `src/brain_research/domain/alpha.py` (AST Fingerprint Deduplication Gate)
   - `src/brain_research/benchmark/agents.py` (MCTS Exploitation Engine)
 - **Nguồn tham chiếu:**
-  - `docs/specs/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-  - `docs/plans/worldquant-brain-dual-band-research-and-memory-sanitization.md`
-  - `docs/decisions/worldquant-brain-prompt-context-compiler-refactor.md`
-  - `docs/decisions/worldquant-brain-crossover-debiasing-and-theme-round-robin.md`
-  - `docs/decisions/worldquant-brain-comprehensive-alpha-debiasing-and-deep-ast-sanitizer.md`
+  - `docs/specs/33-dual-band-research-and-memory-sanitization.md`
+  - `docs/plans/33-dual-band-research-and-memory-sanitization.md`
+  - `docs/decisions/14-prompt-context-compiler-refactor.md`
+  - `docs/decisions/09-crossover-debiasing-and-theme-round-robin.md`
+  - `docs/decisions/12-comprehensive-alpha-debiasing-and-deep-ast-sanitizer.md`
   - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - **Phạm vi (Scope):**
   - Tách biệt hai luồng thực thi: **Band 1 (Stateless Exploration Engine)** cho nghiên cứu giả thuyết mới không mang gánh nặng thất bại quá khứ; và **Band 2 (Stateful MCTS Exploitation Engine)** chỉ kích hoạt khi alpha đạt ngưỡng chất lượng cao (`Sharpe >= 1.0` hoặc `Fitness >= 0.8`).

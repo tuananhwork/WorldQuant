@@ -10,7 +10,7 @@
 - `src/brain_research/adapters/direct_api.py` (Simulation Polling & Error Handling)
 - `src/brain_research/graph/autonomous.py` (Autonomous Multi-fidelity Workflow)
 - `src/brain_research/persistence/runtime.py` (Research Memory & Experiment Storage)
-- `docs/decisions/worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`
+- `docs/decisions/32-densify-unit-validation-and-simulation-error-resilience.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 **Assumption:**
 - WorldQuant BRAIN backend quy định toán tử `densify(group)` chỉ chấp nhận vector phân nhóm rời rạc (`Unit[Group:1]`) như `subindustry`, `sector`, `exchange`, `country`, `market`.

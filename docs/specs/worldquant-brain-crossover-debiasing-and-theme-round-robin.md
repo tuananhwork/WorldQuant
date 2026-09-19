@@ -8,7 +8,7 @@
 - `src/brain_research/graph/autonomous.py` (`_research_decision`, AST Crossover branch)
 - `src/brain_research/application/service.py` (`_build_research_packet`, loop initialization)
 - `src/brain_research/application/manager.py` (`ResearchOpportunityEngine`, `FactorTheme`)
-- `docs/decisions/worldquant-brain-crossover-debiasing-and-theme-round-robin.md`
+- `docs/decisions/09-crossover-debiasing-and-theme-round-robin.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 
 **Assumption:**

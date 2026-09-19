@@ -1,12 +1,12 @@
-# Quyết định: Khử Thiên Kiến Sinh Alpha Toàn Diện & Bộ Lọc Cú Pháp Đệ Quy (Deep AST Sanitizer)
+# Quyết định Kiến trúc 12: Khử Thiên Kiến Sinh Alpha Toàn Diện & Bộ Lọc Cú Pháp Đệ Quy (Deep AST Sanitizer)
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Xử lý dứt điểm 5 nguyên nhân thiên kiến cốt lõi trong pipeline nghiên cứu Alpha của WorldQuant BRAIN (Prompt Priming, Memory Feedback Loop, Base LLM Prior, Turnover Risk & Priority Function Bias, AST Root Sanitizer Limitation), chuẩn hóa pipeline hoàn toàn trừu tượng - generic, và mở rộng bộ lọc AST thành Deep Recursive Sanitizer.  
 **Nguồn tham chiếu:**
 - Báo cáo Audit 5 nguyên nhân cốt lõi gây thiên kiến trong WorldQuant BRAIN Pipeline.
-- `docs/decisions/worldquant-brain-single-point-smoothing-and-neutralization-hygiene.md`.
-- `docs/plans/worldquant-brain-comprehensive-alpha-debiasing-and-deep-ast-sanitizer.md`.
+- `docs/decisions/08-single-point-smoothing-and-neutralization-hygiene.md`.
+- `docs/plans/12-comprehensive-alpha-debiasing-and-deep-ast-sanitizer.md`.
 - `src/brain_research/application/generation.py`, `src/brain_research/domain/memory.py`, `src/brain_research/domain/transformations.py`.  
 **Assumption:**
 - WorldQuant BRAIN Simulator tự động xử lý neutralization theo setting (ví dụ `SUBINDUSTRY`) và decay vị thế theo setting (ví dụ `decay: 10`).

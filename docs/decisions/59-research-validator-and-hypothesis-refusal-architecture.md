@@ -6,8 +6,8 @@
 - **Nguồn tham chiếu**:
   - `docs/decisions/40-hypothesis-system-overhaul-and-multi-source-diversity.md`
   - `docs/decisions/58-multi-hypothesis-funnel-and-evolutionary-refinement-pipeline.md`
-  - `docs/specs/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-  - `docs/specs/worldquant-brain-llm-driven-hypothesis-and-falsifiable-contract.md`
+  - `docs/specs/30-lean-research-and-hypothesis-pipeline.md`
+  - `docs/specs/31-llm-driven-hypothesis-and-falsifiable-contract.md`
   - `src/brain_research/application/hypothesis_planning.py`
   - `src/brain_research/application/pipeline_contracts.py`
   - `src/brain_research/graph/autonomous.py`

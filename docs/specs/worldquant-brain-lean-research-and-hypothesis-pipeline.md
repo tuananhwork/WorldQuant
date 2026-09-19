@@ -5,10 +5,10 @@
 - **Mục tiêu**: Tái cấu trúc toàn diện tầng Research Agent và Thematic Research sang kiến trúc tinh gọn (Lean Research). Loại bỏ hoàn toàn việc cào PDF, bóc tách nhị phân và regex trích xuất công thức toán FASTEXPR bất khả thi; chuyển dịch trọng tâm sang việc thu thập và chuẩn hóa 4 thành phần giả thuyết kinh tế định lượng (Anomaly Name, Economic Mechanism, Expected Direction, Horizon) từ arXiv Atom API và FRED Macro Series; gỡ bỏ nút thắt timeout hardcode 3.0s; chuẩn hóa danh sách `RESEARCH_ALLOWED_HOSTS` trong cấu hình và file `.env`.
 - **Tác giả / Agent**: Agent 1 (Audit & Probe Lead)
 - **Tài liệu tham chiếu**:
-  - `docs/decisions/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-  - `docs/plans/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
+  - `docs/decisions/30-lean-research-and-hypothesis-pipeline.md`
+  - `docs/plans/30-lean-research-and-hypothesis-pipeline.md`
   - `docs/specs/worldquant-brain-alpha-data-model.md`
-  - `docs/specs/worldquant-brain-prompt-context-compiler-refactor.md`
+  - `docs/specs/14-prompt-context-compiler-refactor.md`
   - `src/brain_research/config.py`
   - `src/brain_research/domain/models.py`
   - `src/brain_research/application/research.py`

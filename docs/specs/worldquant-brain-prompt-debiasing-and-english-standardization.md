@@ -7,7 +7,7 @@
 - `src/brain_research/application/generation.py`
 - `src/brain_research/application/context_compiler.py`
 - `src/brain_research/application/analysis.py`
-- `docs/decisions/worldquant-brain-prompt-context-compiler-refactor.md`
+- `docs/decisions/14-prompt-context-compiler-refactor.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 **Assumption:**
 - Mô hình LLM phục vụ sinh Alpha (`gemini-3.8-flash-high` hoặc tương đương) đạt năng lực tuân thủ chỉ dẫn (instruction-following) cao nhất khi toàn bộ prompt và ngữ cảnh phản hồi là tiếng Anh học thuật định lượng thuần nhất.

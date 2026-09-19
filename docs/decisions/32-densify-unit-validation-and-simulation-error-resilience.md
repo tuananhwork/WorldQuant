@@ -1,4 +1,4 @@
-# Quyết định Kiến trúc (Decision 32): Chuẩn hóa Toán tử Densify, Phân loại Lỗi Simulation & Xử lý Graceful Orphaned Experiments
+# Quyết định Kiến trúc 32: Chuẩn hóa Toán tử Densify, Phân loại Lỗi Simulation & Xử lý Graceful Orphaned Experiments
 
 - **Trạng thái:** APPROVED  
 - **Ngày cập nhật:** 2026-09-07  
@@ -13,8 +13,8 @@
   - `src/brain_research/persistence/runtime.py` (Repository & Research Memory)
   - `main.py` (CLI Maintenance Tools)
 - **Nguồn tham chiếu:**
-  - `docs/specs/worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`
-  - `docs/plans/worldquant-brain-densify-unit-validation-and-simulation-error-resilience.md`
+  - `docs/specs/32-densify-unit-validation-and-simulation-error-resilience.md`
+  - `docs/plans/32-densify-unit-validation-and-simulation-error-resilience.md`
   - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - **Assumption:**
   - Toán tử `densify` trên WorldQuant FastExpr đòi hỏi đối số phân nhóm (`Unit[Group:1]`), không áp dụng cho ma trận liên tục.

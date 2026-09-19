@@ -1,13 +1,13 @@
-# Quyết định Kiến trúc — Tích hợp Nhóm Dữ liệu Options và Đa dạng hóa Toán tử FASTEXPR Chuẩn mực
+# Quyết định Kiến trúc 11: Tích hợp Nhóm Dữ liệu Options và Đa dạng hóa Toán tử FASTEXPR Chuẩn mực
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Xử lý triệt để khoảng trống trường dữ liệu Options / Implied Volatility trong kho catalog, đồng thời thiết lập cơ chế đa dạng hóa toán tử bậc cao (Statistical Moments, Time Series Residuals, Non-linear Transformations) tuân thủ tuyệt đối nguyên tắc Expression-Neutrality (không tái kích hoạt lỗi Prompt Bias B-02).  
 **Tài liệu liên quan:**
 - Báo cáo audit Nhận định Vấn đề 5
-- [`worldquant-brain-operator-debiasing-and-diversity.md`](./worldquant-brain-operator-debiasing-and-diversity.md)
+- [`05-operator-debiasing-and-diversity.md`](./05-operator-debiasing-and-diversity.md)
 - [`worldquant-brain-expression-neutral-generation.md`](../specs/worldquant-brain-expression-neutral-generation.md)
-- [`worldquant-brain-data-field-enrichment-and-operator-diversity.md`](../specs/worldquant-brain-data-field-enrichment-and-operator-diversity.md)
+- [`11-data-field-enrichment-and-operator-diversity.md`](../specs/worldquant-brain-data-field-enrichment-and-operator-diversity.md)
 
 **Assumption:**
 1. WorldQuant BRAIN cung cấp các trường Options (IV, Skew, Ratio, Breakeven) dưới dạng dữ liệu ma trận (matrix) hàng ngày.
@@ -26,7 +26,7 @@
    - Biểu thức sử dụng các trường như `iv_skew`, `call_breakeven`, `put_call_ratio` hiện tại sẽ bị `ExpressionCompiler` loại bỏ do vi phạm trường ngoài catalog.
 2. **Nguy cơ từ giải pháp ép buộc Prompt (Prompt Bias Regression):**
    - Đề xuất *"Bắt buộc 1 batch sinh ra phải gồm 4 trường phái cố định: Logic & Trigger, Statistical Moments, Time Series Residuals, Non-linear Transformation"* trong System Prompt sẽ:
-     - Tái kích hoạt lỗi **Prompt Bias B-02** (đã được ghi nhận và xóa bỏ trong ADR `worldquant-brain-operator-debiasing-and-diversity.md` và Spec `worldquant-brain-expression-neutral-generation.md`).
+     - Tái kích hoạt lỗi **Prompt Bias B-02** (đã được ghi nhận và xóa bỏ trong ADR `05-operator-debiasing-and-diversity.md` và Spec `worldquant-brain-expression-neutral-generation.md`).
      - Khiến LLM rơi vào bẫy hình thức (canonical format trap), sinh biểu thức theo tên trường phái mà không phản ánh đúng giả thuyết kinh tế (`ResearchPacket.hypothesis`).
      - Đưa ra ví dụ sai cú pháp nghiêm trọng trên nền tảng WorldQuant Brain thật: `ts_regression(returns, mkt_returns, 60)` chứa trường không tồn tại `mkt_returns` và thiếu tham số lag/rettype.
 

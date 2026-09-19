@@ -6,7 +6,7 @@
 **Nguồn tham chiếu:**
 - Bằng chứng thực tế từ Trace Langfuse: `90c964ca27f30dcde63bc6d4769d363a` (Run ID: `audit-trace-probe-01`).
 - Triển khai hiện hành: `src/brain_research/application/tracing.py`, `src/brain_research/application/llm.py`, `src/brain_research/graph/autonomous.py`, `src/brain_research/graph/state.py`.
-- Quyết định kiến trúc: `docs/decisions/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`.  
+- Quyết định kiến trúc: `docs/decisions/28-langfuse-remediation-and-dedup-feedback.md`.  
 **Assumption:**
 - Langfuse service v3 hoạt động ổn định trên port 3000 với cặp key xác thực `pk-lf-smoke` / `sk-lf-smoke`.
 - Proxy LLM tuân thủ giao thức OpenAI-compatible endpoint `/chat/completions` nhưng có thể trả về `total_tokens` tính gộp cache context.

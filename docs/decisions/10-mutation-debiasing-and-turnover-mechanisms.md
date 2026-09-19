@@ -1,4 +1,4 @@
-# Quyết định kiến trúc — Tái cấu trúc Đột biến Biểu thức và Chuẩn hóa Cơ chế Giảm Turnover Chống Tự Tương Quan
+# Quyết định Kiến trúc 10: Tái cấu trúc Đột biến Biểu thức và Chuẩn hóa Cơ chế Giảm Turnover Chống Tự Tương Quan
 
 **Trạng thái:** APPROVED  
 **Ngày quyết định:** 2026-09-05  

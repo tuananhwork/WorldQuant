@@ -5,15 +5,15 @@
 **Ngày cập nhật:** 2026-09-07  
 **Tác giả / Điều phối:** Parent Orchestrator Agent (hợp nhất từ Agent 1, Agent 2, Agent 3)  
 **Tài liệu tham chiếu:**
-- `docs/specs/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-- `docs/decisions/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-- `docs/plans/worldquant-brain-lean-research-and-hypothesis-pipeline.md`
-- `docs/specs/worldquant-brain-prompt-debiasing-and-english-standardization.md`
-- `docs/decisions/worldquant-brain-prompt-debiasing-and-english-standardization.md`
-- `docs/plans/worldquant-brain-prompt-debiasing-and-english-standardization.md`
-- `docs/specs/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`
-- `docs/decisions/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`
-- `docs/plans/worldquant-brain-langfuse-remediation-and-dedup-feedback.md`
+- `docs/specs/30-lean-research-and-hypothesis-pipeline.md`
+- `docs/decisions/30-lean-research-and-hypothesis-pipeline.md`
+- `docs/plans/30-lean-research-and-hypothesis-pipeline.md`
+- `docs/specs/29-prompt-debiasing-and-english-standardization.md`
+- `docs/decisions/29-prompt-debiasing-and-english-standardization.md`
+- `docs/plans/29-prompt-debiasing-and-english-standardization.md`
+- `docs/specs/28-langfuse-remediation-and-dedup-feedback.md`
+- `docs/decisions/28-langfuse-remediation-and-dedup-feedback.md`
+- `docs/plans/28-langfuse-remediation-and-dedup-feedback.md`
 
 ---
 

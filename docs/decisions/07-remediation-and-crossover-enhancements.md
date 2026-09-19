@@ -1,12 +1,12 @@
-# Quyết định Kiến trúc — Kiểm soát Bloat trong Logic Remediation và Đảm bảo Khoảng cách Cấu trúc trong AST Crossover
+# Quyết định Kiến trúc 07: Kiểm soát Bloat trong Logic Remediation và Đảm bảo Khoảng cách Cấu trúc trong AST Crossover
 
 **Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-09-06  
 **Mục tiêu:** Phê duyệt định hướng kỹ thuật xử lý triệt để hiện tượng dập khuôn/phình to biểu thức trong `AlphaAgent.mutate_expression` và loại trừ nguy cơ tự tương quan (self-correlation) do lai ghép các candidate quá giống nhau trong AST Crossover.  
 **Nguồn tham chiếu:**
 - Báo cáo Audit "Vấn đề 3: Logic Remediation và Mutation phản tác dụng"
-- Đặc tả kỹ thuật `docs/specs/worldquant-brain-remediation-and-crossover-enhancements.md`
-- Kế hoạch triển khai `docs/plans/worldquant-brain-remediation-and-crossover-enhancements.md`
+- Đặc tả kỹ thuật `docs/specs/07-remediation-and-crossover-enhancements.md`
+- Kế hoạch triển khai `docs/plans/07-remediation-and-crossover-enhancements.md`
 
 **Người/agent ra quyết định:** DeepSeek Harness Supervisor & Architecture Board  
 **Change log:** 2026-09-06 — Khởi tạo quyết định kiến trúc.

@@ -9,7 +9,7 @@
 - `src/brain_research/domain/portfolio.py` (`ASTDistanceCalculator`)
 - `src/brain_research/domain/transformations.py` (`ASTGeneticEngine`)
 - Báo cáo Audit nhận định "Vấn đề 3: Logic Remediation và Mutation phản tác dụng"
-- Quyết định kiến trúc `docs/decisions/worldquant-brain-remediation-and-crossover-enhancements.md`
+- Quyết định kiến trúc `docs/decisions/07-remediation-and-crossover-enhancements.md`
 
 **Assumption:**
 1. `ASTDistanceCalculator.compute_similarity(e1, e2)` đã được cài đặt và kiểm chứng với Weisfeiler-Lehman multiset Jaccard similarity trong thang đo `[0.0, 1.0]`.
