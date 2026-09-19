@@ -306,7 +306,11 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
 
     # 5. Output validity
     assert len(res.candidates) >= 1
-    assert res.candidates[0].expression == "group_rank(divide(cashflow_op,assets),subindustry)"
+    assert res.candidates[0].expression in (
+        "group_rank(divide(cashflow_op,assets),subindustry)",
+        "group_rank(divide(cashflow_op,max(abs(assets),0.0001)),subindustry)",
+        "group_rank(divide(cashflow_op,add(abs(assets),0.0001)),subindustry)",
+    )
 
 def test_subindustry_prioritized_over_country_exchange() -> None:
     """Requirement 1: Equity grouping hierarchy subindustry > industry > sector > country > exchange."""

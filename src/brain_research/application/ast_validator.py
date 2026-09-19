@@ -12,7 +12,11 @@ from brain_research.domain.alpha import (
     ExpressionValidationError,
     default_catalog,
 )
-from brain_research.domain.transformations import has_unconstrained_divide
+from brain_research.domain.transformations import (
+    ASTNode,
+    has_unconstrained_divide,
+    parse_fast_expr,
+)
 from brain_research.domain.unit_validation import (
     candidate_validation_errors,
     expression_validation_errors,
@@ -23,6 +27,8 @@ __all__ = [
     "check_derivative_zscore_safety",
     "check_group_operator_unit_and_arity",
     "check_normalize_arity",
+    "check_rank_hygiene",
+    "compute_rank_topology",
     "validate_ast_expression",
     "validate_densify_units",
     "validate_event_compatibility",
@@ -357,6 +363,10 @@ class StrictAstPreflightValidator:
         if has_grp_unit_err and grp_unit_err:
             return False, [grp_unit_err]
 
+        has_rank_err, rank_err = check_rank_hygiene(expression)
+        if has_rank_err and rank_err:
+            return False, [rank_err]
+
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:
             errors = [err.message for err in validation.error_details]
@@ -364,3 +374,53 @@ class StrictAstPreflightValidator:
                 errors = list(validation.errors)
             return False, errors
         return True, []
+
+
+def compute_rank_topology(expression: str) -> tuple[int, int]:
+    """Compute (max_nested_rank_depth, total_parallel_rank_count) from AST.
+
+    Distinguishes raw 'rank' from time-series ('ts_rank') or group-level ('group_rank') transforms.
+    """
+    if not expression or "rank" not in expression.lower():
+        return 0, 0
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return 0, 0
+
+    def _walk(node: ASTNode) -> tuple[int, int]:
+        val = (getattr(node, "value", "") or getattr(node, "name", "") or "").lower()
+        is_rank = val == "rank" and (
+            getattr(node, "kind", "") in ("function", "operator")
+            or getattr(node, "node_type", "") == "operator"
+        )
+        children = node.children or node.args or []
+
+        child_depths = []
+        child_counts = []
+        for c in children:
+            d, n = _walk(c)
+            child_depths.append(d)
+            child_counts.append(n)
+
+        max_child_depth = max(child_depths) if child_depths else 0
+        depth = (1 + max_child_depth) if is_rank else max_child_depth
+        count = (1 if is_rank else 0) + sum(child_counts)
+        return depth, count
+
+    return _walk(ast)
+
+
+def check_rank_hygiene(
+    expression: str,
+    *,
+    max_nesting: int = 2,
+    max_parallel: int = 5,
+) -> tuple[bool, str | None]:
+    """Check rank hygiene rules: reject deep nested rank (> max_nesting) and excessive parallel rank (> max_parallel)."""
+    depth, count = compute_rank_topology(expression)
+    if depth > max_nesting:
+        return True, f"EXCESSIVE_RANK_NESTING: excessive nested rank depth ({depth} > {max_nesting} distorting signal distribution)"
+    if count > max_parallel:
+        return True, f"EXCESSIVE_PARALLEL_RANK: excessive parallel rank count ({count} > {max_parallel} distinct rank transforms)"
+    return False, None

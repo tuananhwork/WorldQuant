@@ -14,7 +14,10 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from brain_research.application.ast_validator import check_add_accumulation
+from brain_research.application.ast_validator import (
+    check_add_accumulation,
+    compute_rank_topology,
+)
 from brain_research.application.context_compiler import (
     build_dynamic_exploration_guidance,
     build_objective_hierarchy,
@@ -3004,7 +3007,10 @@ class AlphaGenerator:
             _record_rejection(None, reason, detail)
 
         seen: set[str] = set()
-        raw_expressions = [*response.expressions]
+        raw_expressions = [
+            stabilize_unstable_denominators(str(expr), self.compiler.catalog)
+            for expr in response.expressions
+        ]
 
         # Deterministic topology priors must obey the same historical
         # exclusions as provider-generated expressions. Otherwise every new
@@ -3134,9 +3140,11 @@ class AlphaGenerator:
             score += len(matched_field_cats) * 5
 
             # 5. Dynamic hygiene constraints
-            rank_count = low.count("rank(")
-            if rank_count > 2:
-                score -= 15 * (rank_count - 2)
+            nesting_depth, parallel_count = compute_rank_topology(norm_expr)
+            if nesting_depth > 2:
+                score -= 20 * (nesting_depth - 2)
+            if parallel_count > 4:
+                score -= 10 * (parallel_count - 4)
 
             if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
                 score -= 30
@@ -3174,6 +3182,7 @@ class AlphaGenerator:
             )
 
         for raw_expr in raw_expressions:
+            raw_expr = stabilize_unstable_denominators(raw_expr, self.compiler.catalog)
             validation = self.compiler.validate(raw_expr)
             if not validation.valid:
                 _record_rejection(
@@ -3204,10 +3213,20 @@ class AlphaGenerator:
         # Preserve LLM candidate ranking order for hygienic expressions
         hygienic_valid_exprs: list[str] = []
         for norm_expr in valid_unique_exprs:
-            low = norm_expr.lower()
-            rank_count = low.count("rank(")
-            if rank_count > 2:
-                _record_rejection(norm_expr, "hygiene", "too many rank transforms")
+            nesting_depth, parallel_count = compute_rank_topology(norm_expr)
+            if nesting_depth > 2:
+                _record_rejection(
+                    norm_expr,
+                    "hygiene",
+                    f"excessive nested rank depth (depth {nesting_depth} > 2 distorting signal distribution)",
+                )
+                continue
+            if parallel_count > 5:
+                _record_rejection(
+                    norm_expr,
+                    "hygiene",
+                    f"excessive parallel rank count ({parallel_count} > 5 distinct rank transforms)",
+                )
                 continue
             if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
                 _record_rejection(

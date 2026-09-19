@@ -174,6 +174,7 @@ class ResearchSourceGate:
         *,
         target_asset_class: str = "equity",
         target_universe: str | None = None,
+        field_intent_map: FieldIntentMap | None = None,
     ) -> ClaimResolutionResult:
         if packet is None:
             return ClaimResolutionResult(
@@ -209,6 +210,18 @@ class ResearchSourceGate:
                 reason="one or more supporting claim IDs do not resolve in the research packet",
             )
         if not relevant:
+            if field_intent_map is not None and field_intent_map.status is IntentMapStatus.SUPPORTED:
+                return ClaimResolutionResult(
+                    status=TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
+                    resolved_claim_ids=resolved,
+                    unresolved_claim_ids=[],
+                    relevant_claim_ids=[],
+                    regime_context_claim_ids=regime,
+                    reason=(
+                        "Transferred with Catalog-Grounded Justification: "
+                        "academic claims degraded but Brain catalog authoritatively supports required intents."
+                    ),
+                )
             status = TransferabilityStatus.NOT_TRANSFERABLE if regime else TransferabilityStatus.UNVERIFIED
             return ClaimResolutionResult(
                 status=status,
@@ -244,6 +257,9 @@ class ResearchSourceGate:
         )
 
     check = evaluate
+
+
+SourceTransferabilityEvaluator = ResearchSourceGate
 
 
 def set_card_transferability(
@@ -829,18 +845,25 @@ class ExpressionFeasibilityGate:
             TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
         }
         if not is_transferable:
-            if self.mode in {"canary", "enforced"}:
-                blocking_gate = blocking_gate or "SOURCE_TRANSFERABILITY"
-            reasons.append(
-                f"SOURCE_TRANSFERABILITY:{card.transferability_status.value}"
-            )
+            if intent_map is not None and intent_map.status is IntentMapStatus.SUPPORTED:
+                is_transferable = True
+                reasons.append("SOURCE_TRANSFERABILITY:CATALOG_JUSTIFIED")
+            else:
+                if self.mode in {"canary", "enforced"}:
+                    blocking_gate = blocking_gate or "SOURCE_TRANSFERABILITY"
+                reasons.append(
+                    f"SOURCE_TRANSFERABILITY:{card.transferability_status.value}"
+                )
         if intent_map.card_hash != card.card_hash or intent_map.hypothesis_id != card.hypothesis_id:
             blocking_gate = blocking_gate or "CARD_PARITY"
             reasons.append("FIELD_INTENT_MAP_CARD_MISMATCH")
-        if intent_map.status in {IntentMapStatus.UNSUPPORTED, IntentMapStatus.PARTIAL}:
+        if intent_map.status is IntentMapStatus.UNSUPPORTED:
             if self.mode in {"canary", "enforced"}:
                 blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.extend([f"UNSUPPORTED_INTENT:{value}" for value in intent_map.missing_intents])
+        elif intent_map.status is IntentMapStatus.PARTIAL:
+            reasons.extend([f"PARTIAL_INTENT_MAPPED:{value}" for value in intent_map.covered_intents])
+            reasons.extend([f"UNSUPPORTED_INTENT_INFO:{value}" for value in intent_map.missing_intents])
         if intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
             blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
             reasons.extend(intent_map.reasons)
@@ -927,9 +950,8 @@ class ExpressionFeasibilityGate:
             blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
             reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
         elif missing_intents:
-            if self.mode in {"canary", "enforced"}:
-                blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
-            reasons.extend([f"EXPRESSION_MISSING_INTENT:{value}" for value in missing_intents])
+            reasons.extend([f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents])
+            reasons.extend([f"EXPRESSION_MISSING_INTENT_INFO:{value}" for value in missing_intents])
         if has_unconstrained_divide(expression):
             blocking_gate = blocking_gate or "UNCONSTRAINED_DIVIDE"
             reasons.append("UNCONSTRAINED_DIVIDE: division operation requires denominator protection")
@@ -999,7 +1021,7 @@ class ExpressionFeasibilityGate:
         external_context = external_simulation or settings is not None
         return ExpressionGateResult(
             passed=not blocked,
-            simulation_allowed=(not blocked and not missing_intents) or (shadow_only and not external_context),
+            simulation_allowed=(not blocked) or (shadow_only and not external_context),
             status=status,
             blocking_gate=blocking_gate,
             reasons=list(dict.fromkeys(reasons)),

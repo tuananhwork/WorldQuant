@@ -193,11 +193,18 @@ def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     assert not event_result.simulation_allowed
     assert event_result.blocking_gate == "OPERATOR_OR_AST_CONTRACT"
     assert "EVENT" in " ".join(event_result.reasons)
-    missing = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
+    # Partial intent: covering 1 of 2 intents is admitted
+    partial = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
+    assert partial.simulation_allowed
+    assert partial.blocking_gate is None
+    assert partial.status.value == "PARTIAL"
+    assert any("MISSING_INTENT" in reason for reason in partial.reasons)
+
+    # Zero intent: covering 0 intents is blocked
+    missing = gate.check(card, "rank(returns)", field_intent_map=intent_map)
     assert not missing.simulation_allowed
     assert missing.blocking_gate == "REQUIRED_INTENT_COVERAGE"
-    assert missing.status.value == "PARTIAL"
-    assert any("MISSING_INTENT" in reason for reason in missing.reasons)
+    assert "EXPRESSION_MISSING_ALL_INTENTS" in missing.reasons
 
 
 def test_controller_denominator_branches_and_low_metric_pivot() -> None:

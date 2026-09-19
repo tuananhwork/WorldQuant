@@ -46,6 +46,9 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunStatus,
 )
+from brain_research.domain.transformations import (
+    stabilize_unstable_denominators,
+)
 from brain_research.graph.nodes.common import (
     DuplicateCheck,
     PersistCallback,
@@ -266,6 +269,9 @@ def _expression_agent(
                         cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
                         if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
                             continue
+                        stab_expr = stabilize_unstable_denominators(cand_obj.expression, current.catalog or default_catalog())
+                        if stab_expr != cand_obj.expression:
+                            cand_obj = cand_obj.model_copy(update={"expression": stab_expr})
                         v = compiler.validate(cand_obj.expression)
                         if not v.valid:
                             continue
@@ -522,6 +528,9 @@ def _expression_agent(
                         cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
                         if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
                             continue
+                        stab_expr = stabilize_unstable_denominators(cand_obj.expression, current.catalog or default_catalog())
+                        if stab_expr != cand_obj.expression:
+                            cand_obj = cand_obj.model_copy(update={"expression": stab_expr})
                         v = compiler.validate(cand_obj.expression)
                         if not v.valid:
                             continue
@@ -731,7 +740,12 @@ def _expression_agent(
                 )
                 return output
 
-            candidates = list(generated.candidates)
+            candidates = []
+            for cand in generated.candidates:
+                stab_expr = stabilize_unstable_denominators(cand.expression, current.catalog or default_catalog())
+                if stab_expr != cand.expression:
+                    cand = cand.model_copy(update={"expression": stab_expr})
+                candidates.append(cand)
             prompt_model = f"{generated.prompt_version}:{generated.model_name}"
             prompt_hash = generated.prompt_hash
             rejected = generated.rejected_expressions
@@ -924,6 +938,10 @@ def _expression_agent(
                         expression=expr,
                         hypothesis_id=current.current_hypothesis.hypothesis_id,
                     )
+            if candidate is not None:
+                stab_expr = stabilize_unstable_denominators(candidate.expression, current.catalog or default_catalog())
+                if stab_expr != candidate.expression:
+                    candidate = candidate.model_copy(update={"expression": stab_expr})
             candidates = [candidate] if candidate is not None else []
             prompt_model = current.prompt_model_version
             prompt_hash = current.prompt_hash
@@ -1023,6 +1041,10 @@ def _expression_agent(
             last_coverage_result = None
 
             for idx, candidate_item in enumerate(candidates):
+                stab_expr = stabilize_unstable_denominators(candidate_item.expression, current.catalog or default_catalog())
+                if stab_expr != candidate_item.expression:
+                    candidate_item = candidate_item.model_copy(update={"expression": stab_expr})
+                    candidates[idx] = candidate_item
                 cov_result = gate.check(
                     current.hypothesis_card,
                     candidate_item.expression,
@@ -1111,6 +1133,9 @@ def _expression_agent(
         rebound_candidates: list[AlphaCandidate] = []
         compiler = ExpressionCompiler(current.catalog or default_catalog())
         for generated_candidate in candidates:
+            stab_expr = stabilize_unstable_denominators(generated_candidate.expression, current.catalog or default_catalog())
+            if stab_expr != generated_candidate.expression:
+                generated_candidate = generated_candidate.model_copy(update={"expression": stab_expr})
             validation = compiler.validate(generated_candidate.expression)
             if not validation.valid:
                 continue
@@ -1296,6 +1321,9 @@ def _static_validate(state: GraphState) -> GraphState:
     preflight_validator = StrictAstPreflightValidator(catalog)
 
     def validate_candidate(candidate: AlphaCandidate) -> Any:
+        stab_expr = stabilize_unstable_denominators(candidate.expression, catalog)
+        if stab_expr != candidate.expression:
+            candidate = candidate.model_copy(update={"expression": stab_expr})
         with LangfuseTracer.trace_span(
             "fastexpr:ast_validation",
             input_data={
