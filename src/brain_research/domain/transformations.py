@@ -3370,3 +3370,51 @@ def remediate_sentiment_buzz_fields(
     except Exception:
         return expr
 
+
+def generate_near_miss_parameter_variants(
+    expression: str,
+    catalog: BrainCatalog | None = None,
+    decays: Sequence[int] = (4, 6, 8, 10, 15),
+    groups: Sequence[str] = ("subindustry", "industry"),
+) -> list[str]:
+    """Generate deterministic parameter grid sweep variants for high-performing / near-miss alphas
+    to optimize turnover and fitness without altering core factor logic.
+    """
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+    val_orig = compiler.validate(expression)
+    if not val_orig.valid:
+        return []
+
+    norm_orig = val_orig.normalized_expression
+    variants: list[str] = []
+    seen: set[str] = {norm_orig}
+    lib = TransformationLibrary(cat)
+
+    # 1. If expression already has outer or inner smoothing call, perform decay tuning sweep
+    smooth_call = _find_smoothing_call(norm_orig)
+    if smooth_call is not None:
+        for d in decays:
+            tuned = lib.apply_decay_tuning(norm_orig, d)
+            v_tuned = compiler.validate(tuned)
+            if v_tuned.valid and v_tuned.normalized_expression not in seen:
+                seen.add(v_tuned.normalized_expression)
+                variants.append(v_tuned.normalized_expression)
+
+    # 2. Extract unwrapped core expression and apply standard group/decay wrappers
+    try:
+        ast = parse_fast_expr(norm_orig)
+        core_expr = unwrap_outer_groups(ast).to_expr()
+    except Exception:
+        core_expr = norm_orig
+
+    for group in groups:
+        for d in decays:
+            wrapped = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {group}), {group}), {d})"
+            val_w = compiler.validate(wrapped)
+            if val_w.valid and val_w.normalized_expression not in seen:
+                seen.add(val_w.normalized_expression)
+                variants.append(val_w.normalized_expression)
+
+    return variants
+

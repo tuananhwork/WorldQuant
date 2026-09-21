@@ -431,6 +431,7 @@ def _inner_research_decision_impl(
             from brain_research.application.context_compiler import parse_fast_expr
             from brain_research.domain.transformations import (
                 convert_subtractions_to_financial_ratios,
+                generate_near_miss_parameter_variants,
                 normalize_financial_ratio_expression,
                 remove_duplicate_outer_neutralization,
                 transform_high_pnl_expression,
@@ -442,22 +443,25 @@ def _inner_research_decision_impl(
             except Exception:
                 core_expr = expr
 
+            near_miss_variants = generate_near_miss_parameter_variants(
+                expr,
+                catalog=current.catalog or default_catalog(),
+                decays=(4, 6, 8, 10, 15),
+                groups=("subindustry", "industry"),
+            )
             ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=current.catalog or default_catalog())
             norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
 
             remediation_candidates: list[str] = [
+                *near_miss_variants,
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                norm_ratio_expr,
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=8, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=10, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=15, group="subindustry", catalog=current.catalog or default_catalog()),
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 8)",
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 10)",
                 f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 15)",
+                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
+                norm_ratio_expr,
+                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
+                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
             ]
             for w in (5, 8, 10, 15, 20):
                 for smooth_op in ("ts_decay_linear", "ts_mean"):
@@ -475,13 +479,11 @@ def _inner_research_decision_impl(
                             remediation_candidates.append(trans)
             remediation_candidates.extend([
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
                 f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
                 f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
                 f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
             ])
-
 
             # Deduplication filter for remediation candidates
             excluded_set: set[str] = set()
@@ -535,6 +537,8 @@ def _inner_research_decision_impl(
                 else current.candidate.expression
             )
 
+            valid_remediation_exprs: list[str] = []
+            seen_cand_norms: set[str] = set()
             for cand_expr in remediation_candidates:
                 cand_clean = remove_duplicate_outer_neutralization(cand_expr, catalog=current.catalog or default_catalog())
                 val_cand = compiler.validate(cand_clean)
@@ -544,39 +548,47 @@ def _inner_research_decision_impl(
                     and val_cand.normalized_expression != target_cand_norm
                     and cand_clean not in excluded_set
                     and val_cand.normalized_expression not in excluded_set
+                    and val_cand.normalized_expression not in seen_cand_norms
                 ):
-                    expr = val_cand.normalized_expression
-                    break
+                    seen_cand_norms.add(val_cand.normalized_expression)
+                    valid_remediation_exprs.append(val_cand.normalized_expression)
+                    if len(valid_remediation_exprs) >= 5:
+                        break
 
-            val = compiler.validate(expr)
-            if val.valid:
-                compiled_smut = compiler.compile(
-                    candidate_id=safe_candidate_id(
-                        base_id=current.candidate.candidate_id,
-                        action="smut",
-                        extra="settings_mutation",
-                    ),
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *(getattr(current.candidate, "lineage", []) or []),
-                        current.candidate.candidate_id,
-                        "settings_mutation",
-                    ],
-                    hypothesis_id=current.candidate.hypothesis_id
-                    or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
-                    version=getattr(current.candidate, "version", 1) + 1,
-                )
-                smut_intents = list(getattr(current.candidate, "field_intents", []) or [])
-                if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
-                    smut_intents.extend(current.hypothesis_card.required_intents)
-                if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
-                    smut_intents.extend(current.current_hypothesis.target_intents)
-                if smut_intents:
-                    compiled_smut = compiled_smut.model_copy(
-                        update={"field_intents": list(dict.fromkeys((compiled_smut.field_intents or []) + smut_intents))}
+            if valid_remediation_exprs:
+                remediation_compiled_cands: list[AlphaCandidate] = []
+                for idx_c, val_expr in enumerate(valid_remediation_exprs):
+                    compiled_cand = compiler.compile(
+                        candidate_id=safe_candidate_id(
+                            base_id=current.candidate.candidate_id,
+                            action="smut",
+                            extra=f"opt{idx_c}",
+                        ),
+                        expression=val_expr,
+                        lineage=[
+                            *(getattr(current.candidate, "lineage", []) or []),
+                            current.candidate.candidate_id,
+                            "settings_mutation",
+                        ],
+                        hypothesis_id=current.candidate.hypothesis_id
+                        or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
+                        version=getattr(current.candidate, "version", 1) + 1,
                     )
-                compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
-                if compiled_smut is not None:
+                    smut_intents = list(getattr(current.candidate, "field_intents", []) or [])
+                    if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
+                        smut_intents.extend(current.hypothesis_card.required_intents)
+                    if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
+                        smut_intents.extend(current.current_hypothesis.target_intents)
+                    if smut_intents:
+                        compiled_cand = compiled_cand.model_copy(
+                            update={"field_intents": list(dict.fromkeys((compiled_cand.field_intents or []) + smut_intents))}
+                        )
+                    bound_cand = _bind_candidate_to_current_contract(current, compiled_cand) or compiled_cand
+                    if bound_cand is not None:
+                        remediation_compiled_cands.append(bound_cand)
+
+                if remediation_compiled_cands:
+                    primary_remediation = remediation_compiled_cands[0]
                     output = _with_event(
                         current,
                         "research_decision",
@@ -584,18 +596,22 @@ def _inner_research_decision_impl(
                         decision=ExperimentDecision.MUTATE_CANDIDATE.value,
                         reason="CONCENTRATED_WEIGHT_HIGH_PNL_NEUTRALIZATION",
                         original_candidate_id=current.candidate.candidate_id,
+                        remediation_count=len(remediation_compiled_cands),
                         universe="TOP3000",
                         decay="4",
                         neutralization="SUBINDUSTRY",
                     )
                     output.update({
                         "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                        "candidate": compiled_smut.model_dump(mode="json"),
-                        "candidate_id": compiled_smut.candidate_id,
-                        "candidate_batch": [],
+                        "candidate": primary_remediation.model_dump(mode="json"),
+                        "candidate_id": primary_remediation.candidate_id,
+                        "candidate_batch": [c.model_dump(mode="json") for c in remediation_compiled_cands],
                         "candidate_queue": [
-                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                            for c in current.candidate_queue
+                            *[c.model_dump(mode="json") for c in remediation_compiled_cands[1:]],
+                            *[
+                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                for c in current.candidate_queue
+                            ],
                         ],
                         "simulation": cast(Any, None),
                         "evaluation": cast(Any, None),

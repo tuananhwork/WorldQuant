@@ -1211,7 +1211,7 @@ def _expression_agent(
                 "candidate": candidates[0].model_dump(mode="json"),
                 "candidate_id": candidates[0].candidate_id,
                 "candidate_queue": queue_payload,
-                "candidate_batch": [],
+                "candidate_batch": [c.model_dump(mode="json") for c in candidates],
                 "next_candidate_queued": False,
                 "prompt_model_version": prompt_model,
                 "prompt_hash": prompt_hash,

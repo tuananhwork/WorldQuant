@@ -241,7 +241,7 @@ def test_expression_agent_distributes_batch_to_queue() -> None:
     assert out["candidate"]["candidate_id"] == "c0"
     assert len(out["candidate_queue"]) == 3
     assert [c["candidate_id"] for c in out["candidate_queue"]] == ["c1", "c2", "c3"]
-    assert out["candidate_batch"] == []
+    assert len(out["candidate_batch"]) == 4
     assert out["next_candidate_queued"] is False
 
 
