@@ -72,6 +72,17 @@ from brain_research.graph.workflow import (
 )
 
 
+def compute_refinement_depth(lineage: list[str]) -> int:
+    """Count the number of refinement steps in candidate lineage."""
+    return sum(
+        1
+        for step in lineage
+        if isinstance(step, str)
+        and ("refine" in step.lower() or "llm_refinement" in step.lower())
+        and not (step.lower().startswith("cand") or step.lower().startswith("candidate"))
+    )
+
+
 def _inner_research_decision_impl(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
@@ -421,19 +432,31 @@ def _inner_research_decision_impl(
             ).model_dump(mode="json")
         return output
 
-    # Remediation: For high PnL candidates (> $1M USD or > $200k) or candidates failing CONCENTRATED_WEIGHT check,
-    # automatically neutralize signal via group_neutralize(group_rank(expression, subindustry), subindustry)
-    # and update simulation settings to universe="TOP3000", decay="4", neutralization="SUBINDUSTRY".
+    # Pure-LLM Alpha Refiner (Decision 64 / 65): For high PnL, near-pass, or candidates failing platform checks
+    # (e.g. LOW_SUB_UNIVERSE_SHARPE, LOW_FITNESS, HIGH_TURNOVER, CONCENTRATED_WEIGHT),
+    # trigger diagnostic-guided mathematical restructuring directly via LLM.
     if (
-        (cand_pnl_val > 200000.0 or cand_pnl_val > 1000000.0 or has_conc or is_promising_sharpe_pnl)
+        (cand_pnl_val > 200000.0 or cand_pnl_val >= 1000000.0 or has_conc or is_promising_sharpe_pnl or is_high_sharpe_or_pnl)
         and current.candidate
         and (current.evaluation is None or not current.evaluation.passed)
     ):
-        has_tried_conc_mut = any(
-            isinstance(item, str) and ("smut" in item or "settings_mutation" in item or "conc_neut" in item or "mf_crossover" in item or "LOCAL_OPTIMIZATION" in item or "-opt-" in item or "remediation" in item)
-            for item in getattr(current.candidate, "lineage", [])
+        refinement_depth = compute_refinement_depth(
+            getattr(current.candidate, "lineage", []) or []
         )
-        if not has_tried_conc_mut:
+        cand_fitness_val = float(eval_metrics_map.get("fitness", 0.0) or 0.0)
+
+        # Candidate tiering & max depth gating (ADR 65 / Spec 65):
+        # - ELITE tier (PnL >= $1,000,000 OR Sharpe >= 1.25): max refinement depth = 4 generations
+        # - PROMISING tier (PnL >= $500,000 OR (Sharpe >= 0.80 AND Fitness >= 0.40) OR Sharpe >= 0.80): max refinement depth = 3 generations
+        # - STANDARD tier: max refinement depth = 2 generations
+        if cand_pnl_val >= 1000000.0 or cand_sharpe_val >= 1.25:
+            max_depth = 4  # ELITE tier
+        elif cand_pnl_val >= 500000.0 or (cand_sharpe_val >= 0.80 and cand_fitness_val >= 0.40) or cand_sharpe_val >= 0.80:
+            max_depth = 3  # PROMISING tier
+        else:
+            max_depth = 2  # STANDARD tier
+
+        if refinement_depth < max_depth:
             base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
             new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"
@@ -444,207 +467,72 @@ def _inner_research_decision_impl(
             new_settings["nan_handling"] = "OFF"
             new_settings["nanHandling"] = "OFF"
 
-            expr = current.candidate.expression
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import (
-                convert_subtractions_to_financial_ratios,
-                generate_near_miss_parameter_variants,
-                normalize_financial_ratio_expression,
-                remove_duplicate_outer_neutralization,
-                transform_high_pnl_expression,
-                unwrap_outer_groups,
-                wrap_high_sharpe_expression,
-            )
-            try:
-                core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
-            except Exception:
-                core_expr = expr
+            if hasattr(mutation_agent, "refine_candidate_with_llm"):
+                remediation_compiled_cands = mutation_agent.refine_candidate_with_llm(
+                    candidate=current.candidate,
+                    simulation=current.simulation,
+                    evaluation=current.evaluation,
+                    failed_checks=current.simulation.checks if current.simulation else None,
+                    rejection_reasons=eval_reasons,
+                    negative_memory_prior_variants=current.excluded_expressions,
+                    hypothesis=current.current_hypothesis,
+                    packet=current.research_packet,
+                    limit=3 if max_depth >= 3 else 5,
+                    generation_depth=refinement_depth + 1,
+                )
+            else:
+                remediation_compiled_cands = []
 
-            near_miss_variants = generate_near_miss_parameter_variants(
-                expr,
-                catalog=current.catalog or default_catalog(),
-                decays=(4, 6, 8, 10, 15),
-                groups=("subindustry", "industry"),
-            )
-            ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=current.catalog or default_catalog())
-            norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
+            bound_cands: list[AlphaCandidate] = []
+            for c in remediation_compiled_cands:
+                bound = _bind_candidate_to_current_contract(current, c) or c
+                if bound is not None:
+                    bound_cands.append(bound)
+            remediation_compiled_cands = bound_cands
 
-            remediation_candidates: list[str] = [
-                *near_miss_variants,
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 8)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 10)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 15)",
-                f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)",
-                norm_ratio_expr,
-                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-            ]
-            for w in (5, 8, 10, 15, 20):
-                for smooth_op in ("ts_decay_linear", "ts_mean"):
-                    for use_delta in (False, True):
-                        trans = transform_high_pnl_expression(
-                            expr,
-                            window=w,
-                            group="subindustry",
-                            catalog=current.catalog or default_catalog(),
-                            smooth_op=smooth_op,
-                            use_delta=use_delta,
-                            delta_window=5,
-                        )
-                        if trans and trans != current.candidate.expression:
-                            remediation_candidates.append(trans)
-            remediation_candidates.extend([
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
-                f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
-                f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
-            ])
-
-            # Deduplication filter for remediation candidates
-            excluded_set: set[str] = set()
-
-            def _add_to_excluded(item: Any) -> None:
-                if not item or not isinstance(item, str):
-                    return
-                excluded_set.add(item)
-                try:
-                    val_e = compiler.validate(item)
-                    if val_e.valid:
-                        excluded_set.add(val_e.normalized_expression)
-                except Exception:
-                    pass
-
-            if current.excluded_expressions:
-                for e in current.excluded_expressions:
-                    _add_to_excluded(e)
-
-            submitted_recs = (
-                state.get("submitted_records")
-                if isinstance(state, dict)
-                else getattr(current, "submitted_records", None)
-            )
-            if submitted_recs and isinstance(submitted_recs, list):
-                for rec in submitted_recs:
-                    sub_expr = getattr(rec, "expression", None) or (
-                        rec.get("expression") if isinstance(rec, dict) else None
-                    )
-                    _add_to_excluded(sub_expr)
-
-            sub_store = (
-                state.get("submission_store")
-                if isinstance(state, dict)
-                else getattr(current, "submission_store", None)
-            )
-            if sub_store and hasattr(sub_store, "list_submitted"):
-                try:
-                    for rec in sub_store.list_submitted():
-                        sub_expr = getattr(rec, "expression", None) or (
-                            rec.get("expression") if isinstance(rec, dict) else None
-                        )
-                        _add_to_excluded(sub_expr)
-                except Exception:
-                    pass
-
-            target_cand_val = compiler.validate(current.candidate.expression)
-            target_cand_norm = (
-                target_cand_val.normalized_expression
-                if target_cand_val.valid
-                else current.candidate.expression
-            )
-
-            valid_remediation_exprs: list[str] = []
-            seen_cand_norms: set[str] = set()
-            for cand_expr in remediation_candidates:
-                cand_clean = remove_duplicate_outer_neutralization(cand_expr, catalog=current.catalog or default_catalog())
-                val_cand = compiler.validate(cand_clean)
-                if (
-                    val_cand.valid
-                    and val_cand.normalized_expression != current.candidate.expression
-                    and val_cand.normalized_expression != target_cand_norm
-                    and cand_clean not in excluded_set
-                    and val_cand.normalized_expression not in excluded_set
-                    and val_cand.normalized_expression not in seen_cand_norms
-                ):
-                    seen_cand_norms.add(val_cand.normalized_expression)
-                    valid_remediation_exprs.append(val_cand.normalized_expression)
-                    if len(valid_remediation_exprs) >= 5:
-                        break
-
-            if valid_remediation_exprs:
-                remediation_compiled_cands: list[AlphaCandidate] = []
-                for idx_c, val_expr in enumerate(valid_remediation_exprs):
-                    compiled_cand = compiler.compile(
-                        candidate_id=safe_candidate_id(
-                            base_id=current.candidate.candidate_id,
-                            action="smut",
-                            extra=f"opt{idx_c}",
-                        ),
-                        expression=val_expr,
-                        lineage=[
-                            *(getattr(current.candidate, "lineage", []) or []),
-                            current.candidate.candidate_id,
-                            "settings_mutation",
+            if remediation_compiled_cands:
+                primary_remediation = remediation_compiled_cands[0]
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                    reason="LLM_REFINED_CORE_EXPRESSION",
+                    original_candidate_id=current.candidate.candidate_id,
+                    remediation_count=len(remediation_compiled_cands),
+                    refinement_depth=refinement_depth + 1,
+                    max_depth=max_depth,
+                    universe="TOP3000",
+                    decay="4",
+                    neutralization="SUBINDUSTRY",
+                )
+                output.update({
+                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                    "research_decision_reason": "LLM_REFINED_CORE_EXPRESSION",
+                    "candidate": primary_remediation.model_dump(mode="json"),
+                    "candidate_id": primary_remediation.candidate_id,
+                    "candidate_batch": [c.model_dump(mode="json") for c in remediation_compiled_cands],
+                    "candidate_queue": [
+                        *[c.model_dump(mode="json") for c in remediation_compiled_cands[1:]],
+                        *[
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
                         ],
-                        hypothesis_id=current.candidate.hypothesis_id
-                        or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
-                        version=getattr(current.candidate, "version", 1) + 1,
-                    )
-                    smut_intents = list(getattr(current.candidate, "field_intents", []) or [])
-                    if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
-                        smut_intents.extend(current.hypothesis_card.required_intents)
-                    if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
-                        smut_intents.extend(current.current_hypothesis.target_intents)
-                    if smut_intents:
-                        compiled_cand = compiled_cand.model_copy(
-                            update={"field_intents": list(dict.fromkeys((compiled_cand.field_intents or []) + smut_intents))}
-                        )
-                    bound_cand = _bind_candidate_to_current_contract(current, compiled_cand) or compiled_cand
-                    if bound_cand is not None:
-                        remediation_compiled_cands.append(bound_cand)
-
-                if remediation_compiled_cands:
-                    primary_remediation = remediation_compiled_cands[0]
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "DECISION_MADE",
-                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                        reason="CONCENTRATED_WEIGHT_HIGH_PNL_NEUTRALIZATION",
-                        original_candidate_id=current.candidate.candidate_id,
-                        remediation_count=len(remediation_compiled_cands),
-                        universe="TOP3000",
-                        decay="4",
-                        neutralization="SUBINDUSTRY",
-                    )
-                    output.update({
-                        "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                        "candidate": primary_remediation.model_dump(mode="json"),
-                        "candidate_id": primary_remediation.candidate_id,
-                        "candidate_batch": [c.model_dump(mode="json") for c in remediation_compiled_cands],
-                        "candidate_queue": [
-                            *[c.model_dump(mode="json") for c in remediation_compiled_cands[1:]],
-                            *[
-                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                                for c in current.candidate_queue
-                            ],
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "simulation_settings": new_settings,
-                        "parent_candidate": (
-                            current.candidate.model_dump(mode="json")
-                            if hasattr(current.candidate, "model_dump")
-                            else current.candidate
-                        ),
-                        "next_candidate_queued": True,
-                        "status": RunStatus.RUNNING.value,
-                        "consecutive_jump_failures": 0,
-                    })
-                    return output
+                    ],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "simulation_settings": new_settings,
+                    "parent_candidate": (
+                        current.candidate.model_dump(mode="json")
+                        if hasattr(current.candidate, "model_dump")
+                        else current.candidate
+                    ),
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                    "consecutive_jump_failures": 0,
+                })
+                return output
 
     # A strong signal can fail only WQ's concentration check because its raw
     # distribution is sparse.  Stabilize that exact candidate before asking
@@ -793,7 +681,7 @@ def _inner_research_decision_impl(
             return output
         current = current.model_copy(update={"candidate_queue": []})
 
-    # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> EXPLORATION_JUMP
+    # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> LLM EXPLORATION_JUMP
     if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
         latest_metrics = (
             current.simulation.metrics
@@ -891,11 +779,45 @@ def _inner_research_decision_impl(
                     }
                 }
             )
-        if jump_plan.proposed_expression:
+
+        # Select best candidate so far from experiments or current candidate
+        target_cand = current.candidate
+        target_sim = current.simulation
+        best_sharpe = -999.0
+        for exp in current.experiments:
+            exp_cand = exp.candidate
+            exp_metrics = exp.metrics or {}
+            exp_s = float(exp_metrics.get("sharpe", -999.0) or -999.0)
+            if exp_s > best_sharpe and exp_cand is not None:
+                best_sharpe = exp_s
+                target_cand = exp_cand
+                target_sim = getattr(exp, "simulation", None) or SimulationResult(
+                    operation_key=f"sim-best-{exp_cand.candidate_id}",
+                    candidate_id=exp_cand.candidate_id,
+                    metrics=exp_metrics,
+                    status=getattr(exp, "status", None) or "SUCCEEDED",
+                    execution_mode="REAL",
+                )
+
+        jump_cands: list[AlphaCandidate] = []
+        if getattr(mutation_agent, "client", None) is not None and target_cand is not None:
+            jump_cands = mutation_agent.refine_candidate_with_llm(
+                candidate=target_cand,
+                simulation=target_sim or current.simulation,
+                evaluation=current.evaluation,
+                failed_checks=current.simulation.checks if current.simulation else None,
+                rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
+                negative_memory_prior_variants=current.excluded_expressions,
+                hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
+                limit=3,
+                mode="exploration_jump",
+            )
+        elif jump_plan.proposed_expression:
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             val = compiler.validate(jump_plan.proposed_expression)
             if val.valid:
-                cand_base = current.candidate
+                cand_base = target_cand or current.candidate
                 compiled_jump = compiler.compile(
                     candidate_id=safe_candidate_id(
                         base_id=cand_base.candidate_id if cand_base else None,
@@ -911,79 +833,79 @@ def _inner_research_decision_impl(
                     hypothesis_id=hyp.hypothesis_id,
                     version=(cand_base.version + 1) if cand_base else 1,
                 )
-                compiled_jump = _bind_candidate_to_current_contract(current, compiled_jump) or compiled_jump
-                compiled_jump = compiled_jump.model_copy(
-                    update={"plan_id": jump_plan.plan_id}
-                )
-                if compiled_jump is None:
-                    # If jump candidate does not satisfy active contract, pivot cleanly to NEW_HYPOTHESIS instead of terminating with BLOCKED
-                    abandoned_hyp = current.current_hypothesis.model_copy(
-                        update={"status": HypothesisStatus.ABANDONED}
-                    ) if current.current_hypothesis else None
-                    updated_hyps = [
-                        *[h for h in current.hypotheses if abandoned_hyp and h.hypothesis_id != abandoned_hyp.hypothesis_id],
-                        *([abandoned_hyp] if abandoned_hyp else []),
-                    ]
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "DECISION_MADE",
-                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                        reason="JUMP_CONTRACT_UNSATISFIED_PIVOT_NEW_HYPOTHESIS",
-                    )
-                    output.update({
-                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                        "excluded_field_names": [],
-                        "reflection_directives": [],
-                        "diagnostic_culprits": [],
-                        "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
-                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
-                        "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
-                        "candidate_id": current.candidate.candidate_id if current.candidate else None,
-                        "hypothesis_card": cast(Any, None),
-                        "field_intent_map": cast(Any, None),
-                        "candidate_batch": [],
-                        "candidate_queue": [],
-                        "next_candidate_queued": False,
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "status": RunStatus.RUNNING.value,
-                    })
-                    return output
-                output = _with_event(
-                    current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=ExperimentDecision.EXPLORATION_JUMP.value,
-                    reason="STAGNATION_DETECTED_EXPLORATION_JUMP",
-                    plan_id=jump_plan.plan_id,
-                    jump_expression=compiled_jump.expression,
-                )
-                output.update(
-                    {
-                        "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
-                        "experiment_plan": jump_plan.model_dump(mode="json"),
-                        "field_intent_map": (
-                            jump_intent_map.model_dump(mode="json")
-                            if jump_intent_map is not None
-                            else None
-                        ),
-                        "candidate": compiled_jump.model_dump(mode="json"),
-                        "candidate_id": compiled_jump.candidate_id,
-                        "candidate_batch": [],
-                        "candidate_queue": [
-                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                            for c in current.candidate_queue
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "status": RunStatus.RUNNING.value,
-                        "consecutive_jump_failures": current.consecutive_jump_failures + 1,
-                    }
-                )
-                return output
+                jump_cands = [compiled_jump]
+
+        bound_jumps = [
+            _bind_candidate_to_current_contract(current, c) or c
+            for c in jump_cands
+        ]
+        valid_jumps = [c for c in bound_jumps if c is not None]
+
+        if valid_jumps:
+            primary_jump = valid_jumps[0].model_copy(
+                update={"plan_id": jump_plan.plan_id}
+            )
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.EXPLORATION_JUMP.value,
+                reason="LLM_ORTHOGONAL_EXPLORATION_JUMP" if getattr(mutation_agent, "client", None) is not None else "STAGNATION_DETECTED_EXPLORATION_JUMP",
+                original_candidate_id=target_cand.candidate_id if target_cand else None,
+                plan_id=jump_plan.plan_id,
+                remediation_count=len(valid_jumps),
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                    "experiment_plan": jump_plan.model_dump(mode="json"),
+                    "field_intent_map": (
+                        jump_intent_map.model_dump(mode="json")
+                        if jump_intent_map is not None
+                        else None
+                    ),
+                    "candidate": primary_jump.model_dump(mode="json"),
+                    "candidate_id": primary_jump.candidate_id,
+                    "candidate_batch": [],
+                    "candidate_queue": [
+                        c.model_dump(mode="json") for c in valid_jumps[1:]
+                    ],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "parent_candidate": (
+                        target_cand.model_dump(mode="json")
+                        if hasattr(target_cand, "model_dump")
+                        else target_cand
+                    ),
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                    "consecutive_jump_failures": current.consecutive_jump_failures + 1,
+                }
+            )
+            return output
+        else:
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="JUMP_REFINEMENT_EMPTY_PIVOT_NEW_HYPOTHESIS",
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "excluded_field_names": [],
+                    "reflection_directives": [],
+                    "diagnostic_culprits": [],
+                    "hypothesis_card": cast(Any, None),
+                    "field_intent_map": cast(Any, None),
+                    "consecutive_jump_failures": 0,
+                    "status": RunStatus.RUNNING.value,
+                    "next_candidate_queued": False,
+                }
+            )
+            return output
 
     # 2.5 Promising candidate diagnostic-guided local refinement loop
     metrics = current.simulation.metrics if current.simulation else {}
@@ -1078,58 +1000,51 @@ def _inner_research_decision_impl(
                         parent_b_expr = sorted(candidates_b)[index]
 
             if parent_b_expr is None and current.candidate and (cand_pnl_val > 200000.0 or (0.30 <= sharpe <= 0.80)):
-                compiler = ExpressionCompiler(current.catalog or default_catalog())
-                from brain_research.application.context_compiler import parse_fast_expr
-                from brain_research.domain.transformations import unwrap_outer_groups
-                try:
-                    core_expr = unwrap_outer_groups(parse_fast_expr(current.candidate.expression)).to_expr()
-                except Exception:
-                    core_expr = current.candidate.expression
-                mf_expr = f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)"
-                val_mf = compiler.validate(mf_expr)
-                if val_mf.valid and val_mf.normalized_expression != current.candidate.expression:
-                    new_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-                    new_settings["universe"] = "TOP3000"
-                    new_settings["decay"] = "4"
-                    new_settings["neutralization"] = "SUBINDUSTRY"
-                    new_settings["truncation"] = "0.05"
-                    new_settings["pasteurization"] = "ON"
-                    compiled_mf = compiler.compile(
-                        candidate_id=safe_candidate_id(
-                            base_id=current.candidate.candidate_id,
-                            action="cr_mf",
-                            extra="promising_mf_crossover",
-                        ),
-                        expression=val_mf.normalized_expression,
-                        lineage=[
-                            *current.candidate.lineage,
-                            current.candidate.candidate_id,
-                            "promising_mf_crossover",
-                        ],
-                        hypothesis_id=current.current_hypothesis.hypothesis_id,
-                        version=current.candidate.version + 1,
+                if hasattr(mutation_agent, "refine_candidate_with_llm"):
+                    refined_mf = mutation_agent.refine_candidate_with_llm(
+                        candidate=current.candidate,
+                        simulation=current.simulation,
+                        evaluation=current.evaluation,
+                        failed_checks=current.simulation.checks if current.simulation else None,
+                        rejection_reasons=rejection_reasons,
+                        negative_memory_prior_variants=current.excluded_expressions,
+                        hypothesis=current.current_hypothesis,
+                        packet=current.research_packet,
+                        limit=3,
                     )
-                    compiled_mf = _bind_candidate_to_current_contract(current, compiled_mf) or compiled_mf
+                else:
+                    refined_mf = []
+                if refined_mf:
+                    compiled_mf = _bind_candidate_to_current_contract(current, refined_mf[0]) or refined_mf[0]
                     if compiled_mf is not None:
+                        new_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+                        new_settings["universe"] = "TOP3000"
+                        new_settings["decay"] = "4"
+                        new_settings["neutralization"] = "SUBINDUSTRY"
+                        new_settings["truncation"] = "0.05"
+                        new_settings["pasteurization"] = "ON"
                         output = _with_event(
                             current,
                             "research_decision",
                             "DECISION_MADE",
-                            decision=ExperimentDecision.CROSSOVER.value,
-                            reason="PROMISING_ALPHA_MULTI_FACTOR_CROSSOVER",
+                            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                            reason="PROMISING_ALPHA_LLM_REFINEMENT",
                             original_candidate_id=current.candidate.candidate_id,
                             universe="TOP3000",
                             decay="4",
                             neutralization="SUBINDUSTRY",
                         )
                         output.update({
-                            "research_decision": ExperimentDecision.CROSSOVER.value,
+                            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
                             "candidate": compiled_mf.model_dump(mode="json"),
                             "candidate_id": compiled_mf.candidate_id,
-                            "candidate_batch": [],
+                            "candidate_batch": [c.model_dump(mode="json") for c in refined_mf],
                             "candidate_queue": [
-                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                                for c in current.candidate_queue
+                                *[c.model_dump(mode="json") for c in refined_mf[1:]],
+                                *[
+                                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                    for c in current.candidate_queue
+                                ],
                             ],
                             "simulation": cast(Any, None),
                             "evaluation": cast(Any, None),
@@ -1547,10 +1462,12 @@ def _inner_research_decision_impl(
         )
         current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
 
-        # Escalation: Settings Mutation Fallback for near-pass / high PnL candidates when MUTATION_EMPTY occurs
+        # Escalation: LLM Refinement Fallback for near-pass / high PnL / Elite candidates when MUTATION_EMPTY occurs (ADR 65 / Spec 65)
         target_cand = current.candidate or current.parent_candidate
         eval_metrics_map = current.simulation.metrics if current.simulation else {}
         cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+        cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
+        cand_fitness_val = float(eval_metrics_map.get("fitness", 0.0) or 0.0)
         eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
         failed_checks_list = [
             str(chk.get("name", "")).upper()
@@ -1562,18 +1479,23 @@ def _inner_research_decision_impl(
             for r in (eval_reasons + failed_checks_list)
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
         )
-        cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
         is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
         is_high_pnl_empty = (cand_sharpe_val >= 1.25) or cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
 
-        smut_count = sum(
-            1
-            for item in getattr(target_cand, "lineage", [])
-            if isinstance(item, str) and ("settings_mutation" in item or "smut" in item)
+        refinement_depth = compute_refinement_depth(
+            getattr(target_cand, "lineage", []) if target_cand else []
         )
-        can_try_settings_mut = smut_count < 1
+        if cand_pnl_val >= 1000000.0 or cand_sharpe_val >= 1.25:
+            max_depth = 4  # ELITE tier
+        elif cand_pnl_val >= 500000.0 or (cand_sharpe_val >= 0.80 and cand_fitness_val >= 0.40) or cand_sharpe_val >= 0.80:
+            max_depth = 3  # PROMISING tier
+        else:
+            max_depth = 2  # STANDARD tier
 
-        if target_cand is not None and is_high_pnl_empty and can_try_settings_mut:
+        is_elite_or_promising = (cand_pnl_val >= 500000.0) or (cand_sharpe_val >= 0.80) or (cand_sharpe_val >= 1.25) or (cand_pnl_val >= 1000000.0)
+        can_try_refine = refinement_depth < max_depth
+
+        if target_cand is not None and (is_high_pnl_empty or is_elite_or_promising) and can_try_refine:
             base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
             new_settings = dict(base_settings)
             new_settings["universe"] = "TOP3000"
@@ -1584,184 +1506,63 @@ def _inner_research_decision_impl(
             new_settings["nan_handling"] = "OFF"
             new_settings["nanHandling"] = "OFF"
 
-            expr = target_cand.expression
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import (
-                convert_subtractions_to_financial_ratios,
-                normalize_financial_ratio_expression,
-                remove_duplicate_outer_neutralization,
-                transform_high_pnl_expression,
-                unwrap_outer_groups,
-                wrap_high_sharpe_expression,
-            )
-            try:
-                core_expr = unwrap_outer_groups(parse_fast_expr(expr)).to_expr()
-            except Exception:
-                core_expr = expr
-
-            ratio_expr = convert_subtractions_to_financial_ratios(core_expr, catalog=current.catalog or default_catalog())
-            norm_ratio_expr = normalize_financial_ratio_expression(expr, catalog=current.catalog or default_catalog())
-
-            settings_mut_candidates: list[str] = [
-                norm_ratio_expr,
-                f"ts_decay_linear(group_neutralize(group_rank({ratio_expr}, subindustry), subindustry), 4)",
-                f"group_neutralize(group_rank({ratio_expr}, subindustry), subindustry)",
-                wrap_high_sharpe_expression(expr, decay=4, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=8, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=10, group="subindustry", catalog=current.catalog or default_catalog()),
-                wrap_high_sharpe_expression(expr, decay=15, group="subindustry", catalog=current.catalog or default_catalog()),
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 8)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 10)",
-                f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 15)",
-            ]
-            for w in (5, 8, 10, 15, 20):
-                for smooth_op in ("ts_decay_linear", "ts_mean"):
-                    for use_delta in (False, True):
-                        trans = transform_high_pnl_expression(
-                            expr,
-                            window=w,
-                            group="subindustry",
-                            catalog=current.catalog or default_catalog(),
-                            smooth_op=smooth_op,
-                            use_delta=use_delta,
-                            delta_window=5,
-                        )
-                        if trans and trans != target_cand.expression:
-                            settings_mut_candidates.append(trans)
-            settings_mut_candidates.extend([
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 5), subindustry), subindustry)",
-                f"group_neutralize(group_rank(ts_mean({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(zscore(ts_decay_linear({core_expr}, 20)), subindustry)",
-                f"group_neutralize(group_rank(ts_decay_linear({core_expr}, 10), subindustry), subindustry)",
-                f"group_neutralize(ts_mean({core_expr}, 5), subindustry)",
-            ])
-
-            # Deduplication filter: exclude previously failed/submitted expressions or excluded motifs
-            fallback_excluded_set: set[str] = set()
-
-            def _add_to_fallback_excluded(item: Any) -> None:
-                if not item or not isinstance(item, str):
-                    return
-                fallback_excluded_set.add(item)
-                try:
-                    val_e = compiler.validate(item)
-                    if val_e.valid:
-                        fallback_excluded_set.add(val_e.normalized_expression)
-                except Exception:
-                    pass
-
-            if current.excluded_expressions:
-                for e in current.excluded_expressions:
-                    _add_to_fallback_excluded(e)
-
-            submitted_recs = (
-                state.get("submitted_records")
-                if isinstance(state, dict)
-                else getattr(current, "submitted_records", None)
-            )
-            if submitted_recs and isinstance(submitted_recs, list):
-                for rec in submitted_recs:
-                    sub_expr = getattr(rec, "expression", None) or (
-                        rec.get("expression") if isinstance(rec, dict) else None
-                    )
-                    _add_to_fallback_excluded(sub_expr)
-
-            sub_store = (
-                state.get("submission_store")
-                if isinstance(state, dict)
-                else getattr(current, "submission_store", None)
-            )
-            if sub_store and hasattr(sub_store, "list_submitted"):
-                try:
-                    for rec in sub_store.list_submitted():
-                        sub_expr = getattr(rec, "expression", None) or (
-                            rec.get("expression") if isinstance(rec, dict) else None
-                        )
-                        _add_to_fallback_excluded(sub_expr)
-                except Exception:
-                    pass
-
-            target_cand_val = compiler.validate(target_cand.expression)
-            target_cand_norm = (
-                target_cand_val.normalized_expression
-                if target_cand_val.valid
-                else target_cand.expression
-            )
-
-            for cand_expr in settings_mut_candidates:
-                cand_clean = remove_duplicate_outer_neutralization(cand_expr, catalog=current.catalog or default_catalog())
-                val_cand = compiler.validate(cand_clean)
-                if (
-                    val_cand.valid
-                    and val_cand.normalized_expression != target_cand.expression
-                    and val_cand.normalized_expression != target_cand_norm
-                    and cand_clean not in fallback_excluded_set
-                    and val_cand.normalized_expression not in fallback_excluded_set
-                ):
-                    expr = val_cand.normalized_expression
-                    break
-
-            val = compiler.validate(expr)
-            if val.valid:
-                compiled_smut = compiler.compile(
-                    candidate_id=safe_candidate_id(
-                        base_id=target_cand.candidate_id,
-                        action="smut",
-                        extra="settings_mutation",
-                    ),
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *(getattr(target_cand, "lineage", []) or []),
-                        target_cand.candidate_id,
-                        "settings_mutation",
-                    ],
-                    hypothesis_id=target_cand.hypothesis_id
-                    or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1"),
-                    version=getattr(target_cand, "version", 1) + 1,
+            if hasattr(mutation_agent, "refine_candidate_with_llm"):
+                refined_cands = mutation_agent.refine_candidate_with_llm(
+                    candidate=target_cand,
+                    simulation=current.simulation,
+                    evaluation=current.evaluation,
+                    failed_checks=current.simulation.checks if current.simulation else None,
+                    rejection_reasons=eval_reasons,
+                    negative_memory_prior_variants=current.excluded_expressions,
+                    hypothesis=current.current_hypothesis,
+                    packet=current.research_packet,
+                    limit=3,
+                    generation_depth=refinement_depth + 1,
                 )
-                smut_intents = list(getattr(target_cand, "field_intents", []) or [])
-                if current.hypothesis_card and getattr(current.hypothesis_card, "required_intents", None):
-                    smut_intents.extend(current.hypothesis_card.required_intents)
-                if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None):
-                    smut_intents.extend(current.current_hypothesis.target_intents)
-                if smut_intents:
-                    compiled_smut = compiled_smut.model_copy(
-                        update={"field_intents": list(dict.fromkeys((compiled_smut.field_intents or []) + smut_intents))}
-                    )
-                compiled_smut = _bind_candidate_to_current_contract(current, compiled_smut) or compiled_smut
-                if compiled_smut is not None:
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "DECISION_MADE",
-                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                        reason="SETTINGS_MUTATION_HIGH_PNL_FALLBACK",
-                        original_candidate_id=target_cand.candidate_id,
-                        universe="TOP3000",
-                        decay=new_settings["decay"],
-                        neutralization="SUBINDUSTRY",
-                    )
-                    output.update(
-                        {
-                            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                            "candidate": compiled_smut.model_dump(mode="json"),
-                            "candidate_id": compiled_smut.candidate_id,
-                            "candidate_batch": [],
-                            "candidate_queue": [
-                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                                for c in current.candidate_queue
-                            ],
-                            "simulation": cast(Any, None),
-                            "evaluation": cast(Any, None),
-                            "submission_request": cast(Any, None),
-                            "simulation_settings": new_settings,
-                            "next_candidate_queued": True,
-                            "status": RunStatus.RUNNING.value,
-                            "consecutive_jump_failures": 0,
-                        }
-                    )
-                    return output
+            else:
+                refined_cands = []
+            bound_refined: list[AlphaCandidate] = []
+            for c in refined_cands:
+                b = _bind_candidate_to_current_contract(current, c) or c
+                if b is not None:
+                    bound_refined.append(b)
+
+            if bound_refined:
+                primary_cand = bound_refined[0]
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                    reason="LLM_REFINED_HIGH_PNL_FALLBACK",
+                    original_candidate_id=getattr(target_cand, "candidate_id", "cand"),
+                    refinement_depth=refinement_depth + 1,
+                    max_depth=max_depth,
+                    universe="TOP3000",
+                    decay=new_settings["decay"],
+                    neutralization="SUBINDUSTRY",
+                )
+                output.update({
+                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                    "candidate": primary_cand.model_dump(mode="json"),
+                    "candidate_id": primary_cand.candidate_id,
+                    "candidate_batch": [c.model_dump(mode="json") for c in bound_refined],
+                    "candidate_queue": [
+                        *[c.model_dump(mode="json") for c in bound_refined[1:]],
+                        *[
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
+                        ],
+                    ],
+                    "simulation": cast(Any, None),
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "simulation_settings": new_settings,
+                    "next_candidate_queued": True,
+                    "status": RunStatus.RUNNING.value,
+                    "consecutive_jump_failures": 0,
+                })
+                return output
 
     # 5. Check if we should formulate a NEW_HYPOTHESIS or ABANDON
     max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
@@ -1892,8 +1693,12 @@ def _research_decision_impl(
         )
         if chk.get("result") == "FAIL"
     ]
+    eval_metrics_map = current.simulation.metrics if current.simulation else {}
+    cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
+    cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
+
     new_quarantined_fields: list[str] = []
-    if is_quarantine_trigger_failure(eval_reasons, failed_checks_list) and current.candidate:
+    if is_quarantine_trigger_failure(eval_reasons, failed_checks_list, pnl=cand_pnl_val, sharpe=cand_sharpe_val) and current.candidate:
         culprits = extract_quarantine_culprits(
             expression=current.candidate.expression,
             fault_culprit=(
@@ -2009,5 +1814,6 @@ __all__ = [
     "_research_decision_impl",
     "_robustness_agent",
     "_submit_preflight_full",
+    "compute_refinement_depth",
     "research_decision_node",
 ]

@@ -794,6 +794,21 @@ class AlphaCandidate(StrictModel):
     field_intents: list[str] = Field(default_factory=list, max_length=64)
 
 
+class RefinedAlphaCandidate(StrictModel):
+    """Single candidate expression produced by the LLM Alpha Refiner."""
+
+    expression: str = Field(min_length=1, max_length=16_384)
+    rationale: str = Field(default="", max_length=4096)
+    intended_improvements: list[str] = Field(default_factory=list)
+
+
+class AlphaRefinementResponse(StrictModel):
+    """Structured response contract for pure-LLM alpha formula refinement."""
+
+    economic_analysis: str = Field(default="", max_length=8192)
+    refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
+
+
 class SimulationRequest(StrictModel):
     """Browser simulation input; it contains no credentials or cookies."""
 
@@ -1445,6 +1460,8 @@ class CandidateExperiment(StrictModel):
 
 
 Experiment = CandidateExperiment
+CandidateSimulation = SimulationResult
+CandidateEvaluation = EvaluationDecision
 
 
 class AuditEvent(StrictModel):

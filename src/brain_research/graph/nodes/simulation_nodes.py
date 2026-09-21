@@ -282,7 +282,7 @@ def _browser_simulate(
         configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
         remaining_budget = max(0, configured_budget - completed_simulations)
         if remaining_budget <= 0:
-            return _with_event(current, "browser_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
+            return _with_event(current, "browser_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
         preflight = ActivityPreflight().check({
             "paused": current.status == RunStatus.PAUSED,
             "emergency_stop": current.status == RunStatus.BLOCKED and any("EMERGENCY" in error.upper() for error in current.errors),

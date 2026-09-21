@@ -687,7 +687,10 @@ def _evaluate_impl(
             if current.simulation and current.simulation.checks
             else []
         )
-        if is_quarantine_trigger_failure(decision.rejection_reasons, failed_chks) and current.candidate:
+        sim_metrics = current.simulation.metrics if current.simulation else {}
+        cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
+        cand_sharpe = float(sim_metrics.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
+        if is_quarantine_trigger_failure(decision.rejection_reasons, failed_chks, pnl=cand_pnl, sharpe=cand_sharpe) and current.candidate:
             q_culprits = extract_quarantine_culprits(
                 expression=current.candidate.expression,
                 fault_culprit=(

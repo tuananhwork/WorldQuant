@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Sequence
 
 from brain_research.application.context_compiler import (
     extract_signal_structural_fingerprint,
@@ -29,18 +31,44 @@ from brain_research.domain.alpha import (
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
+    AlphaRefinementResponse,
+    CandidateEvaluation,
     CandidateExperiment,
+    CandidateSimulation,
     ExperimentPlan,
+    ResearchHypothesis,
     ResearchPacket,
 )
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
-    apply_metric_remediation,
     contains_operator_family,
     get_ast_depth,
     sanitize_ast_root_wrappers,
     stabilize_unstable_denominators,
 )
+from brain_research.domain.transformations import (
+    apply_metric_remediation as apply_metric_remediation,
+)
+
+
+def _safe_candidate_id(
+    base_id: str | None = None,
+    action: str = "cand",
+    extra: str = "",
+    max_len: int = 48,
+) -> str:
+    """Generate a safe bounded candidate ID."""
+    clean_root = "cand"
+    if base_id:
+        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut)", base_id)[0][:12]
+        clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
+    seed_str = f"{base_id}_{action}_{extra}"
+    entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
+    action_tag = action[:6]
+    candidate_id = f"{clean_root}-{action_tag}-{entropy_hash}"
+    if len(candidate_id) > max_len:
+        candidate_id = candidate_id[:max_len]
+    return candidate_id
 
 
 def _get_dynamic_dataset_fields() -> frozenset[str]:
@@ -520,12 +548,14 @@ class AlphaAgent:
 
     def __init__(
         self,
-        generator: AlphaGenerationPort,
+        generator: AlphaGenerationPort | None = None,
         *,
         catalog: BrainCatalog | None = None,
+        client: Any | None = None,
     ) -> None:
         self.generator = generator
         self.compiler = ExpressionCompiler(catalog) if catalog is not None else None
+        self.client = client or (getattr(generator, "client", None) if generator is not None else None)
 
     def assess_expression_diversity(self, expressions: list[str]) -> dict[str, Any]:
         """Return informational diversity diagnostics without rejecting a batch."""
@@ -664,6 +694,479 @@ class AlphaAgent:
                         memory=memory,
                     )
 
+    def _build_refinement_prompt(
+        self,
+        candidate: AlphaCandidate | dict[str, Any],
+        *,
+        simulation: CandidateSimulation | dict[str, Any] | None = None,
+        evaluation: CandidateEvaluation | dict[str, Any] | None = None,
+        failed_checks: Sequence[dict[str, Any]] | None = None,
+        rejection_reasons: Sequence[str] | None = None,
+        negative_memory_prior_variants: Sequence[str | dict[str, Any]] | None = None,
+        hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
+        packet: ResearchPacket | dict[str, Any] | None = None,
+        policy: Any | None = None,
+        mode: str = "refine",
+        generation_depth: int = 1,
+    ) -> tuple[str, str]:
+        """Build structured system and user prompts strictly in 100% English and zero hardcoded formula templates."""
+        cand_id = (
+            candidate.candidate_id
+            if isinstance(candidate, AlphaCandidate)
+            else str(candidate.get("candidate_id", "cand-unknown"))
+        )
+        cand_expr = (
+            candidate.expression
+            if isinstance(candidate, AlphaCandidate)
+            else str(candidate.get("expression", ""))
+        )
+        cand_hyp_id = (
+            candidate.hypothesis_id
+            if isinstance(candidate, AlphaCandidate)
+            else candidate.get("hypothesis_id")
+        )
+        hyp_statement = (
+            getattr(hypothesis, "statement", None)
+            if hypothesis
+            else (hypothesis.get("statement") if isinstance(hypothesis, dict) else None)
+        )
+        hyp_theme = None
+        if hypothesis:
+            if isinstance(hypothesis, dict):
+                hyp_theme = hypothesis.get("theme") or hypothesis.get("anomaly_name") or (hypothesis.get("target_categories", [None])[0] if hypothesis.get("target_categories") else None)
+            else:
+                hyp_theme = getattr(hypothesis, "anomaly_name", None) or (getattr(hypothesis, "target_categories", [None])[0] if getattr(hypothesis, "target_categories", None) else None) or getattr(hypothesis, "theme", None)
+
+        sim_metrics = (
+            (
+                simulation.metrics
+                if isinstance(simulation, CandidateSimulation)
+                else (simulation.get("metrics") if isinstance(simulation, dict) else {})
+            )
+            if simulation
+            else {}
+        ) or {}
+        is_sharpe = float(sim_metrics.get("sharpe", 0.0) or 0.0)
+        is_fitness = float(sim_metrics.get("fitness", 0.0) or 0.0)
+        is_turnover = float(sim_metrics.get("turnover", 0.0) or 0.0)
+        is_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
+        is_returns = float(sim_metrics.get("returns", 0.0) or 0.0)
+        is_drawdown = float(sim_metrics.get("drawdown", 0.0) or 0.0)
+        is_margin = float(sim_metrics.get("margin", 0.0) or 0.0)
+        long_count = int(
+            sim_metrics.get("longCount", sim_metrics.get("long_count", 0)) or 0
+        )
+        short_count = int(
+            sim_metrics.get("shortCount", sim_metrics.get("short_count", 0)) or 0
+        )
+
+        checks_raw: list[dict[str, Any]] = (
+            (
+                simulation.checks
+                if isinstance(simulation, CandidateSimulation)
+                else (simulation.get("checks") if isinstance(simulation, dict) else [])
+            )
+            if simulation
+            else []
+        ) or []
+        failed_checks_raw = [
+            chk
+            for chk in checks_raw
+            if isinstance(chk, dict)
+            and (
+                str(chk.get("result", "")).upper() in ("FAIL", "FAILED", "ERROR")
+                or chk.get("passed") is False
+            )
+        ]
+        if failed_checks:
+            for fc in failed_checks:
+                if fc not in failed_checks_raw:
+                    failed_checks_raw.append(fc)
+
+        eval_reasons = (
+            (
+                evaluation.rejection_reasons
+                if isinstance(evaluation, CandidateEvaluation)
+                else (
+                    evaluation.get("rejection_reasons")
+                    if isinstance(evaluation, dict)
+                    else []
+                )
+            )
+            if evaluation
+            else []
+        ) or []
+        if rejection_reasons:
+            for rr in rejection_reasons:
+                if rr not in eval_reasons:
+                    eval_reasons.append(rr)
+
+        formatted_failed_checks: list[dict[str, Any]] = []
+        seen_check_names: set[str] = set()
+        for chk in failed_checks_raw:
+            name = str(chk.get("name", "")).upper()
+            if not name or name in seen_check_names:
+                continue
+            seen_check_names.add(name)
+            val = chk.get("value")
+            limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
+            formatted_failed_checks.append(
+                {
+                    "check_name": name,
+                    "observed_value": val if val is not None else "N/A",
+                    "required_threshold": limit if limit is not None else "N/A",
+                    "severity": "CRITICAL",
+                    "economic_diagnostic": str(
+                        chk.get("diagnostic")
+                        or chk.get("message")
+                        or f"Check {name} failed validation."
+                    ),
+                }
+            )
+
+        for r in eval_reasons:
+            r_name = str(r).upper()
+            if r_name not in seen_check_names:
+                seen_check_names.add(r_name)
+                formatted_failed_checks.append(
+                    {
+                        "check_name": r_name,
+                        "observed_value": "FAIL",
+                        "required_threshold": "PASS",
+                        "severity": "CRITICAL",
+                        "economic_diagnostic": f"Evaluation rejection reason: {r_name}",
+                    }
+                )
+
+        formatted_prior_variants: list[dict[str, Any]] = []
+        if negative_memory_prior_variants:
+            for pv in negative_memory_prior_variants:
+                if isinstance(pv, dict):
+                    formatted_prior_variants.append(
+                        {
+                            "expression": str(pv.get("expression", "")),
+                            "outcome": str(
+                                pv.get("outcome", pv.get("status", "REJECTED"))
+                            ),
+                        }
+                    )
+                elif isinstance(pv, str) and pv.strip():
+                    formatted_prior_variants.append(
+                        {
+                            "expression": pv.strip(),
+                            "outcome": "REJECTED_PRIOR_VARIANT",
+                        }
+                    )
+
+        catalog = self.compiler.catalog if self.compiler else default_catalog()
+        allowed_operators = sorted(catalog.operator_map.keys())
+        thematic_fields = sorted(list(catalog.field_names))[:50]
+
+        is_elite_alpha = (is_pnl >= 1000000.0) or (is_sharpe >= 1.25)
+        is_promising_alpha = (is_pnl >= 500000.0) or (is_sharpe >= 0.80 and is_fitness >= 0.40) or (is_sharpe >= 0.80)
+        is_elite_or_promising = is_elite_alpha or is_promising_alpha
+        has_conc_failure = any(
+            "CONCENTRATED_WEIGHT" in str(item).upper() or "WEIGHT_CONCENTRATION" in str(item).upper()
+            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
+        )
+
+        generation_info: dict[str, Any] | None = None
+        specific_bottleneck_directive: str | None = None
+
+        if mode == "exploration_jump":
+            directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
+            sys_prompt = (
+                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
+                "Your mission is to perform an Exploration Jump: inject an orthogonal, complementary factor dimension "
+                "(such as Fundamental quality, Earnings revisions, Cash flow efficiency, or Price-Volume momentum) "
+                "into the core Alpha expression to escape local optima stagnation.\n\n"
+                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+                "1. Orthogonal Factor Integration: Intelligently integrate a complementary factor dimension from the catalog "
+                "into the mathematical formula (e.g. via interaction terms, relative ranking, or conditioning) without crude string additions.\n"
+                "2. Zero Formula Templates: Restructure the inner mathematical operators and fields directly.\n"
+                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity and operand types.\n"
+                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+                "5. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            )
+        elif generation_depth >= 2 and is_elite_or_promising and has_conc_failure:
+            directive_str = "MULTI_TURN_ELITE_REFINEMENT"
+            max_gens = 4 if is_elite_alpha else 3
+            generation_info = {
+                "current_generation": generation_depth,
+                "max_generations": max_gens,
+                "parent_sharpe": is_sharpe,
+                "parent_pnl": is_pnl,
+            }
+            specific_bottleneck_directive = (
+                f"The Alpha generates exceptional profitability (${is_pnl:,.0f} PnL, Sharpe {is_sharpe:.2f}), "
+                "confirming the core economic anomaly is valid. The ONLY blocking failure is CONCENTRATED_WEIGHT "
+                "caused by sparse cross-sectional asset coverage. PRESERVE the core field interaction logic. "
+                "APPLY cross-sectional rank compression, uniform group quantization, or distribution clipping "
+                "(e.g., truncate(group_rank(...), 0.05), scale(..., 1), or group_rank(..., subindustry)) "
+                "to smooth out extreme single-stock weights."
+            )
+            sys_prompt = (
+                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
+                "Your mission is to perform multi-turn deep refinement on an Elite Alpha candidate that generates "
+                "strong profitability but failed cross-sectional weight concentration.\n\n"
+                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+                "1. Preserve Core Economic Anomaly: Do NOT replace or dilute the core profitable field interaction.\n"
+                "2. Weight Distribution Smoothing: Apply mathematical operators for distribution smoothing, rank compression, "
+                "and bounded scaling (such as truncate, scale, or group_rank) to prevent single-stock weight spikes.\n"
+                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
+                "and positive time-series lookbacks.\n"
+                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+                "5. Diversity: Provide distinct mathematical formulations addressing weight concentration while preserving signal efficacy.\n"
+                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            )
+        else:
+            directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
+            sys_prompt = (
+                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
+                "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions "
+                "that failed platform evaluation checks.\n\n"
+                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+                "1. Root Cause Resolution: Analyze the quantitative scorecard and failed checks to identify the mathematical "
+                "and economic flaw in the core expression. Restructure the inner mathematical operators and fields to fix the issue.\n"
+                "2. Zero Formula Templates: Do NOT wrap expressions in superficial fixed templates. "
+                "The changes must address the core economic mechanism directly.\n"
+                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
+                "and positive time-series lookbacks.\n"
+                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+                "5. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            )
+
+        user_payload: dict[str, Any] = {
+            "refinement_directive": directive_str,
+            "current_candidate": {
+                "candidate_id": cand_id,
+                "expression": cand_expr,
+                "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
+                "hypothesis_statement": hyp_statement or "N/A",
+                "factor_theme": hyp_theme or "N/A",
+            },
+            "simulation_scorecard": {
+                "is_sharpe": is_sharpe,
+                "is_fitness": is_fitness,
+                "is_turnover": is_turnover,
+                "is_pnl": is_pnl,
+                "is_returns": is_returns,
+                "is_drawdown": is_drawdown,
+                "is_margin": is_margin,
+                "long_count": long_count,
+                "short_count": short_count,
+            },
+            "failed_checks_and_cues": formatted_failed_checks,
+            "negative_memory_prior_variants": formatted_prior_variants,
+            "available_catalog_context": {
+                "allowed_operators": allowed_operators,
+                "thematic_fields": thematic_fields,
+            },
+        }
+        if generation_info is not None:
+            user_payload["generation_info"] = generation_info
+        if specific_bottleneck_directive is not None:
+            user_payload["specific_bottleneck_directive"] = specific_bottleneck_directive
+
+        user_prompt = json.dumps(user_payload, indent=2)
+        return sys_prompt, user_prompt
+
+    def refine_candidate_with_llm(
+        self,
+        candidate: AlphaCandidate | dict[str, Any],
+        *,
+        simulation: CandidateSimulation | dict[str, Any] | None = None,
+        evaluation: CandidateEvaluation | dict[str, Any] | None = None,
+        failed_checks: Sequence[dict[str, Any]] | None = None,
+        rejection_reasons: Sequence[str] | None = None,
+        negative_memory_prior_variants: Sequence[str | dict[str, Any]] | None = None,
+        hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
+        packet: ResearchPacket | dict[str, Any] | None = None,
+        policy: Any | None = None,
+        excluded_expressions: Sequence[str] | None = None,
+        limit: int = 3,
+        temperature: float = 0.7,
+        max_repair_attempts: int = 2,
+        mode: str = "refine",
+        generation_depth: int = 1,
+    ) -> list[AlphaCandidate]:
+        """Refine a failed or suboptimal candidate using pure LLM mathematical restructuring."""
+        if self.compiler is None:
+            self.compiler = ExpressionCompiler(default_catalog())
+        compiler = self.compiler
+
+        cand_id = (
+            candidate.candidate_id
+            if isinstance(candidate, AlphaCandidate)
+            else str(candidate.get("candidate_id", "cand-unknown"))
+        )
+        cand_expr = (
+            candidate.expression
+            if isinstance(candidate, AlphaCandidate)
+            else str(candidate.get("expression", ""))
+        )
+        cand_lineage = list(
+            getattr(candidate, "lineage", [])
+            if isinstance(candidate, AlphaCandidate)
+            else candidate.get("lineage", [])
+        )
+        cand_hyp_id = (
+            candidate.hypothesis_id
+            if isinstance(candidate, AlphaCandidate)
+            else candidate.get("hypothesis_id")
+        )
+        cand_version = (
+            getattr(candidate, "version", 1)
+            if isinstance(candidate, AlphaCandidate)
+            else int(candidate.get("version", 1))
+        )
+        cand_intents = list(
+            getattr(candidate, "field_intents", [])
+            if isinstance(candidate, AlphaCandidate)
+            else candidate.get("field_intents", [])
+        )
+
+        excluded_set: set[str] = set()
+        if excluded_expressions:
+            excluded_set.update(
+                e.strip() for e in excluded_expressions if e and e.strip()
+            )
+        if cand_expr:
+            excluded_set.add(cand_expr.strip())
+            v_parent = compiler.validate(cand_expr)
+            if v_parent.valid:
+                excluded_set.add(v_parent.normalized_expression)
+
+        if negative_memory_prior_variants:
+            for pv in negative_memory_prior_variants:
+                expr_str = pv.get("expression") if isinstance(pv, dict) else str(pv)
+                if expr_str and expr_str.strip():
+                    excluded_set.add(expr_str.strip())
+
+        client = self.client
+        if client is None and hasattr(self.generator, "client"):
+            client = getattr(self.generator, "client")
+
+        if client is None or not hasattr(client, "complete_json"):
+            return []
+
+        sys_prompt, user_prompt = self._build_refinement_prompt(
+            candidate=candidate,
+            simulation=simulation,
+            evaluation=evaluation,
+            failed_checks=failed_checks,
+            rejection_reasons=rejection_reasons,
+            negative_memory_prior_variants=negative_memory_prior_variants,
+            hypothesis=hypothesis,
+            packet=packet,
+            policy=policy,
+            mode=mode,
+            generation_depth=generation_depth,
+        )
+
+        try:
+            response = client.complete_json(
+                system=sys_prompt,
+                user=user_prompt,
+                response_model=AlphaRefinementResponse,
+                temperature=temperature,
+            )
+        except Exception:
+            return []
+
+        if not isinstance(response, AlphaRefinementResponse):
+            return []
+
+        refined_candidates: list[AlphaCandidate] = []
+        seen_normalized: set[str] = set()
+
+        for item in response.refined_candidates:
+            raw_expr = str(item.expression).strip()
+            if not raw_expr:
+                continue
+
+            val = compiler.validate(raw_expr)
+            attempts = 0
+            while (
+                not val.valid
+                and attempts < max_repair_attempts
+                and hasattr(client, "complete_json")
+            ):
+                attempts += 1
+                repair_user = (
+                    f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
+                    f"Compiler validation errors: {val.errors}\n"
+                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}\n"
+                    "Please fix the syntax, lookback windows, or arity errors and return a valid JSON response."
+                )
+                try:
+                    repaired_resp = client.complete_json(
+                        system=sys_prompt,
+                        user=repair_user,
+                        response_model=AlphaRefinementResponse,
+                        temperature=0.2,
+                    )
+                    if (
+                        isinstance(repaired_resp, AlphaRefinementResponse)
+                        and repaired_resp.refined_candidates
+                    ):
+                        raw_expr = str(
+                            repaired_resp.refined_candidates[0].expression
+                        ).strip()
+                        val = compiler.validate(raw_expr)
+                    else:
+                        break
+                except Exception:
+                    break
+
+            if not val.valid:
+                continue
+
+            norm_expr = val.normalized_expression
+            if (
+                norm_expr in excluded_set
+                or norm_expr in seen_normalized
+                or raw_expr in excluded_set
+            ):
+                continue
+
+            seen_normalized.add(norm_expr)
+            compiled_cand = compiler.compile(
+                candidate_id=_safe_candidate_id(
+                    base_id=cand_id,
+                    action="refine",
+                    extra=f"v{len(refined_candidates) + 1}",
+                ),
+                expression=norm_expr,
+                lineage=[*cand_lineage, cand_id, "llm_refinement"],
+                hypothesis_id=(
+                    cand_hyp_id
+                    or (
+                        getattr(hypothesis, "hypothesis_id", "hyp-1")
+                        if hypothesis
+                        else "hyp-1"
+                    )
+                ),
+                version=cand_version + 1,
+            )
+            if cand_intents:
+                compiled_cand = compiled_cand.model_copy(
+                    update={
+                        "field_intents": list(
+                            dict.fromkeys(
+                                (compiled_cand.field_intents or []) + cand_intents
+                            )
+                        )
+                    }
+                )
+            refined_candidates.append(compiled_cand)
+            if len(refined_candidates) >= limit:
+                break
+
+        return refined_candidates
+
     def compile_plan(
         self,
         plan: ExperimentPlan,
@@ -734,15 +1237,6 @@ class AlphaAgent:
         reason = ",".join(sorted(set(rejection_reasons))) or "evaluation_failed"
         reason_upper = reason.upper()
         expr_pool: list[str] = []
-
-        if rejection_reasons:
-            remediation = apply_metric_remediation(
-                expression,
-                rejection_reasons,
-                catalog=self.compiler.catalog if self.compiler else None,
-                explicit_candidates=[],
-            )
-            expr_pool.extend(remediation)
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
 
@@ -1178,7 +1672,6 @@ class AlphaAgent:
         mutated_exprs: list[str] = []
         seen_mutated_exprs: set[str] = {parent_norm, candidate.expression}
 
-        has_turnover_failure = any("HIGH_TURNOVER" in r or "TURNOVER" in r for r in mutation_reasons)
         long_count = metrics.get("longCount") if (metrics and "longCount" in metrics) else (metrics.get("long_count") if metrics else None)
         short_count = metrics.get("shortCount") if (metrics and "shortCount" in metrics) else (metrics.get("short_count") if metrics else None)
         try:
@@ -1198,99 +1691,38 @@ class AlphaAgent:
         if has_concentrated_weight or has_low_stock_count:
             mutation_reasons.append("DIVERSIFY_FIELD_SUBSET:FIELD_EXPANSION_DIRECTIVE:add_orthogonal_liquidity_fundamental_field_or_sector_neutralization")
 
-        group_candidates_raw: list[str] = []
-        if has_concentrated_weight or is_high_pnl_or_promising_sharpe:
-            from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import (
-                convert_subtractions_to_financial_ratios,
-                normalize_financial_ratio_expression,
-                transform_high_pnl_expression,
-                unwrap_outer_groups,
-                wrap_high_sharpe_expression,
-            )
-            try:
-                core_expr = unwrap_outer_groups(parse_fast_expr(candidate.expression)).to_expr()
-            except Exception:
-                core_expr = candidate.expression
+        ref_depth = sum(
+            1
+            for step in getattr(candidate, "lineage", [])
+            if isinstance(step, str)
+            and ("refine" in step.lower() or "llm_refinement" in step.lower())
+            and not (step.lower().startswith("cand") or step.lower().startswith("candidate"))
+        )
+        cand_pnl = float(metrics.get("pnl", 0.0) or 0.0) if metrics else 0.0
+        cand_sharpe = float(metrics.get("sharpe", 0.0) or 0.0) if metrics else 0.0
+        cand_fitness = float(metrics.get("fitness", 0.0) or 0.0) if metrics else 0.0
+        if cand_pnl >= 1000000.0 or cand_sharpe >= 1.25:
+            max_depth = 4
+        elif cand_pnl >= 500000.0 or (cand_sharpe >= 0.80 and cand_fitness >= 0.40) or cand_sharpe >= 0.80:
+            max_depth = 3
+        else:
+            max_depth = 2
 
-            norm_ratio = normalize_financial_ratio_expression(
-                candidate.expression, catalog=self.compiler.catalog if self.compiler else None
-            )
-            ratio_core = convert_subtractions_to_financial_ratios(
-                core_expr, catalog=self.compiler.catalog if self.compiler else None
-            )
-
-            if norm_ratio and norm_ratio != candidate.expression:
-                group_candidates_raw.append(norm_ratio)
-            high_sh_ratio = wrap_high_sharpe_expression(ratio_core, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
-            if high_sh_ratio:
-                group_candidates_raw.append(high_sh_ratio)
-
-            high_sh_core = wrap_high_sharpe_expression(core_expr, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
-            if high_sh_core:
-                group_candidates_raw.append(high_sh_core)
-            high_sh_expr = wrap_high_sharpe_expression(candidate.expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
-            if high_sh_expr and high_sh_expr != candidate.expression:
-                group_candidates_raw.append(high_sh_expr)
-
-            # 1. Diverse inner subtree operator transformations (ts_decay_linear, ts_mean) and time-series windows (5, 10, 20)
-            for w in (5, 10, 20):
-                for smooth_op in ("ts_decay_linear", "ts_mean"):
-                    transformed_high_pnl = transform_high_pnl_expression(
-                        candidate.expression,
-                        window=w,
-                        group="subindustry",
-                        catalog=self.compiler.catalog if self.compiler else None,
-                        smooth_op=smooth_op,
-                    )
-                    if transformed_high_pnl and transformed_high_pnl != candidate.expression:
-                        group_candidates_raw.append(transformed_high_pnl)
-
-            # 2. Diverse inner subtree operators (rank, zscore, ts_decay_linear, ts_mean) with windows 5, 10, 20
-            for w in (5, 10, 20):
-                group_candidates_raw.extend([
-                    f"group_neutralize(group_rank(ts_decay_linear({core_expr}, {w}), subindustry), subindustry)",
-                    f"group_neutralize(group_rank(ts_mean({core_expr}, {w}), subindustry), subindustry)",
-                    f"group_neutralize(zscore(ts_decay_linear({core_expr}, {w})), subindustry)",
-                    f"group_neutralize(rank(ts_mean({core_expr}, {w})), subindustry)",
-                    f"group_zscore(ts_decay_linear({core_expr}, {w}), subindustry)",
-                    f"group_rank(ts_mean({core_expr}, {w}), subindustry)",
-                ])
-
-            group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(candidate.expression))
-            group_candidates_raw.extend(_generate_inner_subtree_and_window_mutations(core_expr))
-            # Field subset expansion & sector neutralization variants for weight concentration / low stock count
-            div_fields = [f for f in ("adv20", "volume", "returns", "sales", "assets") if self.compiler and any(c.name == f for c in self.compiler.catalog.fields)]
-            if not div_fields:
-                div_fields = ["adv20", "volume"]
-            for div_f in div_fields:
-                group_candidates_raw.extend([
-                    f"group_neutralize(add(rank({core_expr}), rank({div_f})), subindustry)",
-                    f"group_neutralize(add(rank({core_expr}), rank({div_f})), sector)",
-                    f"group_neutralize(multiply(rank({core_expr}), rank({div_f})), subindustry)",
-                    f"group_neutralize(ts_zscore({core_expr}, 10), sector)",
-                ])
-
-        if has_turnover_failure:
-            group_candidates_raw.extend([
-                f"ts_decay_linear({candidate.expression}, 5)",
-                f"ts_decay_linear({candidate.expression}, 10)",
-                f"ts_mean({candidate.expression}, 5)",
-                f"ts_mean({candidate.expression}, 10)",
-                f"ts_mean({candidate.expression}, 20)",
-                f"group_rank(ts_decay_linear({candidate.expression}, 5), sector)",
-                f"group_rank(ts_mean({candidate.expression}, 5), subindustry)",
-            ])
-
-        # Validate group / remediation candidates
         group_valid_exprs: list[str] = []
-        for g_expr in group_candidates_raw:
-            if self.compiler:
-                val = self.compiler.validate(g_expr)
-                if val.valid:
-                    norm = val.normalized_expression
-                    if norm not in group_valid_exprs and norm != candidate.expression:
-                        group_valid_exprs.append(norm)
+        if (
+            (has_concentrated_weight or is_high_pnl_or_promising_sharpe)
+            and ref_depth < max_depth
+            and (self.client or (self.generator and hasattr(self.generator, "client")))
+        ):
+            refined = self.refine_candidate_with_llm(
+                candidate=candidate,
+                rejection_reasons=mutation_reasons,
+                limit=limit,
+                generation_depth=ref_depth + 1,
+            )
+            for ref_c in refined:
+                if ref_c.expression != candidate.expression and ref_c.expression not in group_valid_exprs:
+                    group_valid_exprs.append(ref_c.expression)
 
         # Collect genetic & field mutations from mutate_expression
         expr_mutations: list[str] = []

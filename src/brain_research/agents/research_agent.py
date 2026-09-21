@@ -384,7 +384,11 @@ class ResearchAgent:
         has_rejections = bool(rejection_reasons)
         should_refresh = existing is None or force_refresh or topic_changed or has_rejections
 
-        # Pure-LLM Research Priority
+        # Respect explicit seed packet if passed without rejection/refresh
+        if seed is not None and existing is None and not force_refresh and not has_rejections and not topic_changed:
+            return seed
+
+        # Pure-LLM Research Priority (Single Source of Truth inside LangGraph node)
         mode = getattr(self.settings, "research_engine_mode", "pure_llm")
         if (should_refresh or existing is None) and self.research_generator is not None and mode == "pure_llm":
             try:

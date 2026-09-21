@@ -218,7 +218,25 @@ def test_research_decision_preserves_candidate_queue_on_pnl_escalation() -> None
         current_hypothesis=ResearchHypothesis(hypothesis_id="hyp-1", statement="Momentum hypothesis").model_dump(mode="json"),
     )
 
-    output = _research_decision(state)
+    from unittest.mock import MagicMock
+
+    from brain_research.agents.alpha_agent import AlphaAgent
+    from brain_research.domain.models import (
+        AlphaRefinementResponse,
+        RefinedAlphaCandidate,
+    )
+    mock_client = MagicMock()
+    mock_client.complete_json.return_value = AlphaRefinementResponse(
+        economic_analysis="Neutralized",
+        refined_candidates=[
+            RefinedAlphaCandidate(
+                expression="group_neutralize(rank(ts_decay_linear(returns, 10)), subindustry)",
+                rationale="Neutralized",
+            )
+        ],
+    )
+    mock_agent = AlphaAgent(generator=None, catalog=default_catalog(), client=mock_client)
+    output = _research_decision(state, alpha_agent=mock_agent)
 
     assert output.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
     assert output.get("next_candidate_queued") is True

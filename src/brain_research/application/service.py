@@ -540,20 +540,7 @@ class AutonomousRunService:
             self.research_agent.research_deduplicator = research_dedup
 
             packet: ResearchPacket | None = None
-            if self.settings.research_engine_mode == "pure_llm" and self.settings.wqb_adapter_mode != "fixture" and not source_uris:
-                try:
-                    packet = self.research_agent.synthesize_pure_llm_packet(
-                        theme=selected_theme,
-                        memory=memory,
-                        catalog=selected_catalog,
-                        lineage_id=f"lineage-{run_id}",
-                        call_id=f"research-{run_id}-{iteration_id}",
-                        iteration_id=iteration_id,
-                    )
-                except Exception as exc:
-                    logger.warning("Pure LLM seed packet synthesis failed, falling back: %s", exc)
-
-            if packet is None:
+            if source_uris or self.settings.research_engine_mode != "pure_llm" or self.settings.wqb_adapter_mode == "fixture":
                 with LangfuseTracer.trace_span(
                     "research:resolve_sources",
                     input_data={

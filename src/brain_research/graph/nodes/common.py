@@ -606,10 +606,39 @@ _KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset({
 
 
 def is_quarantine_trigger_failure(
-    reasons: list[str] | None, failed_checks: list[str] | None = None
+    reasons: list[str] | None,
+    failed_checks: list[str] | None = None,
+    *,
+    pnl: float | None = None,
+    sharpe: float | None = None,
 ) -> bool:
     """Check if rejection reasons or failed simulation checks trigger field quarantine."""
     all_items = [str(r).upper() for r in (list(reasons or []) + list(failed_checks or []))]
+
+    # Selective quarantine policy (ADR 65 / Spec 65):
+    # If candidate is ELITE or PROMISING (PnL >= $500k or Sharpe >= 1.00),
+    # do NOT trigger quarantine if the failures are technical concentration / sub-universe issues.
+    cand_pnl = float(pnl or 0.0) if pnl is not None else 0.0
+    cand_sharpe = float(sharpe or 0.0) if sharpe is not None else 0.0
+    is_elite_or_promising = (cand_pnl >= 500000.0) or (cand_sharpe >= 1.00)
+
+    if is_elite_or_promising:
+        fatal_terms = (
+            "ZERO_DIVISION",
+            "DIV_BY_ZERO",
+            "DIVISION_BY_ZERO",
+            "DIVIDE_BY_ZERO",
+            "NAN",
+            "NAN_VALUES",
+            "NAN_HANDLING",
+            "MATH_ERROR",
+        )
+        has_fatal_math_error = any(term in item for item in all_items for term in fatal_terms)
+        if not has_fatal_math_error:
+            # Technical concentration / sub-universe issues only -> exempt from quarantine
+            return False
+        return True
+
     trigger_terms = (
         "CONCENTRATED_WEIGHT",
         "WEIGHT_CONCENTRATION",
