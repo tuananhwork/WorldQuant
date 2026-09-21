@@ -28,6 +28,7 @@ from brain_research.domain.models import (
     HypothesisStatus,
     ResearchHypothesis,
     RunStatus,
+    SimulationResult,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.domain.transformations import (
@@ -250,12 +251,29 @@ def _inner_research_decision_impl(
     # 1.5 Automated Alpha Inversion Gate:
     # If candidate has broad, balanced coverage (longCount >= 300, shortCount >= 300, turnover <= 0.70)
     # and deep negative Sharpe (sharpe <= -0.75), automatically invert the expression.
+    target_inversion_cand: AlphaCandidate | None = None
+    target_inversion_sim: SimulationResult | None = None
+
     if _alpha_inversion_is_warranted(current) and current.candidate:
+        target_inversion_cand = current.candidate
+        target_inversion_sim = current.simulation
+    elif current.simulation_batch and current.candidate_batch:
+        cand_map = {c.candidate_id: c for c in current.candidate_batch}
+        for sim_item in current.simulation_batch:
+            matched_c = cand_map.get(sim_item.candidate_id)
+            if matched_c:
+                temp_model = current.model_copy(update={"candidate": matched_c, "simulation": sim_item})
+                if _alpha_inversion_is_warranted(temp_model):
+                    target_inversion_cand = matched_c
+                    target_inversion_sim = sim_item
+                    break
+
+    if target_inversion_cand is not None:
         compiler = ExpressionCompiler(current.catalog or default_catalog())
-        inverted_expr = f"multiply(-1.0, {current.candidate.expression})"
+        inverted_expr = f"multiply(-1.0, {target_inversion_cand.expression})"
         val = compiler.validate(inverted_expr)
         if not val.valid:
-            inverted_expr = f"subtract(0, {current.candidate.expression})"
+            inverted_expr = f"subtract(0, {target_inversion_cand.expression})"
             val = compiler.validate(inverted_expr)
 
         norm_expr = val.normalized_expression if val.valid else inverted_expr
@@ -264,7 +282,7 @@ def _inner_research_decision_impl(
             catalog_version=compiler.catalog.catalog_version,
         )
         inv_cand_id = safe_candidate_id(
-            base_id=current.candidate.candidate_id,
+            base_id=target_inversion_cand.candidate_id,
             action="invert",
         )
         inverted_cand = AlphaCandidate(
@@ -273,19 +291,19 @@ def _inner_research_decision_impl(
             fingerprint=fp,
             status=CandidateStatus.STATIC_VALID,
             lineage=[
-                *(getattr(current.candidate, "lineage", []) or []),
-                current.candidate.candidate_id,
+                *(getattr(target_inversion_cand, "lineage", []) or []),
+                target_inversion_cand.candidate_id,
                 "automated_inversion",
             ],
             hypothesis_id=(
-                current.candidate.hypothesis_id
+                target_inversion_cand.hypothesis_id
                 or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1")
             ),
-            version=getattr(current.candidate, "version", 1) + 1,
+            version=getattr(target_inversion_cand, "version", 1) + 1,
         )
         inverted_cand = _bind_candidate_to_current_contract(current, inverted_cand) or inverted_cand
 
-        metrics_map = current.simulation.metrics if current.simulation else {}
+        metrics_map = target_inversion_sim.metrics if target_inversion_sim else (current.simulation.metrics if current.simulation else {})
         orig_sharpe = _extract_metric_number(metrics_map, "sharpe", "test_sharpe", default=cand_sharpe_val)
         orig_turnover = _extract_metric_number(metrics_map, "turnover", default=cand_turnover_val)
         orig_long = _extract_metric_number(metrics_map, "longCount", "long_count")
@@ -297,7 +315,7 @@ def _inner_research_decision_impl(
             current,
             "research_decision",
             "ALPHA_INVERSION_TRIGGERED",
-            original_candidate_id=current.candidate.candidate_id,
+            original_candidate_id=target_inversion_cand.candidate_id,
             inverted_candidate_id=inverted_cand.candidate_id,
             original_sharpe=orig_sharpe,
             turnover=orig_turnover,
@@ -322,9 +340,9 @@ def _inner_research_decision_impl(
             "evaluation": cast(Any, None),
             "submission_request": cast(Any, None),
             "parent_candidate": (
-                current.candidate.model_dump(mode="json")
-                if hasattr(current.candidate, "model_dump")
-                else current.candidate
+                target_inversion_cand.model_dump(mode="json")
+                if hasattr(target_inversion_cand, "model_dump")
+                else target_inversion_cand
             ),
             "next_candidate_queued": True,
             "status": RunStatus.RUNNING.value,

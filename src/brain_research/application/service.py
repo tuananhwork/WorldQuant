@@ -389,81 +389,6 @@ class AutonomousRunService:
             cartography=cartography,
         )
 
-        with LangfuseTracer.trace_span(
-            "research:resolve_sources",
-            input_data={
-                "theme": selected_theme.value
-                if isinstance(selected_theme, FactorTheme)
-                else str(selected_theme),
-                "iteration_index": iter_num,
-                "provided_source_count": len(source_uris or []),
-            },
-            metadata={"run_id": run_id, "iteration_id": iteration_id},
-            trace_context=trace_context,
-        ) as source_obs:
-            try:
-                resolved_sources = source_uris or self._resolve_sources(
-                    selected_theme,
-                    iteration_index=iter_num,
-                    run_id=run_id,
-                    historical_runs_count=historical_offset,
-                )
-            except TypeError:
-                resolved_sources = source_uris or self._resolve_sources(
-                    selected_theme,
-                    iteration_index=iter_num,
-                )
-            if source_obs is not None and hasattr(source_obs, "update"):
-                try:
-                    source_obs.update(
-                        output={
-                            "source_count": len(resolved_sources),
-                            "source_uris": resolved_sources[:8],
-                            "source_selection": "provided" if source_uris else "thematic",
-                        }
-                    )
-                except Exception:
-                    pass
-        try:
-            with LangfuseTracer.trace_span(
-                "research:build_packet",
-                input_data={
-                    "source_count": len(resolved_sources),
-                    "theme": selected_theme.value
-                    if isinstance(selected_theme, FactorTheme)
-                    else str(selected_theme),
-                },
-                metadata={"run_id": run_id, "iteration_id": iteration_id},
-                trace_context=trace_context,
-            ) as packet_obs:
-                packet = self._build_research_packet(
-                    resolved_sources,
-                    theme=selected_theme,
-                    seen_titles=seen_titles,
-                    seen_ids=seen_ids,
-                    selected_index=iter_num,
-                    objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
-                    lineage_id=f"lineage-{run_id}",
-                    call_id=f"research-{run_id}-{iteration_id}",
-                    iteration_id=iteration_id,
-                )
-                if packet_obs is not None and hasattr(packet_obs, "update"):
-                    try:
-                        packet_obs.update(
-                            output={
-                                "packet_id": packet.packet_id,
-                                "evidence_quality": packet.evidence_quality.value,
-                                "fallback_reason": packet.fallback_reason,
-                                "requested_source_count": packet.requested_sources_count,
-                                "successful_source_count": packet.successful_sources_count,
-                                "claim_count": len(packet.claims),
-                                "source_urls": list(packet.source_urls.values())[:8],
-                            }
-                        )
-                    except Exception:
-                        pass
-        except TypeError:
-            packet = self._build_research_packet(resolved_sources)
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
             autonomous_submit_enabled=(
@@ -508,6 +433,66 @@ class AutonomousRunService:
                 update={"catalog_version": "synthetic-default-v1"}
             )
 
+        contextual_patterns: list[ContextualPattern] = []
+        for p in memory_data.get("contextual_patterns", []):
+            try:
+                if isinstance(p, dict):
+                    contextual_patterns.append(ContextualPattern.model_validate(p))
+                elif isinstance(p, ContextualPattern):
+                    contextual_patterns.append(p)
+            except Exception as exc:
+                logger.warning("Failed to validate contextual pattern: %s", exc)
+
+        known_correlations = [
+            c for c in memory_data.get("known_correlations", [])
+            if isinstance(c, dict)
+        ]
+        promising_alphas = [
+            p for p in memory_data.get("promising_alphas", [])
+            if isinstance(p, str)
+        ]
+        rejected_patterns = [
+            r for r in memory_data.get("rejected_patterns", [])
+            if isinstance(r, str)
+        ]
+        memory = ResearchMemory(
+            findings=[
+                ResearchFinding.model_validate(f)
+                for f in memory_data.get("findings", [])
+            ],
+            hypotheses=[
+                ResearchHypothesis.model_validate(h)
+                for h in memory_data.get("hypotheses", [])
+            ],
+            known_correlations=known_correlations,
+            promising_alphas=promising_alphas,
+            rejected_patterns=rejected_patterns,
+            cartography=cartography,
+            contextual_patterns=contextual_patterns,
+        )
+        for exp_dict in memory_data.get("experiments", []):
+            try:
+                memory.add_experiment(exp_dict)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to hydrate historical experiment %s: %s",
+                    exp_dict.get("experiment_id"),
+                    exc,
+                )
+        submission_store = SqlAlchemySubmissionStore(self.engine)
+        try:
+            submitted_alphas = submission_store.list_submitted()
+            hydrated = memory.hydrate_from_submitted_alphas(submitted_alphas)
+            logger.info(
+                "Hydrated %d submitted alphas into research memory",
+                hydrated,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to hydrate submitted alphas into research memory: %s",
+                exc,
+            )
+
         with OpenAICompatibleClient(self.settings) as llm_client:
             resolved_model_name = llm_client.model_name
             if not resolved_model_name:
@@ -536,65 +521,115 @@ class AutonomousRunService:
             )
             alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
             evaluation_agent = EvaluationAgent(evaluation_policy)
-            contextual_patterns: list[ContextualPattern] = []
-            for p in memory_data.get("contextual_patterns", []):
-                try:
-                    if isinstance(p, dict):
-                        contextual_patterns.append(ContextualPattern.model_validate(p))
-                    elif isinstance(p, ContextualPattern):
-                        contextual_patterns.append(p)
-                except Exception as exc:
-                    logger.warning("Failed to validate contextual pattern: %s", exc)
 
-            known_correlations = [
-                c for c in memory_data.get("known_correlations", [])
-                if isinstance(c, dict)
-            ]
-            promising_alphas = [
-                p for p in memory_data.get("promising_alphas", [])
-                if isinstance(p, str)
-            ]
-            rejected_patterns = [
-                r for r in memory_data.get("rejected_patterns", [])
-                if isinstance(r, str)
-            ]
-            memory = ResearchMemory(
-                findings=[
-                    ResearchFinding.model_validate(f)
-                    for f in memory_data.get("findings", [])
-                ],
-                hypotheses=[
-                    ResearchHypothesis.model_validate(h)
-                    for h in memory_data.get("hypotheses", [])
-                ],
-                known_correlations=known_correlations,
-                promising_alphas=promising_alphas,
-                rejected_patterns=rejected_patterns,
-                cartography=cartography,
-                contextual_patterns=contextual_patterns,
+            from brain_research.application.research_synthesis import (
+                PureLLMResearchGenerator,
+                SemanticResearchDeduplicator,
             )
-            for exp_dict in memory_data.get("experiments", []):
+            research_gen = PureLLMResearchGenerator(
+                client=llm_client,
+                settings=self.settings,
+                catalog=selected_catalog,
+            )
+            research_dedup = SemanticResearchDeduplicator(
+                memory=memory,
+                threshold=self.settings.research_semantic_dedup_threshold,
+                max_retries=self.settings.research_max_dedup_retries,
+            )
+            self.research_agent.research_generator = research_gen
+            self.research_agent.research_deduplicator = research_dedup
+
+            packet: ResearchPacket | None = None
+            if self.settings.research_engine_mode == "pure_llm" and self.settings.wqb_adapter_mode != "fixture" and not source_uris:
                 try:
-                    memory.add_experiment(exp_dict)
-                except Exception as exc:
-                    logger.warning(
-                        "Failed to hydrate historical experiment %s: %s",
-                        exp_dict.get("experiment_id"),
-                        exc,
+                    packet = self.research_agent.synthesize_pure_llm_packet(
+                        theme=selected_theme,
+                        memory=memory,
+                        catalog=selected_catalog,
+                        lineage_id=f"lineage-{run_id}",
+                        call_id=f"research-{run_id}-{iteration_id}",
+                        iteration_id=iteration_id,
                     )
-            submission_store = SqlAlchemySubmissionStore(self.engine)
-            try:
-                submitted_alphas = submission_store.list_submitted()
-                hydrated = memory.hydrate_from_submitted_alphas(submitted_alphas)
-                logger.info(
-                    "Hydrated %d submitted alphas into research memory",
-                    hydrated,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "Failed to hydrate submitted alphas into research memory: %s",
-                    exc,
-                )
+                except Exception as exc:
+                    logger.warning("Pure LLM seed packet synthesis failed, falling back: %s", exc)
+
+            if packet is None:
+                with LangfuseTracer.trace_span(
+                    "research:resolve_sources",
+                    input_data={
+                        "theme": selected_theme.value
+                        if isinstance(selected_theme, FactorTheme)
+                        else str(selected_theme),
+                        "iteration_index": iter_num,
+                        "provided_source_count": len(source_uris or []),
+                    },
+                    metadata={"run_id": run_id, "iteration_id": iteration_id},
+                    trace_context=trace_context,
+                ) as source_obs:
+                    try:
+                        resolved_sources = source_uris or self._resolve_sources(
+                            selected_theme,
+                            iteration_index=iter_num,
+                            run_id=run_id,
+                            historical_runs_count=historical_offset,
+                        )
+                    except TypeError:
+                        resolved_sources = source_uris or self._resolve_sources(
+                            selected_theme,
+                            iteration_index=iter_num,
+                        )
+                    if source_obs is not None and hasattr(source_obs, "update"):
+                        try:
+                            source_obs.update(
+                                output={
+                                    "source_count": len(resolved_sources),
+                                    "source_uris": resolved_sources[:8],
+                                    "source_selection": "provided" if source_uris else "thematic",
+                                }
+                            )
+                        except Exception:
+                            pass
+                try:
+                    with LangfuseTracer.trace_span(
+                        "research:build_packet",
+                        input_data={
+                            "source_count": len(resolved_sources),
+                            "theme": selected_theme.value
+                            if isinstance(selected_theme, FactorTheme)
+                            else str(selected_theme),
+                        },
+                        metadata={"run_id": run_id, "iteration_id": iteration_id},
+                        trace_context=trace_context,
+                    ) as packet_obs:
+                        packet = self._build_research_packet(
+                            resolved_sources,
+                            theme=selected_theme,
+                            seen_titles=seen_titles,
+                            seen_ids=seen_ids,
+                            selected_index=iter_num,
+                            objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
+                            lineage_id=f"lineage-{run_id}",
+                            call_id=f"research-{run_id}-{iteration_id}",
+                            iteration_id=iteration_id,
+                        )
+                        if packet_obs is not None and hasattr(packet_obs, "update"):
+                            try:
+                                packet_obs.update(
+                                    output={
+                                        "packet_id": packet.packet_id,
+                                        "evidence_quality": packet.evidence_quality.value,
+                                        "fallback_reason": packet.fallback_reason,
+                                        "requested_source_count": packet.requested_sources_count,
+                                        "successful_source_count": packet.successful_sources_count,
+                                        "claim_count": len(packet.claims),
+                                        "source_urls": list(packet.source_urls.values())[:8],
+                                    }
+                                )
+                            except Exception:
+                                pass
+                except TypeError:
+                    packet = self._build_research_packet(resolved_sources)
+
             research_planner = ResearchPlanner(memory=memory)
             experiment_planner = ExperimentPlanner(
                 catalog=selected_catalog, memory=memory
@@ -722,7 +757,7 @@ class AutonomousRunService:
                 )
             if current_experiment.experiment_id not in experiment_ids:
                 experiments.append(current_experiment)
-        elif state.simulation is not None or state.evaluation is not None:
+        elif (state.simulation is not None or state.evaluation is not None) and state.candidate is not None:
             experiments.append(
                 CandidateExperiment(
                     candidate=state.candidate,

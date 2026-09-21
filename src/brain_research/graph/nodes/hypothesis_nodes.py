@@ -1623,6 +1623,7 @@ def _handle_hypothesis_queue_fallback(
         "reflection_directives": [],
         "diagnostic_culprits": [],
         "status": RunStatus.RUNNING.value,
+        "research_decision": None,
         "candidate_batch": [],
         "candidate_queue": [],
         "candidate": None,

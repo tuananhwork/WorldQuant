@@ -1255,6 +1255,19 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             # ``output.metrics`` must not lose successful simulation data.
             output["metrics"] = dict(sim_metrics)
             output["metrics_summary"] = metrics_summary
+            sim_batch = result.get("simulation_batch") or []
+            if sim_batch:
+                output["batch_count"] = len(sim_batch)
+                output["batch_summary"] = [
+                    {
+                        "candidate_id": getattr(r, "candidate_id", None) or (r.get("candidate_id") if isinstance(r, dict) else None),
+                        "status": getattr(r, "status", None) or (r.get("status") if isinstance(r, dict) else None),
+                        "alpha_id": getattr(r, "alpha_id", None) or (r.get("alpha_id") if isinstance(r, dict) else None),
+                        "sharpe": (getattr(r, "metrics", {}) or (r.get("metrics", {}) if isinstance(r, dict) else {})).get("sharpe"),
+                        "fitness": (getattr(r, "metrics", {}) or (r.get("metrics", {}) if isinstance(r, dict) else {})).get("fitness"),
+                    }
+                    for r in sim_batch
+                ]
             if "graph_status" in result:
                 output["graph_status"] = result.get("graph_status")
             if metrics_extraction_suspect:

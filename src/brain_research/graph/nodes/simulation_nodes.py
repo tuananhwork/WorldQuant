@@ -483,10 +483,33 @@ def _browser_simulate(
             r for r in sim_results if r.status == ExternalOperationStatus.SUCCEEDED
         ]
         if succeeded_sims:
-            primary_sim = max(
-                succeeded_sims,
-                key=lambda r: float(r.metrics.get("sharpe", 0.0)),
-            )
+            positive_sims = [
+                r for r in succeeded_sims
+                if float(r.metrics.get("sharpe", 0.0) or 0.0) >= 0.0
+            ]
+            if positive_sims:
+                primary_sim = max(
+                    positive_sims,
+                    key=lambda r: float(r.metrics.get("sharpe", 0.0) or 0.0),
+                )
+            else:
+                invertible_sims = [
+                    r for r in succeeded_sims
+                    if float(r.metrics.get("sharpe", 0.0) or 0.0) <= -0.75
+                    and float(r.metrics.get("longCount", 0.0) or 0.0) >= 300
+                    and float(r.metrics.get("shortCount", 0.0) or 0.0) >= 300
+                    and 0.0 < float(r.metrics.get("turnover", 1.0) or 1.0) <= 0.70
+                ]
+                if invertible_sims:
+                    primary_sim = min(
+                        invertible_sims,
+                        key=lambda r: float(r.metrics.get("sharpe", 0.0) or 0.0),
+                    )
+                else:
+                    primary_sim = max(
+                        succeeded_sims,
+                        key=lambda r: float(r.metrics.get("sharpe", 0.0) or 0.0),
+                    )
         else:
             primary_sim = sim_results[0]
 

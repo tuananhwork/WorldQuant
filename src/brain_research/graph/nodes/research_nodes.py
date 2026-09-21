@@ -69,6 +69,8 @@ def _research_agent(
                 provider=provider,
                 rejection_reasons=eval_reasons or current.errors,
                 memory=mem_dict or current.research_memory,
+                goal=current.research_goal,
+                catalog=current.catalog,
             )
         else:
             packet = seed_packet or current.research_packet

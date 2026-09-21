@@ -33,6 +33,7 @@ from brain_research.application.evaluator import (
     LocalCorrelationProxy,
 )
 from brain_research.application.submission import request_hash
+from brain_research.application.tracing import LangfuseTracer, get_active_trace_context
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.catalog_data import (
@@ -1847,6 +1848,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
             else:
                 requests_to_execute.append((idx, req))
 
+        # Capture trace context for worker threads to inherit parent span
+        active_trace_ctx = get_active_trace_context()
+
         # If all candidates had cache hits, return immediately without network calls
         if not requests_to_execute:
             return [r for r in results if r is not None]
@@ -1875,107 +1879,137 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if worker_idx > 0 and stagger_step > 0:
                 time.sleep(stagger_step * worker_idx)
 
-            max_rate_retries = 3
-            for attempt in range(max_rate_retries + 1):
-                rate_limiter.wait_if_paused()
-                self.emergency_stop.assert_clear()
-                self.pause_control.assert_clear()
-
-                try:
-                    res = self.simulate(req)
-                    rate_limiter.reset()
-                    return res
-                except QuotaExceededError as exc:
-                    msg = str(exc).lower()
-                    if "rate limit" in msg or "429" in msg:
-                        if attempt < max_rate_retries:
-                            wait_time = rate_limiter.trigger_rate_limit()
-                            logger.warning(
-                                "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (retry attempt %d/%d)...",
-                                req.candidate_id,
-                                wait_time,
-                                attempt + 1,
-                                max_rate_retries,
+            with LangfuseTracer.trace_span(
+                name=f"simulate_alpha:{req.candidate_id}",
+                input_data={
+                    "candidate_id": req.candidate_id,
+                    "expression": req.expression,
+                    "settings": req.settings,
+                    "worker_idx": worker_idx,
+                },
+                metadata={
+                    "operation_key": req.operation_key,
+                    "candidate_id": req.candidate_id,
+                    "worker_idx": worker_idx,
+                },
+                trace_context=active_trace_ctx,
+            ) as span_obs:
+                def _record_span_result(result_obj: SimulationResult) -> SimulationResult:
+                    if span_obs is not None and hasattr(span_obs, "update"):
+                        try:
+                            span_obs.update(
+                                output={
+                                    "status": result_obj.status.value if hasattr(result_obj.status, "value") else str(result_obj.status),
+                                    "alpha_id": result_obj.alpha_id,
+                                    "metrics": result_obj.metrics,
+                                    "error_code": result_obj.error_code,
+                                }
                             )
-                            time.sleep(wait_time)
-                            continue
-                        logger.error(
-                            "Rate limit (429) retries exhausted for %s after %d attempts: %s",
-                            req.candidate_id,
-                            max_rate_retries,
-                            exc,
-                        )
-                        return SimulationResult(
+                        except Exception:
+                            pass
+                    return result_obj
+
+                max_rate_retries = 3
+                for attempt in range(max_rate_retries + 1):
+                    rate_limiter.wait_if_paused()
+                    self.emergency_stop.assert_clear()
+                    self.pause_control.assert_clear()
+
+                    try:
+                        res = self.simulate(req)
+                        rate_limiter.reset()
+                        return _record_span_result(res)
+                    except QuotaExceededError as exc:
+                        msg = str(exc).lower()
+                        if "rate limit" in msg or "429" in msg:
+                            if attempt < max_rate_retries:
+                                wait_time = rate_limiter.trigger_rate_limit()
+                                logger.warning(
+                                    "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (retry attempt %d/%d)...",
+                                    req.candidate_id,
+                                    wait_time,
+                                    attempt + 1,
+                                    max_rate_retries,
+                                )
+                                time.sleep(wait_time)
+                                continue
+                            logger.error(
+                                "Rate limit (429) retries exhausted for %s after %d attempts: %s",
+                                req.candidate_id,
+                                max_rate_retries,
+                                exc,
+                            )
+                            return _record_span_result(SimulationResult(
+                                operation_key=req.operation_key,
+                                candidate_id=req.candidate_id,
+                                status=ExternalOperationStatus.FAILED,
+                                execution_mode=ExecutionMode.REAL,
+                                expression=req.expression,
+                                settings=req.settings,
+                                error_code=f"RATE_LIMITED: {exc}",
+                                observed_at=datetime.now(timezone.utc),
+                            ))
+                        # Daily quota exhausted, cannot retry
+                        raise
+                    except BrowserOperationTimeoutError as exc:
+                        logger.warning("Simulation timed out for candidate %s: %s", req.candidate_id, exc)
+                        return _record_span_result(SimulationResult(
+                            operation_key=req.operation_key,
+                            candidate_id=req.candidate_id,
+                            status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                            execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                            expression=req.expression,
+                            settings=req.settings,
+                            error_code="BROWSER_TIMEOUT",
+                            evidence_refs=[f"error://timeout/{req.operation_key}"],
+                            observed_at=datetime.now(timezone.utc),
+                        ))
+                    except BrowserContractError as exc:
+                        if self._is_run_lease_loss(exc):
+                            raise
+                        logger.warning("Browser contract error for candidate %s: %s", req.candidate_id, exc)
+                        return _record_span_result(SimulationResult(
                             operation_key=req.operation_key,
                             candidate_id=req.candidate_id,
                             status=ExternalOperationStatus.FAILED,
                             execution_mode=ExecutionMode.REAL,
                             expression=req.expression,
                             settings=req.settings,
-                            error_code=f"RATE_LIMITED: {exc}",
+                            error_code=f"SIMULATION_FAILED: {exc}",
+                            evidence_refs=[f"error://contract/{req.operation_key}"],
                             observed_at=datetime.now(timezone.utc),
-                        )
-                    # Daily quota exhausted, cannot retry
-                    raise
-                except BrowserOperationTimeoutError as exc:
-                    logger.warning("Simulation timed out for candidate %s: %s", req.candidate_id, exc)
-                    return SimulationResult(
-                        operation_key=req.operation_key,
-                        candidate_id=req.candidate_id,
-                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                        execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
-                        expression=req.expression,
-                        settings=req.settings,
-                        error_code="BROWSER_TIMEOUT",
-                        evidence_refs=[f"error://timeout/{req.operation_key}"],
-                        observed_at=datetime.now(timezone.utc),
-                    )
-                except BrowserContractError as exc:
-                    if self._is_run_lease_loss(exc):
-                        raise
-                    logger.warning("Browser contract error for candidate %s: %s", req.candidate_id, exc)
-                    return SimulationResult(
-                        operation_key=req.operation_key,
-                        candidate_id=req.candidate_id,
-                        status=ExternalOperationStatus.FAILED,
-                        execution_mode=ExecutionMode.REAL,
-                        expression=req.expression,
-                        settings=req.settings,
-                        error_code=f"SIMULATION_FAILED: {exc}",
-                        evidence_refs=[f"error://contract/{req.operation_key}"],
-                        observed_at=datetime.now(timezone.utc),
-                    )
-                except Exception as exc:
-                    if isinstance(
-                        exc,
-                        (
-                            BrowserAuthenticationRequiredError,
-                            EmergencyStopError,
-                            RunPausedError,
-                        ),
-                    ):
-                        raise
-                    logger.error("Unexpected error simulating %s: %s", req.candidate_id, exc)
-                    return SimulationResult(
-                        operation_key=req.operation_key,
-                        candidate_id=req.candidate_id,
-                        status=ExternalOperationStatus.FAILED,
-                        execution_mode=ExecutionMode.REAL,
-                        expression=req.expression,
-                        settings=req.settings,
-                        error_code=f"SIMULATION_FAILED: {exc}",
-                        observed_at=datetime.now(timezone.utc),
-                    )
-            return SimulationResult(
-                operation_key=req.operation_key,
-                candidate_id=req.candidate_id,
-                status=ExternalOperationStatus.FAILED,
-                execution_mode=ExecutionMode.REAL,
-                expression=req.expression,
-                settings=req.settings,
-                error_code="SIMULATION_FAILED: retries exhausted",
-                observed_at=datetime.now(timezone.utc),
-            )
+                        ))
+                    except Exception as exc:
+                        if isinstance(
+                            exc,
+                            (
+                                BrowserAuthenticationRequiredError,
+                                EmergencyStopError,
+                                RunPausedError,
+                            ),
+                        ):
+                            raise
+                        logger.error("Unexpected error simulating %s: %s", req.candidate_id, exc)
+                        return _record_span_result(SimulationResult(
+                            operation_key=req.operation_key,
+                            candidate_id=req.candidate_id,
+                            status=ExternalOperationStatus.FAILED,
+                            execution_mode=ExecutionMode.REAL,
+                            expression=req.expression,
+                            settings=req.settings,
+                            error_code=f"SIMULATION_FAILED: {exc}",
+                            observed_at=datetime.now(timezone.utc),
+                        ))
+                return _record_span_result(SimulationResult(
+                    operation_key=req.operation_key,
+                    candidate_id=req.candidate_id,
+                    status=ExternalOperationStatus.FAILED,
+                    execution_mode=ExecutionMode.REAL,
+                    expression=req.expression,
+                    settings=req.settings,
+                    error_code="SIMULATION_FAILED: retries exhausted",
+                    observed_at=datetime.now(timezone.utc),
+                ))
 
         if len(requests_to_execute) == 1 or concurrency == 1:
             for submit_idx, (idx, req) in enumerate(requests_to_execute):

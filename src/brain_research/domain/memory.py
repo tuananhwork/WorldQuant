@@ -151,6 +151,13 @@ class ContextualPattern(StrictModel):
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     created_at: datetime = Field(default_factory=utc_now)
 
+    @field_validator("pattern_text", "expression_archetype", mode="before")
+    @classmethod
+    def _truncate_long_strings(cls, v: Any) -> Any:
+        if isinstance(v, str) and len(v) > 1024:
+            return v[:1024]
+        return v
+
 
 def _tokenize(text: str) -> set[str]:
     """Tokenize text into lowercase alphanumeric keywords."""
@@ -1521,14 +1528,16 @@ class ResearchMemory(StrictModel):
                 existing.applicability = ApplicabilityLevel.FAMILY
                 existing.confidence = 0.70
         else:
+            clean_text = str(pattern_text)[:1024]
+            clean_expr = str(expression)[:1024] if expression else None
             hash_id = hashlib.sha256(
-                f"{pattern_text}:{theme_str}".encode()
+                f"{clean_text}:{theme_str}".encode()
             ).hexdigest()[:8]
             pat = ContextualPattern(
                 pattern_id=f"cp-{hash_id}",
-                pattern_text=pattern_text,
+                pattern_text=clean_text,
                 theme=theme_str or None,
-                expression_archetype=expression,
+                expression_archetype=clean_expr,
                 applicability=ApplicabilityLevel.LOCAL,
                 evidence=EvidenceLevel.ANECDOTAL,
                 fail_count=1,

@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     research_worker_max_failures: int = Field(default=3, ge=1, le=10)
     research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)
     research_cache_enabled: bool = True
+    research_engine_mode: Literal["pure_llm", "hybrid", "paper_fetch"] = "pure_llm"
+    research_semantic_dedup_threshold: float = Field(default=0.78, ge=0.0, le=1.0)
+    research_max_dedup_retries: int = Field(default=4, ge=1, le=10)
     # Additive contract-first rollout.  ``shadow`` is opt-in for diagnostics,
     # ``canary`` enforces for a deterministic 10% of autonomous runs, and
     # ``enforced`` is the safe default for live external simulation.

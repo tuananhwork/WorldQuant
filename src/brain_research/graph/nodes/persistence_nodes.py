@@ -169,6 +169,8 @@ def _route_after_dedupe(
     force_screening: bool | None = None,
 ) -> Literal["screening_simulate", "browser_simulate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
+    if current.candidate is None:
+        return "persist_memory"
     if current.candidate.status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY}:
         return "persist_memory"
     terminal_statuses = {
@@ -202,7 +204,7 @@ def _route_after_screening_evaluate(
     state: GraphState,
 ) -> Literal["browser_simulate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.candidate.status == CandidateStatus.REJECTED_EARLY:
+    if current.candidate is None or current.candidate.status == CandidateStatus.REJECTED_EARLY:
         return "persist_memory"
 
     screening_eval = state.get("screening_evaluation")

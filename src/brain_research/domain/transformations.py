@@ -2638,8 +2638,17 @@ def _is_already_stabilized_denom(denom_str: str) -> bool:
 
 def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | None = None) -> str:
     """Stabilize unconstrained/near-zero denominators in division expressions."""
-    if not expression or ("divide" not in expression and "/" not in expression):
+    if not expression or ("divide" not in expression and "/" not in expression and "add(abs(" not in expression):
         return expression
+
+    cat = catalog or default_catalog()
+    compiler = ExpressionCompiler(cat)
+
+    if "add(abs(" in expression:
+        replaced_max = expression.replace("add(abs(", "max(abs(")
+        v_rep = compiler.validate(replaced_max)
+        if v_rep.valid:
+            expression = v_rep.normalized_expression
 
     try:
         ast = parse_fast_expr(expression)
@@ -3415,6 +3424,24 @@ def generate_near_miss_parameter_variants(
             if val_w.valid and val_w.normalized_expression not in seen:
                 seen.add(val_w.normalized_expression)
                 variants.append(val_w.normalized_expression)
+
+    # 3. Inner returns & high-frequency field smoothing for high Sharpe / high turnover signals
+    try:
+        ast = parse_fast_expr(norm_orig)
+        inner_ast = unwrap_outer_groups(ast)
+        for ret_w in (3, 5, 8, 10):
+            smoothed_inner = smooth_returns_in_ast(inner_ast, smooth_op="ts_decay_linear", window=ret_w)
+            smoothed_inner_expr = smoothed_inner.to_expr()
+            if smoothed_inner_expr != core_expr:
+                for group in groups:
+                    for d in (4, 5, 6, 8, 10):
+                        wrapped = f"ts_decay_linear(group_neutralize(group_rank({smoothed_inner_expr}, {group}), {group}), {d})"
+                        val_w = compiler.validate(wrapped)
+                        if val_w.valid and val_w.normalized_expression not in seen:
+                            seen.add(val_w.normalized_expression)
+                            variants.append(val_w.normalized_expression)
+    except Exception:
+        pass
 
     return variants
 

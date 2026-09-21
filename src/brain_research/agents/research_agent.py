@@ -42,7 +42,10 @@ class ResearchAgent:
         seen_uris: Iterable[str] | None = None,
         memory: Any | None = None,
         load_memory_on_init: bool = True,
+        research_generator: Any | None = None,
+        research_deduplicator: Any | None = None,
     ) -> None:
+        self.settings = settings
         self.collector = SourceCollector(
             settings,
             allowed_hosts,
@@ -53,6 +56,8 @@ class ResearchAgent:
         self._seen_uris: set[str] = set()
         self._seen_titles: set[str] = set()
         self._retrigger_count: int = 0
+        self.research_generator = research_generator
+        self.research_deduplicator = research_deduplicator
         self.load_seen_memory(
             memory=memory,
             seen_titles=seen_titles,
@@ -305,6 +310,51 @@ class ResearchAgent:
             iteration_id=iteration_id,
         )
 
+    def synthesize_pure_llm_packet(
+        self,
+        theme: str | None = None,
+        topic: str | None = None,
+        goal: Any | None = None,
+        memory: Any | None = None,
+        catalog: Any | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
+    ) -> ResearchPacket | None:
+        """Synthesize orthogonal research packet via PureLLMResearchGenerator and SemanticResearchDeduplicator."""
+        if self.research_generator is None:
+            return None
+        theme_str = str(theme.value) if hasattr(theme, "value") else str(theme or topic or "General Quantitative Factor")
+        dedup = self.research_deduplicator
+        if dedup is None:
+            from brain_research.application.research_synthesis import (
+                SemanticResearchDeduplicator,
+            )
+            from brain_research.domain.memory import ResearchMemory
+            mem_obj = memory if isinstance(memory, ResearchMemory) else None
+            dedup = SemanticResearchDeduplicator(
+                memory=mem_obj,
+                threshold=getattr(self.settings, "research_semantic_dedup_threshold", 0.78),
+                max_retries=getattr(self.settings, "research_max_dedup_retries", 4),
+            )
+
+        from brain_research.application.research_synthesis import (
+            assemble_research_packet_from_llm_idea,
+        )
+        idea, _ = dedup.generate_orthogonal_idea(
+            generator=self.research_generator,
+            theme=theme_str,
+            goal=goal,
+        )
+        return assemble_research_packet_from_llm_idea(
+            idea,
+            catalog=catalog or getattr(self.research_generator, "catalog", None),
+            lineage_id=lineage_id,
+            call_id=call_id,
+            iteration_id=iteration_id,
+            theme=theme_str,
+        )
+
     def resolve_packet(
         self,
         *,
@@ -318,6 +368,8 @@ class ResearchAgent:
         memory: Any | None = None,
         seen_titles: Iterable[str] | None = None,
         seen_uris: Iterable[str] | None = None,
+        goal: Any | None = None,
+        catalog: Any | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
         self.load_seen_memory(memory=memory, seen_titles=seen_titles, seen_uris=seen_uris)
@@ -331,6 +383,22 @@ class ResearchAgent:
 
         has_rejections = bool(rejection_reasons)
         should_refresh = existing is None or force_refresh or topic_changed or has_rejections
+
+        # Pure-LLM Research Priority
+        mode = getattr(self.settings, "research_engine_mode", "pure_llm")
+        if (should_refresh or existing is None) and self.research_generator is not None and mode == "pure_llm":
+            try:
+                pure_packet = self.synthesize_pure_llm_packet(
+                    theme=category or topic,
+                    topic=topic,
+                    goal=goal,
+                    memory=memory,
+                    catalog=catalog,
+                )
+                if pure_packet is not None:
+                    return pure_packet
+            except Exception as exc:
+                logger.warning("Pure LLM research synthesis failed, falling back: %s", exc)
 
         if should_refresh:
             if provider is not None:
@@ -364,6 +432,21 @@ class ResearchAgent:
                             return fresh_packet
                 except Exception as exc:
                     logger.warning("Failed to build refreshed packet on re-trigger: %s", exc)
+
+        # Fallback to Pure-LLM synthesis if available before failing
+        if (existing is None or should_refresh) and self.research_generator is not None:
+            try:
+                pure_packet = self.synthesize_pure_llm_packet(
+                    theme=category or topic,
+                    topic=topic,
+                    goal=goal,
+                    memory=memory,
+                    catalog=catalog,
+                )
+                if pure_packet is not None:
+                    return pure_packet
+            except Exception as exc:
+                logger.warning("Fallback pure LLM research synthesis failed: %s", exc)
 
         if existing is not None:
             return existing

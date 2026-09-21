@@ -180,6 +180,7 @@ class EvidenceQuality(StrEnum):
     PARTIAL_CITED = "partial_cited"
     DEGRADED = "degraded"
     SYNTHETIC_FALLBACK = "synthetic_fallback"
+    SYNTHETIC_LLM_DEDUPLICATED = "synthetic_llm_deduplicated"
     UNKNOWN = "unknown"
 
 
