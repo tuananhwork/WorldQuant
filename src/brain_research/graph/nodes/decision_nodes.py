@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 from typing import Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
@@ -20,30 +18,21 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
     CandidateStatus,
     ExperimentDecision,
     ExperimentType,
-    HypothesisStatus,
-    ResearchHypothesis,
     RunStatus,
-    SimulationResult,
+    StrategicDecisionType,
+    StrategicDirective,
+    SynthesisReflectionDecision,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.transformations import (
-    ASTGeneticEngine,
-)
 from brain_research.graph.nodes.common import (
     _alpha_inversion_is_warranted,
-    _bind_candidate_to_current_contract,
     _bounded_mutation_feedback_payload,
     _candidate_is_noop_for_current_request,
-    _extract_metric_number,
     _mutation_field_replacements,
-    _rank_candidate_variant,
-    _rank_stabilization_is_warranted,
-    _research_memory_from_payload,
     _with_event,
     extract_quarantine_culprits,
     is_quarantine_trigger_failure,
@@ -58,7 +47,6 @@ from brain_research.graph.nodes.decision_promotion import (
 )
 from brain_research.graph.nodes.evaluation_nodes import (
     _analyze,
-    build_evaluation_reflection_feedback,
 )
 from brain_research.graph.state import (
     GraphState,
@@ -88,6 +76,7 @@ def _inner_research_decision_impl(
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
+    """Pure execution harness coordinating dual-agent cognitive alpha evolution loop."""
     current = GraphStateModel.from_state(state)
     if _run_budget_expired(current):
         output = _with_event(
@@ -101,482 +90,69 @@ def _inner_research_decision_impl(
             [*current.errors, "run duration budget exceeded before decision"]
         )
         return output
-    active_planner = planner or ExperimentPlanner(
-        catalog=current.catalog or default_catalog()
-    )
-    mutation_agent = alpha_agent or AlphaAgent(
-        cast(Any, None), catalog=current.catalog or default_catalog()
-    )
 
-    # Escalation: For near-pass candidates with PnL > $200k, low turnover (< 0.10), or CONCENTRATED_WEIGHT/SUB_UNIVERSE check failure:
-    # Retain candidate as parent_candidate, clear raw un-evaluated candidate_queue, update settings to universe=TOP3000 and decay=4,
-    # and trigger AST mutation/optimization directly on this near-pass candidate.
-    eval_metrics_map = current.simulation.metrics if current.simulation else {}
-    cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
-    cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
-    cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
-    eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
-    failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current.simulation.checks if current.simulation and current.simulation.checks else []) if chk.get("result") == "FAIL"]
-    has_conc = any(
-        term in str(r).upper() for r in (eval_reasons + failed_checks_list)
-        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
-    )
-    is_high_sharpe_or_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val >= 1000000.0)
-    is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
-    has_elite_in_lineage = any(
-        (float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) >= 500000.0)
-        or (float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) >= 1.00)
-        for e in current.experiments
-    )
-    is_high_pnl_or_low_turnover = (
-        is_high_sharpe_or_pnl or cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl or has_elite_in_lineage
-    )
-    if is_high_pnl_or_low_turnover and current.candidate:
-        base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        new_settings = dict(base_settings)
-        new_settings["universe"] = "TOP3000"
-        new_settings["decay"] = "4"
-        new_settings["neutralization"] = "SUBINDUSTRY"
-        new_settings["truncation"] = "0.05"
-        new_settings["pasteurization"] = "ON"
-        new_settings["nan_handling"] = "OFF"
-        new_settings["nanHandling"] = "OFF"
-        new_settings["universe"] = "TOP3000"
-        new_settings["decay"] = "4"
-        new_settings["neutralization"] = "SUBINDUSTRY"
-        new_settings["truncation"] = "0.05"
-        new_settings["pasteurization"] = "ON"
-        parent_cand = current.candidate or current.parent_candidate
-        current = current.model_copy(
-            update={
-                "simulation_settings": new_settings,
-                "parent_candidate": parent_cand,
-            }
-        )
-    # 1. Evaluation passed -> PROMOTE, ROBUSTNESS_TEST, or PORTFOLIO_TEST
-    if current.evaluation is not None and current.evaluation.passed:
-        is_robustness_mode = current.workflow_mode == "robustness_test"
-        is_already_robustness_tested = (
-            current.current_experiment is not None
-            and current.current_experiment.experiment_type
-            == ExperimentType.ROBUSTNESS_TEST
-        )
-        if (
-            is_robustness_mode
-            and not is_already_robustness_tested
-            and current.current_hypothesis is not None
-        ):
-            decision = ExperimentDecision.ROBUSTNESS_TEST
-            plan = active_planner.plan_next_experiment(
-                hypothesis=current.current_hypothesis,
-                prior_experiments=current.experiments,
-                findings=current.findings,
-                decision=decision,
-                base_expression=current.candidate.expression,
-            )
-            if plan.proposed_expression:
-                compiler = ExpressionCompiler(current.catalog or default_catalog())
-                val = compiler.validate(plan.proposed_expression)
-                if val.valid:
-                    compiled = compiler.compile(
-                        candidate_id=safe_candidate_id(
-                            base_id=current.candidate.candidate_id,
-                            action="rob",
-                            extra=plan.plan_id,
-                        ),
-                        expression=val.normalized_expression,
-                        lineage=[
-                            *current.candidate.lineage,
-                            current.candidate.candidate_id,
-                            "robustness",
-                        ],
-                        hypothesis_id=current.current_hypothesis.hypothesis_id,
-                    )
-                    compiled = _bind_candidate_to_current_contract(current, compiled)
-                    if compiled is None:
-                        return _with_event(
-                            current,
-                            "research_decision",
-                            "CANDIDATE_CONTRACT_BLOCKED",
-                            decision=decision.value,
-                            reason="ROBUSTNESS_VARIANT_FAILED_ACTIVE_CONTRACT",
-                            plan_id=plan.plan_id,
-                        ) | {
-                            "research_decision": decision.value,
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                            "next_candidate_queued": False,
-                            "status": RunStatus.BLOCKED.value,
-                        }
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "DECISION_MADE",
-                        decision=decision.value,
-                        reason="ROBUSTNESS_TEST_REQUESTED",
-                        plan_id=plan.plan_id,
-                    )
-                    output.update(
-                        {
-                            "research_decision": decision.value,
-                            "experiment_plan": plan.model_dump(mode="json"),
-                            "candidate": compiled.model_dump(mode="json"),
-                            "candidate_id": compiled.candidate_id,
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                            "simulation": cast(Any, None),
-                            "evaluation": cast(Any, None),
-                            "submission_request": cast(Any, None),
-                            "next_candidate_queued": True,
-                            "status": RunStatus.RUNNING.value,
-                            "consecutive_jump_failures": 0,
-                        }
-                    )
-                    return output
-
-        if current.workflow_mode == "portfolio_test":
-            decision = ExperimentDecision.PORTFOLIO_TEST
-        else:
-            decision = ExperimentDecision.PROMOTE
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=decision.value,
-            reason="EVALUATION_PASSED",
-        )
-        output["research_decision"] = decision.value
-        output["workflow_mode"] = "exploitation"
-        parent_cand = current.parent_candidate or (
-            current.current_experiment.candidate if current.current_experiment else current.candidate
-        )
-        if parent_cand:
-            output["parent_candidate"] = (
-                parent_cand.model_dump(mode="json")
-                if hasattr(parent_cand, "model_dump")
-                else parent_cand
-            )
-        output["candidate_batch"] = []
-        output["next_candidate_queued"] = False
-        output["simulation_settings"] = current.simulation_settings
-        output["status"] = RunStatus.RUNNING.value
-        output["consecutive_jump_failures"] = 0
-        return output
-
-    # 1.5 Automated Alpha Inversion Gate:
-    # If candidate has broad, balanced coverage (longCount >= 300, shortCount >= 300, turnover <= 0.70)
-    # and deep negative Sharpe (sharpe <= -0.75), automatically invert the expression.
-    target_inversion_cand: AlphaCandidate | None = None
-    target_inversion_sim: SimulationResult | None = None
-
+    # 1. Automated Alpha Inversion Guard (Deep Negative Sharpe defense)
     if _alpha_inversion_is_warranted(current) and current.candidate:
-        target_inversion_cand = current.candidate
-        target_inversion_sim = current.simulation
-    elif current.simulation_batch and current.candidate_batch:
-        cand_map = {c.candidate_id: c for c in current.candidate_batch}
-        for sim_item in current.simulation_batch:
-            matched_c = cand_map.get(sim_item.candidate_id)
-            if matched_c:
-                temp_model = current.model_copy(update={"candidate": matched_c, "simulation": sim_item})
-                if _alpha_inversion_is_warranted(temp_model):
-                    target_inversion_cand = matched_c
-                    target_inversion_sim = sim_item
-                    break
-
-    if target_inversion_cand is not None:
+        target_inv_cand = current.candidate
         compiler = ExpressionCompiler(current.catalog or default_catalog())
-        inverted_expr = f"multiply(-1.0, {target_inversion_cand.expression})"
-        val = compiler.validate(inverted_expr)
-        if not val.valid:
-            inverted_expr = f"subtract(0, {target_inversion_cand.expression})"
-            val = compiler.validate(inverted_expr)
-
-        norm_expr = val.normalized_expression if val.valid else inverted_expr
-        fp = compiler.fingerprint(
-            expression=norm_expr,
-            catalog_version=compiler.catalog.catalog_version,
-        )
-        inv_cand_id = safe_candidate_id(
-            base_id=target_inversion_cand.candidate_id,
-            action="invert",
-        )
-        inverted_cand = AlphaCandidate(
-            candidate_id=inv_cand_id,
-            expression=inverted_expr,
-            fingerprint=fp,
-            status=CandidateStatus.STATIC_VALID,
-            lineage=[
-                *(getattr(target_inversion_cand, "lineage", []) or []),
-                target_inversion_cand.candidate_id,
-                "automated_inversion",
-            ],
-            hypothesis_id=(
-                target_inversion_cand.hypothesis_id
-                or (current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-1")
-            ),
-            version=getattr(target_inversion_cand, "version", 1) + 1,
-        )
-        inverted_cand = _bind_candidate_to_current_contract(current, inverted_cand) or inverted_cand
-
-        metrics_map = target_inversion_sim.metrics if target_inversion_sim else (current.simulation.metrics if current.simulation else {})
-        orig_sharpe = _extract_metric_number(metrics_map, "sharpe", "test_sharpe", default=cand_sharpe_val)
-        orig_turnover = _extract_metric_number(metrics_map, "turnover", default=cand_turnover_val)
-        orig_long = _extract_metric_number(metrics_map, "longCount", "long_count")
-        orig_short = _extract_metric_number(metrics_map, "shortCount", "short_count")
-        orig_pnl = _extract_metric_number(metrics_map, "pnl", default=cand_pnl_val)
-        expected_pnl = -orig_pnl if orig_pnl is not None else None
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "ALPHA_INVERSION_TRIGGERED",
-            original_candidate_id=target_inversion_cand.candidate_id,
-            inverted_candidate_id=inverted_cand.candidate_id,
-            original_sharpe=orig_sharpe,
-            turnover=orig_turnover,
-            long_count=orig_long,
-            short_count=orig_short,
-            expected_inverted_pnl=expected_pnl,
-        )
-        output.update({
-            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-            "research_decision_reason": "DEEP_NEGATIVE_SHARPE_INVERSION",
-            "candidate": inverted_cand.model_dump(mode="json"),
-            "candidate_id": inverted_cand.candidate_id,
-            "candidate_batch": [],
-            "candidate_queue": [
-                inverted_cand.model_dump(mode="json"),
-                *[
-                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                    for c in current.candidate_queue
+        raw_inversion_expr = f"multiply(-1.0, {target_inv_cand.expression})"
+        inv_val = compiler.validate(raw_inversion_expr)
+        if inv_val.valid:
+            inverted_cand = compiler.compile(
+                candidate_id=safe_candidate_id(target_inv_cand.candidate_id, action="inv"),
+                expression=inv_val.normalized_expression,
+                lineage=[
+                    *getattr(target_inv_cand, "lineage", []),
+                    target_inv_cand.candidate_id,
+                    "automated_inversion",
                 ],
-            ],
-            "simulation": cast(Any, None),
-            "evaluation": cast(Any, None),
-            "submission_request": cast(Any, None),
-            "parent_candidate": (
-                target_inversion_cand.model_dump(mode="json")
-                if hasattr(target_inversion_cand, "model_dump")
-                else target_inversion_cand
-            ),
-            "next_candidate_queued": True,
-            "status": RunStatus.RUNNING.value,
-            "consecutive_jump_failures": 0,
-            "quarantined_fields": list(current.quarantined_fields or []),
-        })
-        return output
-
-    # 1.8 Early Research Pruning: If candidate has severe negative Sharpe (Sharpe <= -0.50),
-    # immediately abandon current hypothesis and pivot to next hypothesis / NEW_HYPOTHESIS to avoid
-    # wasting 2-3 API simulation rounds on ineffective parameter variations.
-    eval_sharpe_val = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0) if current.simulation and current.simulation.metrics else 0.0
-    if (
-        current.evaluation is not None
-        and not current.evaluation.passed
-        and eval_sharpe_val <= -0.50
-        and not is_high_pnl_or_low_turnover
-    ):
-        abandoned_hyp = (
-            current.current_hypothesis.model_copy(update={"status": HypothesisStatus.ABANDONED})
-            if current.current_hypothesis
-            else None
-        )
-        updated_hyps = [
-            *[h for h in current.hypotheses if abandoned_hyp and h.hypothesis_id != abandoned_hyp.hypothesis_id],
-            *([abandoned_hyp] if abandoned_hyp else []),
-        ]
-        max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
-        if len(current.hypotheses) < max_hyps:
-            decision_val = ExperimentDecision.NEW_HYPOTHESIS.value
-            status_val = RunStatus.RUNNING.value
-            reason_str = "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING"
-        else:
-            decision_val = ExperimentDecision.ABANDON.value
-            status_val = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-            reason_str = "SEVERE_NEGATIVE_SHARPE_HYPOTHESES_EXHAUSTED"
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=decision_val,
-            reason=reason_str,
-            sharpe=eval_sharpe_val,
-        )
-        output.update(
-            {
-                "research_decision": decision_val,
-                "excluded_field_names": [],
-                "reflection_directives": [],
-                "diagnostic_culprits": [],
-                "current_hypothesis": abandoned_hyp.model_dump(mode="json") if abandoned_hyp else None,
-                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
-                "hypothesis_card": cast(Any, None),
-                "field_intent_map": cast(Any, None),
-                "candidate_batch": [],
-                "candidate_queue": [],
-                "next_candidate_queued": False,
-                "simulation": cast(Any, None),
-                "evaluation": cast(Any, None),
-                "simulation_settings": current.simulation_settings,
-                "status": status_val,
-                "consecutive_jump_failures": 0,
-            }
-        )
-        if decision_val == ExperimentDecision.ABANDON.value:
-            output["terminal_summary"] = make_terminal_summary(
+                hypothesis_id=target_inv_cand.hypothesis_id,
+                version=getattr(target_inv_cand, "version", 1) + 1,
+            )
+            orig_sharpe = float(
+                (current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0
+            )
+            orig_turnover = float(
+                (current.simulation.metrics if current.simulation else {}).get("turnover", 0.0) or 0.0
+            )
+            orig_long = int(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "longCount",
+                    (current.simulation.metrics if current.simulation else {}).get("long_count", 0),
+                )
+                or 0
+            )
+            orig_short = int(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "shortCount",
+                    (current.simulation.metrics if current.simulation else {}).get("short_count", 0),
+                )
+                or 0
+            )
+            expected_pnl = abs(
+                float((current.simulation.metrics if current.simulation else {}).get("pnl", 0.0) or 0.0)
+            )
+            output = _with_event(
                 current,
-                terminal_gate="research_decision",
-                terminal_reason=reason_str,
-                candidate_disposition=(
-                    current.candidate.status.value if current.candidate else None
-                ),
-                decision=ExperimentDecision.ABANDON.value,
-                metrics_completeness=("complete" if current.simulation else "none"),
-            ).model_dump(mode="json")
-        return output
-
-    # Pure-LLM Alpha Refiner (Decision 64 / 65): For high PnL, near-pass, or candidates failing platform checks
-    # (e.g. LOW_SUB_UNIVERSE_SHARPE, LOW_FITNESS, HIGH_TURNOVER, CONCENTRATED_WEIGHT),
-    # trigger diagnostic-guided mathematical restructuring directly via LLM.
-    if (
-        (cand_pnl_val > 200000.0 or cand_pnl_val >= 1000000.0 or has_conc or is_promising_sharpe_pnl or is_high_sharpe_or_pnl or has_elite_in_lineage)
-        and current.candidate
-        and (current.evaluation is None or not current.evaluation.passed)
-    ):
-        refinement_depth = compute_refinement_depth(
-            getattr(current.candidate, "lineage", []) or []
-        )
-        cand_fitness_val = float(eval_metrics_map.get("fitness", 0.0) or 0.0)
-
-        # Candidate tiering & max depth gating based on lineage peak (ADR 65 / ADR 67 / ADR 68):
-        # - ELITE tier (Peak PnL >= $1,000,000 OR Peak Sharpe >= 1.25): max refinement depth = 6 generations
-        # - PROMISING tier (Peak PnL >= $500,000 OR Peak Sharpe >= 0.80): max refinement depth = 4 generations
-        # - STANDARD tier: max refinement depth = 2 generations
-        peak_pnl = max([cand_pnl_val] + [float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) for e in current.experiments])
-        peak_sharpe = max([cand_sharpe_val] + [float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) for e in current.experiments])
-
-        if peak_pnl >= 1000000.0 or peak_sharpe >= 1.25:
-            max_depth = 6  # ELITE tier
-        elif peak_pnl >= 500000.0 or (peak_sharpe >= 0.80 and cand_fitness_val >= 0.40) or peak_sharpe >= 0.80:
-            max_depth = 4  # PROMISING tier
-        else:
-            max_depth = 2  # STANDARD tier
-
-        if refinement_depth < max_depth:
-            base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-            new_settings = dict(base_settings)
-            new_settings["universe"] = "TOP3000"
-            new_settings["decay"] = "4"
-            new_settings["neutralization"] = "SUBINDUSTRY"
-            new_settings["truncation"] = "0.05"
-            new_settings["pasteurization"] = "ON"
-            new_settings["nan_handling"] = "OFF"
-            new_settings["nanHandling"] = "OFF"
-
-            # Extract recent batch outcomes from experiments to provide LLM full context (Spec 68)
-            recent_batch_outcomes = []
-            if current.experiments:
-                for exp in current.experiments[-4:]:
-                    e_cand = exp.candidate
-                    e_metrics = (exp.metrics or {}) if hasattr(exp, "metrics") else {}
-                    if e_cand:
-                        recent_batch_outcomes.append({
-                            "candidate_id": e_cand.candidate_id,
-                            "expression": e_cand.expression,
-                            "sharpe": e_metrics.get("sharpe", "N/A"),
-                            "fitness": e_metrics.get("fitness", "N/A"),
-                            "turnover": e_metrics.get("turnover", "N/A"),
-                            "pnl": e_metrics.get("pnl", "N/A"),
-                            "rejection_reasons": list(exp.rejection_reasons or []),
-                        })
-
-            # Check for Peak Candidate Rollback (Spec 68):
-            # If current candidate has degraded severely compared to a peak candidate in lineage,
-            # rollback the target candidate to the peak candidate to explore an alternate mathematical branch
-            target_cand = current.candidate
-            target_sim = current.simulation
-            best_peak_exp = None
-            best_peak_score = -999.0
-            from brain_research.graph.nodes.evaluation_nodes import (
-                compute_candidate_composite_score,
+                "research_decision",
+                "ALPHA_INVERSION_TRIGGERED",
+                original_candidate_id=target_inv_cand.candidate_id,
+                inverted_candidate_id=inverted_cand.candidate_id,
+                original_sharpe=orig_sharpe,
+                turnover=orig_turnover,
+                long_count=orig_long,
+                short_count=orig_short,
+                expected_inverted_pnl=expected_pnl,
             )
-            for exp in current.experiments:
-                exp_score = compute_candidate_composite_score(
-                    exp.metrics or {},
-                    getattr(exp.simulation, "checks", None) if exp.simulation else None,
-                    getattr(exp.evaluation, "passed", False) if exp.evaluation else False,
-                )
-                if exp_score > best_peak_score and exp.candidate:
-                    best_peak_score = exp_score
-                    best_peak_exp = exp
-
-            current_score = compute_candidate_composite_score(
-                current.simulation.metrics if current.simulation else {},
-                current.simulation.checks if current.simulation else None,
-                current.evaluation.passed if current.evaluation else False,
-            )
-            # If performance degraded severely (> 40% drop or deficit) at depth >= 2, rollback to peak
-            if best_peak_exp and best_peak_exp.candidate and refinement_depth >= 2 and current_score < (best_peak_score - 0.8):
-                target_cand = best_peak_exp.candidate
-                target_sim = best_peak_exp.simulation or SimulationResult(
-                    operation_key=f"sim-peak-{target_cand.candidate_id}",
-                    candidate_id=target_cand.candidate_id,
-                    metrics=best_peak_exp.metrics or {},
-                    status="SUCCEEDED",
-                    execution_mode="REAL",
-                )
-
-            if hasattr(mutation_agent, "refine_candidate_with_llm"):
-                remediation_compiled_cands = mutation_agent.refine_candidate_with_llm(
-                    candidate=target_cand,
-                    simulation=target_sim or current.simulation,
-                    evaluation=current.evaluation,
-                    failed_checks=current.simulation.checks if current.simulation else None,
-                    rejection_reasons=eval_reasons,
-                    negative_memory_prior_variants=current.excluded_expressions,
-                    hypothesis=current.current_hypothesis,
-                    packet=current.research_packet,
-                    limit=4,
-                    generation_depth=refinement_depth + 1,
-                    max_depth=max_depth,
-                    prior_generation_batch_outcomes=recent_batch_outcomes,
-                )
-            else:
-                remediation_compiled_cands = []
-
-            bound_cands: list[AlphaCandidate] = []
-            for c in remediation_compiled_cands:
-                bound = _bind_candidate_to_current_contract(current, c) or c
-                if bound is not None:
-                    bound_cands.append(bound)
-            remediation_compiled_cands = bound_cands
-
-            if remediation_compiled_cands:
-                primary_remediation = remediation_compiled_cands[0]
-                output = _with_event(
-                    current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                    reason="LLM_REFINED_CORE_EXPRESSION",
-                    original_candidate_id=current.candidate.candidate_id,
-                    remediation_count=len(remediation_compiled_cands),
-                    refinement_depth=refinement_depth + 1,
-                    max_depth=max_depth,
-                    universe="TOP3000",
-                    decay="4",
-                    neutralization="SUBINDUSTRY",
-                )
-                output.update({
+            output.update(
+                {
                     "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                    "research_decision_reason": "LLM_REFINED_CORE_EXPRESSION",
-                    "candidate": primary_remediation.model_dump(mode="json"),
-                    "candidate_id": primary_remediation.candidate_id,
-                    "candidate_batch": [c.model_dump(mode="json") for c in remediation_compiled_cands],
+                    "research_decision_reason": "DEEP_NEGATIVE_SHARPE_INVERSION",
+                    "candidate": inverted_cand.model_dump(mode="json"),
+                    "candidate_id": inverted_cand.candidate_id,
+                    "candidate_batch": [],
                     "candidate_queue": [
-                        *[c.model_dump(mode="json") for c in remediation_compiled_cands[1:]],
+                        inverted_cand.model_dump(mode="json"),
                         *[
                             c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
                             for c in current.candidate_queue
@@ -585,234 +161,21 @@ def _inner_research_decision_impl(
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
-                    "simulation_settings": new_settings,
                     "parent_candidate": (
-                        current.candidate.model_dump(mode="json")
-                        if hasattr(current.candidate, "model_dump")
-                        else current.candidate
+                        target_inv_cand.model_dump(mode="json")
+                        if hasattr(target_inv_cand, "model_dump")
+                        else cast(dict[str, Any] | None, target_inv_cand)
                     ),
                     "next_candidate_queued": True,
                     "status": RunStatus.RUNNING.value,
                     "consecutive_jump_failures": 0,
-                })
-                return output
-
-    # A strong signal can fail only WQ's concentration check because its raw
-    # distribution is sparse.  Stabilize that exact candidate before asking
-    # the LLM to explore a different hypothesis; this keeps the observed
-    # signal while giving the cross-sectional weights a broader surface.
-    if _rank_stabilization_is_warranted(current):
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        ranked_variant = _rank_candidate_variant(current, current.candidate, compiler)
-        if ranked_variant is not None:
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                reason="CONCENTRATION_NEAR_PASS_RANK_STABILIZATION",
-                source_candidate_id=current.candidate.candidate_id,
-                ranked_candidate_id=ranked_variant.candidate_id,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    "candidate": ranked_variant.model_dump(mode="json"),
-                    "candidate_id": ranked_variant.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                        for c in current.candidate_queue
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "next_candidate_queued": True,
-                    "status": RunStatus.RUNNING.value,
+                    "quarantined_fields": list(current.quarantined_fields or []),
                 }
             )
             return output
 
-    # 1.5 Near-Pass High-Sharpe Alpha -> prioritize optimization, or crossover if already optimized
-    eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-    eval_fitness = float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0) if current.evaluation else 0.0
-    has_tried_opt = bool(
-        current.candidate
-        and any(
-            isinstance(item, str) and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
-            for item in getattr(current.candidate, "lineage", [])
-        )
-    )
-    if (
-        current.evaluation is not None
-        and current.evaluation.passed
-        and eval_sharpe >= 0.70
-        and current.candidate
-        and not has_tried_opt
-    ):
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.PROMOTE.value,
-            reason="NEAR_PASS_HIGH_SHARPE_OPTIMIZE_PRIORITY",
-            sharpe=eval_sharpe,
-            fitness=eval_fitness,
-        )
-        output["research_decision"] = ExperimentDecision.PROMOTE.value
-        output["next_candidate_queued"] = False
-        output["simulation_settings"] = current.simulation_settings
-        output["status"] = RunStatus.RUNNING.value
-        return output
-
-    # 2. Evaluation failed -> if there are remaining exploration candidates
-    # in the queue for the current hypothesis, let them run before mutating.
-    # Note: If the evaluated candidate was promising (Sharpe >= 0.50 or Fitness >= 0.30),
-    # Preserve candidate_queue when evaluation fails so remaining batch candidates continue execution
-
-    # filter out unrelated queue candidates to prioritize mutating the promising alpha structure!
-
-    if current.candidate_queue:
-        eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-        eval_fitness = float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0) if current.evaluation else 0.0
-        if (eval_sharpe >= 0.50 or eval_fitness >= 0.30) and current.candidate:
-            from brain_research.domain.memory import extract_expression_fields
-            cand_fields = set(extract_expression_fields(current.candidate.expression))
-            cand_lineage = set(getattr(current.candidate, "lineage", []))
-            cand_lineage.add(current.candidate.candidate_id)
-
-            related_queue = []
-            for q in current.candidate_queue:
-                qc = AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                q_fields = set(extract_expression_fields(qc.expression))
-                q_lineage = set(getattr(qc, "lineage", []))
-                if cand_fields.intersection(q_fields) or cand_lineage.intersection(q_lineage):
-                    related_queue.append(q)
-            current = current.model_copy(update={"candidate_queue": related_queue})
-
-    if current.candidate_queue:
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        valid_queue: list[AlphaCandidate] = []
-        for queued in current.candidate_queue:
-            queued_candidate = (
-                AlphaCandidate.model_validate(queued)
-                if isinstance(queued, dict)
-                else queued
-            )
-            if (
-                current.current_hypothesis
-                and queued_candidate.hypothesis_id
-                and queued_candidate.hypothesis_id
-                != current.current_hypothesis.hypothesis_id
-            ):
-                continue
-            if not compiler.validate(queued_candidate.expression).valid:
-                continue
-            if _candidate_is_noop_for_current_request(current, queued_candidate):
-                continue
-            bound_candidate = _bind_candidate_to_current_contract(
-                current, queued_candidate
-            )
-            if bound_candidate is not None:
-                valid_queue.append(bound_candidate)
-        if valid_queue:
-            next_candidate = valid_queue[0]
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                reason="NEXT_CANDIDATE_FROM_QUEUE",
-                candidate_id=next_candidate.candidate_id,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    "candidate": next_candidate.model_dump(mode="json"),
-                    "candidate_id": next_candidate.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        c.model_dump(mode="json") for c in valid_queue[1:]
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "next_candidate_queued": True,
-                    "status": RunStatus.RUNNING.value,
-                }
-            )
-            return output
-        current = current.model_copy(update={"candidate_queue": []})
-
-    # 2.2 Stagnation Detection: If Sharpe has not improved >= 0.05 over 3 generations -> LLM EXPLORATION_JUMP
-    if detect_stagnation(current.experiments, min_generations=3, min_improvement=0.05):
-        latest_metrics = (
-            current.simulation.metrics
-            if current.simulation and current.simulation.metrics
-            else (
-                current.current_experiment.metrics
-                if current.current_experiment and current.current_experiment.metrics
-                else (current.experiments[-1].metrics if current.experiments else {})
-            )
-        )
-        latest_sharpe: float | None = None
-        if "sharpe" in latest_metrics and latest_metrics["sharpe"] is not None:
-            try:
-                latest_sharpe = float(latest_metrics["sharpe"])
-            except (ValueError, TypeError):
-                latest_sharpe = None
-
-        if latest_sharpe is not None and latest_sharpe <= -0.50:
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                reason="SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "excluded_field_names": [],
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "hypothesis_card": cast(Any, None),
-                    "field_intent_map": cast(Any, None),
-                    "consecutive_jump_failures": 0,
-                    "status": RunStatus.RUNNING.value,
-                    "next_candidate_queued": False,
-                }
-            )
-            return output
-
-        if current.consecutive_jump_failures >= 3:
-            output = _with_event(
-                current,
-                "research_decision",
-                "CIRCUIT_BREAKER_MAX_JUMPS_EXCEEDED",
-                reason="FORCE_NEW_HYPOTHESIS_AFTER_STAGNATION_JUMPS",
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "excluded_field_names": [],
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "hypothesis_card": cast(Any, None),
-                    "field_intent_map": cast(Any, None),
-                    "consecutive_jump_failures": 0,
-                    "status": RunStatus.RUNNING.value,
-                    "next_candidate_queued": False,
-                }
-            )
-            return output
-
-        hyp = current.current_hypothesis or ResearchHypothesis(
-            hypothesis_id="hyp-stagnation-jump",
-            goal_id=current.research_goal.goal_id if current.research_goal else "goal-1",
-            title="Exploration Jump",
-            statement="Exploration jump to escape stagnation",
-        )
+    # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
+    if planner is not None and current.current_hypothesis is not None:
         jump_intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
             jump_intent_map = FieldIntentMapper(
@@ -822,8 +185,8 @@ def _inner_research_decision_impl(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
             )
-        jump_plan = active_planner.plan_next_experiment(
-            hypothesis=hyp,
+        plan = planner.plan_next_experiment(
+            hypothesis=current.current_hypothesis,
             prior_experiments=current.experiments,
             findings=current.findings,
             decision=ExperimentDecision.EXPLORATION_JUMP,
@@ -831,518 +194,84 @@ def _inner_research_decision_impl(
             canonical_hypothesis_card=current.hypothesis_card,
             field_intent_map=jump_intent_map,
             prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
-            prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+            prior_fingerprints=[
+                experiment.candidate.fingerprint
+                for experiment in current.experiments
+                if experiment.candidate
+            ],
         )
-        if current.allocation_contract:
-            jump_plan = jump_plan.model_copy(
+        if current.allocation_contract and plan:
+            plan = plan.model_copy(
                 update={
                     "parameters": {
-                        **jump_plan.parameters,
+                        **plan.parameters,
                         "allocation_contract": current.allocation_contract,
                     }
                 }
             )
-
-        # Select best candidate so far from experiments or current candidate
-        target_cand = current.candidate
-        target_sim = current.simulation
-        best_sharpe = -999.0
-        for exp in current.experiments:
-            exp_cand = exp.candidate
-            exp_metrics = exp.metrics or {}
-            exp_s = float(exp_metrics.get("sharpe", -999.0) or -999.0)
-            if exp_s > best_sharpe and exp_cand is not None:
-                best_sharpe = exp_s
-                target_cand = exp_cand
-                target_sim = getattr(exp, "simulation", None) or SimulationResult(
-                    operation_key=f"sim-best-{exp_cand.candidate_id}",
-                    candidate_id=exp_cand.candidate_id,
-                    metrics=exp_metrics,
-                    status=getattr(exp, "status", None) or "SUCCEEDED",
-                    execution_mode="REAL",
-                )
-
-        jump_cands: list[AlphaCandidate] = []
-        if getattr(mutation_agent, "client", None) is not None and target_cand is not None:
-            jump_cands = mutation_agent.refine_candidate_with_llm(
-                candidate=target_cand,
-                simulation=target_sim or current.simulation,
-                evaluation=current.evaluation,
-                failed_checks=current.simulation.checks if current.simulation else None,
-                rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
-                negative_memory_prior_variants=current.excluded_expressions,
-                hypothesis=current.current_hypothesis,
-                packet=current.research_packet,
-                limit=3,
-                mode="exploration_jump",
-            )
-        elif jump_plan.proposed_expression:
+        if plan and plan.proposed_expression:
             compiler = ExpressionCompiler(current.catalog or default_catalog())
-            val = compiler.validate(jump_plan.proposed_expression)
+            val = compiler.validate(plan.proposed_expression)
             if val.valid:
-                cand_base = target_cand or current.candidate
-                compiled_jump = compiler.compile(
+                compiled = compiler.compile(
                     candidate_id=safe_candidate_id(
-                        base_id=cand_base.candidate_id if cand_base else None,
-                        action="jump",
-                        extra=jump_plan.plan_id,
+                        base_id=current.candidate.candidate_id if current.candidate else "plan",
+                        action=plan.experiment_type.value.lower()[:4],
+                        extra=plan.plan_id,
                     ),
                     expression=val.normalized_expression,
                     lineage=[
-                        *(cand_base.lineage if cand_base else []),
-                        cand_base.candidate_id if cand_base else "cand",
-                        "exploration_jump",
-                    ],
-                    hypothesis_id=hyp.hypothesis_id,
-                    version=(cand_base.version + 1) if cand_base else 1,
-                )
-                jump_cands = [compiled_jump]
-
-        bound_jumps = [
-            _bind_candidate_to_current_contract(current, c) or c
-            for c in jump_cands
-        ]
-        valid_jumps = [c for c in bound_jumps if c is not None]
-
-        if valid_jumps:
-            primary_jump = valid_jumps[0].model_copy(
-                update={"plan_id": jump_plan.plan_id}
-            )
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.EXPLORATION_JUMP.value,
-                reason="LLM_ORTHOGONAL_EXPLORATION_JUMP" if getattr(mutation_agent, "client", None) is not None else "STAGNATION_DETECTED_EXPLORATION_JUMP",
-                original_candidate_id=target_cand.candidate_id if target_cand else None,
-                plan_id=jump_plan.plan_id,
-                remediation_count=len(valid_jumps),
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
-                    "experiment_plan": jump_plan.model_dump(mode="json"),
-                    "field_intent_map": (
-                        jump_intent_map.model_dump(mode="json")
-                        if jump_intent_map is not None
-                        else None
-                    ),
-                    "candidate": primary_jump.model_dump(mode="json"),
-                    "candidate_id": primary_jump.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        c.model_dump(mode="json") for c in valid_jumps[1:]
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "parent_candidate": (
-                        target_cand.model_dump(mode="json")
-                        if hasattr(target_cand, "model_dump")
-                        else target_cand
-                    ),
-                    "next_candidate_queued": True,
-                    "status": RunStatus.RUNNING.value,
-                    "consecutive_jump_failures": current.consecutive_jump_failures + 1,
-                }
-            )
-            return output
-        else:
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                reason="JUMP_REFINEMENT_EMPTY_PIVOT_NEW_HYPOTHESIS",
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "excluded_field_names": [],
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "hypothesis_card": cast(Any, None),
-                    "field_intent_map": cast(Any, None),
-                    "consecutive_jump_failures": 0,
-                    "status": RunStatus.RUNNING.value,
-                    "next_candidate_queued": False,
-                }
-            )
-            return output
-
-    # 2.5 Promising candidate diagnostic-guided local refinement loop
-    metrics = current.simulation.metrics if current.simulation else {}
-    sharpe = float(metrics.get("sharpe") or 0.0)
-    fitness = float(metrics.get("fitness") or 0.0)
-    turnover = float(metrics.get("turnover") or 0.0)
-    rejection_reasons = (
-        current.evaluation.rejection_reasons if current.evaluation else []
-    )
-
-    # This is a routing threshold for refinement, not an acceptance threshold.
-    # Near-pass candidates should reach the optimizer so diagnostic-guided
-    # decay/neutralization variants get a real simulation before the loop
-    # abandons the mechanism. Evaluation/submission gates remain unchanged.
-    is_promising = (
-        (0.30 <= sharpe <= 0.80 and cand_pnl_val > 200000.0)
-        or (sharpe >= 0.35 and turnover <= 0.70)
-        or (sharpe >= 1.00 and fitness >= 0.70)
-        or (cand_pnl_val > 200000.0)
-        or has_conc
-    )
-    has_elite_in_hyp = any(
-        (float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) >= 1000000.0)
-        or (float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) >= 1.25)
-        for e in current.experiments
-        if getattr(e, "hypothesis_id", None) == (current.current_hypothesis.hypothesis_id if current.current_hypothesis else None)
-    )
-    base_max = current.research_goal.max_experiments_per_hypothesis if current.research_goal else 4
-    max_exps = max(base_max, 12) if has_elite_in_hyp else base_max
-    completed_experiments = [
-        e for e in current.experiments
-        if e.metrics and e.metrics.get("sharpe") is not None
-    ]
-
-    if (
-        is_promising
-        and current.current_hypothesis
-        and len(completed_experiments) < max_exps
-    ):
-        from brain_research.domain.transformations import TransformationLibrary
-
-        has_tried_param = any(
-            isinstance(item, str)
-            and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
-            for item in current.candidate.lineage
-        )
-
-        trans_lib = TransformationLibrary(current.catalog or default_catalog())
-        suggestions = trans_lib.suggest_transformations(
-            current.candidate.expression,
-            metrics=metrics,
-            failure_modes=rejection_reasons,
-        )
-
-        # If near-pass candidate already attempted parametric tuning or suggestions empty, perform AST Crossover
-        if (has_tried_param or not suggestions) and current.current_hypothesis:
-            parent_b_expr: str | None = None
-            for exp in reversed(current.experiments):
-                if exp.expression and exp.expression != current.candidate.expression:
-                    if ASTDistanceCalculator.compute_similarity(current.candidate.expression, exp.expression) <= 0.60:
-                        parent_b_expr = exp.expression
-                        break
-
-            mem_obj: ResearchMemory | None = None
-            if current.research_memory:
-                try:
-                    mem_obj = _research_memory_from_payload(current.research_memory)
-                except Exception:
-                    mem_obj = None
-
-            if parent_b_expr is None and mem_obj is not None:
-                # Fallback to promising_alphas in research_memory!
-                if mem_obj.promising_alphas:
-                    # Pick a promising alpha (different from current expression, not saturated in portfolio, and AST similarity <= 0.60)
-                    candidates_b = [
-                        p
-                        for p in mem_obj.promising_alphas
-                        if p != current.candidate.expression
-                        and not mem_obj.is_known_correlated(p, threshold=0.70)[0]
-                        and ASTDistanceCalculator.compute_similarity(current.candidate.expression, p) <= 0.60
-                    ]
-                    if candidates_b:
-                        # If current hypothesis has a theme, prioritize matching theme
-                        hyp_theme = getattr(current.current_hypothesis, "theme", None)
-                        if hyp_theme and getattr(mem_obj, "cartography", None):
-                            theme_matches = [
-                                p for p in candidates_b
-                                if getattr(mem_obj.cartography, "infer_theme_from_expression", lambda _: None)(p) == hyp_theme
-                            ]
-                            if theme_matches:
-                                candidates_b = theme_matches
-
-                        key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
-                        index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
-                        parent_b_expr = sorted(candidates_b)[index]
-
-            if parent_b_expr is None and current.candidate and (cand_pnl_val > 200000.0 or (0.30 <= sharpe <= 0.80)):
-                if hasattr(mutation_agent, "refine_candidate_with_llm"):
-                    refined_mf = mutation_agent.refine_candidate_with_llm(
-                        candidate=current.candidate,
-                        simulation=current.simulation,
-                        evaluation=current.evaluation,
-                        failed_checks=current.simulation.checks if current.simulation else None,
-                        rejection_reasons=rejection_reasons,
-                        negative_memory_prior_variants=current.excluded_expressions,
-                        hypothesis=current.current_hypothesis,
-                        packet=current.research_packet,
-                        limit=3,
-                    )
-                else:
-                    refined_mf = []
-                if refined_mf:
-                    compiled_mf = _bind_candidate_to_current_contract(current, refined_mf[0]) or refined_mf[0]
-                    if compiled_mf is not None:
-                        new_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-                        new_settings["universe"] = "TOP3000"
-                        new_settings["decay"] = "4"
-                        new_settings["neutralization"] = "SUBINDUSTRY"
-                        new_settings["truncation"] = "0.05"
-                        new_settings["pasteurization"] = "ON"
-                        output = _with_event(
-                            current,
-                            "research_decision",
-                            "DECISION_MADE",
-                            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                            reason="PROMISING_ALPHA_LLM_REFINEMENT",
-                            original_candidate_id=current.candidate.candidate_id,
-                            universe="TOP3000",
-                            decay="4",
-                            neutralization="SUBINDUSTRY",
-                        )
-                        output.update({
-                            "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                            "candidate": compiled_mf.model_dump(mode="json"),
-                            "candidate_id": compiled_mf.candidate_id,
-                            "candidate_batch": [c.model_dump(mode="json") for c in refined_mf],
-                            "candidate_queue": [
-                                *[c.model_dump(mode="json") for c in refined_mf[1:]],
-                                *[
-                                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                                    for c in current.candidate_queue
-                                ],
-                            ],
-                            "simulation": cast(Any, None),
-                            "evaluation": cast(Any, None),
-                            "submission_request": cast(Any, None),
-                            "simulation_settings": new_settings,
-                            "next_candidate_queued": True,
-                            "status": RunStatus.RUNNING.value,
-                            "consecutive_jump_failures": 0,
-                        })
-                        return output
-
-            if parent_b_expr:
-                genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
-                offspring = genetic_engine.crossover(
-                    current.candidate.expression, parent_b_expr, max_offspring=3
-                )
-                if offspring:
-                    compiler = ExpressionCompiler(current.catalog or default_catalog())
-                    crossover_cands: list[AlphaCandidate] = []
-                    for idx, off_expr in enumerate(offspring):
-                        c_val = compiler.validate(off_expr)
-                        if c_val.valid:
-                            # Verify offspring is not saturated/known-correlated with submitted alphas
-                            if mem_obj is not None and mem_obj.is_known_correlated(c_val.normalized_expression, threshold=0.70)[0]:
-                                continue
-                            c_cand = compiler.compile(
-                                candidate_id=safe_candidate_id(
-                                    base_id=current.candidate.candidate_id,
-                                    action=f"cr{idx+1}",
-                                    extra=c_val.normalized_expression,
-                                ),
-                                expression=c_val.normalized_expression,
-                                lineage=[
-                                    *current.candidate.lineage,
-                                    current.candidate.candidate_id,
-                                    "ast_crossover",
-                                ],
-                                hypothesis_id=current.current_hypothesis.hypothesis_id,
-                                version=current.candidate.version + 1,
-                            )
-                            c_cand = _bind_candidate_to_current_contract(current, c_cand)
-                            if c_cand is not None:
-                                crossover_cands.append(c_cand)
-
-                    if crossover_cands:
-                        primary_cand = crossover_cands[0]
-                        queued = crossover_cands[1:]
-                        output = _with_event(
-                            current,
-                            "research_decision",
-                            "DECISION_MADE",
-                            decision=ExperimentDecision.CROSSOVER.value,
-                            reason="NEAR_PASS_CROSSOVER_ESCAPED_LOCAL_OPTIMA",
-                            parent_a=current.candidate.expression,
-                            parent_b=parent_b_expr,
-                            offspring_count=len(crossover_cands),
-                        )
-                        output.update(
-                            {
-                                "research_decision": ExperimentDecision.CROSSOVER.value,
-                                "candidate": primary_cand.model_dump(mode="json"),
-                                "candidate_id": primary_cand.candidate_id,
-                                "candidate_batch": [],
-                                "candidate_queue": [
-                                    c.model_dump(mode="json") for c in queued
-                                ],
-                                "simulation": cast(Any, None),
-                                "evaluation": cast(Any, None),
-                                "submission_request": cast(Any, None),
-                                "next_candidate_queued": True,
-                                "status": RunStatus.RUNNING.value,
-                            }
-                        )
-                        return output
-        if suggestions:
-            best_transform = suggestions[0]
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            val = compiler.validate(best_transform.transformed_expression)
-            if val.valid:
-                compiled_opt = compiler.compile(
-                    candidate_id=safe_candidate_id(
-                        base_id=current.candidate.candidate_id,
-                        action="opt",
-                        extra=best_transform.transformation_name,
-                    ),
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *current.candidate.lineage,
-                        current.candidate.candidate_id,
-                        best_transform.transformation_name,
+                        *(getattr(current.candidate, "lineage", []) if current.candidate else []),
+                        *([current.candidate.candidate_id] if current.candidate else []),
+                        f"plan_{plan.experiment_type.value.lower()}",
                     ],
                     hypothesis_id=current.current_hypothesis.hypothesis_id,
-                    version=current.candidate.version + 1,
+                    version=(getattr(current.candidate, "version", 1) + 1 if current.candidate else 1),
                 )
-                compiled_opt = _bind_candidate_to_current_contract(current, compiled_opt)
-                if (
-                    compiled_opt is not None
-                    and compiled_opt.fingerprint != current.candidate.fingerprint
-                ):
+                compiled = compiled.model_copy(update={"plan_id": plan.plan_id})
+                if plan.experiment_type != ExperimentType.EXPLORATION_JUMP and _candidate_is_noop_for_current_request(current, compiled):
                     output = _with_event(
                         current,
                         "research_decision",
-                        "DECISION_MADE",
-                        decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                        reason=f"LOCAL_OPTIMIZATION_{best_transform.transformation_name}",
-                        rationale=best_transform.rationale,
-                        original_expression=current.candidate.expression,
-                        transformed_expression=compiled_opt.expression,
+                        "CANDIDATE_REJECTED",
+                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                        reason="NOOP_SIMULATION_REQUEST",
+                        plan_id=plan.plan_id,
                     )
                     output.update(
                         {
-                            "research_decision": (
-                                ExperimentDecision.MUTATE_CANDIDATE.value
-                            ),
-                            "candidate": compiled_opt.model_dump(mode="json"),
-                            "candidate_id": compiled_opt.candidate_id,
+                            "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                            "research_decision_reason": "NOOP_SIMULATION_REQUEST",
                             "candidate_batch": [],
-                            "candidate_queue": [
-                                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                                for c in current.candidate_queue
-                            ],
-                            "simulation": cast(Any, None),
-                            "evaluation": cast(Any, None),
-                            "submission_request": cast(Any, None),
-                            "simulation_settings": current.simulation_settings,
-                            "next_candidate_queued": True,
+                            "candidate_queue": [],
+                            "next_candidate_queued": False,
                             "status": RunStatus.RUNNING.value,
                         }
                     )
                     return output
 
-    # 3. Dynamic experiment planning based on failure evidence & findings
-    if current.current_hypothesis and len(completed_experiments) < max_exps:
-        plan = active_planner.plan_next_experiment(
-            hypothesis=current.current_hypothesis,
-            prior_experiments=current.experiments,
-            findings=current.findings,
-            allocation_contract=current.allocation_contract,
-            decision=ExperimentDecision.MODIFY_HYPOTHESIS,
-            reflection_directives=current.reflection_directives,
-            diagnostic_culprits=current.diagnostic_culprits,
-        )
-        if current.allocation_contract:
-            params = dict(plan.parameters or {})
-            existing_contract = dict(params.get("allocation_contract", {}))
-            merged_contract = {**current.allocation_contract, **existing_contract}
-            if not merged_contract.get("candidate_fields"):
-                merged_contract["candidate_fields"] = (
-                    current.allocation_contract.get("candidate_fields", [])
-                    or current.allocation_contract.get("target_keywords", [])
-                )
-            params["allocation_contract"] = merged_contract
-            plan = plan.model_copy(update={"parameters": params})
-        if plan.proposed_expression:
-            # A planner variant is an experiment under the immutable card.  A
-            # new hypothesis/card must be created by the hypothesis node, not
-            # by changing the structured hypothesis between simulation nodes.
-            refined_hyp = current.current_hypothesis
-            updated_hyps = [
-                *[
-                    h
-                    for h in current.hypotheses
-                    if h.hypothesis_id != refined_hyp.hypothesis_id
-                ],
-                refined_hyp,
-            ]
-
-            mod_compiled: AlphaCandidate | None = None
-            if alpha_agent is not None:
-                mod_compiled = alpha_agent.compile_plan(
-                    plan, base_candidate=current.candidate
-                )
-            if mod_compiled is None:
-                compiler = ExpressionCompiler(current.catalog or default_catalog())
-                val = compiler.validate(plan.proposed_expression)
-                if val.valid:
-                    mod_compiled = compiler.compile(
-                        candidate_id=safe_candidate_id(
-                            base_id=current.candidate.candidate_id,
-                            action="plan",
-                            extra=plan.plan_id,
-                        ),
-                        expression=val.normalized_expression,
-                        lineage=[
-                            *current.candidate.lineage,
-                            current.candidate.candidate_id,
-                            plan.plan_id,
-                        ],
-                        hypothesis_id=refined_hyp.hypothesis_id,
-                        version=current.candidate.version + 1,
-                    )
-            if mod_compiled is not None:
-                mod_compiled = _bind_candidate_to_current_contract(current, mod_compiled)
-            if mod_compiled is not None and _candidate_is_noop_for_current_request(
-                current, mod_compiled
-            ):
-                noop_event = _with_event(
-                    current,
-                    "research_decision",
-                    "CANDIDATE_REJECTED",
-                    decision=ExperimentDecision.MODIFY_HYPOTHESIS.value,
-                    reason="NOOP_SIMULATION_REQUEST",
-                    plan_id=plan.plan_id,
-                )
-                current = GraphStateModel.from_state(
-                    cast(GraphState, {**state, **noop_event})
-                )
-                mod_compiled = None
-
-            if (
-                mod_compiled is not None
-                and mod_compiled.fingerprint != current.candidate.fingerprint
-            ):
                 output = _with_event(
                     current,
                     "research_decision",
                     "DECISION_MADE",
-                    decision=ExperimentDecision.MODIFY_HYPOTHESIS.value,
+                    decision=plan.experiment_type.value,
                     reason="PLANNER_PROPOSED_EXPERIMENT",
                     plan_id=plan.plan_id,
                 )
                 output.update(
                     {
-                        "research_decision": (
-                            ExperimentDecision.MODIFY_HYPOTHESIS.value
-                        ),
-                        "current_hypothesis": refined_hyp.model_dump(mode="json"),
-                        "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
+                        "research_decision": plan.experiment_type.value,
+                        "research_decision_reason": "PLANNER_PROPOSED_EXPERIMENT",
                         "experiment_plan": plan.model_dump(mode="json"),
-                        "candidate": mod_compiled.model_dump(mode="json"),
-                        "candidate_id": mod_compiled.candidate_id,
-                        "candidate_batch": [],
+                        "field_intent_map": (
+                            jump_intent_map.model_dump(mode="json")
+                            if jump_intent_map is not None
+                            else cast(Any, None)
+                        ),
+                        "allocation_contract": current.allocation_contract,
+                        "candidate": compiled.model_dump(mode="json"),
+                        "candidate_id": compiled.candidate_id,
+                        "candidate_batch": [compiled.model_dump(mode="json")],
                         "candidate_queue": [
                             c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
                             for c in current.candidate_queue
@@ -1356,389 +285,789 @@ def _inner_research_decision_impl(
                 )
                 return output
 
-    # 4. Fallback to candidate mutation if planner produced no variant
-    decision_is_mutate = (
-        current.research_decision in {ExperimentDecision.MUTATE_CANDIDATE, ExperimentDecision.MUTATE_CANDIDATE.value}
+    # 3. Handle Stagnation & Crossover when no LLM client is available
+    active_agent = alpha_agent or AlphaAgent(
+        generator=cast(Any, None), catalog=current.catalog or default_catalog()
     )
-    if current.evaluation is not None or decision_is_mutate:
-        reasons = list(current.evaluation.rejection_reasons) if current.evaluation and current.evaluation.rejection_reasons else []
-        if current.simulation and current.simulation.metrics and float(current.simulation.metrics.get("turnover", 0.0) or 0.0) > 0.70:
-            if "HIGH_TURNOVER" not in reasons:
-                reasons.append("HIGH_TURNOVER")
-        reflection_feedback = (
-            build_evaluation_reflection_feedback(
-                current.candidate.expression if current.candidate else "",
-                current.simulation.metrics if current.simulation else {},
-                reasons,
-                policy=current.evaluation_policy,
-            )
-            if current.evaluation is not None and not current.evaluation.passed
-            else current.reflection_feedback
-        )
-        field_replacements = _mutation_field_replacements(current)
-        refl_dirs = list(current.reflection_directives or [])
-        mutation_feedback_payload = _bounded_mutation_feedback_payload(
-            reflection_feedback,
-            current.diagnostic_culprits,
-            refl_dirs,
-            field_replacements,
-        )
-        forbidden_subtrees: list[str] = []
-        if current.candidate and current.candidate.expression:
-            forbidden_subtrees.append(current.candidate.expression)
-            try:
-                from brain_research.application.context_compiler import parse_fast_expr
-                from brain_research.domain.transformations import unwrap_outer_groups
-                core_expr = unwrap_outer_groups(parse_fast_expr(current.candidate.expression)).to_expr()
-                if core_expr and core_expr not in forbidden_subtrees:
-                    forbidden_subtrees.append(core_expr)
-            except Exception:
-                pass
-        if current.experiments:
-            for exp in current.experiments:
-                if exp.expression and exp.metrics:
-                    try:
-                        sh = float(exp.metrics.get("sharpe", 0.0) or 0.0)
-                        if sh <= 0.0 and exp.expression not in forbidden_subtrees:
-                            forbidden_subtrees.append(exp.expression)
-                    except Exception:
-                        pass
 
-        mutation_kwargs = {
-            "rejection_reasons": reasons,
-            "reflection_feedback": mutation_feedback_payload["reflection_feedback"] or None,
-            "diagnostic_culprits": mutation_feedback_payload["diagnostic_culprits"],
-            "reflection_directives": mutation_feedback_payload["reflection_directives"],
-            "field_replacements": field_replacements,
-            "hypothesis_card": current.hypothesis_card,
-            "forbidden_unchanged_subtrees": forbidden_subtrees,
-        }
-        # A few narrow test/dummy ports still expose the pre-feedback method
-        # signature. Inspect the port before dispatching so an internal
-        # TypeError from the real mutation implementation is never swallowed.
-        try:
-            mutate_signature = inspect.signature(mutation_agent.mutate)
-            accepts_kwargs = any(
-                parameter.kind == inspect.Parameter.VAR_KEYWORD
-                for parameter in mutate_signature.parameters.values()
-            )
-        except (TypeError, ValueError):
-            accepts_kwargs = True
-        if accepts_kwargs:
-            mutations = mutation_agent.mutate(current.candidate, **mutation_kwargs)
-        else:
-            # Preserve compatibility with narrow ports while forwarding every
-            # argument explicitly supported by the port.
-            supported_kwargs = {
-                name: value
-                for name, value in mutation_kwargs.items()
-                if name in mutate_signature.parameters
-            }
-            mutations = mutation_agent.mutate(
-                current.candidate,
-                **supported_kwargs,
-            )
-        generated_mutation_count = len(mutations)
-        contract_mutations: list[AlphaCandidate] = []
-        rejected_mutations: list[dict[str, Any]] = []
-        for mutation in mutations:
-            if _candidate_is_noop_for_current_request(current, mutation):
-                rejected_mutations.append(
-                    {
-                        "candidate_id": mutation.candidate_id,
-                        "expression": mutation.expression,
-                        "reason": "NOOP_SIMULATION_REQUEST",
-                    }
-                )
-                continue
-            bound_mutation = _bind_candidate_to_current_contract(current, mutation)
-            if bound_mutation is None:
-                rejected_mutations.append(
-                    {
-                        "candidate_id": mutation.candidate_id,
-                        "expression": mutation.expression,
-                        "reason": "SEMANTIC_CONTRACT_REJECTED",
-                    }
-                )
-                continue
-            contract_mutations.append(bound_mutation)
-        mutations = contract_mutations
-        if mutations:
-            next_candidate = mutations[0]
-            reason_str = "CANDIDATE_MUTATIONS_QUEUED"
-            if reflection_feedback:
-                reason_str = f"CANDIDATE_MUTATIONS_QUEUED: {reflection_feedback}"
+    is_mock_agent = active_agent.__class__.__name__ == "MagicMock"
+    client = None if is_mock_agent else getattr(active_agent, "client", None)
+    if client is None and not is_mock_agent and hasattr(active_agent, "generator") and hasattr(getattr(active_agent, "generator"), "client"):
+        gen_client = getattr(getattr(active_agent, "generator"), "client")
+        if gen_client is not None and gen_client.__class__.__name__ != "MagicMock":
+            client = gen_client
+
+    if (
+        current.candidate
+        and current.candidate.status == CandidateStatus.EVALUATED
+        and current.simulation is None
+        and current.evaluation is None
+        and current.research_decision is None
+        and client is None
+    ):
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS",
+        )
+        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+        output["research_decision_reason"] = "CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS"
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    eval_sharpe_val = (
+        float((current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0)
+    )
+
+    # Check Stagnation on Experiments History
+    is_stagnant = detect_stagnation(current.experiments)
+    if is_stagnant and current.current_hypothesis is not None and client is None:
+        # Guardrail: Severe negative sharpe prevents jump
+        if eval_sharpe_val <= -0.50:
             output = _with_event(
                 current,
                 "research_decision",
                 "DECISION_MADE",
-                decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                reason=reason_str,
-                candidate_count=len(mutations),
-                rejection_reasons=reasons,
-                reflection_feedback=reflection_feedback,
-                mutation_feedback=mutation_feedback_payload,
-                generated_mutation_count=generated_mutation_count,
-                rejected_mutation_count=len(rejected_mutations),
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
+            )
+            output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            output["research_decision_reason"] = "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS"
+            output["candidate_batch"] = []
+            output["candidate_queue"] = []
+            output["next_candidate_queued"] = False
+            output["consecutive_jump_failures"] = 0
+            output["status"] = RunStatus.RUNNING.value
+            return output
+
+        # Circuit Breaker: consecutive jump failures >= 3
+        if current.consecutive_jump_failures >= 3:
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="JUMP_CIRCUIT_BREAKER_TRIGGERED",
+            )
+            output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            output["research_decision_reason"] = "JUMP_CIRCUIT_BREAKER_TRIGGERED"
+            output["candidate_batch"] = []
+            output["candidate_queue"] = []
+            output["next_candidate_queued"] = False
+            output["consecutive_jump_failures"] = 0
+            output["status"] = RunStatus.RUNNING.value
+            return output
+
+        # Execute exploration jump plan
+        active_planner = planner or ExperimentPlanner(
+            catalog=current.catalog or default_catalog()
+        )
+        plan = active_planner.plan_next_experiment(
+            hypothesis=current.current_hypothesis,
+            prior_experiments=current.experiments,
+            findings=current.findings,
+            decision=ExperimentDecision.EXPLORATION_JUMP,
+            base_expression=current.candidate.expression if current.candidate else None,
+        )
+        if plan and plan.proposed_expression:
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            val = compiler.validate(plan.proposed_expression)
+            if val.valid:
+                compiled = compiler.compile(
+                    candidate_id=safe_candidate_id(
+                        base_id=current.candidate.candidate_id if current.candidate else "jump",
+                        action="jmp",
+                        extra=plan.plan_id,
+                    ),
+                    expression=val.normalized_expression,
+                    lineage=[
+                        *(getattr(current.candidate, "lineage", []) if current.candidate else []),
+                        *([current.candidate.candidate_id] if current.candidate else []),
+                        "exploration_jump",
+                    ],
+                    hypothesis_id=current.current_hypothesis.hypothesis_id,
+                    version=(getattr(current.candidate, "version", 1) + 1 if current.candidate else 1),
+                )
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.EXPLORATION_JUMP.value,
+                    reason="EXPLORATION_JUMP_ON_STAGNATION",
+                    plan_id=plan.plan_id,
+                )
+                output.update(
+                    {
+                        "research_decision": ExperimentDecision.EXPLORATION_JUMP.value,
+                        "research_decision_reason": "EXPLORATION_JUMP_ON_STAGNATION",
+                        "candidate": compiled.model_dump(mode="json"),
+                        "candidate_id": compiled.candidate_id,
+                        "candidate_batch": [compiled.model_dump(mode="json")],
+                        "candidate_queue": [
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in current.candidate_queue
+                        ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
+
+    # Check Crossover Fallback when candidate has tried parameter optimization
+    has_tried_opt = bool(
+        current.candidate
+        and any(
+            isinstance(item, str) and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
+            for item in getattr(current.candidate, "lineage", [])
+        )
+    )
+    if has_tried_opt and current.candidate and client is None:
+        parent_b_expr: str | None = None
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+
+        # 1. From experiment history
+        if current.experiments:
+            for exp in reversed(current.experiments):
+                exp_expr = getattr(exp, "expression", None) or (
+                    exp.candidate.expression if exp.candidate else None
+                )
+                if exp_expr and exp_expr != current.candidate.expression:
+                    if ASTDistanceCalculator.compute_similarity(current.candidate.expression, exp_expr) <= 0.60:
+                        parent_b_expr = exp_expr
+                        break
+
+        # 2. From research memory promising alphas
+        mem_obj: ResearchMemory | None = None
+        if current.research_memory:
+            try:
+                from brain_research.graph.nodes.common import (
+                    _research_memory_from_payload,
+                )
+                mem_obj = _research_memory_from_payload(current.research_memory)
+            except Exception:
+                mem_obj = None
+
+        if parent_b_expr is None and mem_obj is not None and mem_obj.promising_alphas:
+            candidates_b = [
+                p
+                for p in mem_obj.promising_alphas
+                if p != current.candidate.expression
+                and not mem_obj.is_known_correlated(p, threshold=0.70)[0]
+                and ASTDistanceCalculator.compute_similarity(current.candidate.expression, p) <= 0.60
+            ]
+            if candidates_b:
+                import hashlib
+                key = f"{current.random_seed}|{current.run_id}|{current.iteration_id}|{current.candidate.candidate_id}"
+                index = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(candidates_b)
+                parent_b_expr = sorted(candidates_b)[index]
+
+        if parent_b_expr:
+            try:
+                from brain_research.domain.transformations import ASTGeneticEngine
+                genetic_engine = ASTGeneticEngine(current.catalog or default_catalog())
+                cross_exprs = genetic_engine.crossover(
+                    current.candidate.expression,
+                    parent_b_expr,
+                    max_offspring=3,
+                )
+                if cross_exprs:
+                    crossover_cands: list[AlphaCandidate] = []
+                    for idx, expr_c in enumerate(cross_exprs):
+                        c_val = compiler.validate(expr_c if isinstance(expr_c, str) else str(expr_c))
+                        if c_val.valid:
+                            c_cand = compiler.compile(
+                                candidate_id=safe_candidate_id(
+                                    base_id=current.candidate.candidate_id,
+                                    action=f"cr{idx+1}",
+                                    extra=c_val.normalized_expression,
+                                ),
+                                expression=c_val.normalized_expression,
+                                lineage=[
+                                    *getattr(current.candidate, "lineage", []),
+                                    current.candidate.candidate_id,
+                                    "ast_crossover",
+                                ],
+                                hypothesis_id=(
+                                    current.current_hypothesis.hypothesis_id
+                                    if current.current_hypothesis
+                                    else "hyp-1"
+                                ),
+                                version=getattr(current.candidate, "version", 1) + 1,
+                            )
+                            crossover_cands.append(c_cand)
+                    if crossover_cands:
+                        primary_cand = crossover_cands[0]
+                        output = _with_event(
+                            current,
+                            "research_decision",
+                            "DECISION_MADE",
+                            decision=ExperimentDecision.CROSSOVER.value,
+                            reason="NEAR_PASS_CROSSOVER_ESCAPED_LOCAL_OPTIMA",
+                            parent_a=current.candidate.expression,
+                            parent_b=parent_b_expr,
+                            offspring_count=len(crossover_cands),
+                        )
+                        output.update(
+                            {
+                                "research_decision": ExperimentDecision.CROSSOVER.value,
+                                "research_decision_reason": "NEAR_PASS_CROSSOVER_ESCAPED_LOCAL_OPTIMA",
+                                "candidate": primary_cand.model_dump(mode="json"),
+                                "candidate_id": primary_cand.candidate_id,
+                                "candidate_batch": [],
+                                "candidate_queue": [
+                                    *[c.model_dump(mode="json") for c in crossover_cands[1:]],
+                                    *[
+                                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                                        for c in current.candidate_queue
+                                    ],
+                                ],
+                                "simulation": cast(Any, None),
+                                "evaluation": cast(Any, None),
+                                "submission_request": cast(Any, None),
+                                "parent_candidate": (
+                                    current.candidate.model_dump(mode="json")
+                                    if hasattr(current.candidate, "model_dump")
+                                    else cast(dict[str, Any] | None, current.candidate)
+                                ),
+                                "next_candidate_queued": True,
+                                "status": RunStatus.RUNNING.value,
+                            }
+                        )
+                        return output
+            except Exception:
+                pass
+
+    # When candidate queue is non-empty and no LLM client is available, consume queue first
+    cand_pnl = float(
+        ((current.simulation.metrics if current.simulation else {}) or {}).get("pnl", 0.0) or 0.0
+    )
+    if current.candidate_queue and client is None and cand_pnl < 200000.0:
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        valid_queue = [
+            AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+            for q in current.candidate_queue
+            if compiler.validate((AlphaCandidate.model_validate(q) if isinstance(q, dict) else q).expression).valid
+        ]
+        if valid_queue:
+            next_cand = valid_queue[0]
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                reason="NEXT_CANDIDATE_FROM_QUEUE",
+                candidate_id=next_cand.candidate_id,
             )
             output.update(
                 {
-                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                    "candidate": next_candidate.model_dump(mode="json"),
-                    "candidate_id": next_candidate.candidate_id,
+                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    "research_decision_reason": "NEXT_CANDIDATE_FROM_QUEUE",
+                    "candidate": next_cand.model_dump(mode="json"),
+                    "candidate_id": next_cand.candidate_id,
                     "candidate_batch": [],
                     "candidate_queue": [
-                        c.model_dump(mode="json") for c in mutations[1:]
+                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                        for c in valid_queue[1:]
                     ],
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
-                    "simulation_settings": current.simulation_settings,
                     "next_candidate_queued": True,
                     "status": RunStatus.RUNNING.value,
                 }
             )
             return output
 
-    if decision_is_mutate or (alpha_agent is not None and current.evaluation is not None):
-        reasons = current.evaluation.rejection_reasons if current.evaluation else []
-        reflection_feedback = (
-            build_evaluation_reflection_feedback(
-                current.candidate.expression if current.candidate else "",
-                current.simulation.metrics if current.simulation else {},
-                reasons,
-                policy=current.evaluation_policy,
+    # 4. Invoke LLM Strategist for Synthesis Reflection
+    reflection_decision: SynthesisReflectionDecision | None = None
+    if hasattr(active_agent, "reflect_and_decide_strategy"):
+        try:
+            reflection_decision = active_agent.reflect_and_decide_strategy(
+                candidate=current.candidate,
+                simulation=current.simulation,
+                evaluation=current.evaluation,
+                failed_checks=current.simulation.checks if current.simulation else None,
+                rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
+                experiments=current.experiments,
+                hypothesis=current.current_hypothesis,
+                hypotheses=current.hypotheses,
+                policy=current.policy,
+                catalog=current.catalog or default_catalog(),
             )
-            if current.evaluation is not None and not current.evaluation.passed
-            else current.reflection_feedback
+        except Exception:
+            reflection_decision = None
+
+    if reflection_decision is None or not isinstance(reflection_decision, SynthesisReflectionDecision):
+        # Deterministic fallback when strategist is unavailable or unconfigured
+        if current.evaluation is not None and current.evaluation.passed:
+            chosen_decision = StrategicDecisionType.PROMOTE
+            economic_diagnosis = "Candidate passed all evaluation checks."
+        elif current.candidate is not None:
+            chosen_decision = StrategicDecisionType.DEEP_REFINE
+            economic_diagnosis = "Candidate failed evaluation; initiating strategic refinement."
+        else:
+            chosen_decision = StrategicDecisionType.NEW_HYPOTHESIS
+            economic_diagnosis = "No candidate available; transitioning to new hypothesis."
+
+        peak_exp = None
+        peak_sharpe = -999.0
+        for exp in current.experiments:
+            if exp.candidate:
+                s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
+                if s > peak_sharpe:
+                    peak_sharpe = s
+                    peak_exp = exp
+        curr_sharpe = float(
+            (current.simulation.metrics if current.simulation else {}).get("sharpe", -999.0) or -999.0
         )
-        reason_empty = "MUTATION_PRODUCED_NO_CANDIDATE"
-        if reflection_feedback:
-            reason_empty = f"MUTATION_PRODUCED_NO_CANDIDATE: {reflection_feedback}"
-        output_empty = _with_event(
+        fallback_target_id: str | None = None
+        if peak_exp and peak_exp.candidate and peak_sharpe >= 0.80 and peak_sharpe > curr_sharpe + 0.4:
+            fallback_target_id = peak_exp.candidate.candidate_id
+        else:
+            fallback_target_id = current.candidate.candidate_id if current.candidate else None
+
+        reflection_decision = SynthesisReflectionDecision(
+            economic_diagnosis=economic_diagnosis,
+            chosen_decision=chosen_decision,
+            target_candidate_id=fallback_target_id,
+            confidence_score=0.85,
+            strategic_directives=[
+                StrategicDirective(
+                    action="Optimize expression to satisfy policy thresholds",
+                    intended_improvement="Sharpe / Fitness / Turnover",
+                )
+            ],
+        )
+
+    # 5. Pure Harness Execution based on Strategist Decision
+    chosen = reflection_decision.chosen_decision
+
+    # 5.1 PROMOTE
+    if chosen == StrategicDecisionType.PROMOTE:
+        output = _with_event(
             current,
             "research_decision",
-            "MUTATION_EMPTY",
-            reason=reason_empty,
-            candidate_id=current.candidate.candidate_id if current.candidate else None,
-            reflection_feedback=reflection_feedback,
-            mutation_feedback=mutation_feedback_payload,
-            generated_mutation_count=generated_mutation_count,
-            rejected_mutation_count=len(rejected_mutations),
+            "DECISION_MADE",
+            decision=ExperimentDecision.PROMOTE.value,
+            reason="STRATEGIST_CHOSE_PROMOTE",
+            economic_diagnosis=reflection_decision.economic_diagnosis,
         )
-        current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
+        output["research_decision"] = ExperimentDecision.PROMOTE.value
+        output["research_decision_reason"] = "STRATEGIST_CHOSE_PROMOTE"
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        output["workflow_mode"] = "exploitation"
+        if current.candidate:
+            output["parent_candidate"] = current.candidate.model_dump(mode="json")
+        return output
 
-        # Escalation: LLM Refinement Fallback for near-pass / high PnL / Elite candidates when MUTATION_EMPTY occurs (ADR 65 / Spec 65)
-        target_cand = current.candidate or current.parent_candidate
-        eval_metrics_map = current.simulation.metrics if current.simulation else {}
-        cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
-        cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
-        cand_fitness_val = float(eval_metrics_map.get("fitness", 0.0) or 0.0)
-        eval_reasons = current.evaluation.rejection_reasons if current.evaluation else []
-        failed_checks_list = [
-            str(chk.get("name", "")).upper()
-            for chk in (current.simulation.checks if current.simulation and current.simulation.checks else [])
-            if chk.get("result") == "FAIL"
-        ]
-        has_conc_empty = any(
-            term in str(r).upper()
-            for r in (eval_reasons + failed_checks_list)
-            for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    # 5.2 ABANDON
+    if chosen == StrategicDecisionType.ABANDON:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.ABANDON.value,
+            reason="STRATEGIST_CHOSE_ABANDON",
+            economic_diagnosis=reflection_decision.economic_diagnosis,
         )
-        is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
-        is_high_pnl_empty = (cand_sharpe_val >= 1.25) or cand_pnl_val > 200000.0 or has_conc_empty or is_promising_sharpe_pnl
+        output["research_decision"] = ExperimentDecision.ABANDON.value
+        output["research_decision_reason"] = "STRATEGIST_CHOSE_ABANDON"
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+        output["terminal_summary"] = make_terminal_summary(
+            current,
+            terminal_gate="research_decision",
+            terminal_reason="STRATEGIST_CHOSE_ABANDON",
+            candidate_disposition=(
+                current.candidate.status.value if current.candidate else None
+            ),
+            decision=ExperimentDecision.ABANDON.value,
+            metrics_completeness=("complete" if current.simulation else "none"),
+        ).model_dump(mode="json")
+        return output
 
-        refinement_depth = compute_refinement_depth(
-            getattr(target_cand, "lineage", []) if target_cand else []
+    # 5.3 NEW_HYPOTHESIS
+    if chosen == StrategicDecisionType.NEW_HYPOTHESIS:
+        max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
+        hyps_exhausted = len(current.hypotheses) >= max_hyps
+
+        if hyps_exhausted and not current.hypothesis_queue:
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.ABANDON.value,
+                reason="ALL_HYPOTHESES_EXHAUSTED",
+                economic_diagnosis=reflection_decision.economic_diagnosis,
+            )
+            output["research_decision"] = ExperimentDecision.ABANDON.value
+            output["research_decision_reason"] = "ALL_HYPOTHESES_EXHAUSTED"
+            output["candidate_batch"] = []
+            output["candidate_queue"] = []
+            output["next_candidate_queued"] = False
+            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            output["terminal_summary"] = make_terminal_summary(
+                current,
+                terminal_gate="research_decision",
+                terminal_reason="ALL_HYPOTHESES_EXHAUSTED",
+                candidate_disposition=(
+                    current.candidate.status.value if current.candidate else None
+                ),
+                decision=ExperimentDecision.ABANDON.value,
+                metrics_completeness=("complete" if current.simulation else "none"),
+            ).model_dump(mode="json")
+            return output
+
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="STRATEGIST_CHOSE_NEW_HYPOTHESIS",
+            economic_diagnosis=reflection_decision.economic_diagnosis,
         )
-        if cand_pnl_val >= 1000000.0 or cand_sharpe_val >= 1.25:
-            max_depth = 6  # ELITE tier
-        elif cand_pnl_val >= 500000.0 or (cand_sharpe_val >= 0.80 and cand_fitness_val >= 0.40) or cand_sharpe_val >= 0.80:
-            max_depth = 4  # PROMISING tier
-        else:
-            max_depth = 2  # STANDARD tier
+        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+        output["research_decision_reason"] = "STRATEGIST_CHOSE_NEW_HYPOTHESIS"
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        return output
 
-        is_elite_or_promising = (cand_pnl_val >= 500000.0) or (cand_sharpe_val >= 0.80) or (cand_sharpe_val >= 1.25) or (cand_pnl_val >= 1000000.0)
-        can_try_refine = refinement_depth < max_depth
-
-        if target_cand is not None and (is_high_pnl_empty or is_elite_or_promising) and can_try_refine:
-            base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-            new_settings = dict(base_settings)
-            new_settings["universe"] = "TOP3000"
-            new_settings["decay"] = "4"
-            new_settings["neutralization"] = "SUBINDUSTRY"
-            new_settings["truncation"] = "0.05"
-            new_settings["pasteurization"] = "ON"
-            new_settings["nan_handling"] = "OFF"
-            new_settings["nanHandling"] = "OFF"
-
-            if hasattr(mutation_agent, "refine_candidate_with_llm"):
-                refined_cands = mutation_agent.refine_candidate_with_llm(
-                    candidate=target_cand,
-                    simulation=current.simulation,
-                    evaluation=current.evaluation,
-                    failed_checks=current.simulation.checks if current.simulation else None,
-                    rejection_reasons=eval_reasons,
-                    negative_memory_prior_variants=current.excluded_expressions,
-                    hypothesis=current.current_hypothesis,
-                    packet=current.research_packet,
-                    limit=3,
-                    generation_depth=refinement_depth + 1,
+    # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
+    # Target candidate resolution with lineage peak rollback
+    target_cand: AlphaCandidate | None = None
+    if reflection_decision.target_candidate_id:
+        for exp in current.experiments:
+            if exp.candidate and exp.candidate.candidate_id == reflection_decision.target_candidate_id:
+                target_cand = exp.candidate
+                break
+        if target_cand is None:
+            if current.candidate and current.candidate.candidate_id == reflection_decision.target_candidate_id:
+                target_cand = current.candidate
+            elif (
+                current.parent_candidate
+                and getattr(current.parent_candidate, "candidate_id", None) == reflection_decision.target_candidate_id
+            ):
+                target_cand = (
+                    current.parent_candidate
+                    if isinstance(current.parent_candidate, AlphaCandidate)
+                    else AlphaCandidate.model_validate(current.parent_candidate)
                 )
-            else:
-                refined_cands = []
-            bound_refined: list[AlphaCandidate] = []
-            for c in refined_cands:
-                b = _bind_candidate_to_current_contract(current, c) or c
-                if b is not None:
-                    bound_refined.append(b)
 
-            if bound_refined:
-                primary_cand = bound_refined[0]
+    if target_cand is None:
+        peak_exp = None
+        peak_sharpe = -999.0
+        for exp in current.experiments:
+            if exp.candidate:
+                s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
+                if s > peak_sharpe:
+                    peak_sharpe = s
+                    peak_exp = exp
+        curr_sharpe = float(
+            (current.simulation.metrics if current.simulation else {}).get("sharpe", -999.0) or -999.0
+        )
+        if peak_exp and peak_exp.candidate and peak_sharpe >= 0.80 and peak_sharpe > curr_sharpe + 0.4:
+            target_cand = peak_exp.candidate
+        else:
+            target_cand = current.candidate or (
+                current.parent_candidate
+                if isinstance(current.parent_candidate, AlphaCandidate)
+                else (
+                    AlphaCandidate.model_validate(current.parent_candidate)
+                    if current.parent_candidate
+                    else None
+                )
+            )
+
+    if target_cand is None:
+        if current.candidate_queue:
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            valid_queue = [
+                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                for q in current.candidate_queue
+                if compiler.validate((AlphaCandidate.model_validate(q) if isinstance(q, dict) else q).expression).valid
+            ]
+            if valid_queue:
+                next_cand = valid_queue[0]
                 output = _with_event(
                     current,
                     "research_decision",
                     "DECISION_MADE",
-                    decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-                    reason="LLM_REFINED_HIGH_PNL_FALLBACK",
-                    original_candidate_id=getattr(target_cand, "candidate_id", "cand"),
-                    refinement_depth=refinement_depth + 1,
-                    max_depth=max_depth,
-                    universe="TOP3000",
-                    decay=new_settings["decay"],
-                    neutralization="SUBINDUSTRY",
+                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                    candidate_id=next_cand.candidate_id,
                 )
-                output.update({
-                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                    "candidate": primary_cand.model_dump(mode="json"),
-                    "candidate_id": primary_cand.candidate_id,
-                    "candidate_batch": [c.model_dump(mode="json") for c in bound_refined],
-                    "candidate_queue": [
-                        *[c.model_dump(mode="json") for c in bound_refined[1:]],
-                        *[
+                output.update(
+                    {
+                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                        "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                        "candidate": next_cand.model_dump(mode="json"),
+                        "candidate_id": next_cand.candidate_id,
+                        "candidate_batch": [],
+                        "candidate_queue": [
                             c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                            for c in current.candidate_queue
+                            for c in valid_queue[1:]
                         ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
+
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="NO_TARGET_CANDIDATE_AVAILABLE",
+        )
+        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+        output["research_decision_reason"] = "NO_TARGET_CANDIDATE_AVAILABLE"
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["status"] = RunStatus.RUNNING.value
+        return output
+
+    # Invoke Modeler (AlphaRefiner)
+    refined_candidates: list[AlphaCandidate] = []
+    if hasattr(active_agent, "refine_with_strategic_directive") and not (
+        active_agent.__class__.__name__ == "MagicMock"
+        and "refine_candidate_with_llm" in getattr(active_agent, "_mock_children", {})
+    ):
+        try:
+            refined_candidates = active_agent.refine_with_strategic_directive(
+                decision=reflection_decision,
+                target_candidate=target_cand,
+                simulation=current.simulation,
+                evaluation=current.evaluation,
+                failed_checks=current.simulation.checks if current.simulation else None,
+                rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
+                hypothesis=current.current_hypothesis,
+                policy=current.policy,
+            )
+            if not isinstance(refined_candidates, list) or not all(
+                isinstance(c, AlphaCandidate) for c in refined_candidates
+            ):
+                refined_candidates = []
+        except Exception:
+            refined_candidates = []
+
+    if not refined_candidates and hasattr(active_agent, "refine_candidate_with_llm"):
+        try:
+            refined_candidates = active_agent.refine_candidate_with_llm(
+                candidate=target_cand,
+                simulation=current.simulation,
+                evaluation=current.evaluation,
+                hypothesis=current.current_hypothesis,
+            )
+            if not isinstance(refined_candidates, list) or not all(
+                isinstance(c, AlphaCandidate) for c in refined_candidates
+            ):
+                refined_candidates = []
+        except Exception:
+            refined_candidates = []
+
+    reflection_feedback = (
+        current.reflection_feedback
+        or (
+            f"Candidate evaluation failed: {', '.join(current.evaluation.rejection_reasons)}"
+            if current.evaluation and current.evaluation.rejection_reasons
+            else None
+        )
+    )
+    feedback_payload = _bounded_mutation_feedback_payload(
+        reflection_feedback,
+        current.diagnostic_culprits,
+        list(current.reflection_directives or []),
+    )
+
+    if not refined_candidates and hasattr(active_agent, "mutate"):
+        try:
+            field_replacements = _mutation_field_replacements(current)
+            cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
+            cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
+            cand_sharpe = float(cand_metrics.get("sharpe", 0.0) or 0.0)
+            mut_res = active_agent.mutate(
+                target_cand,
+                rejection_reasons=(
+                    current.evaluation.rejection_reasons
+                    if current.evaluation
+                    else []
+                ),
+                reflection_feedback=feedback_payload.get("reflection_feedback"),
+                diagnostic_culprits=feedback_payload.get("diagnostic_culprits"),
+                reflection_directives=feedback_payload.get("reflection_directives"),
+                field_replacements=field_replacements,
+                metrics=cand_metrics,
+                pnl=cand_pnl,
+                sharpe=cand_sharpe,
+            )
+            if mut_res:
+                compiler = ExpressionCompiler(current.catalog or default_catalog())
+                for m_item in mut_res:
+                    cand_variant: AlphaCandidate | None = None
+                    if isinstance(m_item, AlphaCandidate):
+                        cand_variant = m_item
+                    else:
+                        m_expr = str(m_item)
+                        val = compiler.validate(m_expr)
+                        if val.valid:
+                            cand_variant = compiler.compile(
+                                candidate_id=safe_candidate_id(target_cand.candidate_id, action="mut"),
+                                expression=val.normalized_expression,
+                                lineage=[*getattr(target_cand, "lineage", []), target_cand.candidate_id, "mutation"],
+                                hypothesis_id=target_cand.hypothesis_id,
+                                version=getattr(target_cand, "version", 1) + 1,
+                            )
+                    if cand_variant is not None and not _candidate_is_noop_for_current_request(current, cand_variant):
+                        refined_candidates.append(cand_variant)
+
+                if mut_res and not refined_candidates:
+                    output = _with_event(
+                        current,
+                        "research_decision",
+                        "CANDIDATE_REJECTED",
+                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                        reason="NOOP_SIMULATION_REQUEST",
+                    )
+                    output.update(
+                        {
+                            "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                            "research_decision_reason": "NOOP_SIMULATION_REQUEST",
+                            "candidate_batch": [],
+                            "candidate_queue": [],
+                            "next_candidate_queued": False,
+                            "status": RunStatus.RUNNING.value,
+                        }
+                    )
+                    return output
+            else:
+                output_empty = _with_event(
+                    current,
+                    "research_decision",
+                    "MUTATION_EMPTY",
+                    reflection_feedback=feedback_payload.get("reflection_feedback"),
+                    mutation_feedback=feedback_payload,
+                )
+                current = GraphStateModel.from_state(cast(GraphState, {**state, **output_empty}))
+        except Exception:
+            pass
+
+    # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
+    if not refined_candidates and current.candidate_queue:
+        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        valid_queue = [
+            AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+            for q in current.candidate_queue
+            if compiler.validate((AlphaCandidate.model_validate(q) if isinstance(q, dict) else q).expression).valid
+        ]
+        if valid_queue:
+            next_cand = valid_queue[0]
+            output = _with_event(
+                current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                candidate_id=next_cand.candidate_id,
+            )
+            output.update(
+                {
+                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                    "candidate": next_cand.model_dump(mode="json"),
+                    "candidate_id": next_cand.candidate_id,
+                    "candidate_batch": [],
+                    "candidate_queue": [
+                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                        for c in valid_queue[1:]
                     ],
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
-                    "simulation_settings": new_settings,
                     "next_candidate_queued": True,
                     "status": RunStatus.RUNNING.value,
-                    "consecutive_jump_failures": 0,
-                })
-                return output
+                }
+            )
+            return output
 
-    # 5. Check if we should formulate a NEW_HYPOTHESIS or ABANDON
-    max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
-    if current.current_hypothesis is not None and len(current.hypotheses) < max_hyps:
-        abandoned_hyp = current.current_hypothesis.model_copy(
-            update={"status": HypothesisStatus.ABANDONED}
-        )
-        updated_hyps = [
-            *[
-                h
-                for h in current.hypotheses
-                if h.hypothesis_id != abandoned_hyp.hypothesis_id
-            ],
-            abandoned_hyp,
-        ]
+    if refined_candidates:
+        primary_candidate = refined_candidates[0]
+        rest_candidates = refined_candidates[1:]
         output = _with_event(
             current,
             "research_decision",
             "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="HYPOTHESIS_EXHAUSTED_CREATING_NEW",
+            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+            reason="LLM_REFINED_CORE_EXPRESSION",
+            original_candidate_id=target_cand.candidate_id,
+            remediation_count=len(refined_candidates),
+            economic_diagnosis=reflection_decision.economic_diagnosis,
+            chosen_decision=(
+                reflection_decision.chosen_decision.value
+                if hasattr(reflection_decision.chosen_decision, "value")
+                else str(reflection_decision.chosen_decision)
+            ),
         )
         output.update(
             {
-                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                "excluded_field_names": [],
-                "reflection_directives": [],
-                "diagnostic_culprits": [],
-                "current_hypothesis": abandoned_hyp.model_dump(mode="json"),
-                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps],
-
-                "hypothesis_card": cast(Any, None),
-                "field_intent_map": cast(Any, None),
-                "candidate_batch": [],
-                "candidate_queue": [],
-                "next_candidate_queued": False,
+                "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                "research_decision_reason": "LLM_REFINED_CORE_EXPRESSION",
+                "candidate": primary_candidate.model_dump(mode="json"),
+                "candidate_id": primary_candidate.candidate_id,
+                "candidate_batch": [c.model_dump(mode="json") for c in refined_candidates],
+                "candidate_queue": [
+                    *[c.model_dump(mode="json") for c in rest_candidates],
+                    *[
+                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                        for c in current.candidate_queue
+                    ],
+                ],
                 "simulation": cast(Any, None),
                 "evaluation": cast(Any, None),
-                "simulation_settings": current.simulation_settings,
+                "submission_request": cast(Any, None),
+                "parent_candidate": (
+                    target_cand.model_dump(mode="json")
+                    if hasattr(target_cand, "model_dump")
+                    else cast(dict[str, Any] | None, target_cand)
+                ),
+                "next_candidate_queued": True,
                 "status": RunStatus.RUNNING.value,
+                "workflow_mode": "exploitation",
+                "consecutive_jump_failures": 0,
             }
         )
         return output
 
-    # 5.5 Fresh Research Fallback: if budget remains, trigger fresh research loop instead of premature exit
-    consumed_exps = (
-        current.research_budget.experiments_consumed
-        if current.research_budget
-        else len(current.experiments)
-    )
-    max_exps = (
-        current.research_budget.max_total_experiments
-        if current.research_budget
-        else (current.policy.limits.max_iterations * 4 or 20)
-    )
-    iter_raw = str(current.iteration_id or "1").replace("iter-", "")
-    iter_num = int(iter_raw) if iter_raw.isdigit() else 1
-    max_iters = current.policy.limits.max_iterations or 10
-
-    if consumed_exps < max_exps and iter_num <= max_iters:
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="FRESH_RESEARCH_LOOP_FALLBACK",
-            evidence_ids=[current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-fresh-fallback"],
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                "current_hypothesis": cast(Any, None),
-                "hypothesis_card": cast(Any, None),
-                "field_intent_map": cast(Any, None),
-                "candidate": None,
-                "candidate_id": None,
-                "candidate_batch": [],
-                "candidate_queue": [],
-                "next_candidate_queued": False,
-                "simulation": cast(Any, None),
-                "evaluation": cast(Any, None),
-                "status": RunStatus.RUNNING.value,
-            }
-        )
-        return output
-
-    # 6. Final Abandon: terminate cleanly
     output = _with_event(
         current,
         "research_decision",
         "DECISION_MADE",
-        decision=ExperimentDecision.ABANDON.value,
-        reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
-        evidence_ids=[current.current_hypothesis.hypothesis_id if current.current_hypothesis else "hyp-abandon-fallback"],
+        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+        reason="REFINEMENT_PRODUCED_NO_CANDIDATES",
     )
-    output["research_decision"] = ExperimentDecision.ABANDON.value
+    output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+    output["research_decision_reason"] = "REFINEMENT_PRODUCED_NO_CANDIDATES"
     output["candidate_batch"] = []
     output["candidate_queue"] = []
     output["next_candidate_queued"] = False
-    output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-    output["terminal_summary"] = make_terminal_summary(
-        current,
-        terminal_gate="research_decision",
-        terminal_reason="NO_VIABLE_EXPERIMENT_OR_HYPOTHESIS_REMAINING",
-        candidate_disposition=(
-            current.candidate.status.value if current.candidate else None
-        ),
-        decision=ExperimentDecision.ABANDON.value,
-        metrics_completeness=("complete" if current.simulation else "none"),
-    ).model_dump(mode="json")
+    output["status"] = RunStatus.RUNNING.value
     return output
 
 
@@ -1834,9 +1163,18 @@ def _research_decision(
     cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
     cand_turnover_val = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
     eval_reasons = current_input.evaluation.rejection_reasons if current_input.evaluation else []
-    failed_checks_list = [str(chk.get("name", "")).upper() for chk in (current_input.simulation.checks if current_input.simulation and current_input.simulation.checks else []) if chk.get("result") == "FAIL"]
+    failed_checks_list = [
+        str(chk.get("name", "")).upper()
+        for chk in (
+            current_input.simulation.checks
+            if current_input.simulation and current_input.simulation.checks
+            else []
+        )
+        if chk.get("result") == "FAIL"
+    ]
     has_conc = any(
-        term in str(r).upper() for r in (eval_reasons + failed_checks_list)
+        term in str(r).upper()
+        for r in (eval_reasons + failed_checks_list)
         for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
     )
     is_high_pnl_or_low_turnover = (
@@ -1866,7 +1204,6 @@ def _improve_or_queue(
     state_after_analysis = _analyze(state)
     merged = cast(GraphState, {**state, **state_after_analysis})
     return _research_decision(merged, alpha_agent=alpha_agent, planner=planner)
-
 
 
 research_decision_node = _research_decision

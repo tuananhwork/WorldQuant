@@ -13,7 +13,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from enum import StrEnum
+from enum import Enum, StrEnum
 from math import isfinite
 from typing import Any
 
@@ -807,6 +807,60 @@ class AlphaRefinementResponse(StrictModel):
 
     economic_analysis: str = Field(default="", max_length=8192)
     refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
+
+
+class StrategicDecisionType(str, Enum):
+    """High-level strategic path selected by the LLM Strategist."""
+
+    DEEP_REFINE = "DEEP_REFINE"
+    ORTHOGONAL_PIVOT = "ORTHOGONAL_PIVOT"
+    EXPLORATION_JUMP = "EXPLORATION_JUMP"
+    CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
+    NEW_HYPOTHESIS = "NEW_HYPOTHESIS"
+    PROMOTE = "PROMOTE"
+    ABANDON = "ABANDON"
+
+
+class StrategicDirective(StrictModel):
+    """Actionable guidance for mathematical alpha formula engineering."""
+
+    action: str = Field(description="Actionable guidance for formula engineering")
+    intended_improvement: str = Field(
+        description="Target metric to improve, e.g. Sharpe, Turnover, Margin"
+    )
+
+
+class SynthesisReflectionDecision(StrictModel):
+    """Structured response contract for pure-LLM Strategist reflection and decision."""
+
+    economic_diagnosis: str = Field(
+        description="Deep qualitative and quantitative analysis of the observed market anomaly and failure bottlenecks"
+    )
+    chosen_decision: StrategicDecisionType = Field(
+        description="High-level strategic path selected by the LLM Strategist"
+    )
+    target_candidate_id: str | None = Field(
+        default=None,
+        description="Specific candidate ID in lineage to evolve from, enabling natural peak rollback",
+    )
+    confidence_score: float = Field(
+        default=0.85,
+        ge=0.0,
+        le=1.0,
+        description="Confidence in the proposed direction",
+    )
+    strategic_directives: list[StrategicDirective] = Field(
+        default_factory=list,
+        description="Specific, non-prescriptive mathematical instructions for the Modeler",
+    )
+    forbidden_motifs: list[str] = Field(
+        default_factory=list,
+        description="Mathematical patterns or operators to avoid",
+    )
+    suggested_operator_pool: list[str] = Field(
+        default_factory=list,
+        description="Allowed catalog operators relevant to this strategy",
+    )
 
 
 class SimulationRequest(StrictModel):
