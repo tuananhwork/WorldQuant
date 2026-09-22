@@ -122,7 +122,7 @@ def _reconcile_formulation_intents(
         return formulation
 
     supported_proxies = mapper.supported_intents(
-        list(formulation.target_proxies),
+        list(dict.fromkeys(list(formulation.target_proxies) + valid_intents[2:])),
         require_authoritative=True,
         regular_only=True,
     )
@@ -136,7 +136,7 @@ def _reconcile_formulation_intents(
         )
     return formulation.model_copy(
         update={
-            "target_intents": valid_intents[:8],
+            "target_intents": valid_intents[:2],
             "target_proxies": supported_proxies[:32],
             "assumptions": list(dict.fromkeys(assumptions))[:8],
         }

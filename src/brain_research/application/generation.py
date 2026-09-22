@@ -2160,7 +2160,7 @@ class AlphaGenerator:
         ]
         if 0.80 <= parent_sharpe < 1.0:
             parent_telemetry_lines.append(
-                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching target threshold (0.85-0.87) but may be bottlenecked by linear/additive structures (e.g. add(rank(...), rank(...))). Experiment with non-linear transformations (such as signed_power, ts_zscore, multiply interaction terms, or volatility scale ratios) to break out of additive bottlenecks while preserving core economic intuition."
+                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching the hurdle threshold but may be bottlenecked by linear additive combinations. Experiment with non-linear transformations (such as power scaling, time-series standardization, multiplicative interaction terms, or volatility scale ratios) to break out of additive bottlenecks while preserving core economic intuition."
             )
         return "\n".join(parent_telemetry_lines)
 
@@ -2196,10 +2196,9 @@ class AlphaGenerator:
             "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
             "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
             "choices; validate field compatibility and let observed diagnostics inform selection.\n"
-            "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. "
-            "Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether "
-            "ratio denominators are bounded to prevent division instability.\n"
-            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
+            "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether ratio denominators are bounded to prevent division instability.\n"
+            "SCALE NORMALIZATION & DENOMINATOR HYGIENE: For absolute fundamental, earnings, or analyst revision metrics, evaluate scaling by market cap, price, volume, or volatility to prevent cross-sectional size distortion across large and small caps. Use dimensionless transformations (such as ts_zscore, group_zscore, rank, or volatility scaling) rather than un-normalized raw accounting dollar fields in denominators to maintain ratio stability and avoid unit mismatch.\n"
+            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all availableavailable, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
         )
 
         return (

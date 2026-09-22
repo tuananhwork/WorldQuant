@@ -636,18 +636,24 @@ class CanonicalHypothesisCard(StrictModel):
         direction = raw.get("expected_direction") or packet_data.get("expected_direction") or ExpectedDirection.NULL
         if isinstance(direction, dict):
             direction = direction.get("value", ExpectedDirection.NULL.value)
-        required = list(
-            raw.get("target_intents")
-            or raw.get("required_intents")
+        raw_required = list(
+            raw.get("required_intents")
+            or raw.get("target_intents")
             or packet_data.get("target_intents")
             or raw.get("conditioning")
             or packet_data.get("conditioning")
             or []
         )
+        required = raw_required[:2]
         proxies = list(
-            raw.get("allowed_proxy_intents")
-            or raw.get("target_proxies")
-            or []
+            dict.fromkeys(
+                list(
+                    raw.get("allowed_proxy_intents")
+                    or raw.get("target_proxies")
+                    or []
+                )
+                + raw_required[2:]
+            )
         )
         hypothesis_id = str(raw.get("hypothesis_id") or packet_data.get("hypothesis_id") or "hypothesis-legacy")
         lineage_id = str(raw.get("lineage_id") or packet_data.get("lineage_id") or hypothesis_id)

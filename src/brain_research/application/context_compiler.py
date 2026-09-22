@@ -269,9 +269,9 @@ def extract_academic_math_context(packet: ResearchPacket) -> str:
     unique_patterns = list(dict.fromkeys(math_patterns))[:8]
 
     lines = [
-        "ACADEMIC MATHEMATICAL FORMULAS & QUANTITATIVE OPERATORS:",
-        "- Formula / Mathematical Operator Patterns: " + " | ".join(unique_patterns),
-        "- Academic Math Preservation Directive: Operationalize the academic mathematical mechanisms and extracted operator patterns directly using valid catalog operators and dynamically selected fields. Avoid falling back into generic price/volume field smoothing.",
+        "ACADEMIC QUANTITATIVE MECHANISMS & OPERATOR PATTERNS:",
+        "- Quantitative Mechanism Directives: " + " | ".join(unique_patterns),
+        "- Academic Math Preservation Directive: Operationalize the academic economic mechanisms directly using valid catalog operators and dynamically selected fields without falling back into generic un-normalized price/volume smoothing.",
     ]
     return "\n".join(lines)
 
@@ -1572,6 +1572,16 @@ def retrieve_semantic_fields(
         if len(selected) >= target_count:
             break
         try_add(f)
+
+    # Baseline Scale & Normalization Anchors (Decision 75):
+    # Ensure baseline scaling fields (cap, adv20, returns, volume, close, equity) are available for ratio denominators
+    scale_anchors = ["cap", "adv20", "returns", "volume", "close", "equity", "sales"]
+    for s_field in scale_anchors:
+        if len(selected) >= target_count:
+            break
+        if s_field in available and s_field not in selected and s_field.lower() not in excluded_set:
+            if sum(1 for s in selected if s.lower() in scale_anchors) < 2:
+                try_add(s_field)
 
     # 5. Fallback only if distinct stems are fewer than min_fields.
     # Allow up to 2 fields per metric stem family and expose the path.
