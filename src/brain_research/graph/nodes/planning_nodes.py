@@ -58,6 +58,7 @@ def _planner_agent(
             check_hypothesis_catalog_feasibility,
             pivot_hypothesis_to_catalog_domain,
         )
+        pivoted_update: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             feasible, reason = check_hypothesis_catalog_feasibility(
                 current.hypothesis_card, current.catalog or default_catalog()
@@ -66,7 +67,30 @@ def _planner_agent(
                 pivoted = pivot_hypothesis_to_catalog_domain(
                     current.hypothesis_card, current.catalog or default_catalog()
                 )
-                current = current.model_copy(update={"hypothesis_card": pivoted})
+                if hasattr(pivoted, "model_dump"):
+                    pivoted = CanonicalHypothesisCard.model_validate(
+                        {**pivoted.model_dump(mode="json"), "card_hash": ""}
+                    )
+                updated_hyp = (
+                    current.current_hypothesis.model_copy(
+                        update={
+                            "statement": pivoted.statement,
+                            "title": pivoted.statement[:60],
+                            "card_hash": pivoted.card_hash,
+                        }
+                    )
+                    if current.current_hypothesis
+                    else None
+                )
+                current = current.model_copy(
+                    update={
+                        "hypothesis_card": pivoted,
+                        "current_hypothesis": updated_hyp,
+                    }
+                )
+                pivoted_update["hypothesis_card"] = pivoted.model_dump(mode="json")
+                if updated_hyp is not None:
+                    pivoted_update["current_hypothesis"] = updated_hyp.model_dump(mode="json")
 
         intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
@@ -270,6 +294,7 @@ def _planner_agent(
             output["experiment_directive"] = directive.model_dump(mode="json")
         if getattr(plan, "settings", None):
             output["simulation_settings"] = plan.settings
+        output.update(pivoted_update)
         output.update(popped_hypothesis_update)
         return output
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.contracts import (
@@ -596,6 +596,19 @@ def _browser_simulate(
                 "status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else RunStatus.RUNNING.value,
             }
         )
+        simulated_ids = {c.candidate_id for c in candidates_to_simulate}
+        remaining_queue: list[dict[str, Any]] = [
+            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+            for c in current.candidate_queue
+            if (
+                getattr(c, "candidate_id", None)
+                or (c.get("candidate_id") if isinstance(c, dict) else None)
+            )
+            not in simulated_ids
+        ]
+        output["candidate_queue"] = remaining_queue
+        output["next_candidate_queued"] = bool(remaining_queue)
+
         curr_excluded = list(current.excluded_expressions or [])
         for cand_item in candidates_to_simulate:
             if cand_item.expression and cand_item.expression not in curr_excluded:

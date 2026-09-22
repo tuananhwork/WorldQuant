@@ -299,3 +299,116 @@ def test_rollback_to_peak_candidate_on_severe_degradation() -> None:
     passed_candidate = kwargs.get("candidate")
     assert passed_candidate.candidate_id == "c-peak"
     assert out["research_decision"] == "MUTATE_CANDIDATE"
+
+
+def test_ts_backfill_rejects_event_field_inputs():
+    """AC: Operator ts_backfill does not support event inputs and must fail preflight AST validation."""
+    from brain_research.domain.alpha import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+        ExpressionCompiler,
+    )
+
+    catalog = BrainCatalog(
+        catalog_version="test-event-cat",
+        fields=[
+            CatalogField(name="close", category="PRICE_VOLUME", data_type="matrix", is_event=False),
+            CatalogField(name="after_session_vwap", category="PRICE_VOLUME", data_type="vector", is_event=True),
+        ],
+        operators=[
+            CatalogOperator(name="ts_backfill", min_args=1, max_args=2),
+        ],
+    )
+    compiler = ExpressionCompiler(catalog)
+
+    # ts_backfill on matrix field -> VALID
+    val_valid = compiler.validate("ts_backfill(close, 20)")
+    assert val_valid.valid is True
+
+    # ts_backfill on event field -> INVALID (SEMANTIC_EVENT_TYPE_INCOMPATIBLE)
+    val_invalid = compiler.validate("ts_backfill(after_session_vwap, 20)")
+    assert val_invalid.valid is False
+    assert any("does not support event inputs" in str(err) or "SEMANTIC_EVENT_TYPE_INCOMPATIBLE" in getattr(err, "rule_code", "") for err in val_invalid.error_details)
+
+
+def test_browser_simulate_clears_simulated_candidates_from_queue():
+    """AC: When browser_simulate runs a batch of candidates, all simulated candidates must be
+    removed from candidate_queue, preventing redundant sequential re-simulation on batch failure."""
+    from brain_research.graph.nodes.simulation_nodes import _browser_simulate
+
+    cand1 = AlphaCandidate(candidate_id="cand-1", expression="close", fingerprint="fp-1", status=CandidateStatus.STATIC_VALID)
+    cand2 = AlphaCandidate(candidate_id="cand-2", expression="open", fingerprint="fp-2", status=CandidateStatus.STATIC_VALID)
+    cand3 = AlphaCandidate(candidate_id="cand-3", expression="high", fingerprint="fp-3", status=CandidateStatus.STATIC_VALID)
+
+    # Mock adapter that returns FAILED results for all candidates
+    class FailingBrowser:
+        def simulate_batch(self, requests):
+            return [
+                SimulationResult(
+                    operation_key=req.operation_key,
+                    candidate_id=req.candidate_id,
+                    status=ExternalOperationStatus.FAILED,
+                    execution_mode=ExecutionMode.REAL,
+                    error_code="SIMULATION_ERROR: test failure",
+                    metrics={},
+                )
+                for req in requests
+            ]
+
+    base_dict = initial_state(run_id="run-test-queue-clear", iteration_id="iteration-1")
+    state = GraphStateModel.from_state(base_dict).model_copy(
+        update={
+            "candidate": cand1,
+            "candidate_id": cand1.candidate_id,
+            "candidate_batch": [cand1, cand2, cand3],
+            "candidate_queue": [cand2, cand3],
+        }
+    ).to_state()
+
+    sim_node = _browser_simulate(FailingBrowser())
+    out = sim_node(state)
+
+    # candidate_queue MUST be empty because cand2 and cand3 were in the simulated batch!
+    assert out.get("candidate_queue") == [], f"Expected empty candidate_queue but got: {out.get('candidate_queue')}"
+
+
+def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> None:
+    """Test that when planning_nodes pivots an FX/sovereign card to equity domain, it synchronizes current_hypothesis statement."""
+    from brain_research.domain.alpha import default_catalog
+    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+    from brain_research.graph.nodes.planning_nodes import _planner_agent
+    from brain_research.graph.state import GraphStateModel, initial_state
+
+    catalog = default_catalog()
+    raw_stmt = "Sovereign Spread & Currency Regime Spillover Dynamics: Foreign exchange volatility and sovereign yield differentials inducing persistent capital reallocations."
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-infeasible-fx",
+        statement=raw_stmt,
+        goal_id="goal-1",
+    )
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-infeasible-fx",
+        lineage_id="hyp-infeasible-fx",
+        statement=raw_stmt,
+        goal_id="goal-1",
+        economic_mechanism="Sovereign FX volatility",
+    )
+
+    state = GraphStateModel.from_state(initial_state(run_id="run-pivoted-sync")).model_copy(
+        update={
+            "current_hypothesis": hyp,
+            "hypothesis_card": card,
+            "catalog": catalog,
+        }
+    )
+
+    node = _planner_agent()
+    out = node(state.to_state())
+
+    # Ensure planner_agent did NOT fail with PLANNER_BLOCKED
+    assert out.get("status") != "BLOCKED"
+    plan = out.get("experiment_plan")
+    assert plan is not None, "Experiment plan should be generated without divergence error"
+    assert "Sovereign" not in plan.get("objective", "")
+    assert out.get("hypothesis_card", {}).get("statement") == out.get("current_hypothesis", {}).get("statement")

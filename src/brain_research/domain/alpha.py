@@ -876,6 +876,27 @@ def _validate_cached(
                                 message=f"field '{denominator}' is not approved as a denominator",
                                 remediation="Use a catalog field marked denominator_safe or add a bounded epsilon guard.",
                             )
+                if token.value == "ts_backfill" and len(arguments) >= 1:
+                    first_arg = arguments[0]
+                    source_field = _single_field(first_arg.text)
+                    is_ev = getattr(first_arg, "is_event", False)
+                    if source_field is not None:
+                        source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
+                        f_type = str(source_meta[0] or "unknown").strip().lower()
+                        if (
+                            source_meta[4] is True
+                            or f_type in {"event", "event_type", "event-type"}
+                            or source_field in EVENT_TYPE_FIELDS
+                        ):
+                            is_ev = True
+                    if is_ev:
+                        raise _semantic_failure(
+                            field=source_field or first_arg.text,
+                            operator="ts_backfill",
+                            rule_code="SEMANTIC_EVENT_TYPE_INCOMPATIBLE",
+                            message=f"Operator 'ts_backfill' does not support event inputs ({source_field or first_arg.text}).",
+                            remediation="Use non-event matrix fields with 'ts_backfill' or process event fields with event-compatible operators.",
+                        )
                 return parsed_result
             if token.value not in field_names_frozen:
                 raise ValueError(f"field is not in catalog: {token.value}")
