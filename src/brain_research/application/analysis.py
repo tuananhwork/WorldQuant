@@ -1252,6 +1252,7 @@ class FindingSynthesizer:
                     temperature=1.0,
                     max_tokens=2048,
                     metadata=reflection_metadata,
+                    name="llm:finding_synthesis_reflection",
                 )
             except TypeError:
                 raw_response = gen.complete_json(
@@ -1278,6 +1279,7 @@ class FindingSynthesizer:
                         temperature=1.0,
                         max_tokens=2048,
                         metadata=reflection_metadata,
+                        name="llm:finding_synthesis_reflection",
                     )
                 except TypeError:
                     raw_response = gen.client.complete_json(
@@ -1340,6 +1342,7 @@ class FindingSynthesizer:
                         temperature=1.0,
                         max_tokens=2048,
                         metadata=reflection_metadata,
+                        name="llm:finding_synthesis_reflection",
                     )
                 except TypeError:
                     raw_response = gen.complete_json(
@@ -1356,6 +1359,7 @@ class FindingSynthesizer:
                         temperature=1.0,
                         max_tokens=2048,
                         metadata=reflection_metadata,
+                        name="llm:finding_synthesis_reflection",
                     )
                 except TypeError:
                     raw_response = gen.client.complete_json(

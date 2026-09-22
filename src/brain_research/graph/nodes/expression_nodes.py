@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 from collections.abc import Callable
 from typing import Any, cast
@@ -15,7 +14,6 @@ from brain_research.application.context_compiler import (
 from brain_research.application.generation import (
     AlphaGenerator,
     GenerationScopeUnsupportedError,
-    _catalog_fallback_expressions,
 )
 from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_contracts import (
@@ -79,64 +77,8 @@ def _recover_fallback_candidates(
     active_intent_map: Any,
     fallback_telemetry: dict[str, Any] | None = None,
 ) -> list[AlphaCandidate]:
-    if fallback_telemetry is not None and fallback_telemetry.get("selected_count") == 0:
-        return []
-    """Generate and validate safe baseline catalog fallback candidates when Local CPU Gate rejects LLM candidates."""
-    try:
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        gate = ExpressionFeasibilityGate(
-            current.catalog or default_catalog(), mode=effective_mode.value
-        )
-        bounded_excluded = bound_excluded_expressions(
-            current.excluded_expressions,
-            limit=50,
-            hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
-            experiments=current.experiments,
-        )
-        fallback_exprs = _catalog_fallback_expressions(
-            compiler.catalog,
-            limit=5,
-            excluded_expressions=bounded_excluded,
-        )
-        recovered: list[AlphaCandidate] = []
-        for idx, expr in enumerate(fallback_exprs):
-            val = compiler.validate(expr)
-            if not val.valid:
-                continue
-            entropy = hashlib.sha256(f"{current.run_id}|{current.iteration_id}|{expr}|{idx}".encode()).hexdigest()[:8]
-            cand = compiler.compile(
-                candidate_id=f"cand-fb-{entropy}",
-                expression=val.normalized_expression,
-                lineage=["fallback_recovery"],
-                hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else "fallback-hyp",
-            )
-            bound = _bind_candidate_to_current_contract(current, cand)
-            if bound is None:
-                continue
-            if current.hypothesis_card is not None:
-                cov = gate.check(
-                    current.hypothesis_card,
-                    bound.expression,
-                    field_intent_map=active_intent_map,
-                    structured_hypothesis=current.current_hypothesis,
-                    packet=current.research_packet,
-                    prior_experiments=current.experiments,
-                    prior_fingerprints=[e.candidate.fingerprint for e in current.experiments],
-                )
-                if not cov.simulation_allowed:
-                    continue
-                bound = bound.model_copy(
-                    update={
-                        "card_hash": current.hypothesis_card.card_hash,
-                        "semantic_signature": cov.semantic_signature,
-                        "field_intents": cov.coverage.covered_intents,
-                    }
-                )
-            recovered.append(bound)
-        return recovered
-    except Exception as exc:
-        logger.warning("Fallback candidate recovery failed: %s", exc)
-        return []
+    """Fail-closed 100% Pure LLM: Do not fabricate rule-based catalog fallback candidates."""
+    return []
 
 
 def _expression_agent(

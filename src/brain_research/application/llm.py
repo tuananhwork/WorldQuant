@@ -115,6 +115,7 @@ class OpenAICompatibleClient:
         max_tokens: int | None = None,
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
+        name: str | None = None,
     ) -> ModelT:
         schema = response_model.model_json_schema()
         body: dict[str, Any] = {
@@ -159,8 +160,10 @@ class OpenAICompatibleClient:
         fallback_used = False
         response_status: int | None = None
         response_id: str | None = None
+        effective_name = name or f"llm:{response_model.__name__}"
+        generation_metadata["operation_name"] = effective_name
         with LangfuseTracer.trace_generation(
-            name=f"llm:{response_model.__name__}",
+            name=effective_name,
             model=self.model_name,
             input_messages=body["messages"],
             metadata=generation_metadata,

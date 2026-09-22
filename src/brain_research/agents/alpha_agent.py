@@ -184,42 +184,8 @@ def _generate_inner_subtree_and_window_mutations(
     expression: str,
     forbid_trivial_window_only: bool = False,
 ) -> list[str]:
-    """Generate expression variants mutating inner subtree operators (ts_decay_linear,
-    ts_mean, rank, zscore, ts_rank, ts_zscore) and time-series windows (5, 10, 20).
-    If forbid_trivial_window_only is True, excludes pure window parameter mutations.
-    """
-    variants: list[str] = []
-    inner_op_replacements = [
-        ("ts_decay_linear", "ts_mean"),
-        ("ts_mean", "ts_decay_linear"),
-        ("rank", "zscore"),
-        ("zscore", "rank"),
-        ("ts_rank", "ts_zscore"),
-        ("ts_zscore", "ts_rank"),
-        ("group_rank", "group_zscore"),
-        ("group_zscore", "group_rank"),
-    ]
-    for old_op, new_op in inner_op_replacements:
-        if old_op in expression:
-            variants.append(expression.replace(old_op, new_op))
-
-    if not forbid_trivial_window_only:
-        for target_w in ("5", "10", "20"):
-            pattern = r",\s*\d+\)"
-            if re.search(pattern, expression):
-                variants.append(re.sub(r",\s*\d+\)", f", {target_w})", expression))
-
-    for target_w in ("5", "10", "20"):
-        for old_op, new_op in (("ts_decay_linear", "ts_mean"), ("ts_mean", "ts_decay_linear")):
-            if old_op in expression:
-                swapped = expression.replace(old_op, new_op)
-                if re.search(r",\s*\d+\)", swapped):
-                    variants.append(re.sub(r",\s*\d+\)", f", {target_w})", swapped))
-
-    filtered = list(dict.fromkeys(variants))
-    if forbid_trivial_window_only:
-        filtered = [v for v in filtered if has_inner_subtree_mutation(expression, v)]
-    return filtered
+    """Deprecated rule-based mutation helper; returns empty list in 100% Pure LLM mode."""
+    return []
 
 
 def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
@@ -2025,7 +1991,6 @@ class AlphaAgent:
                 from brain_research.application.context_compiler import parse_fast_expr
                 from brain_research.domain.transformations import (
                     unwrap_outer_groups,
-                    wrap_high_sharpe_expression,
                 )
                 core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
             except Exception:
@@ -2038,13 +2003,7 @@ class AlphaAgent:
                 f"ts_mean(multiply(rank({core_expr}), rank(volume)), 10)",
                 f"ts_decay_linear(multiply(rank({core_expr}), rank(volume)), 5)",
             ])
-            if not (already_has_smoothing and already_has_group):
-                high_sh_core = wrap_high_sharpe_expression(core_expr, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
-                if high_sh_core and high_sh_core != core_expr:
-                    expr_pool.append(high_sh_core)
-                high_sh_expr = wrap_high_sharpe_expression(expression, decay=4, group="subindustry", catalog=self.compiler.catalog if self.compiler else None)
-                if high_sh_expr and high_sh_expr != expression:
-                    expr_pool.append(high_sh_expr)
+
             if not already_has_group:
                 expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
             if not already_has_smoothing:

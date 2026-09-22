@@ -959,7 +959,7 @@ def _inner_research_decision_impl(
         list(current.reflection_directives or []),
     )
 
-    if not refined_candidates and hasattr(active_agent, "mutate"):
+    if not refined_candidates and hasattr(active_agent, "mutate") and client is None:
         try:
             field_replacements = _mutation_field_replacements(current)
             cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}

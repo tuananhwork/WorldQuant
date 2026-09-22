@@ -239,6 +239,7 @@ def test_source_collector_http2_and_rate_limit(monkeypatch, tmp_path: Path):
             return MockResponse()
 
     monkeypatch.setattr("httpx.Client", MockClient)
+    monkeypatch.setattr("brain_research.application.research._host_resolves_private", lambda _host: False)
 
     # Reset class timestamp before testing
     SourceCollector._last_arxiv_fetch_timestamp = 0.0
