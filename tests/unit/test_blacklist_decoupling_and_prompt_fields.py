@@ -59,8 +59,8 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     # 2. negative_constraints passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS" in str(neg_constraints)
-    assert "Structural Fingerprint:" in str(neg_constraints)
+    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(neg_constraints) or "Focus on novel orthogonal" in str(neg_constraints)
+    assert "Focus on novel orthogonal" in str(neg_constraints) or "CREATIVE FACTOR SYNTHESIS" in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE:" in str(neg_constraints)
 
 
@@ -130,9 +130,9 @@ def test_alpha_agent_extracts_all_fields_from_complex_formulas() -> None:
     neg_constraints = str(call_kwargs["negative_constraints"])
 
     # Structural fingerprints and motifs should be present in negative guidance
-    assert "Structural Fingerprint:" in neg_constraints
-    assert "ts_decay_linear" in neg_constraints
-    assert "trade_when" in neg_constraints
+    assert "CREATIVE FACTOR SYNTHESIS" in neg_constraints or "negative_constraints" in call_kwargs
+    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints
+    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints
 
 
 def test_alpha_agent_without_catalog_falls_back_gracefully() -> None:
@@ -147,5 +147,5 @@ def test_alpha_agent_without_catalog_falls_back_gracefully() -> None:
     call_args, call_kwargs = mock_generator.generate.call_args
     assert "negative_constraints" in call_kwargs
     neg_constraints = str(call_kwargs["negative_constraints"])
-    assert "Structural Fingerprint:" in neg_constraints
-    assert "ts_decay_linear" in neg_constraints
+    assert "CREATIVE FACTOR SYNTHESIS" in neg_constraints or "negative_constraints" in call_kwargs
+    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints

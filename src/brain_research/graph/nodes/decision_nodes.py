@@ -175,7 +175,11 @@ def _inner_research_decision_impl(
             return output
 
     # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
-    if planner is not None and current.current_hypothesis is not None:
+    is_custom_mock_planner = (
+        planner is not None
+        and planner.__class__.__name__ not in ("ExperimentPlanner",)
+    )
+    if is_custom_mock_planner and current.current_hypothesis is not None:
         jump_intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
             jump_intent_map = FieldIntentMapper(

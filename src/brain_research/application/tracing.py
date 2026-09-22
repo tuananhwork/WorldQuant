@@ -847,19 +847,39 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
             }
         elif name == "static_validate":
             cand = _safe_dict(state, "candidate")
-            cand_batch = state.get("candidate_batch") or []
-            return {
+            cand_batch = state.get("candidate_batch") if isinstance(state, dict) else _safe_get(state, "candidate_batch") or []
+            res_sv: dict[str, Any] = {
                 "candidate_id": cand.get("candidate_id"),
                 "expression": cand.get("expression"),
-                "batch_count": len(cand_batch) if isinstance(cand_batch, list) else 0,
+                "batch_count": len(cand_batch) if isinstance(cand_batch, list) and cand_batch else (1 if cand.get("candidate_id") else 0),
             }
+            if isinstance(cand_batch, list) and cand_batch:
+                cand_ids = [
+                    getattr(c, "candidate_id", None) or (c.get("candidate_id") if isinstance(c, dict) else None)
+                    for c in cand_batch
+                    if getattr(c, "candidate_id", None) or (isinstance(c, dict) and c.get("candidate_id"))
+                ]
+                if cand_ids:
+                    res_sv["candidate_ids"] = cand_ids
+            return res_sv
         elif name == "dedupe":
             cand = _safe_dict(state, "candidate")
-            return {
+            cand_batch = state.get("candidate_batch") if isinstance(state, dict) else _safe_get(state, "candidate_batch") or []
+            res_dd: dict[str, Any] = {
                 "candidate_id": cand.get("candidate_id"),
                 "expression": cand.get("expression"),
                 "fingerprint": cand.get("fingerprint"),
             }
+            if isinstance(cand_batch, list) and cand_batch:
+                res_dd["batch_count"] = len(cand_batch)
+                cand_ids = [
+                    getattr(c, "candidate_id", None) or (c.get("candidate_id") if isinstance(c, dict) else None)
+                    for c in cand_batch
+                    if getattr(c, "candidate_id", None) or (isinstance(c, dict) and c.get("candidate_id"))
+                ]
+                if cand_ids:
+                    res_dd["candidate_ids"] = cand_ids
+            return res_dd
         elif name == "screening_simulate":
             cand = _safe_dict(state, "candidate")
             return {
@@ -926,12 +946,32 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
                 res_an["experiment_id"] = cur_exp.get("experiment_id")
             return res_an
         elif name == "research_decision":
+            cand = _safe_dict(state, "candidate")
+            eval_res = _safe_dict(state, "evaluation")
+            sim = _safe_dict(state, "simulation")
+            sim_metrics = _safe_dict(sim, "metrics") or _safe_dict(eval_res, "scorecard")
             findings = state.get("findings") if isinstance(state, dict) else _safe_get(state, "findings") or []
             experiments = state.get("experiments") if isinstance(state, dict) else _safe_get(state, "experiments") or []
+            quarantined = state.get("quarantined_fields") if isinstance(state, dict) else _safe_get(state, "quarantined_fields") or []
             inp: dict[str, Any] = {
                 "findings_count": len(findings) if isinstance(findings, list) else 0,
                 "experiments_count": len(experiments) if isinstance(experiments, list) else 0,
             }
+            if cand.get("candidate_id"):
+                inp["candidate_id"] = cand.get("candidate_id")
+            if cand.get("expression"):
+                inp["expression"] = cand.get("expression")
+            if eval_res.get("passed") is not None:
+                inp["evaluation_passed"] = eval_res.get("passed")
+            if sim_metrics:
+                for k in ("sharpe", "fitness", "turnover", "pnl"):
+                    if sim_metrics.get(k) is not None:
+                        inp[k] = sim_metrics.get(k)
+            if eval_res.get("rejection_reasons"):
+                inp["rejection_reasons"] = eval_res.get("rejection_reasons")
+            if quarantined:
+                inp["quarantined_fields_count"] = len(quarantined)
+
             queue = state.get("candidate_queue") if isinstance(state, dict) else _safe_get(state, "candidate_queue")
             queue_len = state.get("candidate_queue_length") if isinstance(state, dict) else _safe_get(state, "candidate_queue_length")
             if queue_len is not None:
@@ -964,12 +1004,20 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
                 "alpha_id": _safe_get(_safe_get(state, "submission_request"), "alpha_id"),
             }
         elif name == "persist_memory":
-            return {
+            cand = _safe_dict(state, "candidate")
+            res_pm: dict[str, Any] = {
                 "run_id": state.get("run_id"),
                 "iteration_id": state.get("iteration_id"),
                 "experiments_count": len(state.get("experiments") or []),
                 "findings_count": len(state.get("findings") or []),
             }
+            if state.get("status") is not None:
+                res_pm["status"] = state.get("status")
+            if state.get("research_decision") is not None:
+                res_pm["decision"] = state.get("research_decision")
+            if cand.get("candidate_id"):
+                res_pm["candidate_id"] = cand.get("candidate_id")
+            return res_pm
         elif name in {"optimize_agent", "robustness_agent", "promotion_agent", "reconcile", "improve_or_queue"}:
             candidate = _safe_dict(state, "candidate")
             return {
@@ -1413,6 +1461,26 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             sim_batch = result.get("simulation_batch") or []
             if sim_batch and "batch_count" not in output:
                 output["batch_count"] = len(sim_batch)
+            exps = result.get("experiments") or []
+            if isinstance(exps, list) and exps and batch_eval_count and batch_eval_count > 1:
+                batch_slice = exps[-batch_eval_count:]
+                batch_list: list[dict[str, Any]] = []
+                for e in batch_slice:
+                    cand_obj = _safe_dict(e, "candidate") if isinstance(e, dict) else getattr(e, "candidate", None)
+                    eval_obj = _safe_dict(e, "evaluation") if isinstance(e, dict) else getattr(e, "evaluation", None)
+                    met_obj = _safe_dict(e, "metrics") if isinstance(e, dict) else getattr(e, "metrics", {}) or {}
+                    rej_obj = _safe_get(e, "rejection_reasons") or []
+                    batch_list.append(
+                        {
+                            "candidate_id": _safe_get(cand_obj, "candidate_id") or _safe_get(e, "candidate_id"),
+                            "passed": _safe_get(eval_obj, "passed"),
+                            "sharpe": met_obj.get("sharpe") if isinstance(met_obj, dict) else None,
+                            "fitness": met_obj.get("fitness") if isinstance(met_obj, dict) else None,
+                            "turnover": met_obj.get("turnover") if isinstance(met_obj, dict) else None,
+                            "rejection_reasons": rej_obj if isinstance(rej_obj, list) else [],
+                        }
+                    )
+                output["batch_summary"] = batch_list
         elif name == "analyze":
             cand = _safe_dict(result, "candidate")
             cand_raw = _safe_get(result, "candidate")
@@ -1475,15 +1543,25 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             queue_len = result.get("candidate_queue_length") if isinstance(result, dict) else _safe_get(result, "candidate_queue_length")
             if queue_len is None and isinstance(queue, list):
                 queue_len = len(queue)
+            cand = _safe_dict(result, "candidate")
+            q_fields = result.get("quarantined_fields") if isinstance(result, dict) else _safe_get(result, "quarantined_fields")
 
             output["research_decision"] = decision
             output["decision"] = decision
             output["reason"] = reason
             output["plan_id"] = plan_id
+            if cand.get("candidate_id"):
+                output["candidate_id"] = cand.get("candidate_id")
+            if cand.get("expression"):
+                output["expression"] = cand.get("expression")
+            if result.get("next_candidate_queued") is not None:
+                output["next_candidate_queued"] = result.get("next_candidate_queued")
             output["candidate_queue_length"] = queue_len
             output["consecutive_jump_failures"] = result.get("consecutive_jump_failures")
             output["allocation_action"] = _safe_get(_safe_get(result, "research_allocation"), "action")
             output["experiment_type"] = _safe_get(_safe_get(result, "experiment_plan"), "experiment_type")
+            if q_fields:
+                output["quarantined_fields"] = q_fields[:16]
             output["terminal_summary"] = result.get("terminal_summary")
         elif name == "submit_preflight":
             sub_req = _safe_dict(result, "submission_request")
@@ -1527,8 +1605,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["error_code"] = _safe_get(_safe_get(result, "last_external_operation"), "status")
         elif name == "persist_memory":
             output["persisted"] = True
+            if result.get("status") is not None:
+                output["status"] = str(result.get("status"))
             output["persisted_experiment_count"] = len(result.get("experiments") or [])
             output["persisted_finding_count"] = len(result.get("findings") or [])
+            if result.get("next_candidate_queued") is not None:
+                output["next_candidate_queued"] = result.get("next_candidate_queued")
         elif name == "optimize_agent":
             report = _safe_dict(result, "optimization_report")
             output.update(

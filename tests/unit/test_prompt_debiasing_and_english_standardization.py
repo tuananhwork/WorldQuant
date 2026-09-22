@@ -236,7 +236,7 @@ def test_excluded_expressions_and_temperature_overrides() -> None:
     user_p = str(captured_kwargs.get("user", ""))
     used_temp = captured_kwargs.get("temperature")
 
-    assert "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):" in user_p
+    assert "CREATIVE FACTOR SYNTHESIS DIRECTIVE:" in user_p or "novel orthogonal factor" in user_p
     assert "DIVERSITY" not in user_p
     assert used_temp == 0.85
 

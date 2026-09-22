@@ -26,7 +26,6 @@ from brain_research.application.context_compiler import (
     extract_academic_math_context,
     extract_signal_structural_fingerprint,
     retrieve_semantic_fields,
-    summarize_expression_semantic_motif,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_contracts import (
@@ -2867,13 +2866,10 @@ class AlphaGenerator:
         elif excluded_expressions:
             clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
             if clean_excluded:
-                motifs = [summarize_expression_semantic_motif(e) for e in clean_excluded[-10:]]
                 neg_directives.append(
-                    "STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS):\n"
-                    "Prior evaluated candidates to avoid:\n"
-                    + "\n".join(f"- {m}" for m in motifs)
-                    + "\nDirective: Do not reproduce or make trivial variations of these prior mathematical motifs. "
-                    "Combine required economic intents across mapped fields instead of using single-variable time-series momentum."
+                    "CREATIVE FACTOR SYNTHESIS DIRECTIVE:\n"
+                    "Focus on novel orthogonal factor synthesis and clear economic causation derived directly from the provided hypothesis and catalog metadata. "
+                    "Combine required economic intents across mapped fields dynamically."
                 )
 
         if neg_directives:

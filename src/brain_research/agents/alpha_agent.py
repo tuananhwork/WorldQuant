@@ -9,7 +9,6 @@ from typing import Any, Literal, Protocol, Sequence
 
 from brain_research.application.context_compiler import (
     extract_signal_structural_fingerprint,
-    summarize_expression_semantic_motif,
 )
 from brain_research.application.generation import (
     CrossDatasetPairingEngine,
@@ -595,19 +594,11 @@ class AlphaAgent:
 
         negative_constraints: list[str] = []
         if excluded_expressions:
-            recent = [e.strip() for e in excluded_expressions[-10:] if e and e.strip()]
-            if recent:
-                motifs = [summarize_expression_semantic_motif(expr) for expr in recent]
-                fingerprints = [extract_signal_structural_fingerprint(expr) for expr in recent]
-                neg_lines = ["STRICT NEGATIVE CONSTRAINTS (AVOID PRIOR MATHEMATICAL MOTIFS & REJECTED STRUCTURAL FINGERPRINTS):"]
-                neg_lines.append("Prior evaluated / duplicate candidate structures to avoid:")
-                for m, fp in zip(motifs, fingerprints):
-                    neg_lines.append(f"- Structural Fingerprint: {fp} | Motif: {m}")
-                neg_lines.append(
-                    "Directive: Do not reproduce or make trivial variations of these prior mathematical motifs and structural fingerprints. "
-                    "Combine required economic intents across mapped fields instead of repeating rejected formula structures."
-                )
-                negative_constraints.append("\n".join(neg_lines))
+            negative_constraints.append(
+                "CREATIVE FACTOR SYNTHESIS GUIDANCE:\n"
+                "Focus on novel orthogonal factor synthesis and clear economic causation derived directly from the provided hypothesis and catalog metadata. "
+                "Combine required economic intents across mapped fields dynamically."
+            )
         if force_subspace:
             negative_constraints.append(
                 "DIVERSITY EXPLORATION GUIDANCE:\n"
