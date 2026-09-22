@@ -683,6 +683,44 @@ def _expression_agent(
             except (LLMContractError, ValueError, RuntimeError, Exception) as exc:
                 error_message = str(exc)
                 error_code = error_message.split(":", 1)[0].strip()[:128]
+
+                # Check for Infrastructure / Network / Auth / Rate Limit errors
+                is_infra_error = (
+                    any(
+                        code in error_message
+                        for code in ("302", "429", "502", "503", "504", "RATE_LIMITED", "PROVIDER_UNAVAILABLE", "SERVICE_UNAVAILABLE")
+                    )
+                    or "rate limit" in error_message.lower()
+                    or "service unavailable" in error_message.lower()
+                    or "provider unavailable" in error_message.lower()
+                    or "connection" in error_message.lower()
+                    or "timeout" in error_message.lower()
+                    or "auth_required" in error_message.lower()
+                    or "authentication required" in error_message.lower()
+                )
+                if is_infra_error:
+                    output = _with_event(
+                        current,
+                        "expression_agent",
+                        "GENERATION_RATE_LIMITED" if ("429" in error_message or "rate" in error_message.lower()) else "GENERATION_PAUSED",
+                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR",
+                        error_code=error_code or type(exc).__name__,
+                        error_type=type(exc).__name__,
+                        error_message=error_message[:2048],
+                    )
+                    output["status"] = (
+                        RunStatus.RATE_LIMITED.value
+                        if ("429" in error_message or "rate" in error_message.lower())
+                        else RunStatus.PAUSED.value
+                    )
+                    if current.hypothesis_queue:
+                        output["hypothesis_queue"] = [
+                            h if isinstance(h, dict) else h.model_dump(mode="json")
+                            for h in current.hypothesis_queue
+                        ]
+                    output["errors"] = bound_errors([*current.errors, error_message[:200]])
+                    return output
+
                 if isinstance(exc, GenerationScopeUnsupportedError):
                     incompatible_required_intent_fields = list(
                         exc.incompatible_required_intent_fields

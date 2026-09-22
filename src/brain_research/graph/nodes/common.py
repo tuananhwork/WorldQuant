@@ -234,11 +234,11 @@ def safe_candidate_id(
     """
     clean_root = "cand"
     if base_id:
-        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+)", base_id)[0][:12]
+        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id)[0][:12]
         clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
     seed_str = f"{base_id}_{action}_{extra}"
     entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
-    action_tag = action[:5]
+    action_tag = action[:6]
     candidate_id = f"{clean_root}-{action_tag}-{entropy_hash}"
     if len(candidate_id) > max_len:
         candidate_id = candidate_id[:max_len]

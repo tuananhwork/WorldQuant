@@ -456,8 +456,11 @@ def _browser_simulate(
             "RATE_LIMITED" in str(r.error_code or "").upper()
             or "429" in str(r.error_code or "")
             or "503" in str(r.error_code or "")
+            or "302" in str(r.error_code or "")
             or "TIMEOUT" in str(r.error_code or "").upper()
             or "CONNECTION" in str(r.error_code or "").upper()
+            or "PROVIDER_UNAVAILABLE" in str(r.error_code or "").upper()
+            or "SERVICE_UNAVAILABLE" in str(r.error_code or "").upper()
             for r in sim_results
         )
 

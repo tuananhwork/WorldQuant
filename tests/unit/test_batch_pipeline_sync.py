@@ -301,8 +301,8 @@ def test_rollback_to_peak_candidate_on_severe_degradation() -> None:
     assert out["research_decision"] == "MUTATE_CANDIDATE"
 
 
-def test_ts_backfill_rejects_event_field_inputs():
-    """AC: Operator ts_backfill does not support event inputs and must fail preflight AST validation."""
+def test_ts_decay_linear_rejects_event_field_inputs():
+    """AC: Operator ts_decay_linear does not support raw event inputs and must fail preflight AST validation."""
     from brain_research.domain.alpha import (
         BrainCatalog,
         CatalogField,
@@ -317,17 +317,17 @@ def test_ts_backfill_rejects_event_field_inputs():
             CatalogField(name="after_session_vwap", category="PRICE_VOLUME", data_type="vector", is_event=True),
         ],
         operators=[
-            CatalogOperator(name="ts_backfill", min_args=1, max_args=2),
+            CatalogOperator(name="ts_decay_linear", min_args=1, max_args=2),
         ],
     )
     compiler = ExpressionCompiler(catalog)
 
-    # ts_backfill on matrix field -> VALID
-    val_valid = compiler.validate("ts_backfill(close, 20)")
+    # ts_decay_linear on matrix field -> VALID
+    val_valid = compiler.validate("ts_decay_linear(close, 20)")
     assert val_valid.valid is True
 
-    # ts_backfill on event field -> INVALID (SEMANTIC_EVENT_TYPE_INCOMPATIBLE)
-    val_invalid = compiler.validate("ts_backfill(after_session_vwap, 20)")
+    # ts_decay_linear on event field -> INVALID (SEMANTIC_EVENT_TYPE_INCOMPATIBLE)
+    val_invalid = compiler.validate("ts_decay_linear(after_session_vwap, 20)")
     assert val_invalid.valid is False
     assert any("does not support event inputs" in str(err) or "SEMANTIC_EVENT_TYPE_INCOMPATIBLE" in getattr(err, "rule_code", "") for err in val_invalid.error_details)
 

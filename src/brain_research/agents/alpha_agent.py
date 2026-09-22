@@ -62,7 +62,7 @@ def _safe_candidate_id(
     """Generate a safe bounded candidate ID."""
     clean_root = "cand"
     if base_id:
-        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut)", base_id)[0][:12]
+        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id)[0][:12]
         clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
     seed_str = f"{base_id}_{action}_{extra}"
     entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
@@ -1147,7 +1147,7 @@ class AlphaAgent:
                 candidate_id=_safe_candidate_id(
                     base_id=cand_id,
                     action="refine",
-                    extra=f"v{len(refined_candidates) + 1}",
+                    extra=norm_expr,
                 ),
                 expression=norm_expr,
                 lineage=[*cand_lineage, cand_id, "llm_refinement"],
@@ -1823,7 +1823,7 @@ class AlphaAgent:
                 candidate_id=_safe_candidate_id(
                     base_id=cand_id,
                     action="refine",
-                    extra=f"v{len(refined_candidates) + 1}",
+                    extra=norm_expr,
                 ),
                 expression=norm_expr,
                 lineage=[*cand_lineage, cand_id, "llm_refinement"],
