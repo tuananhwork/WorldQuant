@@ -69,11 +69,11 @@ class Settings(BaseSettings):
     wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     wqb_api_min_request_interval_seconds: float = Field(default=0.4, ge=0.1, le=5.0)
     wqb_api_hourly_rate_limit: int = Field(default=1800, ge=100, le=2000)
-    wqb_daily_simulation_limit: int = Field(default=10, ge=0, le=10_000)
+    wqb_daily_simulation_limit: int = Field(default=2000, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
-    wqb_max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
+    wqb_max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
     wqb_simulation_batch_size: int = Field(default=5, ge=1, le=50)
-    max_concurrent_simulations: int = Field(default=5, ge=1, le=50)
+    max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
     simulation_batch_size: int = Field(default=5, ge=1, le=50)
     wqb_simulation_matrix: list[dict[str, str]] = Field(
         default_factory=lambda: [
@@ -126,11 +126,11 @@ class Settings(BaseSettings):
         description="Routing strategy across wqb_simulation_matrix profiles",
     )
     research_loop_enabled: bool = False
-    research_max_iterations: int = Field(default=1, ge=1, le=10_000)
+    research_max_iterations: int = Field(default=100, ge=1, le=10_000)
     research_max_candidates: int = Field(default=4, ge=1, le=10)
-    research_max_cost: float = Field(default=5.0, ge=0, le=100_000)
-    research_max_tokens: int = Field(default=20_000, ge=0, le=10_000_000)
-    research_max_duration_seconds: int = Field(default=3_600, ge=1, le=604_800)
+    research_max_cost: float = Field(default=500.0, ge=0, le=100_000)
+    research_max_tokens: int = Field(default=10_000_000, ge=0, le=50_000_000)
+    research_max_duration_seconds: int = Field(default=604_800, ge=1, le=2_592_000)
     research_worker_interval_seconds: int = Field(default=300, ge=5, le=86_400)
     research_worker_max_failures: int = Field(default=3, ge=1, le=10)
     research_worker_backoff_seconds: int = Field(default=30, ge=1, le=3_600)

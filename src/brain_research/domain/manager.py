@@ -49,11 +49,11 @@ class ResearchAction(StrEnum):
 class ResearchBudget(StrictModel):
     """Hard-gated experiment and hypothesis budget tracking."""
 
-    max_total_experiments: int = Field(default=20, ge=1, le=10_000)
+    max_total_experiments: int = Field(default=200, ge=1, le=10_000)
     experiments_consumed: int = Field(default=0, ge=0)
-    max_hypotheses: int = Field(default=5, ge=1, le=100)
+    max_hypotheses: int = Field(default=20, ge=1, le=100)
     active_hypotheses_count: int = Field(default=0, ge=0)
-    per_hypothesis_budget: int = Field(default=4, ge=1, le=100)
+    per_hypothesis_budget: int = Field(default=25, ge=1, le=100)
     estimated_experiment_cost: float = Field(default=1.0, ge=0.0)
 
     @property

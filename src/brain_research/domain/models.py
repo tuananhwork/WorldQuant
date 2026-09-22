@@ -1278,8 +1278,8 @@ class ResearchGoal(StrictModel):
     target_universe: str = "TOP3000"
     target_region: str = "USA"
     target_delay: str = "1"
-    max_hypotheses: int = Field(default=5, ge=1, le=100)
-    max_experiments_per_hypothesis: int = Field(default=5, ge=1, le=100)
+    max_hypotheses: int = Field(default=20, ge=1, le=100)
+    max_experiments_per_hypothesis: int = Field(default=25, ge=1, le=100)
     created_at: datetime = Field(default_factory=utc_now)
 
 
