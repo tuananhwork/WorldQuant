@@ -594,14 +594,26 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
 
 
 _KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset({
+    # Price, volume, fundamental basics & grouping identifiers
     "close", "open", "high", "low", "volume", "vwap", "returns", "cap", "sharesout",
-    "subindustry", "industry", "sector", "exchange", "market", "country",
-    "rank", "zscore", "ts_rank", "ts_zscore", "ts_mean", "ts_std_dev", "ts_sum",
-    "ts_decay_linear", "ts_delta", "ts_delay", "ts_min", "ts_max", "multiply",
-    "divide", "add", "subtract", "abs", "log", "sign", "signed_power", "sqrt",
-    "power", "densify", "group_neutralize", "group_rank", "group_zscore", "group_scale",
-    "normalize", "scale", "if_else", "and", "or", "not", "equal", "not_equal",
-    "greater", "less", "greater_equal", "less_equal", "true", "false", "nan", "sub_universe",
+    "subindustry", "industry", "sector", "exchange", "market", "country", "sub_universe",
+    # Basic math and transformation operators
+    "abs", "add", "subtract", "multiply", "divide", "log", "sign", "signed_power", "sqrt",
+    "power", "max", "min", "densify", "pasteurize", "purify", "truncate", "winsorize",
+    "quantile", "bucket", "trade_when", "scale", "normalize", "rank", "zscore",
+    # Logical & comparison operators
+    "if_else", "and", "or", "not", "equal", "not_equal", "greater", "less",
+    "greater_equal", "less_equal", "true", "false", "nan",
+    # Time-series operators
+    "ts_rank", "ts_zscore", "ts_mean", "ts_std_dev", "ts_sum", "ts_decay_linear",
+    "ts_decay_exp_window", "ts_delta", "ts_delay", "ts_min", "ts_max", "ts_median",
+    "ts_quantile", "ts_backfill", "ts_regression", "ts_corr", "ts_cov", "ts_covariance",
+    "ts_correlation", "ts_av_diff", "ts_product", "ts_skewness", "ts_kurtosis",
+    "ts_moment", "ts_scale", "ts_arg_min", "ts_arg_max",
+    # Group operators
+    "group_neutralize", "group_rank", "group_zscore", "group_scale", "group_sum",
+    "group_mean", "group_median", "group_std_dev", "group_backfill", "group_max",
+    "group_min", "group_count",
 })
 
 
@@ -663,13 +675,18 @@ def extract_quarantine_culprits(
 ) -> list[str]:
     """Extract culprit dataset field names to quarantine upon concentration or sparsity failure."""
     culprits: list[str] = []
+    catalog_non_data = set(_KNOWN_NON_DATA_IDENTIFIERS)
+    if catalog is not None and hasattr(catalog, "operators"):
+        for op in (catalog.operators or []):
+            if hasattr(op, "name") and op.name:
+                catalog_non_data.add(str(op.name).strip().lower())
 
     # 1. Direct fault_culprit from diagnostic report
     if fault_culprit:
         clean_c = str(fault_culprit).strip()
         tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", clean_c)
         for t in tokens:
-            if t.lower() not in _KNOWN_NON_DATA_IDENTIFIERS and not t.isdigit():
+            if t.lower() not in catalog_non_data and not t.isdigit():
                 if t not in culprits:
                     culprits.append(t)
 
@@ -678,7 +695,7 @@ def extract_quarantine_culprits(
         tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", expression)
         field_tokens = [
             t for t in tokens
-            if t.lower() not in _KNOWN_NON_DATA_IDENTIFIERS and not t.isdigit()
+            if t.lower() not in catalog_non_data and not t.isdigit()
         ]
 
         # Suspect fields: _derivative, _diff, _change, revision_rank, sparse

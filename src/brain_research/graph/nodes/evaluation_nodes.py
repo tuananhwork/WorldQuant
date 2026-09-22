@@ -52,6 +52,61 @@ from brain_research.graph.workflow import (
 )
 
 
+def compute_candidate_composite_score(
+    metrics: dict[str, Any],
+    checks: list[dict[str, Any]] | None = None,
+    passed: bool = False,
+) -> float:
+    """Compute a multi-objective composite score for selecting the best candidate in a batch.
+
+    Prioritizes:
+    - High Sharpe (40% weight, bounded)
+    - High Fitness (30% weight, bounded)
+    - Positive Margin (15% weight, up to 50 bps)
+    - Low Turnover (penalty for turnover > 50%, severe penalty > 70%)
+    - Passed checks bonus (10.0 for passing all platform gates)
+    - PnL bonus for profitable signals
+    """
+    try:
+        sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
+    except (ValueError, TypeError):
+        sharpe = 0.0
+    try:
+        fitness = float(metrics.get("fitness", 0.0) or 0.0)
+    except (ValueError, TypeError):
+        fitness = 0.0
+    try:
+        turnover = float(metrics.get("turnover", 0.5) or 0.5)
+    except (ValueError, TypeError):
+        turnover = 0.5
+    try:
+        margin = float(metrics.get("margin", 0.0) or 0.0)
+    except (ValueError, TypeError):
+        margin = 0.0
+    try:
+        pnl = float(metrics.get("pnl", 0.0) or 0.0)
+    except (ValueError, TypeError):
+        pnl = 0.0
+
+    sharpe_score = max(-3.0, min(sharpe, 5.0)) * 0.40
+    fitness_score = max(-2.0, min(fitness, 5.0)) * 0.30
+    margin_score = min(max(0.0, margin * 200.0), 1.0) * 0.15
+
+    # Turnover penalty: penalize turnover > 50%, severe penalty above 70%
+    turnover_penalty = 0.0
+    if turnover > 0.70:
+        turnover_penalty = (turnover - 0.70) * 1.5 + 0.10
+    elif turnover > 0.50:
+        turnover_penalty = (turnover - 0.50) * 0.50
+
+    failed_checks = [c for c in (checks or []) if isinstance(c, dict) and str(c.get("result", "")).upper() in ("FAIL", "FAILED")]
+    check_penalty = len(failed_checks) * 0.20
+    pass_bonus = 10.0 if passed else 0.0
+    pnl_bonus = 0.5 if pnl > 1000000.0 else (0.2 if pnl > 0 else 0.0)
+
+    return pass_bonus + sharpe_score + fitness_score + margin_score + pnl_bonus - turnover_penalty - check_penalty
+
+
 def _screening_evaluate(
     screening_policy: ScreeningEvaluationPolicy | None = None,
 ) -> Callable[[GraphState], GraphState]:
@@ -435,15 +490,16 @@ def _evaluate_impl(
                 output["status"] = RunStatus.BLOCKED.value
             return output
 
+        def _score_item(x: tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]) -> float:
+            sim_m = x[1].metrics or {}
+            sim_chks = x[1].checks or []
+            return compute_candidate_composite_score(sim_m, sim_chks, x[2].passed)
+
         passing_evals = [item for item in batch_evals if item[2].passed]
         if passing_evals:
-            best_cand, best_sim, best_dec, best_exp = max(
-                passing_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
-            )
+            best_cand, best_sim, best_dec, best_exp = max(passing_evals, key=_score_item)
         else:
-            best_cand, best_sim, best_dec, best_exp = max(
-                batch_evals, key=lambda x: float(x[1].metrics.get("sharpe", 0.0))
-            )
+            best_cand, best_sim, best_dec, best_exp = max(batch_evals, key=_score_item)
 
         batch_feedback = (
             build_evaluation_reflection_feedback(
@@ -490,6 +546,13 @@ def _evaluate_impl(
             *[e.model_dump(mode="json") for e in current.experiments],
             *[item[3].model_dump(mode="json") for item in batch_evals],
         ]
+        # Clean candidate_queue: remove candidates already evaluated in this batch
+        batch_evaluated_ids = {item[0].candidate_id for item in batch_evals}
+        cleaned_queue = [
+            q for q in current.candidate_queue
+            if (q.candidate_id if hasattr(q, "candidate_id") else q.get("candidate_id")) not in batch_evaluated_ids
+        ]
+        output["candidate_queue"] = cleaned_queue
         output["candidate_batch"] = []
         output["simulation_batch"] = []
         output["status"] = RunStatus.RUNNING.value
@@ -785,11 +848,26 @@ def _analyze(
             current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
         )
 
-    latest_exp = current.experiments[-1]
+    target_exp = None
+    if current.current_experiment is not None:
+        target_exp = current.current_experiment
+    elif current.candidate is not None:
+        matching_exps = [
+            e
+            for e in current.experiments
+            if e.candidate and e.candidate.candidate_id == current.candidate.candidate_id
+        ]
+        if matching_exps:
+            target_exp = matching_exps[-1]
+    if target_exp is None:
+        target_exp = current.experiments[-1]
+
+    latest_exp = target_exp
+    prior_exps = [e for e in current.experiments if e.experiment_id != latest_exp.experiment_id]
     analyzer = ExperimentAnalyzer()
     analysis_res = analyzer.analyze(
         latest_exp,
-        prior_experiments=current.experiments[:-1],
+        prior_experiments=prior_exps,
         hypothesis=current.current_hypothesis,
     )
 
@@ -1051,8 +1129,12 @@ def _analyze(
         update={"analysis": analysis_res.analysis_summary}
     )
     output["experiments"] = [
-        *[e.model_dump(mode="json") for e in current.experiments[:-1]],
-        updated_exp.model_dump(mode="json"),
+        (
+            updated_exp.model_dump(mode="json")
+            if e.experiment_id == latest_exp.experiment_id
+            else e.model_dump(mode="json")
+        )
+        for e in current.experiments
     ]
     output["candidate"] = current.candidate.model_dump(mode="json")
     if current.evaluation is not None:

@@ -708,6 +708,8 @@ class AlphaAgent:
         policy: Any | None = None,
         mode: str = "refine",
         generation_depth: int = 1,
+        max_depth: int = 6,
+        prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
     ) -> tuple[str, str]:
         """Build structured system and user prompts strictly in 100% English and zero hardcoded formula templates."""
         cand_id = (
@@ -891,7 +893,7 @@ class AlphaAgent:
             )
         elif generation_depth >= 2 and is_elite_or_promising and has_conc_failure:
             directive_str = "MULTI_TURN_ELITE_REFINEMENT"
-            max_gens = 4 if is_elite_alpha else 3
+            max_gens = 6 if is_elite_alpha else 4
             generation_info = {
                 "current_generation": generation_depth,
                 "max_generations": max_gens,
@@ -900,42 +902,50 @@ class AlphaAgent:
             }
             specific_bottleneck_directive = (
                 f"The Alpha generates exceptional profitability (${is_pnl:,.0f} PnL, Sharpe {is_sharpe:.2f}), "
-                "confirming the core economic anomaly is valid. The ONLY blocking failure is CONCENTRATED_WEIGHT "
-                "caused by sparse cross-sectional asset coverage. PRESERVE the core field interaction logic. "
-                "APPLY cross-sectional rank compression, uniform group quantization, or distribution clipping "
-                "(e.g., truncate(group_rank(...), 0.05), scale(..., 1), or group_rank(..., subindustry)) "
-                "to smooth out extreme single-stock weights."
+                "confirming the underlying economic anomaly is highly viable. "
+                "To resolve cross-sectional weight concentration while maximizing information ratio and Fitness: "
+                "1. PRESERVE the core orthogonal factor interaction. "
+                "2. AVOID redundant defensive operator nesting that flattens distribution tails and dilutes alpha into noise. "
+                "3. AMPLIFY conviction by allocating aggressively to high-conviction catalysts while remaining neutral during low-conviction noise regimes."
             )
             sys_prompt = (
                 "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-                "Your mission is to perform multi-turn deep refinement on an Elite Alpha candidate that generates "
-                "strong profitability but failed cross-sectional weight concentration.\n\n"
+                "Your mission is to perform multi-turn deep refinement on an Elite Alpha candidate, "
+                "maximizing signal-to-noise ratio, Sharpe ratio, and capital efficiency without diluting signal power.\n\n"
                 "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-                "1. Preserve Core Economic Anomaly: Do NOT replace or dilute the core profitable field interaction.\n"
-                "2. Weight Distribution Smoothing: Apply mathematical operators for distribution smoothing, rank compression, "
-                "and bounded scaling (such as truncate, scale, or group_rank) to prevent single-stock weight spikes.\n"
-                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
-                "and positive time-series lookbacks.\n"
-                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "5. Diversity: Provide distinct mathematical formulations addressing weight concentration while preserving signal efficacy.\n"
-                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+                "1. Signal Conviction Amplification: Maximize the separation between high-conviction long vs short assets. "
+                "Do NOT dilute the signal with redundant nested rank, scale, or clipping wrappers.\n"
+                "2. Anti-Dilution Guard: Stacking multiple ranking or scaling layers flattens the distribution tail and destroys alpha. "
+                "Maintain concise, high-impact mathematical formulations.\n"
+                "3. Nonlinear Factor Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional "
+                "interactions across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
+                "4. Capital Efficiency & Fitness: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions "
+                "that generate unnecessary turnover churn.\n"
+                "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
+                "and valid positive lookback windows.\n"
+                "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+                "7. Diversity: Provide distinct mathematical formulations addressing risk bottlenecks while actively boosting Sharpe ratio.\n"
+                "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
             )
         else:
             directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
             sys_prompt = (
                 "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-                "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions "
-                "that failed platform evaluation checks.\n\n"
+                "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions, "
+                "maximizing predictive power, Sharpe ratio, and capital efficiency.\n\n"
                 "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-                "1. Root Cause Resolution: Analyze the quantitative scorecard and failed checks to identify the mathematical "
-                "and economic flaw in the core expression. Restructure the inner mathematical operators and fields to fix the issue.\n"
-                "2. Zero Formula Templates: Do NOT wrap expressions in superficial fixed templates. "
+                "1. Signal-to-Noise Maximization: Analyze the quantitative scorecard and failed checks. Restructure the inner mathematical "
+                "operators and fields to amplify true economic signal and eliminate noise.\n"
+                "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial fixed templates or excessive nested rank/scale layers. "
                 "The changes must address the core economic mechanism directly.\n"
-                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
+                "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
+                "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
+                "4. Capital Efficiency: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions that generate turnover drag.\n"
+                "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
                 "and positive time-series lookbacks.\n"
-                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "5. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
-                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+                "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+                "7. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+                "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
             )
 
         user_payload: dict[str, Any] = {
@@ -965,6 +975,8 @@ class AlphaAgent:
                 "thematic_fields": thematic_fields,
             },
         }
+        if prior_generation_batch_outcomes:
+            user_payload["prior_generation_batch_outcomes"] = list(prior_generation_batch_outcomes)
         if generation_info is not None:
             user_payload["generation_info"] = generation_info
         if specific_bottleneck_directive is not None:
@@ -986,11 +998,13 @@ class AlphaAgent:
         packet: ResearchPacket | dict[str, Any] | None = None,
         policy: Any | None = None,
         excluded_expressions: Sequence[str] | None = None,
-        limit: int = 3,
+        limit: int = 4,
         temperature: float = 0.7,
         max_repair_attempts: int = 2,
         mode: str = "refine",
         generation_depth: int = 1,
+        max_depth: int = 6,
+        prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
     ) -> list[AlphaCandidate]:
         """Refine a failed or suboptimal candidate using pure LLM mathematical restructuring."""
         if self.compiler is None:
@@ -1064,6 +1078,8 @@ class AlphaAgent:
             policy=policy,
             mode=mode,
             generation_depth=generation_depth,
+            max_depth=max_depth,
+            prior_generation_batch_outcomes=prior_generation_batch_outcomes,
         )
 
         try:

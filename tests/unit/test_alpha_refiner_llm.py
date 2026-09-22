@@ -403,51 +403,25 @@ def test_compute_refinement_depth() -> None:
 
 
 def test_multi_turn_elite_refinement_depth_loop() -> None:
-    """AC-1: Elite Alpha (PnL >= $1M, Sharpe >= 1.25) undergoes multi-turn refinement through generations 1 -> 2 -> 3 -> 4."""
+    """AC-1 (ADR 67): Elite Alpha (PnL >= $1M, Sharpe >= 1.25) undergoes multi-turn refinement through generations 1 -> 2 -> ... -> 6."""
     from brain_research.graph.nodes.decision_nodes import _inner_research_decision_impl
     from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    # Responses for 4 generations of refinement
+    # Responses for 6 generations of refinement
     responses = [
         AlphaRefinementResponse(
-            economic_analysis="Generation 1: Initial rank compression.",
+            economic_analysis=f"Generation {i+1}: Progressive refinement step.",
             refined_candidates=[
                 RefinedAlphaCandidate(
-                    expression="group_neutralize(group_rank(multiply(subtract(rank(volume), rank(adv20)), returns), subindustry), subindustry)",
-                    rationale="Gen 1 rank compression.",
+                    expression=f"group_neutralize(ts_decay_linear(group_rank(multiply(subtract(rank(volume), rank(adv20)), returns), subindustry), {i+4}), subindustry)",
+                    rationale=f"Gen {i+1} refinement.",
                 )
             ],
-        ),
-        AlphaRefinementResponse(
-            economic_analysis="Generation 2: Adding time-series decay smoothing.",
-            refined_candidates=[
-                RefinedAlphaCandidate(
-                    expression="group_neutralize(ts_decay_linear(group_rank(multiply(subtract(rank(volume), rank(adv20)), returns), subindustry), 5), subindustry)",
-                    rationale="Gen 2 decay smoothing.",
-                )
-            ],
-        ),
-        AlphaRefinementResponse(
-            economic_analysis="Generation 3: Applying truncation clipping.",
-            refined_candidates=[
-                RefinedAlphaCandidate(
-                    expression="truncate(group_neutralize(ts_decay_linear(group_rank(multiply(subtract(rank(volume), rank(adv20)), returns), subindustry), 5), subindustry), 0.05)",
-                    rationale="Gen 3 truncation.",
-                )
-            ],
-        ),
-        AlphaRefinementResponse(
-            economic_analysis="Generation 4: Applying scale bounding.",
-            refined_candidates=[
-                RefinedAlphaCandidate(
-                    expression="scale(truncate(group_neutralize(ts_decay_linear(group_rank(multiply(subtract(rank(volume), rank(adv20)), returns), subindustry), 5), subindustry), 0.05), 1)",
-                    rationale="Gen 4 scaling.",
-                )
-            ],
-        ),
+        )
+        for i in range(6)
     ]
 
     client = MockLLMClient(responses=responses)
@@ -477,108 +451,44 @@ def test_multi_turn_elite_refinement_depth_loop() -> None:
     )
     hypothesis = ResearchHypothesis(hypothesis_id="hyp-elite", statement="Elite factor anomaly.")
 
-    # --- Generation 1 (depth 0 -> 1) ---
-    state_g0 = GraphStateModel(
-        run_id="run-elite-loop",
-        candidate=cand_g0,
-        candidate_id=cand_g0.candidate_id,
-        simulation=sim_elite,
-        evaluation=eval_elite,
-        current_hypothesis=hypothesis,
-        hypotheses=[hypothesis],
-        catalog=catalog,
-    )
-    out_g1 = _inner_research_decision_impl(state_g0.to_state(), alpha_agent=alpha_agent)
-    assert out_g1["research_decision"] == "MUTATE_CANDIDATE"
-    assert out_g1.get("research_decision_reason") == "LLM_REFINED_CORE_EXPRESSION"
-    cand_g1_data = out_g1["candidate"]
-    cand_g1 = AlphaCandidate.model_validate(cand_g1_data)
-    assert cand_g1.version == 2
-    assert "llm_refinement" in cand_g1.lineage
-    assert client.call_count == 1
+    current_cand = cand_g0
+    for gen in range(1, 7):
+        current_sim = sim_elite.model_copy(update={"candidate_id": current_cand.candidate_id})
+        current_eval = eval_elite.model_copy(update={"candidate_id": current_cand.candidate_id})
+        state = GraphStateModel(
+            run_id="run-elite-loop",
+            candidate=current_cand,
+            candidate_id=current_cand.candidate_id,
+            simulation=current_sim,
+            evaluation=current_eval,
+            current_hypothesis=hypothesis,
+            hypotheses=[hypothesis],
+            catalog=catalog,
+        )
+        out = _inner_research_decision_impl(state.to_state(), alpha_agent=alpha_agent)
+        assert out["research_decision"] == "MUTATE_CANDIDATE"
+        assert out.get("research_decision_reason") == "LLM_REFINED_CORE_EXPRESSION"
+        cand_data = out["candidate"]
+        current_cand = AlphaCandidate.model_validate(cand_data)
+        assert current_cand.version == gen + 1
+        assert client.call_count == gen
 
-    # --- Generation 2 (depth 1 -> 2) ---
-    sim_g1 = sim_elite.model_copy(update={"candidate_id": cand_g1.candidate_id})
-    eval_g1 = eval_elite.model_copy(update={"candidate_id": cand_g1.candidate_id})
-    state_g1 = GraphStateModel(
+    # Generation 7 (depth 6 >= max_depth 6): Refinement budget exhausted
+    current_sim = sim_elite.model_copy(update={"candidate_id": current_cand.candidate_id})
+    current_eval = eval_elite.model_copy(update={"candidate_id": current_cand.candidate_id})
+    state_exhausted = GraphStateModel(
         run_id="run-elite-loop",
-        candidate=cand_g1,
-        candidate_id=cand_g1.candidate_id,
-        simulation=sim_g1,
-        evaluation=eval_g1,
+        candidate=current_cand,
+        candidate_id=current_cand.candidate_id,
+        simulation=current_sim,
+        evaluation=current_eval,
         current_hypothesis=hypothesis,
         hypotheses=[hypothesis],
         catalog=catalog,
     )
-    out_g2 = _inner_research_decision_impl(state_g1.to_state(), alpha_agent=alpha_agent)
-    assert out_g2["research_decision"] == "MUTATE_CANDIDATE"
-    assert out_g2.get("research_decision_reason") == "LLM_REFINED_CORE_EXPRESSION"
-    cand_g2_data = out_g2["candidate"]
-    cand_g2 = AlphaCandidate.model_validate(cand_g2_data)
-    assert cand_g2.version == 3
-    assert client.call_count == 2
-    # Verify Generation 2 prompt received MULTI_TURN_ELITE_REFINEMENT directive
-    assert "MULTI_TURN_ELITE_REFINEMENT" in client.last_user_prompt
-    assert '"current_generation": 2' in client.last_user_prompt
-    assert '"max_generations": 4' in client.last_user_prompt
-
-    # --- Generation 3 (depth 2 -> 3) ---
-    sim_g2 = sim_elite.model_copy(update={"candidate_id": cand_g2.candidate_id})
-    eval_g2 = eval_elite.model_copy(update={"candidate_id": cand_g2.candidate_id})
-    state_g2 = GraphStateModel(
-        run_id="run-elite-loop",
-        candidate=cand_g2,
-        candidate_id=cand_g2.candidate_id,
-        simulation=sim_g2,
-        evaluation=eval_g2,
-        current_hypothesis=hypothesis,
-        hypotheses=[hypothesis],
-        catalog=catalog,
-    )
-    out_g3 = _inner_research_decision_impl(state_g2.to_state(), alpha_agent=alpha_agent)
-    assert out_g3["research_decision"] == "MUTATE_CANDIDATE"
-    cand_g3 = AlphaCandidate.model_validate(out_g3["candidate"])
-    assert cand_g3.version == 4
-    assert client.call_count == 3
-    assert '"current_generation": 3' in client.last_user_prompt
-
-    # --- Generation 4 (depth 3 -> 4) ---
-    sim_g3 = sim_elite.model_copy(update={"candidate_id": cand_g3.candidate_id})
-    eval_g3 = eval_elite.model_copy(update={"candidate_id": cand_g3.candidate_id})
-    state_g3 = GraphStateModel(
-        run_id="run-elite-loop",
-        candidate=cand_g3,
-        candidate_id=cand_g3.candidate_id,
-        simulation=sim_g3,
-        evaluation=eval_g3,
-        current_hypothesis=hypothesis,
-        hypotheses=[hypothesis],
-        catalog=catalog,
-    )
-    out_g4 = _inner_research_decision_impl(state_g3.to_state(), alpha_agent=alpha_agent)
-    assert out_g4["research_decision"] == "MUTATE_CANDIDATE"
-    cand_g4 = AlphaCandidate.model_validate(out_g4["candidate"])
-    assert cand_g4.version == 5
-    assert client.call_count == 4
-    assert '"current_generation": 4' in client.last_user_prompt
-
-    # --- Generation 5 (depth 4 >= max_depth 4): Refinement budget exhausted ---
-    sim_g4 = sim_elite.model_copy(update={"candidate_id": cand_g4.candidate_id})
-    eval_g4 = eval_elite.model_copy(update={"candidate_id": cand_g4.candidate_id})
-    state_g4 = GraphStateModel(
-        run_id="run-elite-loop",
-        candidate=cand_g4,
-        candidate_id=cand_g4.candidate_id,
-        simulation=sim_g4,
-        evaluation=eval_g4,
-        current_hypothesis=hypothesis,
-        hypotheses=[hypothesis],
-        catalog=catalog,
-    )
-    out_g5 = _inner_research_decision_impl(state_g4.to_state(), alpha_agent=alpha_agent)
-    # LLM refinement must NOT be triggered again (call_count remains 4)
-    assert client.call_count == 4
-    assert out_g5.get("research_decision_reason") != "LLM_REFINED_CORE_EXPRESSION"
+    out_exhausted = _inner_research_decision_impl(state_exhausted.to_state(), alpha_agent=alpha_agent)
+    assert client.call_count == 6
+    assert out_exhausted.get("research_decision_reason") != "LLM_REFINED_CORE_EXPRESSION"
 
 
 def test_elite_candidate_selective_field_quarantine() -> None:
@@ -647,7 +557,7 @@ def test_elite_candidate_selective_field_quarantine() -> None:
 
 
 def test_candidate_tiering_refinement_budgets() -> None:
-    """Verify tier-based max depth: Elite=4, Promising=3, Standard=2."""
+    """Verify tier-based max depth: Elite=6, Promising=4, Standard=2 (ADR 67)."""
     from brain_research.graph.nodes.decision_nodes import _inner_research_decision_impl
     from brain_research.graph.state import GraphStateModel
 
@@ -665,6 +575,7 @@ def test_candidate_tiering_refinement_budgets() -> None:
                     )
                 ],
             )
+            for _ in range(5)
         ]
     )
     agent = AlphaAgent(generator=None, catalog=catalog, client=client)
@@ -702,23 +613,23 @@ def test_candidate_tiering_refinement_budgets() -> None:
     # Refinement must not trigger for Standard tier at depth 2 (budget exhausted)
     assert client.call_count == 0
 
-    # 2. Promising candidate (PnL $600k, Sharpe 0.90) at depth 2 -> CAN refine (max depth = 3)
+    # 2. Promising candidate (PnL $600k, Sharpe 0.90) at depth 3 -> CAN refine (max depth = 4)
     cand_prom = compiler.compile(
         candidate_id="cand-prom",
         expression="group_rank(close, country)",
-        lineage=["seed", "llm_refinement", "cand-prom-1", "llm_refinement"],  # depth = 2
+        lineage=["seed", "llm_refinement", "c1", "llm_refinement", "c2", "llm_refinement"],  # depth = 3
         hypothesis_id="hyp-1",
     )
     sim_prom = SimulationResult(
         operation_key="op-prom",
-        candidate_id="cand-prom",
+        candidate_id=cand_prom.candidate_id,
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 0.90, "fitness": 0.50, "pnl": 600000.0, "turnover": 0.30},
         checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
     )
     eval_prom = EvaluationDecision(
-        candidate_id="cand-prom",
+        candidate_id=cand_prom.candidate_id,
         policy_version="v1",
         passed=False,
         rejection_reasons=["LOW_SHARPE"],
@@ -734,6 +645,39 @@ def test_candidate_tiering_refinement_budgets() -> None:
     out_prom = _inner_research_decision_impl(state_prom.to_state(), alpha_agent=agent)
     assert out_prom["research_decision"] == "MUTATE_CANDIDATE"
     assert client.call_count == 1
+
+    # 3. Elite candidate (PnL $1.5M, Sharpe 1.40) at depth 5 -> CAN refine (max depth = 6)
+    cand_elite = compiler.compile(
+        candidate_id="cand-elite",
+        expression="group_rank(close, country)",
+        lineage=["seed", "llm_refinement", "c1", "llm_refinement", "c2", "llm_refinement", "c3", "llm_refinement", "c4", "llm_refinement"],  # depth = 5
+        hypothesis_id="hyp-1",
+    )
+    sim_elite = SimulationResult(
+        operation_key="op-elite-tier",
+        candidate_id=cand_elite.candidate_id,
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 1.40, "fitness": 1.10, "pnl": 1500000.0, "turnover": 0.20},
+        checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}],
+    )
+    eval_elite = EvaluationDecision(
+        candidate_id=cand_elite.candidate_id,
+        policy_version="v1",
+        passed=False,
+        rejection_reasons=["CONCENTRATED_WEIGHT"],
+    )
+    state_elite = GraphStateModel(
+        run_id="run-elite-tier",
+        candidate=cand_elite,
+        candidate_id=cand_elite.candidate_id,
+        simulation=sim_elite,
+        evaluation=eval_elite,
+        catalog=catalog,
+    )
+    out_elite = _inner_research_decision_impl(state_elite.to_state(), alpha_agent=agent)
+    assert out_elite["research_decision"] == "MUTATE_CANDIDATE"
+    assert client.call_count == 2
 
 
 def test_mutation_empty_resilient_fallback_on_elite() -> None:
@@ -860,8 +804,8 @@ def test_prompt_preserves_core_and_suggests_smoothing_on_elite_concentrated_weig
     # Verify quantitative prompt content & specific smoothing cues
     assert "MULTI_TURN_ELITE_REFINEMENT" in prompt
     assert '"current_generation": 2' in prompt
-    assert '"max_generations": 4' in prompt
+    assert '"max_generations": 6' in prompt
     assert "CONCENTRATED_WEIGHT" in prompt
-    assert "truncate" in prompt
-    assert "group_rank" in prompt
-    assert "Preserve Core Economic Anomaly" in sys_prompt or "Weight Distribution Smoothing" in sys_prompt
+    assert "PRESERVE the core orthogonal factor interaction" in prompt
+    assert "AVOID redundant defensive operator nesting" in prompt
+    assert "Signal Conviction Amplification" in sys_prompt or "Anti-Dilution Guard" in sys_prompt

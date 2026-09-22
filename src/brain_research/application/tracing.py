@@ -875,31 +875,56 @@ def _extract_node_input_summary(name: str, state: GraphState) -> dict[str, Any]:
             }
         elif name in {"browser_simulate", "simulation_node", "platform_simulate"}:
             cand = _safe_dict(state, "candidate")
-            return {
+            cand_batch_val = state.get("candidate_batch") if isinstance(state, dict) else _safe_get(state, "candidate_batch") or []
+            res_sim: dict[str, Any] = {
                 "candidate_id": cand.get("candidate_id"),
                 "expression": cand.get("expression"),
-                "simulation_settings": state.get("simulation_settings"),
+                "simulation_settings": state.get("simulation_settings") if isinstance(state, dict) else _safe_get(state, "simulation_settings"),
             }
+            if isinstance(cand_batch_val, list) and cand_batch_val:
+                res_sim["batch_count"] = len(cand_batch_val)
+                res_sim["candidate_ids"] = [
+                    getattr(c, "candidate_id", None) or (c.get("candidate_id") if isinstance(c, dict) else None)
+                    for c in cand_batch_val
+                ]
+            return res_sim
         elif name == "evaluate":
             cand = _safe_dict(state, "candidate")
             sim = _safe_dict(state, "simulation")
-            return {
+            sim_batch_val = state.get("simulation_batch") if isinstance(state, dict) else _safe_get(state, "simulation_batch") or []
+            res_eval: dict[str, Any] = {
                 "candidate_id": cand.get("candidate_id"),
                 "expression": cand.get("expression"),
                 "simulation_status": sim.get("status"),
                 "sim_metrics": sim.get("metrics"),
                 "simulation_metric_sets": _metric_set_summary(sim),
             }
+            if isinstance(sim_batch_val, list) and sim_batch_val:
+                res_eval["batch_count"] = len(sim_batch_val)
+                res_eval["candidate_ids"] = [
+                    getattr(s, "candidate_id", None) or (s.get("candidate_id") if isinstance(s, dict) else None)
+                    for s in sim_batch_val
+                ]
+            return res_eval
         elif name == "analyze":
+            cur_exp = _safe_dict(state, "current_experiment")
             cand = _safe_dict(state, "candidate")
-            eval_res = _safe_dict(state, "evaluation")
+            cand_id = (
+                cur_exp.get("candidate_id")
+                or (_safe_dict(cur_exp, "candidate").get("candidate_id"))
+                or cand.get("candidate_id")
+            )
+            eval_res = _safe_dict(cur_exp, "evaluation") or _safe_dict(state, "evaluation")
             scorecard = _safe_dict(eval_res, "scorecard")
-            return {
-                "candidate_id": cand.get("candidate_id"),
+            res_an: dict[str, Any] = {
+                "candidate_id": cand_id,
                 "passed": eval_res.get("passed"),
                 "rejection_reasons": eval_res.get("rejection_reasons"),
                 "scorecard": scorecard,
             }
+            if cur_exp.get("experiment_id"):
+                res_an["experiment_id"] = cur_exp.get("experiment_id")
+            return res_an
         elif name == "research_decision":
             findings = state.get("findings") if isinstance(state, dict) else _safe_get(state, "findings") or []
             experiments = state.get("experiments") if isinstance(state, dict) else _safe_get(state, "experiments") or []
@@ -1126,19 +1151,57 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 or _safe_get(cand_raw, "selected_prompt_fields")
                 or []
             )
+            event_payload = _last_event_payload(result)
             output["candidate_id"] = cand.get("candidate_id") or _safe_get(cand_raw, "candidate_id")
             output["expression"] = cand.get("expression") or _safe_get(cand_raw, "expression")
             output["fingerprint"] = cand.get("fingerprint") or _safe_get(cand_raw, "fingerprint")
+            payload_cand_cnt = event_payload.get("candidate_count")
             output["batch_count"] = (
                 len(batch)
                 if isinstance(batch, list) and batch
                 else (
-                    int(_last_event_payload(result).get("candidate_count"))
-                    if isinstance(_last_event_payload(result).get("candidate_count"), int)
+                    int(payload_cand_cnt)
+                    if isinstance(payload_cand_cnt, int)
                     else (1 + len(result.get("candidate_queue", [])) if cand.get("candidate_id") else 0)
                 )
             )
-            event_payload = _last_event_payload(result)
+            cand_ids = (
+                [
+                    getattr(c, "candidate_id", None) or (c.get("candidate_id") if isinstance(c, dict) else None)
+                    for c in batch
+                    if getattr(c, "candidate_id", None) or (isinstance(c, dict) and c.get("candidate_id"))
+                ]
+                if isinstance(batch, list) and batch
+                else (
+                    event_payload.get("candidate_ids")
+                    or ([cand.get("candidate_id")] if cand.get("candidate_id") else [])
+                )
+            )
+            cand_exprs = (
+                [
+                    getattr(c, "expression", None) or (c.get("expression") if isinstance(c, dict) else None)
+                    for c in batch
+                    if getattr(c, "expression", None) or (isinstance(c, dict) and c.get("expression"))
+                ]
+                if isinstance(batch, list) and batch
+                else (
+                    event_payload.get("candidate_expressions")
+                    or ([cand.get("expression")] if cand.get("expression") else [])
+                )
+            )
+            if cand_ids:
+                output["candidate_ids"] = cand_ids
+            if cand_exprs:
+                output["candidate_expressions"] = cand_exprs
+            if isinstance(batch, list) and batch and any((isinstance(c, dict) and c.get("candidate_id")) or getattr(c, "candidate_id", None) for c in batch):
+                output["candidate_batch"] = [
+                    {
+                        "candidate_id": getattr(c, "candidate_id", None) or (c.get("candidate_id") if isinstance(c, dict) else None),
+                        "expression": getattr(c, "expression", None) or (c.get("expression") if isinstance(c, dict) else None),
+                        "fingerprint": getattr(c, "fingerprint", None) or (c.get("fingerprint") if isinstance(c, dict) else None),
+                    }
+                    for c in batch
+                ]
             output["block_reason"] = event_payload.get("reason")
             output["error_code"] = event_payload.get("error_code")
             output["error_type"] = event_payload.get("error_type")
@@ -1341,6 +1404,15 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["weight_concentration"] = risk_summary.get("weight_concentration")
             output["checks"] = sim.get("checks") or result.get("checks") or []
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else _safe_get(eval_raw, "rejection_reasons")
+            batch_payload = _last_event_payload(result)
+            batch_eval_count = batch_payload.get("batch_evaluated")
+            passing_count = batch_payload.get("passing_count")
+            if batch_eval_count is not None:
+                output["batch_count"] = batch_eval_count
+                output["passing_count"] = passing_count
+            sim_batch = result.get("simulation_batch") or []
+            if sim_batch and "batch_count" not in output:
+                output["batch_count"] = len(sim_batch)
         elif name == "analyze":
             cand = _safe_dict(result, "candidate")
             cand_raw = _safe_get(result, "candidate")
@@ -1349,8 +1421,25 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             scorecard = _safe_dict(eval_res, "scorecard") or _safe_dict(result, "scorecard")
             diagnostic_report = _safe_dict(result, "diagnostic_report")
             findings = result.get("findings") if isinstance(result, dict) else _safe_get(result, "findings") or []
+            cur_exp = _safe_dict(result, "current_experiment")
+            target_exp_id = (
+                diagnostic_report.get("experiment_id")
+                or _last_event_payload(result).get("experiment_id")
+                or cur_exp.get("experiment_id")
+            )
+            target_cand_id = (
+                diagnostic_report.get("candidate_id")
+                or cand.get("candidate_id")
+                or _safe_get(cand_raw, "candidate_id")
+                or cur_exp.get("candidate_id")
+                or (_safe_dict(cur_exp, "candidate").get("candidate_id"))
+                or eval_res.get("candidate_id")
+                or _safe_get(eval_raw, "candidate_id")
+            )
 
-            output["candidate_id"] = cand.get("candidate_id") or _safe_get(cand_raw, "candidate_id") or eval_res.get("candidate_id") or _safe_get(eval_raw, "candidate_id")
+            output["candidate_id"] = target_cand_id
+            if target_exp_id:
+                output["experiment_id"] = target_exp_id
             output["passed"] = eval_res.get("passed") if "passed" in eval_res else (_safe_get(eval_raw, "passed") if _safe_get(eval_raw, "passed") is not None else (result.get("passed") if isinstance(result, dict) else _safe_get(result, "passed")))
             output["rejection_reasons"] = eval_res.get("rejection_reasons") if "rejection_reasons" in eval_res else (_safe_get(eval_raw, "rejection_reasons") if _safe_get(eval_raw, "rejection_reasons") is not None else (result.get("rejection_reasons") if isinstance(result, dict) else _safe_get(result, "rejection_reasons")))
             output["scorecard"] = scorecard if scorecard else None

@@ -123,8 +123,13 @@ def _inner_research_decision_impl(
     )
     is_high_sharpe_or_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val >= 1000000.0)
     is_promising_sharpe_pnl = (cand_sharpe_val >= 1.25) or (cand_pnl_val > 200000.0 and (0.30 <= cand_sharpe_val <= 0.80))
+    has_elite_in_lineage = any(
+        (float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) >= 500000.0)
+        or (float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) >= 1.00)
+        for e in current.experiments
+    )
     is_high_pnl_or_low_turnover = (
-        is_high_sharpe_or_pnl or cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl
+        is_high_sharpe_or_pnl or cand_pnl_val > 200000.0 or (cand_turnover_val < 0.10 and cand_turnover_val > 0.0) or has_conc or is_promising_sharpe_pnl or has_elite_in_lineage
     )
     if is_high_pnl_or_low_turnover and current.candidate:
         base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
@@ -436,7 +441,7 @@ def _inner_research_decision_impl(
     # (e.g. LOW_SUB_UNIVERSE_SHARPE, LOW_FITNESS, HIGH_TURNOVER, CONCENTRATED_WEIGHT),
     # trigger diagnostic-guided mathematical restructuring directly via LLM.
     if (
-        (cand_pnl_val > 200000.0 or cand_pnl_val >= 1000000.0 or has_conc or is_promising_sharpe_pnl or is_high_sharpe_or_pnl)
+        (cand_pnl_val > 200000.0 or cand_pnl_val >= 1000000.0 or has_conc or is_promising_sharpe_pnl or is_high_sharpe_or_pnl or has_elite_in_lineage)
         and current.candidate
         and (current.evaluation is None or not current.evaluation.passed)
     ):
@@ -445,14 +450,17 @@ def _inner_research_decision_impl(
         )
         cand_fitness_val = float(eval_metrics_map.get("fitness", 0.0) or 0.0)
 
-        # Candidate tiering & max depth gating (ADR 65 / Spec 65):
-        # - ELITE tier (PnL >= $1,000,000 OR Sharpe >= 1.25): max refinement depth = 4 generations
-        # - PROMISING tier (PnL >= $500,000 OR (Sharpe >= 0.80 AND Fitness >= 0.40) OR Sharpe >= 0.80): max refinement depth = 3 generations
+        # Candidate tiering & max depth gating based on lineage peak (ADR 65 / ADR 67 / ADR 68):
+        # - ELITE tier (Peak PnL >= $1,000,000 OR Peak Sharpe >= 1.25): max refinement depth = 6 generations
+        # - PROMISING tier (Peak PnL >= $500,000 OR Peak Sharpe >= 0.80): max refinement depth = 4 generations
         # - STANDARD tier: max refinement depth = 2 generations
-        if cand_pnl_val >= 1000000.0 or cand_sharpe_val >= 1.25:
-            max_depth = 4  # ELITE tier
-        elif cand_pnl_val >= 500000.0 or (cand_sharpe_val >= 0.80 and cand_fitness_val >= 0.40) or cand_sharpe_val >= 0.80:
-            max_depth = 3  # PROMISING tier
+        peak_pnl = max([cand_pnl_val] + [float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) for e in current.experiments])
+        peak_sharpe = max([cand_sharpe_val] + [float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) for e in current.experiments])
+
+        if peak_pnl >= 1000000.0 or peak_sharpe >= 1.25:
+            max_depth = 6  # ELITE tier
+        elif peak_pnl >= 500000.0 or (peak_sharpe >= 0.80 and cand_fitness_val >= 0.40) or peak_sharpe >= 0.80:
+            max_depth = 4  # PROMISING tier
         else:
             max_depth = 2  # STANDARD tier
 
@@ -467,18 +475,73 @@ def _inner_research_decision_impl(
             new_settings["nan_handling"] = "OFF"
             new_settings["nanHandling"] = "OFF"
 
+            # Extract recent batch outcomes from experiments to provide LLM full context (Spec 68)
+            recent_batch_outcomes = []
+            if current.experiments:
+                for exp in current.experiments[-4:]:
+                    e_cand = exp.candidate
+                    e_metrics = (exp.metrics or {}) if hasattr(exp, "metrics") else {}
+                    if e_cand:
+                        recent_batch_outcomes.append({
+                            "candidate_id": e_cand.candidate_id,
+                            "expression": e_cand.expression,
+                            "sharpe": e_metrics.get("sharpe", "N/A"),
+                            "fitness": e_metrics.get("fitness", "N/A"),
+                            "turnover": e_metrics.get("turnover", "N/A"),
+                            "pnl": e_metrics.get("pnl", "N/A"),
+                            "rejection_reasons": list(exp.rejection_reasons or []),
+                        })
+
+            # Check for Peak Candidate Rollback (Spec 68):
+            # If current candidate has degraded severely compared to a peak candidate in lineage,
+            # rollback the target candidate to the peak candidate to explore an alternate mathematical branch
+            target_cand = current.candidate
+            target_sim = current.simulation
+            best_peak_exp = None
+            best_peak_score = -999.0
+            from brain_research.graph.nodes.evaluation_nodes import (
+                compute_candidate_composite_score,
+            )
+            for exp in current.experiments:
+                exp_score = compute_candidate_composite_score(
+                    exp.metrics or {},
+                    getattr(exp.simulation, "checks", None) if exp.simulation else None,
+                    getattr(exp.evaluation, "passed", False) if exp.evaluation else False,
+                )
+                if exp_score > best_peak_score and exp.candidate:
+                    best_peak_score = exp_score
+                    best_peak_exp = exp
+
+            current_score = compute_candidate_composite_score(
+                current.simulation.metrics if current.simulation else {},
+                current.simulation.checks if current.simulation else None,
+                current.evaluation.passed if current.evaluation else False,
+            )
+            # If performance degraded severely (> 40% drop or deficit) at depth >= 2, rollback to peak
+            if best_peak_exp and best_peak_exp.candidate and refinement_depth >= 2 and current_score < (best_peak_score - 0.8):
+                target_cand = best_peak_exp.candidate
+                target_sim = best_peak_exp.simulation or SimulationResult(
+                    operation_key=f"sim-peak-{target_cand.candidate_id}",
+                    candidate_id=target_cand.candidate_id,
+                    metrics=best_peak_exp.metrics or {},
+                    status="SUCCEEDED",
+                    execution_mode="REAL",
+                )
+
             if hasattr(mutation_agent, "refine_candidate_with_llm"):
                 remediation_compiled_cands = mutation_agent.refine_candidate_with_llm(
-                    candidate=current.candidate,
-                    simulation=current.simulation,
+                    candidate=target_cand,
+                    simulation=target_sim or current.simulation,
                     evaluation=current.evaluation,
                     failed_checks=current.simulation.checks if current.simulation else None,
                     rejection_reasons=eval_reasons,
                     negative_memory_prior_variants=current.excluded_expressions,
                     hypothesis=current.current_hypothesis,
                     packet=current.research_packet,
-                    limit=3 if max_depth >= 3 else 5,
+                    limit=4,
                     generation_depth=refinement_depth + 1,
+                    max_depth=max_depth,
+                    prior_generation_batch_outcomes=recent_batch_outcomes,
                 )
             else:
                 remediation_compiled_cands = []
@@ -927,11 +990,14 @@ def _inner_research_decision_impl(
         or (cand_pnl_val > 200000.0)
         or has_conc
     )
-    max_exps = (
-        current.research_goal.max_experiments_per_hypothesis
-        if current.research_goal
-        else 4
+    has_elite_in_hyp = any(
+        (float((getattr(e, "metrics", {}) or {}).get("pnl", 0.0) or 0.0) >= 1000000.0)
+        or (float((getattr(e, "metrics", {}) or {}).get("sharpe", 0.0) or 0.0) >= 1.25)
+        for e in current.experiments
+        if getattr(e, "hypothesis_id", None) == (current.current_hypothesis.hypothesis_id if current.current_hypothesis else None)
     )
+    base_max = current.research_goal.max_experiments_per_hypothesis if current.research_goal else 4
+    max_exps = max(base_max, 12) if has_elite_in_hyp else base_max
     completed_experiments = [
         e for e in current.experiments
         if e.metrics and e.metrics.get("sharpe") is not None
@@ -1486,9 +1552,9 @@ def _inner_research_decision_impl(
             getattr(target_cand, "lineage", []) if target_cand else []
         )
         if cand_pnl_val >= 1000000.0 or cand_sharpe_val >= 1.25:
-            max_depth = 4  # ELITE tier
+            max_depth = 6  # ELITE tier
         elif cand_pnl_val >= 500000.0 or (cand_sharpe_val >= 0.80 and cand_fitness_val >= 0.40) or cand_sharpe_val >= 0.80:
-            max_depth = 3  # PROMISING tier
+            max_depth = 4  # PROMISING tier
         else:
             max_depth = 2  # STANDARD tier
 

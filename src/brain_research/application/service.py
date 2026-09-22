@@ -1037,7 +1037,11 @@ class AutonomousRunService:
         )
         experiments = state.experiments or (
             []
-            if (pending_candidate or state.candidate is None)
+            if (
+                pending_candidate
+                or state.candidate is None
+                or (state.simulation is None and state.evaluation is None)
+            )
             else [
                 CandidateExperiment(
                     candidate=state.candidate,
@@ -1082,6 +1086,19 @@ class AutonomousRunService:
                 iteration_id=state.iteration_id,
                 candidate=state.candidate,
             )
+            persisted_candidates.add(state.candidate.candidate_id)
+        if state.candidate_batch:
+            for batch_c in state.candidate_batch:
+                if (
+                    batch_c.candidate_id not in persisted_candidates
+                    and not batch_c.candidate_id.startswith("candidate-pending-")
+                ):
+                    self.repository.save_candidate(
+                        run_id=state.run_id,
+                        iteration_id=state.iteration_id,
+                        candidate=batch_c,
+                    )
+                    persisted_candidates.add(batch_c.candidate_id)
         hypotheses_to_persist = list(state.hypotheses)
         if state.current_hypothesis is not None and all(
             hyp.hypothesis_id != state.current_hypothesis.hypothesis_id
@@ -1185,6 +1202,9 @@ class AutonomousRunService:
             )
         ledger_entries: list[LedgerEntry] = []
         for exp in experiments:
+            if exp.simulation is None and exp.evaluation is None and not exp.metrics:
+                continue
+
             e_theme: str | None = None
             raw_e_theme = getattr(exp, "theme", None)
             if not raw_e_theme and state.current_hypothesis:

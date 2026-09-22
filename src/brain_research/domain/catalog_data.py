@@ -234,9 +234,9 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "name": "scale",
         "category": "Cross Sectional",
         "min_args": 1,
-        "max_args": 2,
-        "signature": "scale(x, scale_factor=1.0)",
-        "description": "Rescales x such that sum(abs(x)) = scale_factor.",
+        "max_args": 1,
+        "signature": "scale(x)",
+        "description": "Rescales x such that sum(abs(x)) = 1.0.",
         "example": "scale(rank(close) - 0.5)",
     },
     {

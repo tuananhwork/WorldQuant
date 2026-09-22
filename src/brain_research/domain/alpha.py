@@ -474,6 +474,11 @@ def _validate_cached(
                                 "operator arguments must be comma separated"
                             )
                         position += 1
+                if token.value == "scale" and count > 1:
+                    # WorldQuant Brain Direct API only supports scale(x) with exactly 1 positional argument.
+                    # Automatically normalize scale(x, scale_factor) -> scale(x).
+                    arguments = [arguments[0]]
+                    count = 1
                 if not min_args <= count <= max_args:
                     raise _semantic_failure(
                         operator=token.value,
