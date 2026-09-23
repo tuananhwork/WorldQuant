@@ -1,78 +1,66 @@
 from __future__ import annotations
 
-from brain_research.domain.evaluation import invert_fastexpr_ast
+import json
+from unittest.mock import MagicMock
+
+from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.application.analysis import AlphaDiagnosticEngine
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
     ExternalOperationStatus,
 )
-from brain_research.graph.nodes.common import _alpha_inversion_is_warranted
-from brain_research.graph.state import GraphStateModel
 
 
-def test_invert_fastexpr_ast_subtraction():
-    expr = "subtract(rank(implied_volatility_put_30), rank(implied_volatility_call_30))"
-    inverted = invert_fastexpr_ast(expr)
-    assert inverted == "subtract(rank(implied_volatility_call_30), rank(implied_volatility_put_30))"
+def test_diagnostic_engine_detects_inverse_predictability():
+    engine = AlphaDiagnosticEngine()
 
-    # Double inversion restores original
-    restored = invert_fastexpr_ast(inverted)
-    assert restored == expr
-
-
-def test_invert_fastexpr_ast_nested_wrappers():
-    expr = "group_neutralize(ts_decay_linear(subtract(rank(a), rank(b)), 20), industry)"
-    inverted = invert_fastexpr_ast(expr)
-    assert inverted == "group_neutralize(ts_decay_linear(subtract(rank(b), rank(a)), 20), industry)"
-
-
-def test_invert_fastexpr_ast_multiplication_and_general():
-    assert invert_fastexpr_ast("multiply(rank(close), -1)") == "rank(close)"
-    assert invert_fastexpr_ast("multiply(-1, rank(close))") == "rank(close)"
-    assert invert_fastexpr_ast("multiply(rank(close), -1.0)") == "rank(close)"
-    assert invert_fastexpr_ast("-rank(close)") == "rank(close)"
-    assert invert_fastexpr_ast("rank(sales)") == "subtract(1, rank(sales))"
-    assert invert_fastexpr_ast("group_neutralize(sales, industry)") == "group_neutralize(multiply(sales, -1), industry)"
-
-
-def test_alpha_inversion_warranted_lineage_protection():
-    # Normal failed candidate with deep negative Sharpe -> warranted
-    model = GraphStateModel(
-        run_id="run-test-1",
-        candidate=AlphaCandidate(candidate_id="cand-1", expression="rank(x)", fingerprint="fp-1", lineage=[]),
-        simulation=CandidateSimulation(
-            operation_key="op-1",
-            candidate_id="cand-1",
-            execution_mode="REAL",
-            status=ExternalOperationStatus.SUCCEEDED,
-            metrics={"sharpe": -1.5, "longCount": 500, "shortCount": 500, "turnover": 0.2},
-        ),
-        evaluation=CandidateEvaluation(
-            candidate_id="cand-1",
-            policy_version="v1",
-            passed=False,
-            rejection_reasons=["LOW_SHARPE"],
-        ),
+    # Deep negative Sharpe case
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
+        expression="subtract(rank(implied_volatility_put_30), rank(implied_volatility_call_30))",
+        metrics={"sharpe": -2.08, "fitness": -0.80, "turnover": 0.4094, "drawdown": 0.33},
+        failure_modes=["LOW_SHARPE"],
     )
-    assert _alpha_inversion_is_warranted(model) is True
 
-    # Already inverted candidate -> lineage protection prevents loop
-    model_already_inverted = GraphStateModel(
-        run_id="run-test-2",
-        candidate=AlphaCandidate(candidate_id="cand-2", expression="rank(x)", fingerprint="fp-2", lineage=["cand-1", "automated_inversion"]),
-        simulation=CandidateSimulation(
-            operation_key="op-2",
-            candidate_id="cand-2",
-            execution_mode="REAL",
-            status=ExternalOperationStatus.SUCCEEDED,
-            metrics={"sharpe": -1.5, "longCount": 500, "shortCount": 500, "turnover": 0.2},
-        ),
-        evaluation=CandidateEvaluation(
-            candidate_id="cand-2",
-            policy_version="v1",
-            passed=False,
-            rejection_reasons=["LOW_SHARPE"],
-        ),
+    assert fault_culprit == "STRONG_INVERSE_PREDICTABILITY"
+    assert fault_reason == "STRONG_INVERSE_PREDICTABILITY"
+    assert "polarity inversion" in actionable_rx
+
+
+def test_alpha_agent_refinement_prompt_injects_inverse_predictability_directive():
+    mock_llm = MagicMock()
+    agent = AlphaAgent(client=mock_llm)
+
+    cand = AlphaCandidate(
+        candidate_id="cand-neg-1",
+        expression="subtract(rank(implied_volatility_put_30), rank(implied_volatility_call_30))",
+        fingerprint="fp-neg-1",
+        hypothesis_id="hyp-1",
     )
-    assert _alpha_inversion_is_warranted(model_already_inverted) is False
+    sim = CandidateSimulation(
+        operation_key="op-neg-1",
+        candidate_id="cand-neg-1",
+        execution_mode="REAL",
+        status=ExternalOperationStatus.SUCCEEDED,
+        metrics={"sharpe": -2.08, "fitness": -0.80, "turnover": 0.4094, "drawdown": 0.33, "pnl": -3000000.0},
+    )
+    evaluation = CandidateEvaluation(
+        candidate_id="cand-neg-1",
+        policy_version="v1",
+        passed=False,
+        rejection_reasons=["LOW_SHARPE"],
+    )
+
+    sys_p, user_p = agent._build_refinement_prompt(
+        candidate=cand,
+        simulation=sim,
+        evaluation=evaluation,
+    )
+
+    user_payload = json.loads(user_p)
+    assert "specific_bottleneck_directive" in user_payload
+    directive = user_payload["specific_bottleneck_directive"]
+    assert "STRONG_INVERSE_PREDICTABILITY" in directive
+    assert "-2.08" in directive
+    assert "polarity inversion" in directive

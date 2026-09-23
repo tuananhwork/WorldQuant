@@ -232,73 +232,6 @@ def _evaluate_metrics_against_policy(
     return reasons
 
 
-def invert_fastexpr_ast(expression: str) -> str:
-    """Mathematically invert a FASTEXPR expression to flip its signal polarity."""
-    if not expression or not expression.strip():
-        return expression
-
-    expr = expression.strip()
-
-    # 1. Direct inverse removal: multiply(X, -1) -> X or multiply(-1, X) -> X
-    if expr.startswith("multiply(") and expr.endswith(")"):
-        inner = expr[len("multiply("):-1].strip()
-        if inner.endswith(", -1") or inner.endswith(",-1") or inner.endswith(", -1.0") or inner.endswith(",-1.0"):
-            idx = inner.rfind(",")
-            return inner[:idx].strip()
-        if inner.startswith("-1,") or inner.startswith("-1 ,") or inner.startswith("-1.0,") or inner.startswith("-1.0 ,"):
-            idx = inner.find(",")
-            return inner[idx + 1:].strip()
-
-    # 2. Leading negative sign: -X -> X
-    if expr.startswith("-") and not expr.startswith("-("):
-        return expr[1:].strip()
-
-    # 3. Transparent wrappers where inversion can be pushed to inner core
-    for wrapper in ("group_neutralize", "group_scale", "ts_decay_linear"):
-        if expr.startswith(f"{wrapper}(") and expr.endswith(")"):
-            inner = expr[len(wrapper) + 1:-1].strip()
-            depth = 0
-            split_idx = -1
-            for i, c in enumerate(inner):
-                if c == "(":
-                    depth += 1
-                elif c == ")":
-                    depth -= 1
-                elif c == "," and depth == 0:
-                    split_idx = i
-                    break
-            if split_idx != -1:
-                first_arg = inner[:split_idx].strip()
-                rest_args = inner[split_idx + 1:].strip()
-                inv_first = invert_fastexpr_ast(first_arg)
-                return f"{wrapper}({inv_first}, {rest_args})"
-
-    # 4. subtract(A, B) -> subtract(B, A)
-    if expr.startswith("subtract(") and expr.endswith(")"):
-        inner = expr[len("subtract("):-1].strip()
-        depth = 0
-        split_idx = -1
-        for i, c in enumerate(inner):
-            if c == "(":
-                depth += 1
-            elif c == ")":
-                depth -= 1
-            elif c == "," and depth == 0:
-                split_idx = i
-                break
-        if split_idx != -1:
-            arg_a = inner[:split_idx].strip()
-            arg_b = inner[split_idx + 1:].strip()
-            return f"subtract({arg_b}, {arg_a})"
-
-    # 5. rank(E) -> subtract(1, rank(E))
-    if expr.startswith("rank(") and expr.endswith(")"):
-        return f"subtract(1, {expr})"
-
-    # 6. Fallback: multiply(E, -1)
-    return f"multiply({expr}, -1)"
-
-
 def _invert_metrics_dict(m: dict[str, float]) -> dict[str, float]:
     inv = dict(m)
     for key in ("sharpe", "fitness", "pnl", "returns", "annualized_return"):
@@ -471,8 +404,6 @@ def evaluate_simulation(
         )
 
         inv_expr: str | None = None
-        if expression is not None:
-            inv_expr = invert_fastexpr_ast(expression)
 
         if not inverted_reasons:
             inverted_sharpe = inverted_metrics.get("sharpe", 0.0)

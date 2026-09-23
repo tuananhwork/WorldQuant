@@ -1,28 +1,16 @@
 from __future__ import annotations
 
-from brain_research.agents.alpha_agent import calibrate_decay_window
+import json
+from unittest.mock import MagicMock
+
+from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.analysis import AlphaDiagnosticEngine
-
-
-def test_calibrate_decay_window_scaling():
-    # Scaling existing ts_decay_linear
-    expr1 = "group_neutralize(ts_decay_linear(rank(close), 8), industry)"
-    calibrated1 = calibrate_decay_window(expr1, scale_factor=1.75)
-    assert calibrated1 == "group_neutralize(ts_decay_linear(rank(close), 14), industry)"
-
-    # Capped at max_decay
-    expr2 = "ts_decay_linear(rank(close), 25)"
-    calibrated2 = calibrate_decay_window(expr2, scale_factor=1.75, max_decay=30)
-    assert calibrated2 == "ts_decay_linear(rank(close), 30)"
-
-    # Wrapping if missing smoothing
-    expr3 = "group_neutralize(rank(close), industry)"
-    calibrated3 = calibrate_decay_window(expr3)
-    assert calibrated3 == "group_neutralize(ts_decay_linear(rank(close), 15), industry)"
-
-    expr4 = "rank(close)"
-    calibrated4 = calibrate_decay_window(expr4)
-    assert calibrated4 == "ts_decay_linear(rank(close), 15)"
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateEvaluation,
+    CandidateSimulation,
+    ExternalOperationStatus,
+)
 
 
 def test_diagnostic_near_miss_fitness_detection():
@@ -37,3 +25,42 @@ def test_diagnostic_near_miss_fitness_detection():
 
     assert fault_culprit == "NEAR_MISS_FITNESS_TURNOVER_CHURN"
     assert "ts_decay_linear" in actionable_rx
+
+
+def test_alpha_agent_refinement_prompt_injects_near_miss_fitness_directive():
+    mock_llm = MagicMock()
+    agent = AlphaAgent(client=mock_llm)
+
+    cand = AlphaCandidate(
+        candidate_id="cand-near-1",
+        expression="group_neutralize(ts_decay_linear(rank(close), 8), industry)",
+        fingerprint="fp-near-1",
+        hypothesis_id="hyp-1",
+    )
+    sim = CandidateSimulation(
+        operation_key="op-near-1",
+        candidate_id="cand-near-1",
+        execution_mode="REAL",
+        status=ExternalOperationStatus.SUCCEEDED,
+        metrics={"sharpe": 1.38, "fitness": 0.92, "turnover": 0.0724, "drawdown": 0.08, "pnl": 2000000.0},
+    )
+    evaluation = CandidateEvaluation(
+        candidate_id="cand-near-1",
+        policy_version="v1",
+        passed=False,
+        rejection_reasons=["LOW_FITNESS"],
+    )
+
+    sys_p, user_p = agent._build_refinement_prompt(
+        candidate=cand,
+        simulation=sim,
+        evaluation=evaluation,
+    )
+
+    user_payload = json.loads(user_p)
+    assert "specific_bottleneck_directive" in user_payload
+    directive = user_payload["specific_bottleneck_directive"]
+    assert "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
+    assert "1.38" in directive
+    assert "0.92" in directive
+    assert "ts_decay_linear" in directive

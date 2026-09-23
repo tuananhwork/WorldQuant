@@ -29,7 +29,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.graph.nodes.common import (
-    _alpha_inversion_is_warranted,
     _bounded_mutation_feedback_payload,
     _candidate_is_noop_for_current_request,
     _mutation_field_replacements,
@@ -92,91 +91,7 @@ def _inner_research_decision_impl(
         )
         return output
 
-    # 1. Automated Alpha Inversion Guard (Deep Negative Sharpe defense)
-    if _alpha_inversion_is_warranted(current) and current.candidate:
-        target_inv_cand = current.candidate
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        from brain_research.domain.evaluation import invert_fastexpr_ast
-        raw_inversion_expr = invert_fastexpr_ast(target_inv_cand.expression)
-        inv_val = compiler.validate(raw_inversion_expr)
-        if inv_val.valid:
-            inverted_cand = compiler.compile(
-                candidate_id=safe_candidate_id(target_inv_cand.candidate_id, action="inv", extra=inv_val.normalized_expression),
-                expression=inv_val.normalized_expression,
-                lineage=[
-                    *getattr(target_inv_cand, "lineage", []),
-                    target_inv_cand.candidate_id,
-                    "automated_inversion",
-                ],
-                hypothesis_id=target_inv_cand.hypothesis_id,
-                version=getattr(target_inv_cand, "version", 1) + 1,
-            )
-            orig_sharpe = float(
-                (current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0
-            )
-            orig_turnover = float(
-                (current.simulation.metrics if current.simulation else {}).get("turnover", 0.0) or 0.0
-            )
-            orig_long = int(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "longCount",
-                    (current.simulation.metrics if current.simulation else {}).get("long_count", 0),
-                )
-                or 0
-            )
-            orig_short = int(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "shortCount",
-                    (current.simulation.metrics if current.simulation else {}).get("short_count", 0),
-                )
-                or 0
-            )
-            expected_pnl = abs(
-                float((current.simulation.metrics if current.simulation else {}).get("pnl", 0.0) or 0.0)
-            )
-            output = _with_event(
-                current,
-                "research_decision",
-                "ALPHA_INVERSION_TRIGGERED",
-                original_candidate_id=target_inv_cand.candidate_id,
-                inverted_candidate_id=inverted_cand.candidate_id,
-                original_sharpe=orig_sharpe,
-                turnover=orig_turnover,
-                long_count=orig_long,
-                short_count=orig_short,
-                expected_inverted_pnl=expected_pnl,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                    "research_decision_reason": "DEEP_NEGATIVE_SHARPE_INVERSION",
-                    "candidate": inverted_cand.model_dump(mode="json"),
-                    "candidate_id": inverted_cand.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        inverted_cand.model_dump(mode="json"),
-                        *[
-                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                            for c in current.candidate_queue
-                        ],
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "parent_candidate": (
-                        target_inv_cand.model_dump(mode="json")
-                        if hasattr(target_inv_cand, "model_dump")
-                        else cast(dict[str, Any] | None, target_inv_cand)
-                    ),
-                    "next_candidate_queued": True,
-                    "status": RunStatus.RUNNING.value,
-                    "consecutive_jump_failures": 0,
-                    "iteration_id": next_iteration_id(current.iteration_id),
-                    "peak_candidate_rollback_attempts": dict(current.peak_candidate_rollback_attempts or {}),
-                    "quarantined_fields": list(current.quarantined_fields or []),
-                }
-            )
-            return output
+    # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
 
     # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
     is_custom_mock_planner = (

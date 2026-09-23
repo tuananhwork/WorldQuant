@@ -326,7 +326,21 @@ class AlphaDiagnosticEngine:
             snt_match and not has_smoothing and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
         )
 
-        if is_step_fault:
+        if sharpe <= -0.80:
+            fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
+            fault_reason = "STRONG_INVERSE_PREDICTABILITY"
+            root_cause_attribution = (
+                f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
+            )
+            actionable_prescription = (
+                f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
+                "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
+            )
+            for a in attributions:
+                a.is_fault_culprit = True
+                a.fault_reason = fault_reason
+                a.actionable_prescription = actionable_prescription
+        elif is_step_fault:
             fault_reason = "DATA_FREQUENCY_STEP_DISCONTINUITY"
             fault_culprit = step_culprit
             root_cause_attribution = (

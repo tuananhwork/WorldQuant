@@ -514,40 +514,6 @@ class AlphaGenerationPort(Protocol):
         """Generate typed candidate output from a research packet."""
 
 
-def calibrate_decay_window(expression: str, scale_factor: float = 1.75, max_decay: int = 30) -> str:
-    """Calibrate smoothing decay window in FASTEXPR to reduce turnover and lift Fitness."""
-    if not expression or not expression.strip():
-        return expression
-
-    expr = expression.strip()
-    match = re.search(r"ts_decay_linear\s*\((.*),\s*(\d+)\s*\)", expr)
-    if match:
-        inner = match.group(1)
-        old_win = int(match.group(2))
-        new_win = min(max(round(old_win * scale_factor), old_win + 2), max_decay)
-        span_start, span_end = match.span()
-        return expr[:span_start] + f"ts_decay_linear({inner}, {new_win})" + expr[span_end:]
-
-    if expr.startswith("group_neutralize(") and expr.endswith(")"):
-        inner = expr[len("group_neutralize("):-1].strip()
-        depth = 0
-        split_idx = -1
-        for i, c in enumerate(inner):
-            if c == "(":
-                depth += 1
-            elif c == ")":
-                depth -= 1
-            elif c == "," and depth == 0:
-                split_idx = i
-                break
-        if split_idx != -1:
-            core = inner[:split_idx].strip()
-            group = inner[split_idx + 1:].strip()
-            return f"group_neutralize(ts_decay_linear({core}, 15), {group})"
-
-    return f"ts_decay_linear({expr}, 15)"
-
-
 class AlphaAgent:
     """Generate and locally validate candidates; it has no browser permissions."""
 
@@ -874,6 +840,25 @@ class AlphaAgent:
 
         generation_info: dict[str, Any] | None = None
         specific_bottleneck_directive: str | None = None
+
+        sys_prompt = (
+            "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
+            "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions, "
+            "maximizing predictive power, Sharpe ratio, and capital efficiency.\n\n"
+            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+            "1. Signal-to-Noise Maximization: Analyze the quantitative scorecard and failed checks. Restructure the inner mathematical "
+            "operators and fields to amplify true economic signal and eliminate noise.\n"
+            "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial fixed templates or excessive nested rank/scale layers. "
+            "The changes must address the core economic mechanism directly.\n"
+            "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
+            "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
+            "4. Capital Efficiency: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions that generate turnover drag.\n"
+            "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
+            "and positive time-series lookbacks.\n"
+            "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+            "7. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+            "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+        )
 
         if is_sharpe is not None and is_sharpe <= -0.80:
             directive_str = "INVERSE_PREDICTABILITY_POLARITY_INVERSION"
