@@ -32,11 +32,11 @@ class Settings(BaseSettings):
     enable_sqlite_foreign_keys: bool = False
     artifact_root: Path = Path(".local/artifacts")
     llm_base_url: str = "http://127.0.0.1:8317/v1"
-    llm_model_name: str = "gpt-5.6-luna"
+    llm_model_name: str = "gemini-3.7-flash-high"
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
-    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_max_retries: int = Field(default=5, ge=0, le=5)
     llm_generation_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     wqb_platform_url: str = "https://platform.worldquantbrain.com"
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
@@ -48,9 +48,9 @@ class Settings(BaseSettings):
     wqb_cdp_url: str | None = None
     wqb_cookie_string: SecretStr | None = None
     wqb_cookie_file: Path | None = None
-    wqb_browser_automation_enabled: bool = False
+    wqb_browser_automation_enabled: bool = True
     wqb_simulation_poll_interval_seconds: float = Field(default=3.0, gt=0, le=60)
-    wqb_simulation_poll_timeout_seconds: float = Field(default=600.0, gt=0, le=1800)
+    wqb_simulation_poll_timeout_seconds: float = Field(default=300.0, gt=0, le=1800)
     wqb_default_decay: int = Field(default=6, ge=0, le=20)
     wqb_default_truncation: float = Field(default=0.08, ge=0.0, le=1.0)
     wqb_default_pasteurization: str = Field(default="ON")
@@ -58,19 +58,19 @@ class Settings(BaseSettings):
     wqb_default_nan_handling: str = Field(default="OFF")
     wqb_default_max_trade: str = Field(default="OFF")
     wqb_default_max_position: str = Field(default="OFF")
-    wqb_submit_delay_seconds: float = Field(default=45.0, ge=0.0, le=300.0)
+    wqb_submit_delay_seconds: float = Field(default=30.0, ge=0.0, le=300.0)
     wqb_check_submission_before_submit: bool = True
     wqb_reconciliation_max_pages: int = Field(default=10, ge=1, le=100)
     wqb_reconciliation_page_size: int = Field(default=50, ge=1, le=100)
     wqb_max_expression_depth: int = Field(default=6, ge=2, le=20)
     wqb_max_rank_nesting: int = Field(default=2, ge=1, le=5)
-    wqb_autonomous_submit_enabled: bool = False
-    wqb_submit_contract_verified: bool = False
-    wqb_request_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    wqb_autonomous_submit_enabled: bool = True
+    wqb_submit_contract_verified: bool = True
+    wqb_request_timeout_seconds: float = Field(default=300.0, gt=0, le=300)
     wqb_api_min_request_interval_seconds: float = Field(default=0.4, ge=0.1, le=5.0)
     wqb_api_hourly_rate_limit: int = Field(default=1800, ge=100, le=2000)
     wqb_daily_simulation_limit: int = Field(default=2000, ge=0, le=10_000)
-    wqb_daily_submission_limit: int = Field(default=0, ge=0, le=1_000)
+    wqb_daily_submission_limit: int = Field(default=50, ge=0, le=1_000)
     wqb_max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
     wqb_simulation_batch_size: int = Field(default=5, ge=1, le=50)
     max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
@@ -125,7 +125,7 @@ class Settings(BaseSettings):
         default="least_crowded",
         description="Routing strategy across wqb_simulation_matrix profiles",
     )
-    research_loop_enabled: bool = False
+    research_loop_enabled: bool = True
     research_max_iterations: int = Field(default=100, ge=1, le=10_000)
     research_max_candidates: int = Field(default=4, ge=1, le=10)
     research_max_cost: float = Field(default=500.0, ge=0, le=100_000)
@@ -276,8 +276,8 @@ class Settings(BaseSettings):
     policy_approval_path: Path = Path(".local/policy_approved")
     notification_path: Path = Path(".local/notifications.jsonl")
     source_max_bytes: int = Field(default=2_000_000, ge=1_024, le=50_000_000)
-    source_timeout_seconds: float = Field(default=8.0, gt=0, le=300)
-    langfuse_enabled: bool = False
+    source_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    langfuse_enabled: bool = True
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "http://127.0.0.1:3000"
