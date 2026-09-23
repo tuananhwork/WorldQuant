@@ -874,13 +874,20 @@ class AlphaAgent:
             and is_fitness is not None
             and 0.70 <= is_fitness < 1.00
             and is_turnover is not None
-            and is_turnover > 0.05
+            and (
+                is_turnover > 0.40
+                or (is_turnover > 0.30 and (is_sharpe < 1.60 or (is_margin is not None and is_margin < 0.00045)))
+                or (0.10 < is_turnover <= 0.30 and is_margin is not None and is_margin < 0.0006)
+                or (0.05 < is_turnover <= 0.10 and is_margin is not None and is_margin < 0.0004)
+            )
         ):
             directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
+            margin_str = f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
             specific_bottleneck_directive = (
                 f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00) "
-                f"due to elevated turnover ({is_turnover:.2%}). "
-                "Increase smoothing decay window (e.g. ts_decay_linear to 15-20 days) or apply group neutralization to suppress churn and elevate Fitness above 1.00."
+                f"due to turnover churn ({is_turnover:.2%}) relative to trade margin ({margin_str}). "
+                "Multi-tier guidance: for low-frequency fundamental signals (TO 1-8%), target margin >= 10 bps and increase decay window (ts_decay_linear to 15-20 days); "
+                "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
             )
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"

@@ -508,27 +508,36 @@ def build_simulation_diagnostics(
     has_fitness_rejection = fitness_check is not None
     fitness = _extract_metric(scorecard, "fitness")
     if fitness is not None and (fitness < effective_min_fit or has_fitness_rejection):
+        margin = _extract_metric(scorecard, "margin")
+        effective_margin = margin if margin is not None else 0.0
         is_near_miss = bool(
             sharpe is not None
             and sharpe >= min_sh
-            and 0.80 <= fitness <= 0.99
+            and 0.70 <= fitness <= 0.99
             and turnover is not None
-            and turnover > 0.05
+            and (
+                turnover > 0.40
+                or (turnover > 0.30 and (sharpe < 1.60 or effective_margin < 0.00045))
+                or (0.10 < turnover <= 0.30 and effective_margin < 0.0006)
+                or (0.05 < turnover <= 0.10 and effective_margin < 0.0004)
+            )
         )
 
         if is_near_miss:
+            turnover_thresh = 0.30 if (margin is not None and margin >= 0.0006) else 0.10
+            margin_str = f"{margin * 10000:.1f} bps" if margin is not None else "N/A"
             cues = [
                 DiagnosticCue(
                     metric_name="fitness",
                     observed_value=fitness,
                     threshold_value=effective_min_fit,
-                    message=f"Fitness is in near-miss range ({fitness:.2f} in [0.80, 0.99]) due to elevated turnover churn ({turnover:.2%}).",
+                    message=f"Fitness is in near-miss range ({fitness:.2f} in [0.70, 0.99]) due to elevated turnover churn ({turnover:.2%}) relative to trade margin ({margin_str}).",
                 ),
                 DiagnosticCue(
                     metric_name="turnover",
                     observed_value=turnover,
-                    threshold_value=0.05,
-                    message=f"Daily turnover ({turnover:.2%}) exceeds 5.0% threshold, eroding Fitness below the {effective_min_fit:.2f} hurdle.",
+                    threshold_value=turnover_thresh,
+                    message=f"Daily turnover ({turnover:.2%}) with margin {margin_str} erodes Fitness below the {effective_min_fit:.2f} hurdle.",
                 ),
                 DiagnosticCue(
                     metric_name="sharpe",

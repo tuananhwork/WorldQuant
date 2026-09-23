@@ -81,6 +81,7 @@
 | **2026-09-23** | [`80-dynamic-decay-calibration-and-fitness-optimization.md`](80-dynamic-decay-calibration-and-fitness-optimization.md) | **APPROVED** | Hiệu chuẩn chu kỳ làm mượt động (Dynamic Decay Tuning) cho Alpha đạt chuẩn Sharpe (>= 1.25) nhưng hụt Fitness (0.80-0.99) do Turnover, tối ưu hóa Fitness vượt 1.00. | `agents/`, `application/`, `domain/`, `tests/` |
 | **2026-09-23** | [`81-llm-prompt-debiasing-and-catalog-metadata-enrichment.md`](81-llm-prompt-debiasing-and-catalog-metadata-enrichment.md) | **APPROVED** | Loại bỏ 100% công thức mẫu hardcoded trong prompt theo LLM_PROMPT_RULES, làm giàu metadata trường dữ liệu động và thu gọn context window dài. | `application/`, `agents/`, `tests/` |
 | **2026-09-23** | [`82-langfuse-tracing-hierarchy-and-noise-remediation.md`](82-langfuse-tracing-hierarchy-and-noise-remediation.md) | **APPROVED** | Sửa lỗi 247 Spans mồ côi phá vỡ cây phân cấp Langfuse, cắt giảm 379 Spans rác (route, micro AST/Dedupe), thêm bảng giá chi phí và tags tìm kiếm định lượng. | `application/tracing.py`, `application/service.py`, `graph/`, `tests/` |
+| **2026-09-23** | [`83-relaxed-multi-tier-turnover-and-margin-pairing-policy.md`](83-relaxed-multi-tier-turnover-and-margin-pairing-policy.md) | **APPROVED** | Nới lỏng Turnover tối ưu (1-30%, max 40% cho high Sharpe), kết hợp rào chắn Margin Pairing (>= 4.5-10 bps) hỗ trợ đa dạng họ Alpha Momentum/Price-Volume. | `application/`, `agents/`, `domain/`, `tests/` |
 
 ---
 

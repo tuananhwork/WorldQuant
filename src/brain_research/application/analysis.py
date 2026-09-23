@@ -474,20 +474,27 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
-        elif sharpe >= 1.25 and 0.70 <= metrics.get("fitness", 0.0) < 1.00 and turnover > 0.05:
+        elif sharpe >= 1.25 and 0.70 <= metrics.get("fitness", 0.0) < 1.00 and (
+            turnover > 0.40
+            or (turnover > 0.30 and (sharpe < 1.60 or metrics.get("margin", 0.0) < 0.00045))
+            or (0.10 < turnover <= 0.30 and metrics.get("margin", 0.0) < 0.0006)
+            or (0.05 < turnover <= 0.10 and metrics.get("margin", 0.0) < 0.0004)
+        ):
             culprit_attr = attributions[0]
             culprit_attr.is_fault_culprit = True
             culprit_attr.fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
             fault_culprit = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
             fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
             fitness_val = metrics.get("fitness", 0.0)
+            margin_val = metrics.get("margin", 0.0)
 
             root_cause_attribution = (
-                f"Alpha achieves high Sharpe ({sharpe:.2f} >= 1.25) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%})."
+                f"Alpha achieves high Sharpe ({sharpe:.2f} >= 1.25) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             )
             actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}). "
-                "Increase ts_decay_linear lookback smoothing window (e.g. 15-20 days) or apply group neutralization to suppress churn and elevate Fitness."
+                f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
+                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and increase ts_decay_linear lookback smoothing window (e.g. 15-20 days); "
+                "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
