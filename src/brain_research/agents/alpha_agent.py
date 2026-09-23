@@ -1211,7 +1211,9 @@ class AlphaAgent:
         self,
         candidate: AlphaCandidate | dict[str, Any] | None = None,
         *,
+        candidate_batch: Sequence[AlphaCandidate | dict[str, Any]] | None = None,
         simulation: CandidateSimulation | dict[str, Any] | None = None,
+        simulation_batch: Sequence[CandidateSimulation | dict[str, Any]] | None = None,
         evaluation: CandidateEvaluation | dict[str, Any] | None = None,
         failed_checks: Sequence[dict[str, Any]] | None = None,
         rejection_reasons: Sequence[str] | None = None,
@@ -1408,11 +1410,58 @@ class AlphaAgent:
             "4. Strategic Directives for Mathematical Modeler: Provide clear, actionable, non-prescriptive mathematical instructions to guide the Modeler. "
             "Specify which metrics to improve and what economic mechanisms to exploit without prescribing literal formula text.\n"
             "5. Forbidden Motifs: Explicitly list mathematical patterns, redundant wrappers, or toxic operator combinations to avoid based on past failures.\n"
-            "6. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+            "6. Batch Candidate Disposition: Inspect all candidates in 'current_batch_candidates'. For each candidate, provide a disposition in 'batch_dispositions':\n"
+            "   - PROMOTE: If the candidate passes all quality/policy gates and is ready for submission (you may promote multiple candidates in a batch!).\n"
+            "   - REFINE: If the candidate shows genuine economic promise but has minor bottlenecks, keeping it in the refinement queue.\n"
+            "   - DISCARD: If the candidate exhibits weak predictive power, unresolvable instability, or poor economics, dropping it from the queue.\n"
+            "7. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
 
+        # Build current_batch_candidates telemetry
+        batch_summary_list: list[dict[str, Any]] = []
+        if candidate_batch:
+            sim_batch_map = {}
+            if simulation_batch:
+                for sb in simulation_batch:
+                    cid = sb.candidate_id if hasattr(sb, "candidate_id") else sb.get("candidate_id")
+                    if cid:
+                        sim_batch_map[cid] = sb
+            for bc in candidate_batch:
+                bc_id = bc.candidate_id if hasattr(bc, "candidate_id") else bc.get("candidate_id", "N/A")
+                bc_expr = bc.expression if hasattr(bc, "expression") else bc.get("expression", "N/A")
+                bc_sim = sim_batch_map.get(bc_id) or (simulation if bc_id == cand_id else None)
+                bc_m = (bc_sim.metrics if hasattr(bc_sim, "metrics") else (bc_sim.get("metrics") if isinstance(bc_sim, dict) else {})) or {}
+                batch_summary_list.append({
+                    "candidate_id": bc_id,
+                    "expression": bc_expr,
+                    "metrics": {
+                        "sharpe": bc_m.get("sharpe"),
+                        "fitness": bc_m.get("fitness"),
+                        "turnover": bc_m.get("turnover"),
+                        "margin": bc_m.get("margin"),
+                        "returns": bc_m.get("returns"),
+                        "drawdown": bc_m.get("drawdown"),
+                        "pnl": bc_m.get("pnl"),
+                    },
+                })
+
         user_payload: dict[str, Any] = {
-            "current_candidate": {
+            "current_batch_candidates": batch_summary_list if batch_summary_list else [
+                {
+                    "candidate_id": cand_id or "N/A",
+                    "expression": cand_expr or "N/A",
+                    "metrics": {
+                        "sharpe": is_sharpe,
+                        "fitness": is_fitness,
+                        "turnover": is_turnover,
+                        "margin": is_margin,
+                        "returns": is_returns,
+                        "drawdown": is_drawdown,
+                        "pnl": is_pnl,
+                    },
+                }
+            ],
+            "primary_candidate": {
                 "candidate_id": cand_id or "N/A",
                 "expression": cand_expr or "N/A",
                 "lineage": cand_lineage,

@@ -533,7 +533,9 @@ def _inner_research_decision_impl(
 
             reflection_decision = active_agent.reflect_and_decide_strategy(
                 candidate=current.candidate,
+                candidate_batch=current.candidate_batch,
                 simulation=current.simulation,
+                simulation_batch=current.simulation_batch,
                 evaluation=current.evaluation,
                 failed_checks=filtered_failed_checks,
                 rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
@@ -591,8 +593,37 @@ def _inner_research_decision_impl(
     # 5. Pure Harness Execution based on Strategist Decision
     chosen = reflection_decision.chosen_decision
 
-    # 5.1 PROMOTE
-    if chosen == StrategicDecisionType.PROMOTE:
+    # 5.1 PROMOTE (with multi-candidate batch disposition support)
+    promoted_from_dispositions = [
+        disp.candidate_id
+        for disp in getattr(reflection_decision, "batch_dispositions", [])
+        if getattr(disp, "disposition", "") == "PROMOTE" or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
+    ]
+    is_promote_chosen = (chosen == StrategicDecisionType.PROMOTE) or bool(promoted_from_dispositions)
+
+    if is_promote_chosen:
+        # Determine primary promoted candidate
+        primary_promote_cand = None
+        if reflection_decision.target_candidate_id:
+            if current.candidate_batch:
+                primary_promote_cand = next((c for c in current.candidate_batch if c.candidate_id == reflection_decision.target_candidate_id), None)
+            if primary_promote_cand is None and current.candidate and current.candidate.candidate_id == reflection_decision.target_candidate_id:
+                primary_promote_cand = current.candidate
+        if primary_promote_cand is None and promoted_from_dispositions and current.candidate_batch:
+            primary_promote_cand = next((c for c in current.candidate_batch if c.candidate_id == promoted_from_dispositions[0]), None)
+        if primary_promote_cand is None:
+            primary_promote_cand = current.candidate
+
+        # Find additional promoted candidates in batch to enqueue for subsequent submissions
+        extra_promoted_cands = []
+        if current.candidate_batch:
+            for bc in current.candidate_batch:
+                if (
+                    bc.candidate_id in promoted_from_dispositions
+                    and (primary_promote_cand is None or bc.candidate_id != primary_promote_cand.candidate_id)
+                ):
+                    extra_promoted_cands.append(bc)
+
         output = _with_event(
             current,
             "research_decision",
@@ -603,11 +634,22 @@ def _inner_research_decision_impl(
         )
         output["research_decision"] = ExperimentDecision.PROMOTE.value
         output["research_decision_reason"] = "STRATEGIST_CHOSE_PROMOTE"
+        if primary_promote_cand:
+            output["candidate"] = primary_promote_cand.model_dump(mode="json")
+            output["candidate_id"] = primary_promote_cand.candidate_id
+        if extra_promoted_cands:
+            output["candidate_queue"] = [
+                *[c.model_dump(mode="json") for c in extra_promoted_cands],
+                *[
+                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                    for c in current.candidate_queue
+                ],
+            ]
         output["next_candidate_queued"] = False
         output["status"] = RunStatus.RUNNING.value
         output["workflow_mode"] = "exploitation"
-        if current.candidate:
-            output["parent_candidate"] = current.candidate.model_dump(mode="json")
+        if primary_promote_cand:
+            output["parent_candidate"] = primary_promote_cand.model_dump(mode="json")
         return output
 
     # 5.2 ABANDON
@@ -697,12 +739,19 @@ def _inner_research_decision_impl(
     target_cand: AlphaCandidate | None = None
     is_peak_rollback = False
     if reflection_decision.target_candidate_id:
-        for exp in current.experiments:
-            if exp.candidate and exp.candidate.candidate_id == reflection_decision.target_candidate_id:
-                target_cand = exp.candidate
-                if current.candidate and target_cand.candidate_id != current.candidate.candidate_id:
-                    is_peak_rollback = True
-                break
+        # Check current batch candidates first
+        if current.candidate_batch:
+            for bc in current.candidate_batch:
+                if bc.candidate_id == reflection_decision.target_candidate_id:
+                    target_cand = bc
+                    break
+        if target_cand is None:
+            for exp in current.experiments:
+                if exp.candidate and exp.candidate.candidate_id == reflection_decision.target_candidate_id:
+                    target_cand = exp.candidate
+                    if current.candidate and target_cand.candidate_id != current.candidate.candidate_id:
+                        is_peak_rollback = True
+                    break
         if target_cand is None:
             if current.candidate and current.candidate.candidate_id == reflection_decision.target_candidate_id:
                 target_cand = current.candidate
@@ -1024,13 +1073,17 @@ def _inner_research_decision_impl(
                 "candidate": primary_candidate.model_dump(mode="json"),
                 "candidate_id": primary_candidate.candidate_id,
                 "candidate_batch": [c.model_dump(mode="json") for c in refined_candidates],
-                "candidate_queue": [
+                "candidate_queue": (lambda: [
                     *[c.model_dump(mode="json") for c in rest_candidates],
                     *[
-                        c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                        (c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c))
                         for c in current.candidate_queue
+                        if (c.candidate_id if hasattr(c, "candidate_id") else c.get("candidate_id")) not in {
+                            disp.candidate_id for disp in getattr(reflection_decision, "batch_dispositions", [])
+                            if getattr(disp, "disposition", "") == "DISCARD"
+                        }
                     ],
-                ],
+                ])(),
                 "simulation": cast(Any, None),
                 "evaluation": cast(Any, None),
                 "submission_request": cast(Any, None),

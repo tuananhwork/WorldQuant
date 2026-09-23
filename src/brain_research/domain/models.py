@@ -836,6 +836,28 @@ class StrategicDirective(StrictModel):
     )
 
 
+class CandidateDispositionType(str, Enum):
+    """Actionable disposition assigned to each candidate in a batch by the LLM Strategist."""
+
+    PROMOTE = "PROMOTE"
+    REFINE = "REFINE"
+    DISCARD = "DISCARD"
+
+
+class CandidateBatchDisposition(StrictModel):
+    """Specific disposition decision for a candidate within the evaluated batch."""
+
+    candidate_id: str = Field(description="ID of the evaluated candidate")
+    disposition: CandidateDispositionType = Field(
+        default=CandidateDispositionType.DISCARD,
+        description="Strategic disposition (PROMOTE, REFINE, or DISCARD)",
+    )
+    rationale: str = Field(
+        default="",
+        description="Economic and quantitative justification for this disposition",
+    )
+
+
 class SynthesisReflectionDecision(StrictModel):
     """Structured response contract for pure-LLM Strategist reflection and decision."""
 
@@ -866,6 +888,10 @@ class SynthesisReflectionDecision(StrictModel):
     suggested_operator_pool: list[str] = Field(
         default_factory=list,
         description="Allowed catalog operators relevant to this strategy",
+    )
+    batch_dispositions: list[CandidateBatchDisposition] = Field(
+        default_factory=list,
+        description="Autonomous disposition for each individual candidate in the evaluated batch (PROMOTE, REFINE, or DISCARD)",
     )
 
 

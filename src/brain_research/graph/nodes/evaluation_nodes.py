@@ -553,8 +553,9 @@ def _evaluate_impl(
             if (q.candidate_id if hasattr(q, "candidate_id") else q.get("candidate_id")) not in batch_evaluated_ids
         ]
         output["candidate_queue"] = cleaned_queue
-        output["candidate_batch"] = []
-        output["simulation_batch"] = []
+        # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
+        output["candidate_batch"] = [item[0].model_dump(mode="json") for item in batch_evals]
+        output["simulation_batch"] = [item[1].model_dump(mode="json") for item in batch_evals]
         output["status"] = RunStatus.RUNNING.value
         return output
 
