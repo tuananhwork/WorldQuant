@@ -95,35 +95,47 @@ def _mark_observation_error(
         pass
 
 
-DEFAULT_MODEL_PRICING: dict[str, dict[str, float]] = {
-    "gemini-3.7-flash-high": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
-    "gemini-2.5-flash": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
-    "gemini-2.0-flash": {"input": 0.10 / 1_000_000, "output": 0.40 / 1_000_000},
-    "gemini-1.5-flash": {"input": 0.075 / 1_000_000, "output": 0.30 / 1_000_000},
-    "gemini-1.5-pro": {"input": 1.25 / 1_000_000, "output": 5.00 / 1_000_000},
-    "gpt-4o": {"input": 2.50 / 1_000_000, "output": 10.00 / 1_000_000},
-    "gpt-4o-mini": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
-    "claude-3-5-sonnet": {"input": 3.00 / 1_000_000, "output": 15.00 / 1_000_000},
-    "claude-3-5-haiku": {"input": 0.80 / 1_000_000, "output": 4.00 / 1_000_000},
-    "default": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
-}
+def _get_model_pricing_matrix(settings: Settings | None = None) -> dict[str, dict[str, float]]:
+    """Return dynamic model pricing table loaded from central configuration."""
+    cfg = settings or load_settings()
+    gemini_in = cfg.pricing_gemini_prompt_per_1m / 1_000_000
+    gemini_out = cfg.pricing_gemini_completion_per_1m / 1_000_000
+    gpt_in = cfg.pricing_gpt_prompt_per_1m / 1_000_000
+    gpt_out = cfg.pricing_gpt_completion_per_1m / 1_000_000
+    claude_in = cfg.pricing_claude_prompt_per_1m / 1_000_000
+    claude_out = cfg.pricing_claude_completion_per_1m / 1_000_000
+
+    return {
+        "gemini-3.7-flash-high": {"input": gemini_in, "output": gemini_out},
+        "gemini-2.5-flash": {"input": gemini_in, "output": gemini_out},
+        "gemini-2.0-flash": {"input": 0.10 / 1_000_000, "output": 0.40 / 1_000_000},
+        "gemini-1.5-flash": {"input": 0.075 / 1_000_000, "output": 0.30 / 1_000_000},
+        "gemini-1.5-pro": {"input": 1.25 / 1_000_000, "output": 5.00 / 1_000_000},
+        "gpt-4o": {"input": gpt_in, "output": gpt_out},
+        "gpt-4o-mini": {"input": gemini_in, "output": gemini_out},
+        "claude-3-5-sonnet": {"input": claude_in, "output": claude_out},
+        "claude-3-5-haiku": {"input": 0.80 / 1_000_000, "output": 4.00 / 1_000_000},
+        "default": {"input": gemini_in, "output": gemini_out},
+    }
 
 
 def compute_model_cost(
     model: str,
     prompt_tokens: int = 0,
     completion_tokens: int = 0,
+    settings: Settings | None = None,
 ) -> dict[str, float]:
-    """Compute input, output, and total costs in USD based on token counts."""
+    """Compute input, output, and total costs in USD based on token counts from config."""
+    pricing_matrix = _get_model_pricing_matrix(settings)
     normalized = model.lower().split("/")[-1].strip() if model else "default"
-    pricing = DEFAULT_MODEL_PRICING.get(normalized)
+    pricing = pricing_matrix.get(normalized)
     if not pricing:
-        for key, p in DEFAULT_MODEL_PRICING.items():
+        for key, p in pricing_matrix.items():
             if key in normalized:
                 pricing = p
                 break
     if not pricing:
-        pricing = DEFAULT_MODEL_PRICING["default"]
+        pricing = pricing_matrix["default"]
     input_cost = prompt_tokens * pricing["input"]
     output_cost = completion_tokens * pricing["output"]
     return {

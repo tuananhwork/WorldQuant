@@ -58,8 +58,8 @@ class PromotionDecision(StrictModel):
 class AlphaPromotionPolicy(StrictModel):
     """Deterministic multi-stage promotion gate policy."""
 
-    min_sharpe: float = 1.0
-    min_fitness: float = 0.5
+    min_sharpe: float = 1.25
+    min_fitness: float = 0.70
     max_turnover: float = 0.70
     require_robustness: bool = True
     require_portfolio_novelty: bool = True
@@ -81,7 +81,9 @@ class AlphaPromotionPolicy(StrictModel):
             kwargs["min_fitness"] = settings.evaluation_min_fitness
         if settings.evaluation_max_turnover is not None:
             kwargs["max_turnover"] = settings.evaluation_max_turnover
-        if hasattr(settings, "evaluation_max_correlation"):
+        if hasattr(settings, "evaluation_optimal_correlation"):
+            kwargs["max_portfolio_correlation"] = settings.evaluation_optimal_correlation
+        elif hasattr(settings, "evaluation_max_correlation"):
             kwargs["max_portfolio_correlation"] = settings.evaluation_max_correlation
         if hasattr(settings, "promotion_require_authoritative_holdout"):
             kwargs["require_authoritative_holdout"] = getattr(settings, "promotion_require_authoritative_holdout")

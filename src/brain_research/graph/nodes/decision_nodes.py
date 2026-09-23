@@ -735,11 +735,13 @@ def _inner_research_decision_impl(
             )
         )
 
+    from brain_research.config import load_settings
+    settings = load_settings()
     curr_rollback_attempts = dict(current.peak_candidate_rollback_attempts or {})
     if is_peak_rollback and target_cand is not None:
         peak_cand_id = target_cand.candidate_id
         attempts = curr_rollback_attempts.get(peak_cand_id, 0)
-        if attempts >= 3:
+        if attempts >= settings.circuit_breaker_max_peak_rollback_attempts:
             output = _with_event(
                 current,
                 "research_decision",

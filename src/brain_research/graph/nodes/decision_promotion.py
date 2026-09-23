@@ -78,10 +78,12 @@ def _optimize_agent(
     optimizer_engine: AlphaOptimizerEngine | None = None,
     catalog: BrainCatalog | None = None,
 ) -> Callable[[GraphState], GraphState]:
+    from brain_research.config import load_settings
+    settings = load_settings()
     engine = optimizer_engine or AlphaOptimizerEngine(
         catalog=catalog or default_catalog(),
-        max_steps=3,
-        min_improvement=0.02,
+        max_steps=settings.optimizer_max_steps,
+        min_improvement=settings.optimizer_min_improvement,
     )
 
     def node(state: GraphState) -> GraphState:
@@ -116,14 +118,14 @@ def _optimize_agent(
             return state
 
         opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        if eval_sharpe >= 1.25 or cand_pnl > 1000000.0 or cand_pnl > 200000.0 or (cand_pnl > 1000000.0 and cand_turnover < 0.10):
-            opt_settings["universe"] = "TOP3000"
-            opt_settings["decay"] = "4"
-            opt_settings["truncation"] = "0.05"
+        if eval_sharpe >= float(settings.evaluation_min_sharpe or 1.25) or cand_pnl > settings.elite_alpha_pnl_threshold or cand_pnl > settings.viable_alpha_pnl_threshold or (cand_pnl > settings.elite_alpha_pnl_threshold and cand_turnover < settings.churn_turnover_tier2_threshold):
+            opt_settings["universe"] = settings.optimized_universe
+            opt_settings["decay"] = settings.optimized_decay
+            opt_settings["truncation"] = str(settings.optimized_truncation)
             opt_settings["pasteurization"] = "ON"
             opt_settings["nan_handling"] = "OFF"
             opt_settings["nanHandling"] = "OFF"
-            opt_settings["neutralization"] = "SUBINDUSTRY"
+            opt_settings["neutralization"] = settings.optimized_neutralization
 
         deadline_at = current.started_at + timedelta(
             seconds=current.policy.limits.max_duration_seconds

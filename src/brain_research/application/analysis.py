@@ -254,6 +254,9 @@ class AlphaDiagnosticEngine:
                 )
             )
 
+        from brain_research.config import load_settings
+        settings = load_settings()
+
         fault_culprit: str | None = None
         fault_reason: str | None = None
         root_cause_attribution = "No component fault detected. Signal operates within risk tolerances."
@@ -263,12 +266,16 @@ class AlphaDiagnosticEngine:
         sharpe = metrics.get("sharpe", 0.0)
         drawdown = metrics.get("drawdown", 0.0)
 
+        max_to_threshold = float(settings.evaluation_max_turnover or 0.70)
+        min_to_threshold = float(settings.evaluation_min_turnover or 0.01)
+        max_dd_threshold = float(settings.evaluation_max_drawdown or 0.25)
+
         is_high_turnover = (
-            turnover > 0.70
+            turnover > max_to_threshold
             or "HIGH_TURNOVER" in failure_modes
             or any("HIGH_TURNOVER" in m for m in failure_modes)
             or "THRESHOLD_FAILED:max_turnover" in failure_modes
-            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover > 0.70)
+            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover > max_to_threshold)
         )
 
         denom_candidates = [
@@ -286,23 +293,23 @@ class AlphaDiagnosticEngine:
             has_division
             and len(denom_candidates) > 0
             and (
-                drawdown > 0.25
+                drawdown > max_dd_threshold
                 or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
                 or any(a.role == "Noise / Toxic Denominator" for a in attributions)
             )
         )
 
         is_drawdown_fault = (
-            drawdown > 0.25
+            drawdown > max_dd_threshold
             or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
         )
 
         is_low_turnover = (
-            (0.0 < turnover <= 0.01)
+            (0.0 < turnover <= min_to_threshold)
             or "LOW_TURNOVER" in failure_modes
             or any("LOW_TURNOVER" in m for m in failure_modes)
             or "THRESHOLD_FAILED:min_turnover" in failure_modes
-            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover <= 0.01)
+            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover <= min_to_threshold)
         )
 
         # 0. Check for Data Frequency Step Discontinuity & Un-smoothed High Noise
@@ -456,7 +463,7 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 5. Deep Negative Sharpe (Inverse Predictability)
-        elif sharpe <= -0.80:
+        elif sharpe <= settings.inverse_predictability_sharpe_threshold:
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             culprit_attr = non_norm[0] if non_norm else attributions[0]
             culprit_attr.is_fault_culprit = True
@@ -474,11 +481,15 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
-        elif sharpe >= 1.25 and 0.70 <= metrics.get("fitness", 0.0) < 1.00 and (
-            turnover > 0.40
-            or (turnover > 0.30 and (sharpe < 1.60 or metrics.get("margin", 0.0) < 0.00045))
-            or (0.10 < turnover <= 0.30 and metrics.get("margin", 0.0) < 0.0006)
-            or (0.05 < turnover <= 0.10 and metrics.get("margin", 0.0) < 0.0004)
+        elif (
+            sharpe >= float(settings.evaluation_min_sharpe or 1.25)
+            and settings.near_miss_fitness_min <= metrics.get("fitness", 0.0) <= settings.near_miss_fitness_max
+            and (
+                turnover > settings.churn_turnover_extreme
+                or (turnover > settings.churn_turnover_tier3_threshold and (sharpe < settings.churn_tier3_min_sharpe or metrics.get("margin", 0.0) < settings.margin_tier3_min))
+                or (settings.churn_turnover_tier2_threshold < turnover <= settings.churn_turnover_tier3_threshold and metrics.get("margin", 0.0) < settings.margin_tier2_min)
+                or (settings.churn_turnover_tier1_threshold < turnover <= settings.churn_turnover_tier2_threshold and metrics.get("margin", 0.0) < settings.margin_tier_floor)
+            )
         ):
             culprit_attr = attributions[0]
             culprit_attr.is_fault_culprit = True
@@ -489,7 +500,7 @@ class AlphaDiagnosticEngine:
             margin_val = metrics.get("margin", 0.0)
 
             root_cause_attribution = (
-                f"Alpha achieves high Sharpe ({sharpe:.2f} >= 1.25) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
+                f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             )
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
@@ -499,7 +510,7 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 7. Low Sharpe failure
-        elif sharpe < 0.80 or any("SHARPE" in m for m in failure_modes):
+        elif sharpe < float(settings.screening_min_sharpe or 0.80) or any("SHARPE" in m for m in failure_modes):
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             culprit_attr = non_norm[0] if non_norm else attributions[0]
             culprit_attr.is_fault_culprit = True

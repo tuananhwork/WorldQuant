@@ -137,26 +137,29 @@ def build_simulation_diagnostics(
     Returns a prioritized list of DiagnosticFeedback objects with unbiased operator family
     recommendations and trade-off analyses.
     """
+    from brain_research.config import load_settings
+    settings = load_settings()
+
     raw_max_to = getattr(policy, "max_turnover", None)
-    max_to = float(raw_max_to) if raw_max_to is not None else 0.70
+    max_to = float(raw_max_to) if raw_max_to is not None else float(settings.evaluation_max_turnover or 0.70)
 
     raw_min_to = getattr(policy, "min_turnover", None)
-    min_to = float(raw_min_to) if raw_min_to is not None else 0.01
+    min_to = float(raw_min_to) if raw_min_to is not None else float(settings.evaluation_min_turnover or 0.01)
 
     raw_min_sh = getattr(policy, "min_sharpe", None)
-    min_sh = float(raw_min_sh) if raw_min_sh is not None else 1.25
+    min_sh = float(raw_min_sh) if raw_min_sh is not None else float(settings.evaluation_min_sharpe or 1.25)
 
     raw_min_fit = getattr(policy, "min_fitness", None)
-    min_fit = float(raw_min_fit) if raw_min_fit is not None else 1.00
+    min_fit = float(raw_min_fit) if raw_min_fit is not None else float(settings.evaluation_min_fitness or 1.00)
 
     raw_max_conc = getattr(policy, "max_concentration", None)
-    max_conc = float(raw_max_conc) if raw_max_conc is not None else 0.10
+    max_conc = float(raw_max_conc) if raw_max_conc is not None else float(settings.evaluation_max_concentration)
 
     raw_sub_sh = getattr(policy, "min_sub_universe_sharpe", None) or getattr(policy, "sub_universe_sharpe", None)
-    sub_sh_thresh = float(raw_sub_sh) if raw_sub_sh is not None else 0.37
+    sub_sh_thresh = float(raw_sub_sh) if raw_sub_sh is not None else float(settings.evaluation_screening_sub_universe_sharpe or 0.37)
 
     raw_min_pos = getattr(policy, "min_stock_count", None) or getattr(policy, "min_positions", None)
-    min_positions = float(raw_min_pos) if raw_min_pos is not None else 50.0
+    min_positions = float(raw_min_pos) if raw_min_pos is not None else float(settings.evaluation_min_stock_count)
 
     diagnostics: list[DiagnosticFeedback] = []
 
@@ -513,13 +516,13 @@ def build_simulation_diagnostics(
         is_near_miss = bool(
             sharpe is not None
             and sharpe >= min_sh
-            and 0.70 <= fitness <= 0.99
+            and settings.near_miss_fitness_min <= fitness <= settings.near_miss_fitness_max
             and turnover is not None
             and (
-                turnover > 0.40
-                or (turnover > 0.30 and (sharpe < 1.60 or effective_margin < 0.00045))
-                or (0.10 < turnover <= 0.30 and effective_margin < 0.0006)
-                or (0.05 < turnover <= 0.10 and effective_margin < 0.0004)
+                turnover > settings.churn_turnover_extreme
+                or (turnover > settings.churn_turnover_tier3_threshold and (sharpe < settings.churn_tier3_min_sharpe or effective_margin < settings.margin_tier3_min))
+                or (settings.churn_turnover_tier2_threshold < turnover <= settings.churn_turnover_tier3_threshold and effective_margin < settings.margin_tier2_min)
+                or (settings.churn_turnover_tier1_threshold < turnover <= settings.churn_turnover_tier2_threshold and effective_margin < settings.margin_tier_floor)
             )
         )
 

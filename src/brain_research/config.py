@@ -183,13 +183,94 @@ class Settings(BaseSettings):
             "financialmodelingprep.com",
         ]
     )
+    # -------------------------------------------------------------------------
+    # 1. CORE POLICY & QUALITY GATES (SINGLE SOURCE OF TRUTH)
+    # -------------------------------------------------------------------------
     evaluation_min_sharpe: float | None = Field(default=1.25, ge=0.0, le=10.0)
     evaluation_min_fitness: float | None = Field(default=0.70, ge=0.0, le=10.0)
     evaluation_max_turnover: float | None = Field(default=0.70, ge=0.0, le=1.0)
+    evaluation_min_turnover: float | None = Field(default=0.01, ge=0.0, le=1.0)
     evaluation_max_correlation: float = Field(default=0.70, ge=0.0, le=1.0)
+    evaluation_optimal_correlation: float = Field(default=0.50, ge=0.0, le=1.0)
+    evaluation_max_drawdown: float | None = Field(default=0.25, ge=0.0, le=1.0)
+    evaluation_min_margin: float | None = Field(default=0.0001, ge=0.0, le=1.0)
+    evaluation_min_sub_universe_sharpe: float | None = Field(default=0.74, ge=0.0, le=10.0)
+    evaluation_screening_sub_universe_sharpe: float | None = Field(default=0.37, ge=0.0, le=10.0)
+    evaluation_min_stock_count: int = Field(default=300, ge=10, le=5000)
+    evaluation_max_concentration: float = Field(default=0.08, ge=0.0, le=1.0)
     evaluation_max_train_test_sharpe_gap: float | None = Field(
         default=1.5, ge=0.0, le=100.0
     )
+    screening_min_sharpe: float = Field(default=0.80, ge=0.0, le=10.0)
+    screening_max_turnover: float = Field(default=0.90, ge=0.0, le=1.0)
+
+    # -------------------------------------------------------------------------
+    # 2. MULTI-TIER TURNOVER & MARGIN PAIRING THRESHOLDS (DECISION 83)
+    # -------------------------------------------------------------------------
+    turnover_tier1_max: float = Field(default=0.08, ge=0.0, le=1.0)
+    turnover_tier2_max: float = Field(default=0.25, ge=0.0, le=1.0)
+    turnover_tier3_max: float = Field(default=0.35, ge=0.0, le=1.0)
+    turnover_tier3_extended: float = Field(default=0.40, ge=0.0, le=1.0)
+    margin_tier1_min: float = Field(default=0.0010, ge=0.0, le=1.0)
+    margin_tier2_min: float = Field(default=0.0006, ge=0.0, le=1.0)
+    margin_tier3_min: float = Field(default=0.00045, ge=0.0, le=1.0)
+    margin_tier_floor: float = Field(default=0.0004, ge=0.0, le=1.0)
+    churn_tier3_min_sharpe: float = Field(default=1.60, ge=0.0, le=10.0)
+    churn_turnover_extreme: float = Field(default=0.40, ge=0.0, le=1.0)
+    churn_turnover_tier3_threshold: float = Field(default=0.30, ge=0.0, le=1.0)
+    churn_turnover_tier2_threshold: float = Field(default=0.10, ge=0.0, le=1.0)
+    churn_turnover_tier1_threshold: float = Field(default=0.05, ge=0.0, le=1.0)
+
+    # -------------------------------------------------------------------------
+    # 3. COGNITIVE & DIAGNOSTIC TELEMETRY THRESHOLDS (DECISIONS 79, 80, 81)
+    # -------------------------------------------------------------------------
+    inverse_predictability_sharpe_threshold: float = Field(default=-0.80, le=0.0)
+    severe_negative_sharpe_threshold: float = Field(default=-1.00, le=0.0)
+    elite_alpha_pnl_threshold: float = Field(default=1_000_000.0, ge=0.0)
+    promising_alpha_pnl_threshold: float = Field(default=500_000.0, ge=0.0)
+    viable_alpha_pnl_threshold: float = Field(default=200_000.0, ge=0.0)
+    elite_alpha_max_generations: int = Field(default=6, ge=1, le=20)
+    promising_alpha_max_generations: int = Field(default=4, ge=1, le=20)
+    standard_max_generations: int = Field(default=4, ge=1, le=20)
+    near_miss_fitness_min: float = Field(default=0.70, ge=0.0, le=1.0)
+    near_miss_fitness_max: float = Field(default=0.99, ge=0.0, le=2.0)
+
+    # -------------------------------------------------------------------------
+    # 4. CIRCUIT BREAKER & RETRY LIMITS
+    # -------------------------------------------------------------------------
+    circuit_breaker_max_consecutive_jump_failures: int = Field(default=3, ge=1, le=20)
+    circuit_breaker_max_peak_rollback_attempts: int = Field(default=3, ge=1, le=20)
+    circuit_breaker_max_repair_attempts: int = Field(default=2, ge=0, le=10)
+    circuit_breaker_max_dedup_failures: int = Field(default=4, ge=1, le=20)
+
+    # -------------------------------------------------------------------------
+    # 5. CONTEXT COMPACTION & MEMORY BOUNDS (DECISION 81)
+    # -------------------------------------------------------------------------
+    compaction_top_sharpe_count: int = Field(default=5, ge=1, le=50)
+    compaction_recent_distinct_count: int = Field(default=3, ge=1, le=50)
+    compaction_max_formatted_experiments: int = Field(default=8, ge=2, le=100)
+    compaction_max_memory_hypotheses: int = Field(default=5, ge=1, le=50)
+    compaction_max_memory_findings: int = Field(default=5, ge=1, le=50)
+
+    # -------------------------------------------------------------------------
+    # 6. OPTIMIZATION & EXECUTION SETTINGS TUNING
+    # -------------------------------------------------------------------------
+    optimized_truncation: float = Field(default=0.05, ge=0.0, le=1.0)
+    optimized_decay: str = Field(default="4")
+    optimized_universe: str = Field(default="TOP3000")
+    optimized_neutralization: str = Field(default="SUBINDUSTRY")
+    optimizer_max_steps: int = Field(default=3, ge=1, le=20)
+    optimizer_min_improvement: float = Field(default=0.02, ge=0.0, le=1.0)
+
+    # -------------------------------------------------------------------------
+    # 7. LLM MODEL PRICING MATRIX ($ / 1M TOKENS)
+    # -------------------------------------------------------------------------
+    pricing_gemini_prompt_per_1m: float = Field(default=0.15, ge=0.0)
+    pricing_gemini_completion_per_1m: float = Field(default=0.60, ge=0.0)
+    pricing_gpt_prompt_per_1m: float = Field(default=2.50, ge=0.0)
+    pricing_gpt_completion_per_1m: float = Field(default=10.00, ge=0.0)
+    pricing_claude_prompt_per_1m: float = Field(default=3.00, ge=0.0)
+    pricing_claude_completion_per_1m: float = Field(default=15.00, ge=0.0)
     emergency_stop_path: Path = Path(".local/emergency_stop")
     pause_path: Path = Path(".local/research_pause")
     policy_approval_path: Path = Path(".local/policy_approved")

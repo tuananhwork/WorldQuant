@@ -827,11 +827,14 @@ class AlphaAgent:
         allowed_operators = sorted(catalog.operator_map.keys())
         thematic_fields = sorted(list(catalog.field_names))[:50]
 
-        min_sh_thresh = float(getattr(policy, "min_sharpe", 1.25) or 1.25)
-        min_fit_thresh = float(getattr(policy, "min_fitness", 0.70) or 0.70)
+        from brain_research.config import load_settings
+        settings = load_settings()
 
-        is_elite_alpha = (is_pnl >= 1000000.0 and is_sharpe >= min_sh_thresh) or (is_sharpe >= min_sh_thresh and is_fitness >= min_fit_thresh) or (is_sharpe >= min_sh_thresh)
-        is_promising_alpha = (is_pnl >= 500000.0 and is_sharpe >= min_sh_thresh * 0.8) or (is_sharpe >= min_sh_thresh * 0.8 and is_fitness >= min_fit_thresh * 0.6) or (is_sharpe >= min_sh_thresh * 0.8)
+        min_sh_thresh = float(getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25)
+        min_fit_thresh = float(getattr(policy, "min_fitness", settings.evaluation_min_fitness) or 0.70)
+
+        is_elite_alpha = (is_pnl >= settings.elite_alpha_pnl_threshold and is_sharpe >= min_sh_thresh) or (is_sharpe >= min_sh_thresh and is_fitness >= min_fit_thresh) or (is_sharpe >= min_sh_thresh)
+        is_promising_alpha = (is_pnl >= settings.promising_alpha_pnl_threshold and is_sharpe >= min_sh_thresh * 0.8) or (is_sharpe >= min_sh_thresh * 0.8 and is_fitness >= min_fit_thresh * 0.6) or (is_sharpe >= min_sh_thresh * 0.8)
         is_elite_or_promising = is_elite_alpha or is_promising_alpha
         has_conc_failure = any(
             "CONCENTRATED_WEIGHT" in str(item).upper() or "WEIGHT_CONCENTRATION" in str(item).upper()
@@ -860,7 +863,7 @@ class AlphaAgent:
             "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
-        if is_sharpe is not None and is_sharpe <= -0.80:
+        if is_sharpe is not None and is_sharpe <= settings.inverse_predictability_sharpe_threshold:
             directive_str = "INVERSE_PREDICTABILITY_POLARITY_INVERSION"
             specific_bottleneck_directive = (
                 f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is deeply negative ({is_sharpe:.2f}). "
@@ -870,15 +873,15 @@ class AlphaAgent:
             )
         elif (
             is_sharpe is not None
-            and is_sharpe >= 1.25
+            and is_sharpe >= min_sh_thresh
             and is_fitness is not None
-            and 0.70 <= is_fitness < 1.00
+            and settings.near_miss_fitness_min <= is_fitness <= settings.near_miss_fitness_max
             and is_turnover is not None
             and (
-                is_turnover > 0.40
-                or (is_turnover > 0.30 and (is_sharpe < 1.60 or (is_margin is not None and is_margin < 0.00045)))
-                or (0.10 < is_turnover <= 0.30 and is_margin is not None and is_margin < 0.0006)
-                or (0.05 < is_turnover <= 0.10 and is_margin is not None and is_margin < 0.0004)
+                is_turnover > settings.churn_turnover_extreme
+                or (is_turnover > settings.churn_turnover_tier3_threshold and (is_sharpe < settings.churn_tier3_min_sharpe or (is_margin is not None and is_margin < settings.margin_tier3_min)))
+                or (settings.churn_turnover_tier2_threshold < is_turnover <= settings.churn_turnover_tier3_threshold and is_margin is not None and is_margin < settings.margin_tier2_min)
+                or (settings.churn_turnover_tier1_threshold < is_turnover <= settings.churn_turnover_tier2_threshold and is_margin is not None and is_margin < settings.margin_tier_floor)
             )
         ):
             directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
