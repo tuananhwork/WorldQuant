@@ -12,6 +12,9 @@ import numpy as np
 from pydantic import Field
 
 from brain_research.adapters.vector_store import search_vector_datafields
+from brain_research.application.hypothesis_planning import (
+    compact_historical_experiments,
+)
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
@@ -107,6 +110,50 @@ class DeduplicationResult(StrictModel):
     feedback_payload: OrthogonalFeedbackPayload | None = None
 
 
+def compact_research_memory_summary(
+    memory: Any | None,
+    *,
+    max_hypotheses: int = 5,
+    max_findings: int = 5,
+) -> dict[str, Any]:
+    """Extract a concise executive summary from ResearchMemory to avoid dumping raw JSON."""
+    if memory is None:
+        return {}
+
+    hypotheses = getattr(memory, "hypotheses", []) or []
+    findings = getattr(memory, "findings", []) or []
+    submitted = getattr(memory, "submitted_alpha_exprs", []) or []
+    promising = getattr(memory, "promising_alphas", []) or []
+
+    recent_hyps: list[dict[str, Any]] = []
+    for h in hypotheses[-max_hypotheses:]:
+        if isinstance(h, dict):
+            recent_hyps.append({
+                "hypothesis_id": str(h.get("hypothesis_id", "")),
+                "statement": str(h.get("statement", ""))[:200],
+            })
+        else:
+            recent_hyps.append({
+                "hypothesis_id": str(getattr(h, "hypothesis_id", "")),
+                "statement": str(getattr(h, "statement", ""))[:200],
+            })
+
+    recent_findings: list[str] = []
+    for f in findings[-max_findings:]:
+        if isinstance(f, str):
+            recent_findings.append(f[:200])
+        elif isinstance(f, dict):
+            recent_findings.append(str(f.get("summary") or f.get("text") or "")[:200])
+
+    return {
+        "hypotheses_count": len(hypotheses),
+        "recent_hypotheses": recent_hyps,
+        "key_findings": recent_findings,
+        "submitted_alphas_count": len(submitted),
+        "promising_alphas_count": len(promising),
+    }
+
+
 class PureLLMResearchGenerator:
     """Zero-scraping autonomous quantitative research generator leveraging foundation LLMs."""
 
@@ -125,6 +172,9 @@ class PureLLMResearchGenerator:
         theme: str | None = None,
         goal: Any | None = None,
         feedback: OrthogonalFeedbackPayload | None = None,
+        *,
+        memory: Any | None = None,
+        experiments: Sequence[Any] | None = None,
     ) -> tuple[str, str]:
         """Construct pure English research generation prompt conforming strictly to LLM_PROMPT_RULES."""
         cat_field_categories = sorted(
@@ -171,6 +221,33 @@ class PureLLMResearchGenerator:
                 f"- Suggested Alternative Domains: [{alt_str}].\n"
             )
 
+        memory_section = ""
+        if memory is not None:
+            mem_summary = compact_research_memory_summary(memory, max_hypotheses=3, max_findings=3)
+            if mem_summary.get("recent_hypotheses") or mem_summary.get("key_findings"):
+                mem_lines = ["\nPRIOR RESEARCH EXECUTIVE SUMMARY:"]
+                if mem_summary.get("recent_hypotheses"):
+                    mem_lines.append(f"- Prior Hypotheses Count: {mem_summary.get('hypotheses_count', 0)}")
+                    for rh in mem_summary.get("recent_hypotheses", []):
+                        mem_lines.append(f"  * [{rh.get('hypothesis_id')}]: {rh.get('statement')}")
+                if mem_summary.get("key_findings"):
+                    for kf in mem_summary.get("key_findings", []):
+                        mem_lines.append(f"  * Finding: {kf}")
+                memory_section = "\n".join(mem_lines)
+
+        experiments_section = ""
+        if experiments:
+            compacted_exps = compact_historical_experiments(experiments, top_k_sharpe=3, top_k_failures=2)
+            if compacted_exps:
+                exp_lines = ["\nPRIOR PERFORMANCE SIGNALS (TOP PERFORMERS & FAILURES):"]
+                for ce in compacted_exps:
+                    sh = ce.get("metrics", {}).get("sharpe", 0.0)
+                    fit = ce.get("metrics", {}).get("fitness", 0.0)
+                    reasons = ce.get("rejection_reasons", [])
+                    status = "PASSED" if ce.get("passed") else ("FAILED: " + (reasons[0] if reasons else "Suboptimal"))
+                    exp_lines.append(f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}")
+                experiments_section = "\n".join(exp_lines)
+
         user_prompt = (
             f"Formulate a novel quantitative alpha research thesis.\n"
             f"{theme_context}"
@@ -182,6 +259,8 @@ class PureLLMResearchGenerator:
             "4. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
             "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
             "6. Holding Horizon & Falsification Criteria: Testable conditions to refute the thesis."
+            f"{memory_section}"
+            f"{experiments_section}"
             f"{feedback_section}"
         )
 
@@ -193,6 +272,9 @@ class PureLLMResearchGenerator:
         goal: Any | None = None,
         feedback: OrthogonalFeedbackPayload | None = None,
         temperature: float = 0.7,
+        *,
+        memory: Any | None = None,
+        experiments: Sequence[Any] | None = None,
     ) -> LLMResearchIdea:
         """Call LLM client to synthesize a structured quantitative research thesis."""
         system_prompt, user_prompt = self.build_research_prompt(

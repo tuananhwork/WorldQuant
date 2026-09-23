@@ -795,13 +795,13 @@ def build_autonomous_workflow(
     builder.add_edge(START, "load_policy")
     builder.add_conditional_edges(
         "load_policy",
-        traced_graph_route("after_policy", _route_after_policy),
+        _route_after_policy,
         {"load_catalog": "load_catalog", "browser_simulate": "browser_simulate"},
     )
     builder.add_edge("load_catalog", "research_agent")
     builder.add_conditional_edges(
         "research_agent",
-        traced_graph_route("after_research", _route_after_research),
+        _route_after_research,
         {
             "research_manager": "research_manager",
             "persist_memory": "persist_memory",
@@ -809,7 +809,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "research_manager",
-        traced_graph_route("after_manager", _route_after_manager),
+        _route_after_manager,
         {
             "expression_agent": "expression_agent",
             "hypothesis_agent": "hypothesis_agent",
@@ -823,20 +823,17 @@ def build_autonomous_workflow(
     builder.add_edge("planner_agent", "expression_agent")
     builder.add_conditional_edges(
         "expression_agent",
-        traced_graph_route("after_expression", _route_after_expression),
+        _route_after_expression,
         {"static_validate": "static_validate", "persist_memory": "persist_memory"},
     )
     builder.add_conditional_edges(
         "static_validate",
-        traced_graph_route("after_static_validate", _route_after_static_validate),
+        _route_after_static_validate,
         {"dedupe": "dedupe", "persist_memory": "persist_memory"},
     )
     builder.add_conditional_edges(
         "dedupe",
-        traced_graph_route(
-            "after_dedupe",
-            lambda state: _route_after_dedupe(state, force_screening=enable_screening),
-        ),
+        lambda state: _route_after_dedupe(state, force_screening=enable_screening),
         {
             "screening_simulate": "screening_simulate",
             "browser_simulate": "browser_simulate",
@@ -846,7 +843,7 @@ def build_autonomous_workflow(
     builder.add_edge("screening_simulate", "screening_evaluate")
     builder.add_conditional_edges(
         "screening_evaluate",
-        traced_graph_route("after_screening_evaluate", _route_after_screening_evaluate),
+        _route_after_screening_evaluate,
         {
             "browser_simulate": "browser_simulate",
             "persist_memory": "persist_memory",
@@ -854,7 +851,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "browser_simulate",
-        traced_graph_route("after_simulation", _route_after_simulation),
+        _route_after_simulation,
         {
             "evaluate": "evaluate",
             "reconcile": "reconcile",
@@ -863,7 +860,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "evaluate",
-        traced_graph_route("after_evaluation", _route_after_evaluation),
+        _route_after_evaluation,
         {
             "analyze": "analyze",
             "persist_memory": "persist_memory",
@@ -871,7 +868,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "analyze",
-        traced_graph_route("after_analyze", _route_after_analyze),
+        _route_after_analyze,
         {
             "research_decision": "research_decision",
             "persist_memory": "persist_memory",
@@ -879,7 +876,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "research_decision",
-        traced_graph_route("after_research_decision", _route_after_research_decision),
+        _route_after_research_decision,
         {
             "expression_agent": "expression_agent",
             "optimize_agent": "optimize_agent",
@@ -894,7 +891,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "optimize_agent",
-        traced_graph_route("after_optimize", _route_after_optimize),
+        _route_after_optimize,
         {
             "robustness_agent": "robustness_agent",
             "persist_memory": "persist_memory",
@@ -902,7 +899,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "robustness_agent",
-        traced_graph_route("after_robustness", _route_after_robustness),
+        _route_after_robustness,
         {
             "promotion_agent": "promotion_agent",
             "persist_memory": "persist_memory",
@@ -910,7 +907,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "promotion_agent",
-        traced_graph_route("after_promotion", _route_after_promotion),
+        _route_after_promotion,
         {
             "submit_preflight": "submit_preflight",
             "persist_memory": "persist_memory",
@@ -918,7 +915,7 @@ def build_autonomous_workflow(
     )
     builder.add_conditional_edges(
         "submit_preflight",
-        traced_graph_route("after_preflight", _route_after_preflight),
+        _route_after_preflight,
         {
             "browser_submit": "browser_submit",
             "persist_memory": "persist_memory",
@@ -928,7 +925,7 @@ def build_autonomous_workflow(
     builder.add_edge("reconcile", "persist_memory")
     builder.add_conditional_edges(
         "persist_memory",
-        traced_graph_route("after_persist", _route_after_persist),
+        _route_after_persist,
         {
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
@@ -940,4 +937,3 @@ def build_autonomous_workflow(
     )
 
     return builder.compile(checkpointer=checkpointer)
-

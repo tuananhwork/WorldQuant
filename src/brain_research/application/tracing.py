@@ -95,40 +95,100 @@ def _mark_observation_error(
         pass
 
 
+DEFAULT_MODEL_PRICING: dict[str, dict[str, float]] = {
+    "gemini-3.7-flash-high": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
+    "gemini-2.5-flash": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
+    "gemini-2.0-flash": {"input": 0.10 / 1_000_000, "output": 0.40 / 1_000_000},
+    "gemini-1.5-flash": {"input": 0.075 / 1_000_000, "output": 0.30 / 1_000_000},
+    "gemini-1.5-pro": {"input": 1.25 / 1_000_000, "output": 5.00 / 1_000_000},
+    "gpt-4o": {"input": 2.50 / 1_000_000, "output": 10.00 / 1_000_000},
+    "gpt-4o-mini": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
+    "claude-3-5-sonnet": {"input": 3.00 / 1_000_000, "output": 15.00 / 1_000_000},
+    "claude-3-5-haiku": {"input": 0.80 / 1_000_000, "output": 4.00 / 1_000_000},
+    "default": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
+}
+
+
+def compute_model_cost(
+    model: str,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+) -> dict[str, float]:
+    """Compute input, output, and total costs in USD based on token counts."""
+    normalized = model.lower().split("/")[-1].strip() if model else "default"
+    pricing = DEFAULT_MODEL_PRICING.get(normalized)
+    if not pricing:
+        for key, p in DEFAULT_MODEL_PRICING.items():
+            if key in normalized:
+                pricing = p
+                break
+    if not pricing:
+        pricing = DEFAULT_MODEL_PRICING["default"]
+    input_cost = prompt_tokens * pricing["input"]
+    output_cost = completion_tokens * pricing["output"]
+    return {
+        "input": input_cost,
+        "output": output_cost,
+        "total": input_cost + output_cost,
+    }
+
+
 def _observation_trace_context(observation: Any) -> Any | None:
-    """Build an explicit SDK context for propagation across graph boundaries."""
+    """Build an explicit SDK context for propagation across graph boundaries.
+
+    Safely falls back to root trace if parent_span_id is missing or inactive.
+    """
     if isinstance(observation, dict):
         trace_id = observation.get("trace_id")
         observation_id = observation.get("parent_span_id")
     else:
         trace_id = getattr(observation, "trace_id", None)
         observation_id = getattr(observation, "id", None)
-    if not trace_id or not observation_id:
+    if not trace_id:
         return None
     try:
         from langfuse.types import TraceContext
 
-        return TraceContext(trace_id=str(trace_id), parent_span_id=str(observation_id))
+        if observation_id:
+            return TraceContext(trace_id=str(trace_id), parent_span_id=str(observation_id))
+        return TraceContext(trace_id=str(trace_id))
     except Exception:
-        return None
+        if observation_id:
+            return {"trace_id": str(trace_id), "parent_span_id": str(observation_id)}
+        return {"trace_id": str(trace_id)}
 
 
 def trace_context_for_state(observation: Any) -> dict[str, str] | None:
     """Return the serializable trace context carried through LangGraph state."""
+    if observation is None:
+        return None
+    if isinstance(observation, dict):
+        trace_id = observation.get("trace_id")
+        if not trace_id:
+            return None
+        res = {"trace_id": str(trace_id)}
+        if observation.get("parent_span_id"):
+            res["parent_span_id"] = str(observation["parent_span_id"])
+        return res
     context = _observation_trace_context(observation)
     if context is None:
         return None
     if isinstance(context, dict):
-        return {
-            "trace_id": str(context.get("trace_id", "")),
-            "parent_span_id": str(context.get("parent_span_id", "")),
-        }
-    return {
-        "trace_id": str(getattr(context, "trace_id", "")),
-        "parent_span_id": str(
-            getattr(context, "parent_span_id", getattr(context, "id", ""))
-        ),
-    }
+        trace_id = context.get("trace_id")
+        if not trace_id:
+            return None
+        res = {"trace_id": str(trace_id)}
+        if context.get("parent_span_id"):
+            res["parent_span_id"] = str(context["parent_span_id"])
+        return res
+    trace_id = getattr(context, "trace_id", None)
+    if not trace_id:
+        return None
+    res = {"trace_id": str(trace_id)}
+    parent_id = getattr(context, "parent_span_id", None)
+    if parent_id:
+        res["parent_span_id"] = str(parent_id)
+    return res
 
 
 @contextmanager
@@ -372,6 +432,7 @@ class LangfuseTracer:
                 else "worldquant:autonomous_iteration"
             )
             obs_cm = client.start_as_current_observation(
+                trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
                 name=obs_name,
                 as_type="chain",
                 input={
@@ -1341,6 +1402,15 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             output["status"] = result.get("status")
             output["simulation_status"] = sim.get("status")
             output["extraction_status"] = result.get("extraction_status") or ("COMPLETED" if sim.get("metrics") or sim.get("metric_sets") else "FAILED")
+            poll_count = sim.get("poll_count") or sim.get("polling_count") or _safe_get(result, "poll_count")
+            if poll_count is not None:
+                output["poll_count"] = poll_count
+            poll_duration = sim.get("poll_duration_seconds") or sim.get("polling_duration_seconds") or sim.get("duration_seconds") or _safe_get(result, "poll_duration_seconds")
+            if poll_duration is not None:
+                output["poll_duration_seconds"] = poll_duration
+            http_status = sim.get("http_status") or sim.get("response_code") or sim.get("status_code") or _safe_get(result, "http_status")
+            if http_status is not None:
+                output["http_status"] = http_status
             if "execution_mode" in sim:
                 output["execution_mode"] = sim.get("execution_mode")
             if "error_code" in sim:
@@ -1722,13 +1792,14 @@ def traced_graph_node(
             )
             active_ctx_var = _ACTIVE_TRACE_CONTEXT.get()
             effective_ctx = state_trace_ctx or trace_context_for_state(active_ctx_var)
+            node_meta = _extract_node_trace_metadata(name, state)
 
             with LangfuseTracer.trace_node(
                 name=name,
                 as_type=as_type,
                 trace_context=effective_ctx,
                 input_data=input_summary,
-                metadata=_extract_node_trace_metadata(name, state),
+                metadata=node_meta,
             ) as obs:
                 try:
                     result = fn(state)
@@ -1857,21 +1928,45 @@ def traced_graph_node(
                                     observation_id=obs_id,
                                 )
 
-                        obs.update(output=output_summary)
+                            # Searchable quantitative tags
+                            cand_obj = _safe_dict(merged_result, "candidate") or _safe_dict(state, "candidate")
+                            eval_obj = _safe_dict(merged_result, "evaluation") or _safe_dict(state, "evaluation")
+                            sim_obj = _safe_dict(merged_result, "simulation") or _safe_dict(state, "simulation")
+                            alpha_id = (
+                                _safe_get(cand_obj, "alpha_id")
+                                or _safe_get(sim_obj, "alpha_id")
+                                or _safe_get(eval_obj, "alpha_id")
+                                or _safe_get(cand_obj, "candidate_id")
+                            )
+
+                            tags = []
+                            if passed is True:
+                                tags.append("PASSED")
+                            elif passed is False:
+                                tags.append("REJECTED")
+                            if sharpe is not None:
+                                try:
+                                    tags.append(f"sharpe:{float(sharpe):.2f}")
+                                except Exception:
+                                    tags.append(f"sharpe:{sharpe}")
+                            if alpha_id:
+                                tags.append(f"alpha:{alpha_id}")
+
+                            if tags:
+                                output_summary["tags"] = tags
+                                node_meta["tags"] = tags
+
+                        obs.update(output=output_summary, metadata=node_meta)
                     except Exception:
                         pass
                 if isinstance(result, dict):
-                    obs_ctx = trace_context_for_state(obs) if obs is not None else None
+                    # Preserve the iteration trace_context across sibling nodes in the DAG
                     active_ctx = (
-                        obs_ctx
-                        or (dict(effective_ctx) if isinstance(effective_ctx, dict) else None)
+                        (dict(effective_ctx) if isinstance(effective_ctx, dict) else None)
                         or trace_context_for_state(_ACTIVE_TRACE_CONTEXT.get())
                     )
                     if active_ctx:
-                        if "trace_context" not in result or not result.get("trace_context"):
-                            result["trace_context"] = active_ctx
-                        elif isinstance(result.get("trace_context"), dict):
-                            result["trace_context"] = {**active_ctx, **result["trace_context"]}
+                        result["trace_context"] = active_ctx
                 return result
 
         return wrapped

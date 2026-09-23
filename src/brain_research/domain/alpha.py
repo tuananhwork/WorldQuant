@@ -25,6 +25,8 @@ class CatalogField(StrictModel):
     recommended_operators: list[str] = Field(default_factory=list)
     # Optional rich metadata supplied by live catalogs. Legacy/custom catalogs may omit it.
     field_role: str | None = None
+    nature: str | None = None
+    handling_hint: str | None = None
     supported_horizons: list[int] = Field(default_factory=list)
     horizons: list[int] = Field(default_factory=list)
     min_delay: int | None = Field(default=None, ge=0)

@@ -2007,6 +2007,89 @@ def infer_field_frequency(name: str) -> str:
     return "daily_matrix"
 
 
+def infer_field_nature(name: str, category: str = "", data_type: str = "") -> str:
+    """Heuristically infer economic data nature (flow vs stock, market daily, options, etc.)."""
+    low = name.lower().strip()
+    cat_upper = str(getattr(category, "value", category) or "").upper()
+    words = set(re.split(r"[^a-zA-Z0-9]+", low))
+
+    # 1. Group / Classification
+    if cat_upper == "CLASSIFICATION" or data_type == "group" or any(
+        k in words or low == k for k in ("country", "exchange", "sector", "industry", "subindustry", "market", "currency")
+    ):
+        return "GROUP_CLASSIFICATION"
+
+    # 2. Options & Volatility
+    if cat_upper == "OPTIONS" or any(k in words for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")):
+        return "OPTIONS_IMPLIED_VOLATILITY"
+
+    # 3. News & Sentiment
+    if cat_upper == "NEWS_SENTIMENT" or any(k in words for k in ("snt", "social", "news", "sentiment", "buzz", "tweet", "media")) or any(k in low for k in ("snt_", "social_value")):
+        return "DAILY_HIGH_NOISE"
+
+    # 4. Analyst Estimates
+    if cat_upper == "ANALYST_ESTIMATES" or any(k in words for k in ("estimate", "recommendation", "target", "analyst", "revisions", "consensus", "target_price")):
+        return "POINT_IN_TIME_ESTIMATE"
+
+    # 5. Financial Ratios
+    if cat_upper == "FINANCIAL_RATIOS" or any(k in words for k in ("fscore", "ratio", "margin", "roe", "roa", "roic", "spread")):
+        return "FINANCIAL_RATIO"
+
+    # 6. Fundamental Flows (Income Statement / Cash Flow Statement)
+    flow_keywords = {
+        "sales", "revenue", "income", "profit", "ebit", "ebitda", "cashflow", "operating_cash",
+        "capex", "expenditure", "earnings", "eps", "cptmfmq", "quarterly", "saleq", "fnd6",
+        "net_income", "gross_profit", "interest_expense", "dividend_paid", "free_cash_flow"
+    }
+    if "operating_cash" in low or "cashflow" in low or "free_cash" in low or flow_keywords.intersection(words) or any(
+        k in low for k in ("sales", "revenue", "operating_cash", "net_income", "capex", "earnings", "eps_value")
+    ):
+        return "FLOW_QUARTERLY"
+
+    # Fundamental Stocks (Balance Sheet Point-in-Time)
+    stock_keywords = {
+        "assets", "asset", "equity", "debt", "liabilities", "liability",
+        "working_capital", "capital", "inventory", "cash", "shares", "shares_out",
+        "retained_earnings", "book_value", "invested_capital"
+    }
+    if stock_keywords.intersection(words) or any(k in low for k in ("working_capital", "assets", "equity", "debt", "inventory")):
+        return "POINT_IN_TIME_STOCK"
+
+    # 7. Price & Volume
+    if cat_upper == "PRICE_VOLUME" or any(k in words for k in ("price", "volume", "high", "low", "open", "close", "vwap", "adv", "returns", "turnover", "trades")):
+        return "MARKET_DAILY"
+
+    if cat_upper == "FUNDAMENTAL_BASIC":
+        return "FLOW_QUARTERLY"
+
+    return "MARKET_DAILY"
+
+
+def infer_field_handling_hint(name: str, category: str = "", nature: str = "") -> str:
+    """Generate safe preprocessing and denominator hygiene hints based on field nature."""
+    if not nature:
+        nature = infer_field_nature(name, category)
+
+    if nature == "FLOW_QUARTERLY":
+        return "Use ts_backfill(..., 60) for quarterly fundamental data; use max(abs(x), 1e-4) as denominator"
+    elif nature == "POINT_IN_TIME_STOCK":
+        return "Use ts_backfill(..., 60) for point-in-time balance sheet data; use max(abs(x), 1e-4) as scale denominator"
+    elif nature in ("OPTIONS_IMPLIED_VOLATILITY", "OPTIONS_MARKET"):
+        return "Smooth daily implied volatility; protect ratios with max(abs(x), 1e-4)"
+    elif nature == "DAILY_HIGH_NOISE":
+        return "Apply rolling average smoothing to suppress noise; normalize with rank or group_zscore"
+    elif nature == "POINT_IN_TIME_ESTIMATE":
+        return "Measure revision momentum with ts_delta or ts_zscore; protect denominators with max(abs(x), 1e-4)"
+    elif nature == "GROUP_CLASSIFICATION":
+        return "Use as classification identifier in group_rank, group_neutralize, or group_mean"
+    elif nature == "FINANCIAL_RATIO":
+        return "Pre-computed ratio; protect denominators with max(abs(x), 1e-4) or apply ts_zscore"
+    elif nature == "MARKET_DAILY":
+        return "Smooth daily noise with ts_decay_linear or ts_mean; normalize cross-sectionally with rank or group_rank"
+    else:
+        return "Use max(abs(x), 1e-4) for denominator"
+
+
 def infer_field_metadata(name: str) -> tuple[str, str, str]:
     """Heuristically infer (category, data_type, description) from bare field name tokens.
 

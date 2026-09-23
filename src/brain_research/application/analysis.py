@@ -441,7 +441,43 @@ class AlphaDiagnosticEngine:
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
-        # 5. Low Sharpe failure
+        # 5. Deep Negative Sharpe (Inverse Predictability)
+        elif sharpe <= -0.80:
+            non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
+            culprit_attr = non_norm[0] if non_norm else attributions[0]
+            culprit_attr.is_fault_culprit = True
+            culprit_attr.fault_reason = "STRONG_INVERSE_PREDICTABILITY"
+            fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
+            fault_reason = "STRONG_INVERSE_PREDICTABILITY"
+
+            root_cause_attribution = (
+                f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
+            )
+            actionable_prescription = (
+                f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
+                "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
+            )
+            culprit_attr.actionable_prescription = actionable_prescription
+
+        # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
+        elif sharpe >= 1.25 and 0.70 <= metrics.get("fitness", 0.0) < 1.00 and turnover > 0.05:
+            culprit_attr = attributions[0]
+            culprit_attr.is_fault_culprit = True
+            culprit_attr.fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+            fault_culprit = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+            fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+            fitness_val = metrics.get("fitness", 0.0)
+
+            root_cause_attribution = (
+                f"Alpha achieves high Sharpe ({sharpe:.2f} >= 1.25) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%})."
+            )
+            actionable_prescription = (
+                f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}). "
+                "Increase ts_decay_linear lookback smoothing window (e.g. 15-20 days) or apply group neutralization to suppress churn and elevate Fitness."
+            )
+            culprit_attr.actionable_prescription = actionable_prescription
+
+        # 7. Low Sharpe failure
         elif sharpe < 0.80 or any("SHARPE" in m for m in failure_modes):
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             culprit_attr = non_norm[0] if non_norm else attributions[0]

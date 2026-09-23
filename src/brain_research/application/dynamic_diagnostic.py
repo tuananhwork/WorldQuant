@@ -496,7 +496,7 @@ def build_simulation_diagnostics(
         )
 
     # -------------------------------------------------------------------------
-    # 5. LOW_FITNESS
+    # 5. LOW_FITNESS & NEAR_MISS_FITNESS_TURNOVER_CHURN
     # -------------------------------------------------------------------------
     fitness_check = next((c for c in checks if _is_check_failed(c, "LOW_FITNESS") or _is_check_failed(c, "FITNESS")), None)
     effective_min_fit = min_fit
@@ -508,49 +508,121 @@ def build_simulation_diagnostics(
     has_fitness_rejection = fitness_check is not None
     fitness = _extract_metric(scorecard, "fitness")
     if fitness is not None and (fitness < effective_min_fit or has_fitness_rejection):
-        cues = [
-            DiagnosticCue(
-                metric_name="fitness",
-                observed_value=fitness,
-                threshold_value=effective_min_fit,
-                message=f"Fitness is below {effective_min_fit:.2f}, indicating poor return per unit of portfolio turnover.",
-            )
-        ]
-        fitness_families = [
-            OperatorFamilyRecommendation(
-                family_name="Temporal Turnover Smoothing",
-                suggested_operators=_get_dynamic_operators(
-                    cat, categories=["Time Series", "Transformational"], keywords=["decay", "trade_when"]
-                ),
-                rationale=(
-                    "Applying temporal decay smoothing and conditional execution dampens "
-                    "unnecessary churn, directly elevating the returns-to-turnover ratio."
-                ),
-                trade_offs="Smoothing increases lookback lag, which may soften immediate response to sharp catalysts.",
-            ),
-            OperatorFamilyRecommendation(
-                family_name="High-Conviction Filtering",
-                suggested_operators=_get_dynamic_operators(
-                    cat, categories=["Transformational", "Cross Sectional"], keywords=["trade_when", "quantile", "rank"]
-                ),
-                rationale=(
-                    "Restricting capital allocation to high-conviction signal regimes eliminates "
-                    "marginal transactions that erode fitness."
-                ),
-                trade_offs="Decreases overall market exposure and portfolio time-in-market.",
-            ),
-        ]
-        diagnostics.append(
-            DiagnosticFeedback(
-                category=DiagnosticCategory.LOW_FITNESS,
-                severity=DiagnosticSeverity.CRITICAL,
-                title="Low Simulation Fitness",
-                summary=f"Fitness score is below {effective_min_fit:.2f} due to high turnover relative to annualized returns.",
-                cues=cues,
-                recommended_operator_families=fitness_families,
-                quantitative_evidence={"fitness": fitness},
-            )
+        is_near_miss = bool(
+            sharpe is not None
+            and sharpe >= min_sh
+            and 0.80 <= fitness <= 0.99
+            and turnover is not None
+            and turnover > 0.05
         )
+
+        if is_near_miss:
+            cues = [
+                DiagnosticCue(
+                    metric_name="fitness",
+                    observed_value=fitness,
+                    threshold_value=effective_min_fit,
+                    message=f"Fitness is in near-miss range ({fitness:.2f} in [0.80, 0.99]) due to elevated turnover churn ({turnover:.2%}).",
+                ),
+                DiagnosticCue(
+                    metric_name="turnover",
+                    observed_value=turnover,
+                    threshold_value=0.05,
+                    message=f"Daily turnover ({turnover:.2%}) exceeds 5.0% threshold, eroding Fitness below the {effective_min_fit:.2f} hurdle.",
+                ),
+                DiagnosticCue(
+                    metric_name="sharpe",
+                    observed_value=sharpe,
+                    threshold_value=min_sh,
+                    message=f"In-sample Sharpe ({sharpe:.2f}) meets hurdle rate ({min_sh:.2f}), confirming strong underlying predictive signal.",
+                ),
+            ]
+            near_miss_families = [
+                OperatorFamilyRecommendation(
+                    family_name="Decay Window Extension / Temporal Smoothing",
+                    suggested_operators=_get_dynamic_operators(
+                        cat, categories=["Time Series"], keywords=["decay", "mean", "ts_decay_linear"]
+                    ),
+                    rationale=(
+                        "Extending the decay smoothing window (e.g. scaling ts_decay_linear or applying top-level decay) "
+                        "dampens high-frequency rebalancing, reducing turnover and elevating Fitness above 1.00 without degrading Sharpe."
+                    ),
+                    trade_offs="Increases lookback window slightly, adding minor latency but significantly improving execution stability and Fitness.",
+                ),
+                OperatorFamilyRecommendation(
+                    family_name="Temporal Turnover Smoothing",
+                    suggested_operators=_get_dynamic_operators(
+                        cat, categories=["Time Series", "Transformational"], keywords=["decay", "trade_when"]
+                    ),
+                    rationale=(
+                        "Applying temporal decay smoothing and conditional execution dampens "
+                        "unnecessary churn, directly elevating the returns-to-turnover ratio."
+                    ),
+                    trade_offs="Smoothing increases lookback lag, which may soften immediate response to sharp catalysts.",
+                ),
+            ]
+            evidence = {
+                "fitness": fitness,
+                "sharpe": sharpe,
+                "turnover": turnover,
+                "fault_culprit": "NEAR_MISS_FITNESS_TURNOVER_CHURN",
+                "actionable_prescription": "Extend smoothing decay window (e.g. scale ts_decay_linear by 1.75x up to 30 days) to suppress churn and elevate Fitness.",
+            }
+            diagnostics.append(
+                DiagnosticFeedback(
+                    category=DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN,
+                    severity=DiagnosticSeverity.CRITICAL,
+                    title="Near-Miss Fitness Bottleneck (Turnover Churn)",
+                    summary=f"Near-miss fitness bottleneck: High Sharpe ({sharpe:.2f} >= {min_sh:.2f}) but misses Fitness ({fitness:.2f} < {effective_min_fit:.2f}) due to elevated turnover ({turnover:.2%}). Increase smoothing decay window to suppress churn.",
+                    cues=cues,
+                    recommended_operator_families=near_miss_families,
+                    quantitative_evidence=evidence,
+                )
+            )
+        else:
+            cues = [
+                DiagnosticCue(
+                    metric_name="fitness",
+                    observed_value=fitness,
+                    threshold_value=effective_min_fit,
+                    message=f"Fitness is below {effective_min_fit:.2f}, indicating poor return per unit of portfolio turnover.",
+                )
+            ]
+            fitness_families = [
+                OperatorFamilyRecommendation(
+                    family_name="Temporal Turnover Smoothing",
+                    suggested_operators=_get_dynamic_operators(
+                        cat, categories=["Time Series", "Transformational"], keywords=["decay", "trade_when"]
+                    ),
+                    rationale=(
+                        "Applying temporal decay smoothing and conditional execution dampens "
+                        "unnecessary churn, directly elevating the returns-to-turnover ratio."
+                    ),
+                    trade_offs="Smoothing increases lookback lag, which may soften immediate response to sharp catalysts.",
+                ),
+                OperatorFamilyRecommendation(
+                    family_name="High-Conviction Filtering",
+                    suggested_operators=_get_dynamic_operators(
+                        cat, categories=["Transformational", "Cross Sectional"], keywords=["trade_when", "quantile", "rank"]
+                    ),
+                    rationale=(
+                        "Restricting capital allocation to high-conviction signal regimes eliminates "
+                        "marginal transactions that erode fitness."
+                    ),
+                    trade_offs="Decreases overall market exposure and portfolio time-in-market.",
+                ),
+            ]
+            diagnostics.append(
+                DiagnosticFeedback(
+                    category=DiagnosticCategory.LOW_FITNESS,
+                    severity=DiagnosticSeverity.CRITICAL,
+                    title="Low Simulation Fitness",
+                    summary=f"Fitness score is below {effective_min_fit:.2f} due to high turnover relative to annualized returns.",
+                    cues=cues,
+                    recommended_operator_families=fitness_families,
+                    quantitative_evidence={"fitness": fitness},
+                )
+            )
 
     return diagnostics
 

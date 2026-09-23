@@ -19,6 +19,7 @@ from brain_research.application.ast_validator import (
     compute_rank_topology,
 )
 from brain_research.application.context_compiler import (
+    build_abstract_operator_grammar_and_intuition,
     build_dynamic_exploration_guidance,
     build_objective_hierarchy,
     compress_correlation_feedback,
@@ -1336,18 +1337,53 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         return getattr(field, key, default)
 
     def format_field(name: str, field: Any) -> str:
-        from brain_research.domain.catalog_data import infer_field_frequency
+        from brain_research.domain.catalog_data import (
+            infer_field_frequency,
+            infer_field_handling_hint,
+            infer_field_metadata,
+            infer_field_nature,
+        )
         if field is None:
+            inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
             freq = infer_field_frequency(name)
-            return f"{name} [category=unknown, type=unknown, update_frequency={freq}, description=unknown]"
+            nature = infer_field_nature(name, inf_cat, inf_dtype)
+            hint = infer_field_handling_hint(name, inf_cat, nature)
+            return (
+                f"{name} [category={inf_cat}, type={inf_dtype}, nature={nature}, "
+                f"update_frequency={freq}, handling_hint={hint}, description={inf_desc}]"
+            )
         raw_category = field_value(field, "category", "")
         category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
         raw_type = field_value(field, "data_type", "")
         data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
+
+        if category in ("UNKNOWN", "") or data_type.lower() in ("unknown", ""):
+            inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
+            if category in ("UNKNOWN", ""):
+                category = inf_cat
+            if data_type.lower() in ("unknown", ""):
+                data_type = inf_dtype
+
         parts = [f"category={category}", f"type={data_type}"]
+
+        raw_nature = field_value(field, "nature")
+        nature = str(raw_nature).strip() if raw_nature else infer_field_nature(name, category, data_type)
+        if nature:
+            parts.append(f"nature={nature}")
+
         raw_freq = field_value(field, "update_frequency")
         if raw_freq and (not hasattr(field, "__fields_set__") or "update_frequency" in getattr(field, "__fields_set__", set())):
             parts.append(f"update_frequency={raw_freq}")
+        else:
+            freq = infer_field_frequency(name)
+            if freq and freq != "daily_matrix":
+                parts.append(f"update_frequency={freq}")
+
+        raw_hint = field_value(field, "handling_hint")
+        handling_hint = str(raw_hint).strip() if raw_hint else infer_field_handling_hint(name, category, nature)
+        if handling_hint:
+            parts.append(f"handling_hint={handling_hint}")
+
         metadata_fields = (
             ("unit", "unit"),
             ("dataset_id", "dataset"),
@@ -1369,14 +1405,33 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             parts.append("operators=" + "|".join(str(op) for op in operators if str(op)))
         raw_desc = field_value(field, "description", "")
         description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
+        if description == "unknown":
+            _, _, inf_desc = infer_field_metadata(name)
+            description = inf_desc
         parts.append(f"description={description}")
         return f"{name} [{', '.join(parts)}]"
 
     # Support legacy flat format for isolated test catalogs
     if getattr(catalog, "catalog_version", "") == "test":
+        def format_legacy_test_field(name: str, field: Any) -> str:
+            if field is None:
+                return f"{name} [category=unknown, type=unknown, description=unknown]"
+            raw_category = field_value(field, "category", "")
+            category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
+            raw_type = field_value(field, "data_type", "")
+            data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
+            parts = [f"category={category}", f"type={data_type}"]
+            operators = field_value(field, "recommended_operators", []) or []
+            if operators:
+                parts.append("operators=" + "|".join(str(op) for op in operators if str(op)))
+            raw_desc = field_value(field, "description", "")
+            description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
+            parts.append(f"description={description}")
+            return f"{name} [{', '.join(parts)}]"
+
         formatted_flat: list[str] = []
         for name in sorted(set(field_names)):
-            formatted_flat.append(format_field(name, by_name.get(name)))
+            formatted_flat.append(format_legacy_test_field(name, by_name.get(name)))
         return "; ".join(formatted_flat)
 
     category_groups: dict[str, list[str]] = {}
@@ -1546,6 +1601,8 @@ def lint_prompt_compliance(prompt: str) -> list[str]:
     violations: list[str] = []
     if any(0x00C0 <= ord(char) <= 0x024F or 0x1E00 <= ord(char) <= 0x1EFF for char in prompt):
         violations.append("non-English diacritic")
+    if "HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY" in prompt or "Historical High-Sharpe / High-PnL Exemplars" in prompt:
+        violations.append("hardcoded formula exemplars or topology block")
     forbidden_patterns = (
         r"\bformula_patterns\b",
         r"add\(abs\([^)]*\),\s*0\.001\)",
@@ -2582,91 +2639,7 @@ class AlphaGenerator:
         )
         correlation_section = _build_correlation_feedback(corr_data)
 
-        validated_topology_section = ""
-        high_perf_exprs: list[str] = []
-        seen_exprs: set[str] = set()
-
-        def _add_expr(raw_expr: Any) -> None:
-            if not raw_expr:
-                return
-            if isinstance(raw_expr, str):
-                expr_str = raw_expr.strip()
-            elif hasattr(raw_expr, "expression") and isinstance(getattr(raw_expr, "expression"), str):
-                expr_str = getattr(raw_expr, "expression").strip()
-            elif isinstance(raw_expr, dict):
-                expr_str = str(raw_expr.get("expression") or raw_expr.get("alpha") or "").strip()
-            else:
-                expr_str = str(raw_expr).strip()
-
-            if expr_str and expr_str not in seen_exprs:
-                seen_exprs.add(expr_str)
-                high_perf_exprs.append(expr_str)
-
-        if memory is not None:
-            submitted_alpha_exprs = list(
-                getattr(memory, "submitted_alpha_exprs", []) or []
-            )
-            for item in submitted_alpha_exprs:
-                _add_expr(item)
-
-            promising_alphas = list(
-                getattr(memory, "promising_alphas", []) or []
-            )
-            for item in promising_alphas:
-                _add_expr(item)
-
-            experiments = list(
-                getattr(memory, "experiments", []) or []
-            )
-            for exp in experiments:
-                metrics = exp.get("metrics") if isinstance(exp, dict) else getattr(exp, "metrics", None)
-                sharpe = 0.0
-                pnl = 0.0
-                if isinstance(metrics, dict):
-                    try:
-                        sharpe = float(metrics.get("sharpe") or 0.0)
-                    except (ValueError, TypeError):
-                        sharpe = 0.0
-                    try:
-                        pnl = float(metrics.get("pnl") or 0.0)
-                    except (ValueError, TypeError):
-                        pnl = 0.0
-                elif metrics is not None:
-                    try:
-                        sharpe = float(getattr(metrics, "sharpe", 0.0) or 0.0)
-                    except (ValueError, TypeError):
-                        sharpe = 0.0
-                    try:
-                        pnl = float(getattr(metrics, "pnl", 0.0) or 0.0)
-                    except (ValueError, TypeError):
-                        pnl = 0.0
-
-                if sharpe >= 1.25 and pnl > 0.0:
-                    if isinstance(exp, dict):
-                        expr_val = exp.get("expression")
-                        if not expr_val and isinstance(exp.get("candidate"), dict):
-                            expr_val = exp.get("candidate", {}).get("expression")
-                        elif not expr_val and hasattr(exp.get("candidate"), "expression"):
-                            expr_val = getattr(exp.get("candidate"), "expression")
-                        _add_expr(expr_val)
-                    else:
-                        expr_val = getattr(exp, "expression", None)
-                        if not expr_val and hasattr(exp, "candidate"):
-                            cand = getattr(exp, "candidate", None)
-                            expr_val = getattr(cand, "expression", str(cand) if cand else None)
-                        _add_expr(expr_val)
-
-        if high_perf_exprs:
-            references = [
-                expr[:600]
-                for expr in high_perf_exprs[-8:]
-            ]
-            if references:
-                validated_topology_section = (
-                    "HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY (Historical High-Sharpe / High-PnL Exemplars):\n"
-                    + "\n".join(f"- {reference}" for reference in references)
-                    + "\nGuidance: Utilize the structural insights, operator couplings, and field interactions from these high-performing lineage exemplars while adapting them to the current hypothesis."
-                )
+        abstract_grammar_section = build_abstract_operator_grammar_and_intuition()
 
         failure_context_section = ""
         fc = failure_context if failure_context is not None else kwargs.get("failure_context")
@@ -2851,8 +2824,8 @@ class AlphaGenerator:
             user_prompt_parts.append(cartography_section)
         if correlation_section:
             user_prompt_parts.append(correlation_section)
-        if validated_topology_section:
-            user_prompt_parts.append(validated_topology_section)
+        if abstract_grammar_section:
+            user_prompt_parts.append(abstract_grammar_section)
         if failure_context_section:
             user_prompt_parts.append(failure_context_section)
         # Incorporate negative constraints and subspace forcing directives

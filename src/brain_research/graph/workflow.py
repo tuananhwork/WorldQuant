@@ -22,7 +22,7 @@ from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
 )
 from brain_research.application.submission import SubmissionService
-from brain_research.application.tracing import traced_graph_node, traced_graph_route
+from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
@@ -781,13 +781,13 @@ def build_workflow(
     builder.add_edge("load_policy", "browser_simulate")
     builder.add_conditional_edges(
         "browser_simulate",
-        traced_graph_route("after_simulation", _route_after_simulation),
+        _route_after_simulation,
         {"reconcile": "reconcile", "submit_preflight": "submit_preflight", "end": END},
     )
     builder.add_edge("reconcile", END)
     builder.add_conditional_edges(
         "submit_preflight",
-        traced_graph_route("after_preflight", _route_after_preflight),
+        _route_after_preflight,
         {"browser_submit": "browser_submit", "end": END},
     )
     builder.add_edge("browser_submit", "reconcile")

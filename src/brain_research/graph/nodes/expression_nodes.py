@@ -21,9 +21,6 @@ from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
     semantic_signature,
 )
-from brain_research.application.tracing import (
-    LangfuseTracer,
-)
 from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
@@ -1304,37 +1301,14 @@ def _static_validate(state: GraphState) -> GraphState:
         stab_expr = stabilize_unstable_denominators(candidate.expression, catalog)
         if stab_expr != candidate.expression:
             candidate = candidate.model_copy(update={"expression": stab_expr})
-        with LangfuseTracer.trace_span(
-            "fastexpr:ast_validation",
-            input_data={
-                "candidate_id": candidate.candidate_id,
-                "expression": candidate.expression,
-            },
-            metadata={
-                "run_id": current.run_id,
-                "iteration_id": current.iteration_id,
-            },
-        ) as obs:
-            is_strict_valid, strict_errors = preflight_validator.validate_expression(candidate.expression)
-            validation = compiler.validate(candidate.expression)
-            if not is_strict_valid:
-                validation.valid = False
-                for err in strict_errors:
-                    if err not in validation.errors:
-                        validation.errors.append(err)
-            if obs is not None and hasattr(obs, "update"):
-                try:
-                    obs.update(
-                        output={
-                            "candidate_id": candidate.candidate_id,
-                            "is_valid": bool(validation.valid),
-                            "errors": list(validation.errors)[:10],
-                            "normalized_expression": validation.normalized_expression,
-                        }
-                    )
-                except Exception:
-                    pass
-            return validation
+        is_strict_valid, strict_errors = preflight_validator.validate_expression(candidate.expression)
+        validation = compiler.validate(candidate.expression)
+        if not is_strict_valid:
+            validation.valid = False
+            for err in strict_errors:
+                if err not in validation.errors:
+                    validation.errors.append(err)
+        return validation
 
     has_active_batch = (
         bool(current.candidate_batch)
@@ -1612,32 +1586,7 @@ def _dedupe(
             *,
             duplicate_in_batch: bool = False,
         ) -> bool:
-            with LangfuseTracer.trace_span(
-                "dedupe:check",
-                input_data={
-                    "candidate_id": cand.candidate_id,
-                    "fingerprint": cand.fingerprint,
-                    "expression": cand.expression,
-                    "duplicate_in_batch": duplicate_in_batch,
-                },
-                metadata={
-                    "run_id": current.run_id,
-                    "iteration_id": current.iteration_id,
-                },
-            ) as obs:
-                duplicate = duplicate_in_batch or _is_duplicate(cand)
-                if obs is not None and hasattr(obs, "update"):
-                    try:
-                        obs.update(
-                            output={
-                                "candidate_id": cand.candidate_id,
-                                "fingerprint": cand.fingerprint,
-                                "is_duplicate": duplicate,
-                            }
-                        )
-                    except Exception:
-                        pass
-                return duplicate
+            return duplicate_in_batch or _is_duplicate(cand)
 
         has_active_batch = (
             bool(current.candidate_batch)

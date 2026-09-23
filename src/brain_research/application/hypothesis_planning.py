@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -17,6 +18,7 @@ from brain_research.application.pipeline_contracts import (  # noqa: F401
     validate_card_parity,
 )
 from brain_research.domain.models import (
+    CandidateExperiment,
     EvidenceQuality,
     ExpectedDirection,
     HypothesisFormulation,
@@ -267,3 +269,90 @@ def normalize_hypothesis_formulation(
 # Public names kept close to the existing evidence/hypothesis seam for callers
 # migrating from the legacy packet -> hypothesis flow.
 build_canonical_hypothesis_card = card_from_inputs
+
+
+def compact_historical_experiments(
+    experiments: Sequence[CandidateExperiment | dict[str, Any]] | None,
+    *,
+    top_k_sharpe: int = 5,
+    top_k_failures: int = 3,
+) -> list[dict[str, Any]]:
+    """Prune historical experiments to top K Sharpe performers + top N distinct failure summaries.
+
+    Prevents context explosion in multi-iteration LLM prompts while retaining crucial
+    performance peaks and diagnostic lessons.
+    """
+    if not experiments:
+        return []
+
+    successes: list[tuple[float, dict[str, Any]]] = []
+    failures: list[dict[str, Any]] = []
+    seen_failure_signatures: set[str] = set()
+
+    for exp in experiments:
+        if isinstance(exp, CandidateExperiment):
+            exp_cand = exp.candidate
+            exp_sim = exp.simulation
+            exp_eval = exp.evaluation
+            cand_id = exp_cand.candidate_id if exp_cand else "unknown"
+            expr = exp_cand.expression if exp_cand else ""
+            metrics = exp.metrics or (exp_sim.metrics if exp_sim else {}) or {}
+            reasons = exp.rejection_reasons or (exp_eval.rejection_reasons if exp_eval else []) or []
+            passed = exp_eval.passed if exp_eval else False
+            exp_id = exp.experiment_id
+        elif isinstance(exp, dict):
+            exp_cand = exp.get("candidate", {})
+            cand_id = (
+                exp_cand.get("candidate_id")
+                if isinstance(exp_cand, dict)
+                else str(exp.get("candidate_id", ""))
+            )
+            expr = (
+                exp_cand.get("expression", "")
+                if isinstance(exp_cand, dict)
+                else str(exp.get("expression", ""))
+            )
+            metrics = exp.get("metrics", {}) or {}
+            reasons = exp.get("rejection_reasons", []) or []
+            passed = bool(exp.get("passed", False))
+            exp_id = str(exp.get("experiment_id", ""))
+        else:
+            continue
+
+        try:
+            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
+        except (ValueError, TypeError):
+            sharpe = 0.0
+
+        record: dict[str, Any] = {
+            "experiment_id": exp_id,
+            "candidate_id": cand_id,
+            "expression": expr,
+            "metrics": metrics,
+            "rejection_reasons": reasons,
+            "passed": passed,
+        }
+
+        if passed or sharpe > 0.0:
+            successes.append((sharpe, record))
+        else:
+            sig = reasons[0] if reasons else "UNKNOWN_FAILURE"
+            if sig not in seen_failure_signatures:
+                seen_failure_signatures.add(sig)
+                failures.append(record)
+
+    # Sort successes descending by Sharpe
+    successes.sort(key=lambda item: item[0], reverse=True)
+    top_successes = [item[1] for item in successes[:top_k_sharpe]]
+    top_failures = failures[:top_k_failures]
+
+    # Combine ensuring no duplicate experiment_id
+    combined: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for item in top_successes + top_failures:
+        eid = item.get("experiment_id") or item.get("candidate_id") or str(len(seen_ids))
+        if eid not in seen_ids:
+            seen_ids.add(eid)
+            combined.append(item)
+
+    return combined

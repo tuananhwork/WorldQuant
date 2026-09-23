@@ -17,6 +17,9 @@ from brain_research.application.generation import (
     run_multi_generation_evolution_cycle,
     synthesize_remediation_directives,
 )
+from brain_research.application.hypothesis_planning import (
+    compact_historical_experiments,
+)
 from brain_research.application.pipeline_contracts import (
     CanonicalHypothesisCard,
     ExpressionFeasibilityGate,
@@ -511,6 +514,40 @@ class AlphaGenerationPort(Protocol):
         """Generate typed candidate output from a research packet."""
 
 
+def calibrate_decay_window(expression: str, scale_factor: float = 1.75, max_decay: int = 30) -> str:
+    """Calibrate smoothing decay window in FASTEXPR to reduce turnover and lift Fitness."""
+    if not expression or not expression.strip():
+        return expression
+
+    expr = expression.strip()
+    match = re.search(r"ts_decay_linear\s*\((.*),\s*(\d+)\s*\)", expr)
+    if match:
+        inner = match.group(1)
+        old_win = int(match.group(2))
+        new_win = min(max(round(old_win * scale_factor), old_win + 2), max_decay)
+        span_start, span_end = match.span()
+        return expr[:span_start] + f"ts_decay_linear({inner}, {new_win})" + expr[span_end:]
+
+    if expr.startswith("group_neutralize(") and expr.endswith(")"):
+        inner = expr[len("group_neutralize("):-1].strip()
+        depth = 0
+        split_idx = -1
+        for i, c in enumerate(inner):
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            elif c == "," and depth == 0:
+                split_idx = i
+                break
+        if split_idx != -1:
+            core = inner[:split_idx].strip()
+            group = inner[split_idx + 1:].strip()
+            return f"group_neutralize(ts_decay_linear({core}, 15), {group})"
+
+    return f"ts_decay_linear({expr}, 15)"
+
+
 class AlphaAgent:
     """Generate and locally validate candidates; it has no browser permissions."""
 
@@ -838,7 +875,29 @@ class AlphaAgent:
         generation_info: dict[str, Any] | None = None
         specific_bottleneck_directive: str | None = None
 
-        if mode == "exploration_jump":
+        if is_sharpe is not None and is_sharpe <= -0.80:
+            directive_str = "INVERSE_PREDICTABILITY_POLARITY_INVERSION"
+            specific_bottleneck_directive = (
+                f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is deeply negative ({is_sharpe:.2f}). "
+                "The underlying economic driver has strong predictive power with inverted polarity. "
+                "Apply mathematical polarity inversion (e.g. swap subtraction operands subtract(A, B) -> subtract(B, A), "
+                "multiply by -1, or reverse ranking) to capture positive alpha."
+            )
+        elif (
+            is_sharpe is not None
+            and is_sharpe >= 1.25
+            and is_fitness is not None
+            and 0.70 <= is_fitness < 1.00
+            and is_turnover is not None
+            and is_turnover > 0.05
+        ):
+            directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
+            specific_bottleneck_directive = (
+                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00) "
+                f"due to elevated turnover ({is_turnover:.2%}). "
+                "Increase smoothing decay window (e.g. ts_decay_linear to 15-20 days) or apply group neutralization to suppress churn and elevate Fitness above 1.00."
+            )
+        elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
             sys_prompt = (
                 "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
@@ -1290,44 +1349,11 @@ class AlphaAgent:
                     }
                 )
 
-        formatted_experiments: list[dict[str, Any]] = []
-        if experiments:
-            for exp in experiments:
-                if isinstance(exp, CandidateExperiment):
-                    exp_cand = exp.candidate
-                    exp_sim = exp.simulation
-                    exp_eval = exp.evaluation
-                    formatted_experiments.append(
-                        {
-                            "experiment_id": exp.experiment_id,
-                            "candidate_id": exp_cand.candidate_id if exp_cand else "unknown",
-                            "expression": exp_cand.expression if exp_cand else "",
-                            "metrics": exp.metrics or (exp_sim.metrics if exp_sim else {}),
-                            "rejection_reasons": exp.rejection_reasons
-                            or (exp_eval.rejection_reasons if exp_eval else []),
-                            "passed": exp_eval.passed if exp_eval else False,
-                        }
-                    )
-                elif isinstance(exp, dict):
-                    exp_cand = exp.get("candidate", {})
-                    formatted_experiments.append(
-                        {
-                            "experiment_id": str(exp.get("experiment_id", "")),
-                            "candidate_id": (
-                                exp_cand.get("candidate_id")
-                                if isinstance(exp_cand, dict)
-                                else str(exp.get("candidate_id", ""))
-                            ),
-                            "expression": (
-                                exp_cand.get("expression", "")
-                                if isinstance(exp_cand, dict)
-                                else str(exp.get("expression", ""))
-                            ),
-                            "metrics": exp.get("metrics", {}),
-                            "rejection_reasons": exp.get("rejection_reasons", []),
-                            "passed": bool(exp.get("passed", False)),
-                        }
-                    )
+        formatted_experiments: list[dict[str, Any]] = (
+            compact_historical_experiments(experiments, top_k_sharpe=5, top_k_failures=3)
+            if experiments
+            else []
+        )
 
         active_catalog = catalog or (self.compiler.catalog if self.compiler else default_catalog())
         allowed_operators = sorted(active_catalog.operator_map.keys())

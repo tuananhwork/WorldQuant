@@ -1965,6 +1965,24 @@ def build_objective_hierarchy() -> str:
     )
 
 
+def build_abstract_operator_grammar_and_intuition() -> str:
+    """Return abstract FASTEXPR grammar rules and economic intuition guidelines without sample formulas."""
+    return (
+        "FASTEXPR OPERATOR GRAMMAR & ECONOMIC INTUITION GUIDELINES:\n"
+        "- Signal Grammar: Construct multi-factor signals by combining time-series transformations "
+        "(trend, rolling statistics, momentum), cross-sectional normalization (ranking, group neutralization), "
+        "and non-linear interactions across orthogonal economic dimensions.\n"
+        "- Economic Intuition Dimensions:\n"
+        "  * Quality & Profitability: Relate balance sheet health, operating margins, or capital return flows to firm scale.\n"
+        "  * Value & Multiples: Compare fundamental earnings/cashflow flows against market pricing and enterprise scale.\n"
+        "  * Momentum & Trend: Measure directional return velocity, moving average spreads, and cross-sectional acceleration.\n"
+        "  * Volatility & Tail Risk: Exploit variance differentials, volatility skews, and market regime conditions.\n"
+        "  * Liquidity & Microstructure: Analyze trading volume imbalances, turnover dynamics, and order-flow friction.\n"
+        "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
+        "or through bounded ratios rather than deep unconstrained polynomial products."
+    )
+
+
 def build_dynamic_exploration_guidance(
     catalog: BrainCatalog | Any,
     injected_fields: list[str],

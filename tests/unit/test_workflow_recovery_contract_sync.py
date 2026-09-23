@@ -255,7 +255,7 @@ def test_dynamic_diagnostic_fitness_check_failure_feedback() -> None:
     )
 
     fitness_diag = next(
-        (d for d in diagnostics if d.category == DiagnosticCategory.LOW_FITNESS),
+        (d for d in diagnostics if d.category in (DiagnosticCategory.LOW_FITNESS, DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN)),
         None,
     )
     assert fitness_diag is not None, "Expected LOW_FITNESS diagnostic feedback to be generated."

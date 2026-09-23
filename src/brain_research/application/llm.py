@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing import LangfuseTracer, compute_model_cost
 from brain_research.config import Settings
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -208,6 +208,13 @@ class OpenAICompatibleClient:
                             for key in ("cost", "total_cost", "cost_usd")
                             if key in self._last_usage
                         }
+                        if not cost_details and (prompt_tok > 0 or completion_tok > 0):
+                            cost_details = compute_model_cost(
+                                self.model_name or self.settings.llm_model_name,
+                                prompt_tokens=prompt_tok,
+                                completion_tokens=completion_tok,
+                            )
+                        total_cost = cost_details.get("total", 0.0) if cost_details else 0.0
                         update_kwargs: dict[str, Any] = {
                             "output": result.model_dump(mode="json"),
                             "usage_details": usage_details,
@@ -217,6 +224,8 @@ class OpenAICompatibleClient:
                                 "response_id": response_id,
                                 "fallback_json_mode": fallback_used,
                                 "usage_present": bool(self._last_usage),
+                                "totalCost": total_cost,
+                                "usageDetails": usage_details,
                             },
                         }
                         if cost_details:

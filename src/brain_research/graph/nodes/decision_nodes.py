@@ -96,7 +96,8 @@ def _inner_research_decision_impl(
     if _alpha_inversion_is_warranted(current) and current.candidate:
         target_inv_cand = current.candidate
         compiler = ExpressionCompiler(current.catalog or default_catalog())
-        raw_inversion_expr = f"multiply(-1.0, {target_inv_cand.expression})"
+        from brain_research.domain.evaluation import invert_fastexpr_ast
+        raw_inversion_expr = invert_fastexpr_ast(target_inv_cand.expression)
         inv_val = compiler.validate(raw_inversion_expr)
         if inv_val.valid:
             inverted_cand = compiler.compile(
