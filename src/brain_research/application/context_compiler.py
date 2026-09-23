@@ -217,20 +217,13 @@ def build_safe_denominator_directive() -> str:
 
 
 def extract_academic_math_context(packet: ResearchPacket) -> str:
-    """Extract quantitative formulas, mathematical operators, and economic mechanisms from ResearchPacket.
+    """Extract qualitative economic mechanisms, anomalies, and mathematical intuitions from ResearchPacket.
 
-    Preserves academic mathematical rigor (such as downside semivariance `ts_std_dev(min(returns, 0), window)`,
-    volatility asymmetry, downside risk moments) directly into LLM prompt payload, avoiding fallback into generic price/volume fields.
+    Adheres strictly to LLM_PROMPT_RULES Rule 2 by providing conceptual economic mechanisms and
+    anomalies rather than injecting raw hardcoded formula strings.
     """
-    math_patterns: list[str] = []
+    mechanisms: list[str] = []
 
-    # 1. Directly listed formula patterns
-    explicit_patterns = getattr(packet, "formula_patterns", []) or []
-    for pat in explicit_patterns:
-        if isinstance(pat, str) and pat.strip():
-            math_patterns.append(pat.strip())
-
-    # 2. Extract math/operator expressions from mechanism, hypothesis, conditioning, or claims
     text_corpus_parts = [
         getattr(packet, "mechanism", "") or "",
         getattr(packet, "hypothesis", "") or "",
@@ -243,34 +236,29 @@ def extract_academic_math_context(packet: ResearchPacket) -> str:
     corpus = " ".join(text_corpus_parts)
     corpus_lower = corpus.lower()
 
-    # Regex search for operator expression patterns
-    regex_op_patterns = re.findall(
-        r"\b(?:ts_\w+|min|max|rank|zscore|group_\w+|signed_power|divide|add|sub|multiply)\s*\([^)]+\)",
-        corpus,
-        flags=re.IGNORECASE,
-    )
-    for p in regex_op_patterns:
-        if p.strip() and p.strip() not in math_patterns:
-            math_patterns.append(p.strip())
-
-    # 3. Domain topic quantitative pattern inferencing if explicit patterns are sparse
     if "downside" in corpus_lower or "semivariance" in corpus_lower or "asymmetry" in corpus_lower:
-        math_patterns.append("Downside risk asymmetry mechanism directive: conditional downside volatility filtering using operators such as min, ts_std_dev")
+        mechanisms.append("Downside risk asymmetry mechanism: conditional downside volatility and negative dispersion filtering")
     if "yield" in corpus_lower or "macro" in corpus_lower or "rate" in corpus_lower:
-        math_patterns.append("Macro yield curve mechanism directive: time-series change tracking using operators such as ts_delta, ts_decay_linear")
+        mechanisms.append("Macro / Intermarket yield mechanism: cross-sectional sensitivity to rate movements and term structure shifts")
     if "revision" in corpus_lower or "consensus" in corpus_lower or "analyst" in corpus_lower:
-        math_patterns.append("Analyst revision mechanism directive: step change detection using operators such as ts_step, ts_delta")
+        mechanisms.append("Analyst consensus & revision mechanism: informational drift, forecast dispersion, and earnings surprise persistence")
+    if "accrual" in corpus_lower or "cashflow" in corpus_lower or "working_capital" in corpus_lower or "earnings_quality" in corpus_lower:
+        mechanisms.append("Earnings quality & accrual anomaly: divergence between cash flow from operations and accounting accruals")
     if "fundamental" in corpus_lower or "roic" in corpus_lower or "ebitda" in corpus_lower or "efficiency" in corpus_lower:
-        math_patterns.append("Fundamental efficiency mechanism directive: ratio normalization using operators such as divide, group_neutralize")
+        mechanisms.append("Fundamental profitability & operating efficiency: capital allocation efficiency and normalized balance sheet ratios")
+    if "momentum" in corpus_lower or "trend" in corpus_lower or "reversal" in corpus_lower:
+        mechanisms.append("Cross-sectional price/volume momentum: institutional lead-lag dynamics and intermediate-horizon trend persistence")
+    if "volatility" in corpus_lower or "skew" in corpus_lower or "implied" in corpus_lower:
+        mechanisms.append("Volatility skew & options market structure: informed hedging demand, put-call disparities, and variance risk premia")
 
-    if not math_patterns:
-        math_patterns.append("Quantitative mechanism directive: time-series/cross-sectional signal modeling using catalog operators")
+    if not mechanisms:
+        mechanisms.append("Quantitative economic mechanism: cross-sectional anomaly modeling derived from research claims")
 
-    unique_patterns = list(dict.fromkeys(math_patterns))[:8]
+    unique_mechanisms = list(dict.fromkeys(mechanisms))[:6]
 
     lines = [
-        "ACADEMIC QUANTITATIVE MECHANISMS & OPERATOR PATTERNS:",
-        "- Quantitative Mechanism Directives: " + " | ".join(unique_patterns),
+        "ACADEMIC QUANTITATIVE MECHANISMS & ECONOMIC RATIONALE:",
+        "- Quantitative Mechanism Directives: " + " | ".join(unique_mechanisms),
         "- Academic Math Preservation Directive: Operationalize the academic economic mechanisms directly using valid catalog operators and dynamically selected fields without falling back into generic un-normalized price/volume smoothing.",
     ]
     return "\n".join(lines)

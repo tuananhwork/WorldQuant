@@ -824,8 +824,11 @@ class AlphaAgent:
         allowed_operators = sorted(catalog.operator_map.keys())
         thematic_fields = sorted(list(catalog.field_names))[:50]
 
-        is_elite_alpha = (is_pnl >= 1000000.0) or (is_sharpe >= 1.25)
-        is_promising_alpha = (is_pnl >= 500000.0) or (is_sharpe >= 0.80 and is_fitness >= 0.40) or (is_sharpe >= 0.80)
+        min_sh_thresh = float(getattr(policy, "min_sharpe", 1.25) or 1.25)
+        min_fit_thresh = float(getattr(policy, "min_fitness", 0.70) or 0.70)
+
+        is_elite_alpha = (is_pnl >= 1000000.0 and is_sharpe >= min_sh_thresh) or (is_sharpe >= min_sh_thresh and is_fitness >= min_fit_thresh) or (is_sharpe >= min_sh_thresh)
+        is_promising_alpha = (is_pnl >= 500000.0 and is_sharpe >= min_sh_thresh * 0.8) or (is_sharpe >= min_sh_thresh * 0.8 and is_fitness >= min_fit_thresh * 0.6) or (is_sharpe >= min_sh_thresh * 0.8)
         is_elite_or_promising = is_elite_alpha or is_promising_alpha
         has_conc_failure = any(
             "CONCENTRATED_WEIGHT" in str(item).upper() or "WEIGHT_CONCENTRATION" in str(item).upper()

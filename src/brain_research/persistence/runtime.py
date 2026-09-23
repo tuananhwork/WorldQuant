@@ -452,6 +452,19 @@ class DomainStateRepository:
             iteration_record_id = _iteration_record_key(run_id, iteration_id)
             iteration = session.get(IterationRecord, iteration_record_id)
             if iteration is None:
+                prior_running_stmt = (
+                    select(IterationRecord)
+                    .where(
+                        IterationRecord.run_id == run_id,
+                        IterationRecord.status == "RUNNING",
+                        IterationRecord.iteration_id != iteration_record_id,
+                    )
+                )
+                for prior_iter in session.scalars(prior_running_stmt).all():
+                    prior_iter.status = "COMPLETED"
+                    if prior_iter.completed_at is None:
+                        prior_iter.completed_at = now
+
                 session.add(
                     IterationRecord(
                         iteration_id=iteration_record_id,

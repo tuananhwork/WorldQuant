@@ -498,14 +498,22 @@ def build_simulation_diagnostics(
     # -------------------------------------------------------------------------
     # 5. LOW_FITNESS
     # -------------------------------------------------------------------------
+    fitness_check = next((c for c in checks if _is_check_failed(c, "LOW_FITNESS") or _is_check_failed(c, "FITNESS")), None)
+    effective_min_fit = min_fit
+    if fitness_check is not None:
+        check_limit = _safe_float(fitness_check.get("limit") or fitness_check.get("threshold"))
+        if check_limit is not None and check_limit > effective_min_fit:
+            effective_min_fit = check_limit
+
+    has_fitness_rejection = fitness_check is not None
     fitness = _extract_metric(scorecard, "fitness")
-    if fitness is not None and fitness < min_fit:
+    if fitness is not None and (fitness < effective_min_fit or has_fitness_rejection):
         cues = [
             DiagnosticCue(
                 metric_name="fitness",
                 observed_value=fitness,
-                threshold_value=min_fit,
-                message=f"Fitness is below {min_fit:.2f}, indicating poor return per unit of portfolio turnover.",
+                threshold_value=effective_min_fit,
+                message=f"Fitness is below {effective_min_fit:.2f}, indicating poor return per unit of portfolio turnover.",
             )
         ]
         fitness_families = [
@@ -537,7 +545,7 @@ def build_simulation_diagnostics(
                 category=DiagnosticCategory.LOW_FITNESS,
                 severity=DiagnosticSeverity.CRITICAL,
                 title="Low Simulation Fitness",
-                summary=f"Fitness score is below {min_fit:.2f} due to high turnover relative to annualized returns.",
+                summary=f"Fitness score is below {effective_min_fit:.2f} due to high turnover relative to annualized returns.",
                 cues=cues,
                 recommended_operator_families=fitness_families,
                 quantitative_evidence={"fitness": fitness},

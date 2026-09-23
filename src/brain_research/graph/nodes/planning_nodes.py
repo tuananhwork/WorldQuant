@@ -30,6 +30,7 @@ from brain_research.graph.nodes.common import _with_event, logger
 from brain_research.graph.nodes.hypothesis_nodes import (
     _fallback_packet_claim,
     _scope_hypothesis_to_run,
+    _sync_allocation_contract_with_hypothesis,
 )
 from brain_research.graph.state import (
     GraphState,
@@ -82,15 +83,22 @@ def _planner_agent(
                     if current.current_hypothesis
                     else None
                 )
+                synced_pivoted_contract = _sync_allocation_contract_with_hypothesis(
+                    current.allocation_contract,
+                    updated_hyp,
+                    current.research_packet,
+                )
                 current = current.model_copy(
                     update={
                         "hypothesis_card": pivoted,
                         "current_hypothesis": updated_hyp,
+                        "allocation_contract": synced_pivoted_contract,
                     }
                 )
                 pivoted_update["hypothesis_card"] = pivoted.model_dump(mode="json")
                 if updated_hyp is not None:
                     pivoted_update["current_hypothesis"] = updated_hyp.model_dump(mode="json")
+                pivoted_update["allocation_contract"] = synced_pivoted_contract
 
         intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
@@ -148,6 +156,11 @@ def _planner_agent(
                 current, effective_mode, blocked_status=HypothesisStatus.UNSUPPORTED_DATA
             )
             if popped_hyp is not None and new_card is not None and new_intent_map is not None:
+                synced_contract = _sync_allocation_contract_with_hypothesis(
+                    current.allocation_contract,
+                    popped_hyp,
+                    new_packet or current.research_packet,
+                )
                 current = current.model_copy(
                     update={
                         "current_hypothesis": popped_hyp,
@@ -156,6 +169,7 @@ def _planner_agent(
                         "research_packet": new_packet or current.research_packet,
                         "hypothesis_queue": remaining_queue,
                         "hypotheses": updated_hyps_list,
+                        "allocation_contract": synced_contract,
                     }
                 )
                 intent_map = new_intent_map
@@ -166,6 +180,7 @@ def _planner_agent(
                     "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
                     "hypothesis_queue": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in remaining_queue],
                     "hypotheses": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in updated_hyps_list],
+                    "allocation_contract": synced_contract,
                 }
             else:
                 output = _with_event(

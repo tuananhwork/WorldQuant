@@ -176,11 +176,12 @@ class PureLLMResearchGenerator:
             f"{theme_context}"
             f"{universe_context}"
             "Requirements:\n"
-            "1. Anomaly Name: Concise academic terminology for the market anomaly.\n"
-            "2. Economic Rationale: Sound intuition explaining why rational arbitrage is constrained and return predictability persists.\n"
-            "3. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
-            "4. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
-            "5. Holding Horizon & Falsification Criteria: Testable conditions to refute the thesis."
+            "1. Scope: Focus strictly on cross-sectional single-stock equity anomalies verifiable using corporate disclosures, analyst consensus, price/volume dynamics, and equity option volatility.\n"
+            "2. Anomaly Name: Concise academic terminology for the market anomaly.\n"
+            "3. Economic Rationale: Sound intuition explaining why rational arbitrage is constrained and return predictability persists.\n"
+            "4. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
+            "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
+            "6. Holding Horizon & Falsification Criteria: Testable conditions to refute the thesis."
             f"{feedback_section}"
         )
 
