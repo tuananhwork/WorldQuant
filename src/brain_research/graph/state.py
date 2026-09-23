@@ -84,6 +84,9 @@ class GraphState(TypedDict, total=False):
     simulation: dict[str, Any]
     simulation_batch: list[dict[str, Any]]
     evaluation: dict[str, Any]
+    batch_summary: list[dict[str, Any]]
+    batch_count: int | None
+    passing_count: int | None
     submission_request: dict[str, Any]
     submission: dict[str, Any]
     last_external_operation: dict[str, Any]
@@ -484,6 +487,9 @@ class GraphStateModel(StrictModel):
     simulation: SimulationResult | None = None
     simulation_batch: list[SimulationResult] = Field(default_factory=list)
     evaluation: EvaluationDecision | None = None
+    batch_summary: list[dict[str, Any]] = Field(default_factory=list)
+    batch_count: int | None = None
+    passing_count: int | None = None
     submission_request: SubmissionRequest | None = None
     submission: SubmissionRecord | None = None
     last_external_operation: ExternalOperation | None = None

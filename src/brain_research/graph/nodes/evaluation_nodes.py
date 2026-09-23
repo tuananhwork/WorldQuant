@@ -371,34 +371,123 @@ def _evaluate_impl(
             else ExperimentType.INITIAL_ALPHA
         )
 
+        from brain_research.application.tracing import LangfuseTracer
+
         batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
         for sim_res in current.simulation_batch:
             cand = cand_map.get(sim_res.candidate_id) or current.candidate
-            if sim_res.status != ExternalOperationStatus.SUCCEEDED:
-                failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
-                fc = sim_res.failure_context or make_failure_context(current, failure_code)
+            cand_id_str = cand.candidate_id if cand else (current.candidate.candidate_id if current.candidate else sim_res.candidate_id)
+            cand_expr_str = cand.expression if cand else (current.candidate.expression if current.candidate else "")
+
+            with LangfuseTracer.trace_span(
+                name=f"evaluate_alpha:{cand_id_str}",
+                input_data={
+                    "candidate_id": cand_id_str,
+                    "expression": cand_expr_str,
+                    "simulation_status": sim_res.status.value if hasattr(sim_res.status, "value") else str(sim_res.status),
+                    "sim_metrics": sim_res.metrics,
+                },
+                metadata={
+                    "candidate_id": cand_id_str,
+                    "operation_key": sim_res.operation_key,
+                },
+                trace_context=state.get("trace_context"),
+            ) as eval_span_obs:
+                if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                    failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
+                    fc = sim_res.failure_context or make_failure_context(current, failure_code)
+                    active_policy = current.evaluation_policy
+                    expr_str = cand.expression if cand else None
+                    try:
+                        diagnostics = build_simulation_diagnostics(
+                            sim_res.checks, sim_res.metrics, expr_str, policy=active_policy
+                        )
+                    except TypeError:
+                        diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, expr_str)
+                    pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+                    decision = EvaluationDecision(
+                        candidate_id=cand_id_str,
+                        policy_version=pol_ver,
+                        passed=False,
+                        rejection_reasons=[failure_code],
+                        failure_context=fc,
+                        diagnostic_feedback=diagnostics,
+                    )
+                    evaluated_candidate = (
+                        cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+                        if cand
+                        else AlphaCandidate(candidate_id=sim_res.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+                    )
+                    exp = CandidateExperiment(
+                        candidate=evaluated_candidate,
+                        simulation=sim_res,
+                        evaluation=decision,
+                        decision=decision,
+                        experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                        parent_experiment_id=parent_exp_id,
+                        hypothesis_id=hyp_id,
+                        experiment_type=exp_type,
+                        metrics=dict(sim_res.metrics or {}),
+                        rejection_reasons=list(decision.rejection_reasons),
+                        lineage=list(evaluated_candidate.lineage),
+                    )
+                    batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+                    if eval_span_obs is not None and hasattr(eval_span_obs, "update"):
+                        try:
+                            eval_span_obs.update(
+                                output={
+                                    "passed": False,
+                                    "verdict": "REJECTED",
+                                    "rejection_reasons": decision.rejection_reasons,
+                                }
+                            )
+                        except Exception:
+                            pass
+                    continue
+
+                metric_quality_issue = _metric_quality_issue(sim_res)
+                decision = (
+                    evaluation_agent.evaluate(
+                        candidate_id=cand.candidate_id,
+                        simulation=sim_res,
+                    )
+                    if evaluation_agent is not None
+                    else evaluate_simulation(
+                        candidate_id=cand.candidate_id,
+                        metrics=sim_res.metrics,
+                        metric_sets=sim_res.metric_sets,
+                        policy=current.evaluation_policy,
+                        metrics_source=sim_res.metrics_source,
+                        quality_grade=sim_res.quality_grade,
+                        checks=sim_res.checks,
+                        provenance=sim_res.provenance,
+                        fitness_mode=sim_res.fitness_mode,
+                        train_dataset_id=sim_res.train_dataset_id,
+                        test_dataset_id=sim_res.test_dataset_id,
+                        holdout_is_derived=sim_res.holdout_is_derived,
+                    )
+                )
                 active_policy = current.evaluation_policy
-                expr_str = cand.expression if cand else None
                 try:
                     diagnostics = build_simulation_diagnostics(
-                        sim_res.checks, sim_res.metrics, expr_str, policy=active_policy
+                        sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
                     )
                 except TypeError:
-                    diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, expr_str)
-                cand_id = cand.candidate_id if cand else (current.candidate.candidate_id if current.candidate else sim_res.candidate_id)
-                pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
-                decision = EvaluationDecision(
-                    candidate_id=cand_id,
-                    policy_version=pol_ver,
-                    passed=False,
-                    rejection_reasons=[failure_code],
-                    failure_context=fc,
-                    diagnostic_feedback=diagnostics,
-                )
-                evaluated_candidate = (
-                    cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
-                    if cand
-                    else AlphaCandidate(candidate_id=sim_res.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+                    diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+                if metric_quality_issue:
+                    decision = decision.model_copy(
+                        update={
+                            "passed": False,
+                            "rejection_reasons": [
+                                *decision.rejection_reasons,
+                                metric_quality_issue,
+                            ],
+                        }
+                    )
+                if diagnostics:
+                    decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
+                evaluated_candidate = cand.model_copy(
+                    update={"status": CandidateStatus.EVALUATED}
                 )
                 exp = CandidateExperiment(
                     candidate=evaluated_candidate,
@@ -409,75 +498,25 @@ def _evaluate_impl(
                     parent_experiment_id=parent_exp_id,
                     hypothesis_id=hyp_id,
                     experiment_type=exp_type,
-                    metrics=dict(sim_res.metrics or {}),
+                    metrics=dict(sim_res.metrics),
                     rejection_reasons=list(decision.rejection_reasons),
                     lineage=list(evaluated_candidate.lineage),
                 )
                 batch_evals.append((evaluated_candidate, sim_res, decision, exp))
-                continue
-            cand = cand_map.get(sim_res.candidate_id) or current.candidate
-            metric_quality_issue = _metric_quality_issue(sim_res)
-            decision = (
-                evaluation_agent.evaluate(
-                    candidate_id=cand.candidate_id,
-                    simulation=sim_res,
-                )
-                if evaluation_agent is not None
-                else evaluate_simulation(
-                    candidate_id=cand.candidate_id,
-                    metrics=sim_res.metrics,
-                    metric_sets=sim_res.metric_sets,
-                    policy=current.evaluation_policy,
-                    metrics_source=sim_res.metrics_source,
-                    quality_grade=sim_res.quality_grade,
-                    checks=sim_res.checks,
-                    provenance=sim_res.provenance,
-                    fitness_mode=sim_res.fitness_mode,
-                    train_dataset_id=sim_res.train_dataset_id,
-                    test_dataset_id=sim_res.test_dataset_id,
-                    holdout_is_derived=sim_res.holdout_is_derived,
-                )
-            )
-            # Diagnostics must use the same metric thresholds that decided
-            # pass/fail.  The execution policy has limits and permissions but
-            # is not the evaluation contract; falling back to it silently
-            # reintroduced a second fitness/sharpe threshold set.
-            active_policy = current.evaluation_policy
-            try:
-                diagnostics = build_simulation_diagnostics(
-                    sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
-                )
-            except TypeError:
-                diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
-            if metric_quality_issue:
-                decision = decision.model_copy(
-                    update={
-                        "passed": False,
-                        "rejection_reasons": [
-                            *decision.rejection_reasons,
-                            metric_quality_issue,
-                        ],
-                    }
-                )
-            if diagnostics:
-                decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
-            evaluated_candidate = cand.model_copy(
-                update={"status": CandidateStatus.EVALUATED}
-            )
-            exp = CandidateExperiment(
-                candidate=evaluated_candidate,
-                simulation=sim_res,
-                evaluation=decision,
-                decision=decision,
-                experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-                parent_experiment_id=parent_exp_id,
-                hypothesis_id=hyp_id,
-                experiment_type=exp_type,
-                metrics=dict(sim_res.metrics),
-                rejection_reasons=list(decision.rejection_reasons),
-                lineage=list(evaluated_candidate.lineage),
-            )
-            batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+                if eval_span_obs is not None and hasattr(eval_span_obs, "update"):
+                    try:
+                        eval_span_obs.update(
+                            output={
+                                "passed": decision.passed,
+                                "verdict": "PASSED" if decision.passed else "REJECTED",
+                                "sharpe": (sim_res.metrics or {}).get("sharpe"),
+                                "fitness": (sim_res.metrics or {}).get("fitness"),
+                                "turnover": (sim_res.metrics or {}).get("turnover"),
+                                "rejection_reasons": decision.rejection_reasons,
+                            }
+                        )
+                    except Exception:
+                        pass
 
         if not batch_evals:
             output = _with_event(
@@ -490,16 +529,28 @@ def _evaluate_impl(
                 output["status"] = RunStatus.BLOCKED.value
             return output
 
-        def _score_item(x: tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]) -> float:
+        batch_summary: list[dict[str, Any]] = [
+            {
+                "candidate_id": item[0].candidate_id,
+                "passed": item[2].passed,
+                "sharpe": (item[1].metrics or {}).get("sharpe"),
+                "fitness": (item[1].metrics or {}).get("fitness"),
+                "turnover": (item[1].metrics or {}).get("turnover"),
+                "rejection_reasons": item[2].rejection_reasons,
+            }
+            for item in batch_evals
+        ]
+
+        # Pure-LLM candidate selection: pick best candidate by highest Sharpe as primary state pointer
+        def _get_item_sharpe(x: tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]) -> float:
             sim_m = x[1].metrics or {}
-            sim_chks = x[1].checks or []
-            return compute_candidate_composite_score(sim_m, sim_chks, x[2].passed)
+            return float(sim_m.get("sharpe", -999.0) or -999.0)
 
         passing_evals = [item for item in batch_evals if item[2].passed]
         if passing_evals:
-            best_cand, best_sim, best_dec, best_exp = max(passing_evals, key=_score_item)
+            best_cand, best_sim, best_dec, best_exp = max(passing_evals, key=_get_item_sharpe)
         else:
-            best_cand, best_sim, best_dec, best_exp = max(batch_evals, key=_score_item)
+            best_cand, best_sim, best_dec, best_exp = max(batch_evals, key=_get_item_sharpe)
 
         batch_feedback = (
             build_evaluation_reflection_feedback(
@@ -527,6 +578,9 @@ def _evaluate_impl(
         output["evaluation"] = best_dec.model_dump(mode="json")
         output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
         output["reflection_feedback"] = batch_feedback
+        output["batch_summary"] = batch_summary
+        output["batch_count"] = len(batch_evals)
+        output["passing_count"] = len(passing_evals)
         if not best_dec.passed:
             best_fc = best_dec.failure_context or _build_evaluation_failure_context(
                 current, best_dec.rejection_reasons, best_sim.metrics, best_sim.checks

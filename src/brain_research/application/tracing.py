@@ -1543,6 +1543,8 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             sim_batch = result.get("simulation_batch") or []
             if sim_batch and "batch_count" not in output:
                 output["batch_count"] = len(sim_batch)
+            if "batch_summary" in result and result.get("batch_summary"):
+                output["batch_summary"] = result.get("batch_summary")
             exps = result.get("experiments") or []
             if isinstance(exps, list) and exps and batch_eval_count and batch_eval_count > 1:
                 batch_slice = exps[-batch_eval_count:]
