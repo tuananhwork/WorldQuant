@@ -84,6 +84,7 @@
 | **2026-09-23** | [`83-relaxed-multi-tier-turnover-and-margin-pairing-policy.md`](83-relaxed-multi-tier-turnover-and-margin-pairing-policy.md) | **APPROVED** | Nới lỏng Turnover tối ưu (1-30%, max 40% cho high Sharpe), kết hợp rào chắn Margin Pairing (>= 4.5-10 bps) hỗ trợ đa dạng họ Alpha Momentum/Price-Volume. | `application/`, `agents/`, `domain/`, `tests/` |
 | **2026-09-23** | [`84-centralize-hardcoded-quantitative-thresholds-into-unified-config.md`](84-centralize-hardcoded-quantitative-thresholds-into-unified-config.md) | **APPROVED** | Tập trung hóa 100% các số ma thuật, ngưỡng định lượng, phân tầng turnover/margin, circuit breaker và quy tắc compaction vào src/brain_research/config.py. | `config.py`, `domain/`, `application/`, `agents/`, `graph/nodes/`, `tests/` |
 | **2026-09-23** | [`85-streamline-env-variables-and-elevate-production-defaults-in-settings.md`](85-streamline-env-variables-and-elevate-production-defaults-in-settings.md) | **APPROVED** | Tinh giản tệp .env chỉ chứa secrets/auth nhạy cảm, chuyển toàn bộ tham số phi nhạy cảm vào production defaults trong Settings. | `config.py`, `.env`, `docs/` |
+| **2026-09-23** | [`86-accurate-simulation-check-telemetry-and-eager-promotion-routing.md`](86-accurate-simulation-check-telemetry-and-eager-promotion-routing.md) | **APPROVED** | Chuẩn hóa viễn trắc kiểm tra mô phỏng (không gán check PASS thành FAIL), điều phối nộp tức thì cho Alpha đạt chuẩn và phòng vệ Null-Safety. | `agents/`, `graph/nodes/`, `tests/` |
 
 ---
 

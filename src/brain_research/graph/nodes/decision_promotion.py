@@ -249,6 +249,10 @@ def _robustness_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.candidate is None or not getattr(current.candidate, "expression", None):
+            output = _with_event(current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_CANDIDATE")
+            output["status"] = RunStatus.RUNNING.value
+            return output
         consumed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
         remaining_simulations = max(0, (current.research_budget.max_total_experiments - consumed_simulations) if current.research_budget else 0)
         if remaining_simulations <= 0:

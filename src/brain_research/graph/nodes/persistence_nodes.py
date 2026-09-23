@@ -124,9 +124,13 @@ def _route_after_manager(
     ):
         return "persist_memory"
     if action == ResearchAction.RUN_ROBUSTNESS.value:
-        return "robustness_agent"
+        if current.candidate is not None and getattr(current.candidate, "expression", None):
+            return "robustness_agent"
+        return "hypothesis_agent"
     if action == ResearchAction.PROMOTE_ALPHA.value:
-        return "submit_preflight"
+        if current.candidate is not None and getattr(current.candidate, "expression", None):
+            return "submit_preflight"
+        return "hypothesis_agent"
     return "hypothesis_agent"
 
 

@@ -521,11 +521,21 @@ def _inner_research_decision_impl(
     reflection_decision: SynthesisReflectionDecision | None = None
     if hasattr(active_agent, "reflect_and_decide_strategy"):
         try:
+            filtered_failed_checks = [
+                chk
+                for chk in (current.simulation.checks or [])
+                if isinstance(chk, dict)
+                and (
+                    str(chk.get("result", "")).upper() in ("FAIL", "FAILED", "ERROR")
+                    or chk.get("passed") is False
+                )
+            ] if current.simulation else None
+
             reflection_decision = active_agent.reflect_and_decide_strategy(
                 candidate=current.candidate,
                 simulation=current.simulation,
                 evaluation=current.evaluation,
-                failed_checks=current.simulation.checks if current.simulation else None,
+                failed_checks=filtered_failed_checks,
                 rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
                 experiments=current.experiments,
                 hypothesis=current.current_hypothesis,

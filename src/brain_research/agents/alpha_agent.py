@@ -745,7 +745,14 @@ class AlphaAgent:
         ]
         if failed_checks:
             for fc in failed_checks:
-                if fc not in failed_checks_raw:
+                if (
+                    isinstance(fc, dict)
+                    and (
+                        str(fc.get("result", "")).upper() in ("FAIL", "FAILED", "ERROR")
+                        or fc.get("passed") is False
+                    )
+                    and fc not in failed_checks_raw
+                ):
                     failed_checks_raw.append(fc)
 
         eval_reasons = (
@@ -1286,7 +1293,14 @@ class AlphaAgent:
         ]
         if failed_checks:
             for fc in failed_checks:
-                if fc not in failed_checks_raw:
+                if (
+                    isinstance(fc, dict)
+                    and (
+                        str(fc.get("result", "")).upper() in ("FAIL", "FAILED", "ERROR")
+                        or fc.get("passed") is False
+                    )
+                    and fc not in failed_checks_raw
+                ):
                     failed_checks_raw.append(fc)
 
         eval_reasons = (
@@ -1428,6 +1442,19 @@ class AlphaAgent:
                 "thematic_fields": thematic_fields,
             },
         }
+
+        eval_passed_flag = bool(
+            evaluation.passed
+            if isinstance(evaluation, CandidateEvaluation)
+            else (evaluation.get("passed") if isinstance(evaluation, dict) else False)
+        )
+        if eval_passed_flag and not formatted_failed_checks:
+            user_payload["all_policy_checks_passed"] = True
+            user_payload["promotion_guidance"] = (
+                f"ALL POLICY & SIMULATION CHECKS PASSED: Candidate achieved In-Sample Sharpe of {is_sharpe:.2f} "
+                f"and Fitness of {is_fitness:.2f} with zero failing checks. "
+                "The Strategist should select PROMOTE to proceed with official submission."
+            )
 
         user_prompt = json.dumps(user_payload, indent=2)
 
@@ -1609,7 +1636,14 @@ class AlphaAgent:
         ]
         if failed_checks:
             for fc in failed_checks:
-                if fc not in failed_checks_raw:
+                if (
+                    isinstance(fc, dict)
+                    and (
+                        str(fc.get("result", "")).upper() in ("FAIL", "FAILED", "ERROR")
+                        or fc.get("passed") is False
+                    )
+                    and fc not in failed_checks_raw
+                ):
                     failed_checks_raw.append(fc)
 
         eval_reasons = (
