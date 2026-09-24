@@ -229,6 +229,7 @@ def _research_manager(
                 and current.research_topic != "market-neutral price signal"
                 else None
             ),
+            packet=current.research_packet,
         )
         allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc, current.catalog)
         output = _with_event(

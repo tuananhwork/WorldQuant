@@ -29,6 +29,7 @@ from brain_research.domain.models import (
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
+    ResearchPacket,
 )
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
@@ -766,6 +767,7 @@ class ResearchManager:
         latest_robustness: RobustnessReport | None = None,
         latest_portfolio: PortfolioAssessment | None = None,
         preferred_theme: str | None = None,
+        packet: ResearchPacket | None = None,
     ) -> ResearchAllocation:
         """Determine next strategic allocation with deterministic hard gates."""
         alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
@@ -908,6 +910,18 @@ class ResearchManager:
                 info_gain = top_opp.expected_information_gain if top_opp else 0.90
                 score_val = top_opp.score if top_opp else 0.80
 
+                opp_metadata: dict[str, Any] = top_opp.model_dump(mode="json") if top_opp else {}
+                if packet is not None:
+                    pkt_title = getattr(packet, "title", None) or getattr(packet, "hypothesis", None)
+                    if pkt_title:
+                        theme_title = str(pkt_title)[:80]
+                    if getattr(packet, "packet_id", None):
+                        opp_metadata["packet_id"] = packet.packet_id
+                    if getattr(packet, "title", None):
+                        opp_metadata["title"] = packet.title
+                    if getattr(packet, "hypothesis", None):
+                        opp_metadata["hypothesis"] = packet.hypothesis
+
                 return ResearchAllocation(
                     allocation_id=alloc_id,
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
@@ -922,7 +936,7 @@ class ResearchManager:
                     expected_value=exp_val,
                     expected_information_gain=info_gain,
                     estimated_cost=1.0,
-                    metadata=top_opp.model_dump(mode="json") if top_opp else {},
+                    metadata=opp_metadata,
                 )
 
             return ResearchAllocation(

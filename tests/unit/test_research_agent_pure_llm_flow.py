@@ -145,3 +145,75 @@ def test_langgraph_research_node_pure_llm_resilience() -> None:
     assert out_state["audit_events"][-1]["event_type"] == "RESEARCH_PACKET_ACCEPTED"
     assert out_state["research_packet"] is not None
     assert out_state["research_packet"]["evidence_quality"] == EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED.value
+
+
+def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(monkeypatch) -> None:
+    settings = load_settings()
+    settings.research_engine_mode = "pure_llm"
+    agent = ResearchAgent(
+        settings=settings,
+        allowed_hosts=set(settings.research_allowed_hosts),
+    )
+    # Generator is None or fails
+    agent.research_generator = None
+
+    thematic_called = False
+    def mock_build_thematic(*args, **kwargs):
+        nonlocal thematic_called
+        thematic_called = True
+        return ["https://export.arxiv.org/abs/2101.00001"]
+
+    monkeypatch.setattr(
+        "brain_research.application.thematic_research.build_thematic_sources",
+        mock_build_thematic,
+        raising=False,
+    )
+
+    resolved = agent.resolve_packet(
+        existing=None,
+        seed=None,
+        topic="VOLATILITY_RISK",
+        force_refresh=True,
+    )
+
+    assert resolved is None
+    assert thematic_called is False, "Must not call build_thematic_sources in pure_llm mode"
+
+
+def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
+    settings = load_settings()
+    settings.research_engine_mode = "pure_llm"
+    mock_gen = MagicMock()
+    agent = ResearchAgent(
+        settings=settings,
+        allowed_hosts=set(settings.research_allowed_hosts),
+        research_generator=mock_gen,
+    )
+
+    # Force synthesize_pure_llm_packet to raise
+    def mock_synthesize(*args, **kwargs):
+        raise RuntimeError("LLM rate limit or network unreachable")
+
+    monkeypatch.setattr(agent, "synthesize_pure_llm_packet", mock_synthesize)
+
+    thematic_called = False
+    def mock_build_thematic(*args, **kwargs):
+        nonlocal thematic_called
+        thematic_called = True
+        return ["https://export.arxiv.org/abs/2101.00001"]
+
+    monkeypatch.setattr(
+        "brain_research.application.thematic_research.build_thematic_sources",
+        mock_build_thematic,
+        raising=False,
+    )
+
+    resolved = agent.resolve_packet(
+        existing=None,
+        seed=None,
+        topic="VOLATILITY_RISK",
+        force_refresh=True,
+    )
+
+    assert resolved is None
+    assert thematic_called is False, "Must fail closed without falling back to paper fetching"

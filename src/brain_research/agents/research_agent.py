@@ -390,20 +390,27 @@ class ResearchAgent:
 
         # Pure-LLM Research Priority (Single Source of Truth inside LangGraph node)
         mode = getattr(self.settings, "research_engine_mode", "pure_llm")
-        if (should_refresh or existing is None) and self.research_generator is not None and mode == "pure_llm":
-            try:
-                pure_packet = self.synthesize_pure_llm_packet(
-                    theme=category or topic,
-                    topic=topic,
-                    goal=goal,
-                    memory=memory,
-                    catalog=catalog,
-                )
-                if pure_packet is not None:
-                    return pure_packet
-            except Exception as exc:
-                logger.warning("Pure LLM research synthesis failed, falling back: %s", exc)
+        if mode == "pure_llm":
+            if (should_refresh or existing is None) and self.research_generator is not None:
+                try:
+                    pure_packet = self.synthesize_pure_llm_packet(
+                        theme=category or topic,
+                        topic=topic,
+                        goal=goal,
+                        memory=memory,
+                        catalog=catalog,
+                    )
+                    if pure_packet is not None:
+                        return pure_packet
+                except Exception as exc:
+                    logger.warning("Pure LLM research synthesis failed: %s", exc)
 
+            # Fail-Closed enforcement: Never fallback to external paper fetching in pure_llm mode
+            if existing is not None and not force_refresh and not has_rejections:
+                return existing
+            return None
+
+        # Non-pure_llm legacy branch (paper_fetch / hybrid)
         if should_refresh:
             if provider is not None:
                 fresh_packet = provider(topic)
@@ -436,21 +443,6 @@ class ResearchAgent:
                             return fresh_packet
                 except Exception as exc:
                     logger.warning("Failed to build refreshed packet on re-trigger: %s", exc)
-
-        # Fallback to Pure-LLM synthesis if available before failing
-        if (existing is None or should_refresh) and self.research_generator is not None:
-            try:
-                pure_packet = self.synthesize_pure_llm_packet(
-                    theme=category or topic,
-                    topic=topic,
-                    goal=goal,
-                    memory=memory,
-                    catalog=catalog,
-                )
-                if pure_packet is not None:
-                    return pure_packet
-            except Exception as exc:
-                logger.warning("Fallback pure LLM research synthesis failed: %s", exc)
 
         if existing is not None:
             return existing
