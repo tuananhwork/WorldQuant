@@ -861,13 +861,21 @@ class ResearchManager:
                         )
 
         # 3. Evaluate and rank existing hypotheses
+        # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
+        # prioritize exploring the new packet over continuing old existing hypotheses.
+        is_fresh_packet_exploration = False
+        if packet is not None and getattr(packet, "packet_id", None):
+            known_packet_ids = {getattr(h, "packet_id", None) for h in hypotheses if getattr(h, "packet_id", None)}
+            if packet.packet_id not in known_packet_ids:
+                is_fresh_packet_exploration = True
+
         per_hyp_limit = goal.max_experiments_per_hypothesis
         scorecards = self.evaluate_hypotheses(hypotheses, experiments, per_hyp_limit)
 
         # Filter actionable scorecards
         actionable_cards = [
             c for c in scorecards if not c.is_exhausted and not c.is_abandoned
-        ]
+        ] if not is_fresh_packet_exploration else []
 
         # 4. If no active hypothesis remains, discover and explore new opportunity
         if not actionable_cards:

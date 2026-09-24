@@ -535,10 +535,22 @@ def _hypothesis_agent(
         if sanitize_english_context(category)
     ]
     allocation = current.research_allocation
-    allocation_contract = current.allocation_contract or (
+    decision_str = str(getattr(current.research_decision, "value", current.research_decision) or "")
+    is_fresh_hyp_allocation = (
+        decision_str in {"NEW_HYPOTHESIS", "PIVOT"}
+        or (allocation is not None and getattr(allocation, "action", None) == ResearchAction.EXPLORE_NEW_HYPOTHESIS)
+        or not current.allocation_contract
+    )
+    allocation_contract = (
         _materialize_allocation_contract(allocation, current.catalog)
-        if allocation is not None
-        else {}
+        if is_fresh_hyp_allocation and allocation is not None
+        else (
+            current.allocation_contract or (
+                _materialize_allocation_contract(allocation, current.catalog)
+                if allocation is not None
+                else {}
+            )
+        )
     )
     contract_theme = (
         allocation_contract.get("selected_theme")

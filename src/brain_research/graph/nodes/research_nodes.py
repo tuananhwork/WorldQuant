@@ -10,6 +10,7 @@ from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.manager import ResearchAction, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
+    ExperimentDecision,
     ResearchGoal,
     ResearchPacket,
     RunStatus,
@@ -231,7 +232,18 @@ def _research_manager(
             ),
             packet=current.research_packet,
         )
-        allocation_contract = current.allocation_contract or _materialize_allocation_contract(alloc, current.catalog)
+        # If allocating a fresh hypothesis exploration or transitioning to a new packet,
+        # re-materialize allocation_contract to prevent stale candidate fields from leaking.
+        is_fresh_allocation = (
+            alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+            or current.research_decision in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
+            or not current.allocation_contract
+        )
+        allocation_contract = (
+            _materialize_allocation_contract(alloc, current.catalog)
+            if is_fresh_allocation
+            else (current.allocation_contract or _materialize_allocation_contract(alloc, current.catalog))
+        )
         output = _with_event(
             current,
             "research_manager",

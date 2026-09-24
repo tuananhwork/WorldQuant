@@ -1148,21 +1148,32 @@ def _resolve_catalog_fields(
                 continue
 
         # 4. Partial concept / description / role match against catalog fields
+        # Require word boundary matching on field name or description.
+        # Skip cross-category false positives (e.g. trading volume 'turnover' matching accounting 'Sales/Turnover').
         matched_field_names: list[str] = []
         clean_name = re.sub(r"[^a-z0-9]", "", name_lower)
+        word_boundary_pattern = re.compile(rf"\b{re.escape(name_lower)}\b", re.IGNORECASE)
         for f in catalog_fields:
             fname = str(getattr(f, "name", "") or "")
-            fdesc = str(getattr(f, "description", "") or "").lower()
-            fcat = str(getattr(f, "category", "") or "").lower()
-            frole = str(getattr(f, "field_role", "") or "").lower()
+            fdesc = str(getattr(f, "description", "") or "")
+            fcat = str(getattr(f, "category", "") or "").upper()
             clean_fname = re.sub(r"[^a-z0-9]", "", fname.lower())
 
+            # Guard against accounting sales matching trading turnover
+            if name_lower == "turnover" and ("sale" in fname.lower() or fcat == "FUNDAMENTAL"):
+                continue
+            # Guard against debt basis spread matching bid-ask spread
+            if name_lower == "spread" and ("debt" in fname.lower() or fcat == "FUNDAMENTAL"):
+                continue
+
             if fname in available and clean_name:
-                if clean_name in clean_fname or clean_name in fdesc or clean_name in fcat or clean_name in frole:
+                if clean_name == clean_fname or name_lower in fname.lower().split("_"):
+                    matched_field_names.append(fname)
+                elif word_boundary_pattern.search(fdesc) and len(matched_field_names) < 2:
                     matched_field_names.append(fname)
 
         if matched_field_names:
-            for fn in matched_field_names[:3]:
+            for fn in matched_field_names[:2]:
                 if fn not in resolved:
                     resolved.append(fn)
             continue

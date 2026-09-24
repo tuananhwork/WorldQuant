@@ -244,14 +244,8 @@ def _planner_agent(
             )
             if current.allocation_contract:
                 params = dict(plan.parameters or {})
-                existing_contract = dict(params.get("allocation_contract", {}))
-                merged_contract = {**current.allocation_contract, **existing_contract}
-                if not merged_contract.get("candidate_fields"):
-                    merged_contract["candidate_fields"] = (
-                        current.allocation_contract.get("candidate_fields", [])
-                        or current.allocation_contract.get("target_keywords", [])
-                    )
-                params["allocation_contract"] = merged_contract
+                # Use current.allocation_contract as authoritative source of truth for the active hypothesis
+                params["allocation_contract"] = dict(current.allocation_contract)
                 plan = plan.model_copy(update={"parameters": params})
         except ValueError as exc:
             output = _with_event(

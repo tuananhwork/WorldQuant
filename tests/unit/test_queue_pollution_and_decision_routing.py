@@ -113,3 +113,81 @@ def test_route_after_research_decision_clean_routing() -> None:
     state["research_decision"] = ExperimentDecision.MUTATE_CANDIDATE.value
     state["next_candidate_queued"] = True
     assert _route_after_research_decision(state) == "persist_memory"
+
+def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
+    from brain_research.application.manager import (
+        ResearchBudget,
+        ResearchManager,
+    )
+    from brain_research.domain.cartography import FactorCartography
+    from brain_research.domain.manager import ResearchAction
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        CandidateExperiment,
+        ExperimentType,
+        ResearchGoal,
+        ResearchHypothesis,
+        ResearchPacket,
+    )
+
+    manager = ResearchManager(
+        budget=ResearchBudget(max_total_experiments=50, max_hypotheses=10),
+        memory=ResearchMemory(cartography=FactorCartography()),
+    )
+    goal = ResearchGoal(goal_id="goal-1", description="Test", target_universe="TOP3000", target_region="USA")
+
+    old_hyp = ResearchHypothesis(
+        hypothesis_id="hyp-old",
+        packet_id="pkt-old",
+        goal_id="goal-1",
+        title="Old Hyp",
+        statement="Old Statement",
+    )
+    old_exp = CandidateExperiment(
+        experiment_id="exp-1",
+        hypothesis_id="hyp-old",
+        experiment_type=ExperimentType.INITIAL_ALPHA,
+        candidate=AlphaCandidate(candidate_id="c1", expression="close", fingerprint="fp1"),
+        metrics={"sharpe": 0.50},
+    )
+
+    from datetime import datetime, timezone
+
+    from brain_research.domain.models import (
+        ExpectedDirection,
+        Horizon,
+        HorizonUnit,
+        ResearchClaim,
+    )
+
+    fresh_packet = ResearchPacket(
+        packet_id="pkt-fresh-new",
+        source_manifest=["synthetic://llm-research/pkt-fresh-new"],
+        claims=[
+            ResearchClaim(
+                claim_id="clm-fresh-1",
+                text="Fresh Economic Rationale",
+                source_ids=["synthetic://llm-research/pkt-fresh-new"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        title="Fresh Research Anomaly",
+        hypothesis="Fresh Research Hypothesis",
+        mechanism="Fresh Mechanism",
+        expected_direction=ExpectedDirection.POSITIVE,
+        horizon=Horizon(value=10, unit=HorizonUnit.DAYS),
+        target_categories=["Price Volume"],
+        created_at=datetime.now(timezone.utc),
+    )
+
+    alloc = manager.allocate(
+        goal=goal,
+        hypotheses=[old_hyp],
+        experiments=[old_exp],
+        packet=fresh_packet,
+    )
+
+    assert alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+    assert alloc.metadata.get("packet_id") == "pkt-fresh-new"
