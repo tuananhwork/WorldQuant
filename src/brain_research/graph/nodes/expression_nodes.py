@@ -1244,32 +1244,6 @@ def _expression_agent(
 
 def _static_validate(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
-    cand_st = current.candidate.status if current.candidate else None
-    sim_st = current.simulation.status if current.simulation else None
-    if (
-        (
-            cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.REJECTED_EARLY, CandidateStatus.DUPLICATE, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}
-            or sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
-        )
-        and current.candidate_queue
-    ):
-        next_cand_raw = current.candidate_queue[0]
-        next_cand_dump: dict[str, Any] = next_cand_raw if isinstance(next_cand_raw, dict) else next_cand_raw.model_dump(mode="json")
-        next_cand_id: str = str(next_cand_dump.get("candidate_id", ""))
-        output = _with_event(
-            current,
-            "static_validate",
-            "CANDIDATE_POPPED_FROM_QUEUE",
-            previous_candidate_id=current.candidate.candidate_id if current.candidate else None,
-        )
-        output["candidate"] = next_cand_dump
-        output["candidate_id"] = next_cand_id
-        output["candidate_queue"] = [c if isinstance(c, dict) else c.model_dump(mode="json") for c in current.candidate_queue[1:]]
-        output["next_candidate_queued"] = True
-        # Remediation BUG-05: Use None instead of empty dict {} for simulation and evaluation
-        output["simulation"] = cast(Any, None)
-        output["evaluation"] = cast(Any, None)
-        return output
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)
     preflight_validator = StrictAstPreflightValidator(catalog)
@@ -1283,6 +1257,58 @@ def _static_validate(state: GraphState) -> GraphState:
                 if err not in validation.errors:
                     validation.errors.append(err)
         return validation
+
+    cand_st = current.candidate.status if current.candidate else None
+    sim_st = current.simulation.status if current.simulation else None
+    if (
+        (
+            cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.REJECTED_EARLY, CandidateStatus.DUPLICATE, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}
+            or sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
+        )
+        and current.candidate_queue
+    ):
+        q_items = list(current.candidate_queue)
+        discarded_errors: list[str] = []
+        while q_items:
+            next_cand_raw = q_items.pop(0)
+            next_cand_obj = AlphaCandidate.model_validate(next_cand_raw) if isinstance(next_cand_raw, dict) else next_cand_raw
+            val = validate_candidate(next_cand_obj)
+            if val.valid:
+                valid_dump = next_cand_obj.model_copy(
+                    update={"expression": val.normalized_expression, "status": CandidateStatus.STATIC_VALID}
+                ).model_dump(mode="json")
+                output = _with_event(
+                    current,
+                    "static_validate",
+                    "CANDIDATE_POPPED_FROM_QUEUE",
+                    previous_candidate_id=current.candidate.candidate_id if current.candidate else None,
+                )
+                output["candidate"] = valid_dump
+                output["candidate_id"] = next_cand_obj.candidate_id
+                output["candidate_queue"] = [c if isinstance(c, dict) else c.model_dump(mode="json") for c in q_items]
+                output["next_candidate_queued"] = bool(q_items)
+                output["simulation"] = cast(Any, None)
+                output["simulation_batch"] = []
+                output["evaluation"] = cast(Any, None)
+                return output
+            discarded_errors.extend(val.errors)
+
+        # Queue exhausted without valid candidates
+        output = _with_event(
+            current,
+            "static_validate",
+            "STATIC_VALIDATION_FAILED",
+            errors=discarded_errors or ["QUEUE_EXHAUSTED_OF_VALID_CANDIDATES"],
+        )
+        output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json") if current.candidate else None
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["simulation"] = cast(Any, None)
+        output["simulation_batch"] = []
+        output["evaluation"] = cast(Any, None)
+        output["next_candidate_queued"] = False
+        output["static_validation_failed"] = True
+        return output
 
     has_active_batch = (
         bool(current.candidate_batch)

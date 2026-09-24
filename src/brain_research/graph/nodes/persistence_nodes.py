@@ -222,8 +222,15 @@ def _route_after_simulation(
     state: GraphState,
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
+    cand_st = current.candidate.status if current.candidate else None
+    if cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+        return "persist_memory"
     sim_st = current.simulation.status if current.simulation else None
-    if sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.FAILED.value, "FAILED"}:
+    if (
+        sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.FAILED.value, "FAILED"}
+        or state.get("simulation_status") == "FAILED"
+        or state.get("graph_status") == "FAILED"
+    ):
         return "persist_memory"
     if current.simulation is None and not current.simulation_batch:
         return "persist_memory"

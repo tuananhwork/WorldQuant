@@ -941,9 +941,12 @@ class AlphaAgent:
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
-            "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-            "7. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
-            "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
+            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. divide(num, add(abs(denom), 0.0001)) "
+            "or divide(num, rank(denom))). Bare unconstrained denominators like divide(x, assets) fail preflight validation and are never simulated.\n"
+            "7. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+            "8. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+            "9. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
         if is_sharpe is not None and is_sharpe <= settings.inverse_predictability_sharpe_threshold:

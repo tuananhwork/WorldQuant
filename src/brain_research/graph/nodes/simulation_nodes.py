@@ -325,6 +325,10 @@ def _browser_simulate(
             )
             output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_PREFLIGHT}).model_dump(mode="json")
             output["candidate_batch"] = []
+            output["simulation"] = cast(Any, None)
+            output["simulation_batch"] = []
+            output["simulation_status"] = "FAILED"
+            output["graph_status"] = RunStatus.FAILED.value
             output["status"] = current.status.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
             output["field_intent_map"] = (

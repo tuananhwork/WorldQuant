@@ -32,6 +32,7 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
+from brain_research.domain.transformations import has_unconstrained_divide
 from brain_research.graph.nodes.common import (
     _bounded_mutation_feedback_payload,
     _candidate_is_noop_for_current_request,
@@ -1091,7 +1092,7 @@ def _inner_research_decision_impl(
                     else:
                         m_expr = str(m_item)
                         val = compiler.validate(m_expr)
-                        if val.valid:
+                        if val.valid and not has_unconstrained_divide(m_expr):
                             cand_variant = compiler.compile(
                                 candidate_id=safe_candidate_id(target_cand.candidate_id, action="mut", extra=val.normalized_expression),
                                 expression=val.normalized_expression,
