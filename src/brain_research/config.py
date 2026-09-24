@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     llm_model_name: str = "gemini-3.8-flash-high"
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
-    llm_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
-    llm_max_retries: int = Field(default=5, ge=0, le=5)
+    llm_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    llm_max_retries: int = Field(default=2, ge=0, le=10)
     llm_generation_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     wqb_platform_url: str = "https://platform.worldquantbrain.com"
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
@@ -187,7 +187,7 @@ class Settings(BaseSettings):
     # 1. CORE POLICY & QUALITY GATES (SINGLE SOURCE OF TRUTH)
     # -------------------------------------------------------------------------
     evaluation_min_sharpe: float | None = Field(default=1.25, ge=0.0, le=10.0)
-    evaluation_min_fitness: float | None = Field(default=0.70, ge=0.0, le=10.0)
+    evaluation_min_fitness: float = Field(default=1.0, ge=0.0, le=5.0)
     evaluation_max_turnover: float | None = Field(default=0.70, ge=0.0, le=1.0)
     evaluation_min_turnover: float | None = Field(default=0.01, ge=0.0, le=1.0)
     evaluation_max_correlation: float = Field(default=0.70, ge=0.0, le=1.0)

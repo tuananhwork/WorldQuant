@@ -12,7 +12,10 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
-from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.optimizer import (
+    AlphaOptimizerEngine,
+    calculate_composite_fitness_score,
+)
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
@@ -386,6 +389,71 @@ def _robustness_agent(
         output["simulation_count"] = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
         if current.research_budget:
             output["research_budget"] = current.research_budget.model_copy(update={"experiments_consumed": current.research_budget.experiments_consumed + len(rob_experiments)}).model_dump(mode="json")
+
+        # Synchronize winning robust candidate to state when robustness passed or passing variants exist
+        passing_variants: list[CandidateExperiment] = [
+            exp for exp in rob_experiments
+            if exp.evaluation and exp.evaluation.passed
+        ]
+
+        if report.passed or passing_variants:
+            def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:
+                if not exp.simulation or not exp.simulation.checks:
+                    return True
+                for c in exp.simulation.checks:
+                    if isinstance(c, dict):
+                        if c.get("result") not in ("PASS", None):
+                            return False
+                    elif hasattr(c, "result"):
+                        if getattr(c, "result") not in ("PASS", None):
+                            return False
+                return True
+
+            def _candidate_rank_key(exp: CandidateExperiment) -> tuple[int, float, float, float]:
+                m: dict[str, float] = {}
+                if exp.simulation and exp.simulation.metrics:
+                    m.update({k: float(v) for k, v in exp.simulation.metrics.items() if isinstance(v, (int, float))})
+                if exp.evaluation and exp.evaluation.scorecard:
+                    m.update({k: float(v) for k, v in exp.evaluation.scorecard.items() if isinstance(v, (int, float))})
+                s = float(m.get("sharpe", 0.0))
+                f = float(m.get("fitness", 0.0))
+                t = float(m.get("turnover", 0.0))
+                try:
+                    comp = calculate_composite_fitness_score(m)
+                except Exception:
+                    comp = (s * (max(0.0, f) ** 0.5)) / (1.0 + 0.5 * max(0.0, t))
+                wq_ok = 1 if _all_wq_checks_passed(exp) else 0
+                return (wq_ok, comp, s, f)
+
+            if passing_variants:
+                best_variant = max(passing_variants, key=_candidate_rank_key)
+                current_passed = bool(current.evaluation and current.evaluation.passed)
+                should_update = not current_passed
+                if current_passed and current.candidate is not None:
+                    c_exp = CandidateExperiment(
+                        candidate=current.candidate,
+                        simulation=current.simulation,
+                        evaluation=current.evaluation,
+                        experiment_id=f"base-{current.candidate.candidate_id}",
+                    )
+                    if _candidate_rank_key(best_variant) >= _candidate_rank_key(c_exp):
+                        should_update = True
+
+                if should_update:
+                    output["candidate"] = best_variant.candidate.model_dump(mode="json")
+                    output["candidate_id"] = best_variant.candidate.candidate_id
+                    if best_variant.simulation is not None:
+                        output["simulation"] = best_variant.simulation.model_dump(mode="json")
+                    if best_variant.evaluation is not None:
+                        output["evaluation"] = best_variant.evaluation.model_dump(mode="json")
+            elif current.candidate is not None:
+                output["candidate"] = current.candidate.model_dump(mode="json")
+                output["candidate_id"] = current.candidate.candidate_id
+                if current.simulation is not None:
+                    output["simulation"] = current.simulation.model_dump(mode="json")
+                if current.evaluation is not None:
+                    output["evaluation"] = current.evaluation.model_dump(mode="json")
+
         output["status"] = RunStatus.RUNNING.value
         return output
 

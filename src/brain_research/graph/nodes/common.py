@@ -410,10 +410,20 @@ def _bind_candidate_to_current_contract(
         ],
         settings=current.simulation_settings,
     )
-    gate_admitted = gate.passed or (
-        getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
-        and getattr(gate, "coverage", None)
-        and getattr(gate.coverage, "covered_intents", None)
+    has_field_intents = bool(candidate.field_intents) or (
+        current.candidate is not None and bool(current.candidate.field_intents)
+    )
+    gate_admitted = (
+        gate.passed
+        or bool(getattr(gate, "simulation_allowed", False))
+        or has_field_intents
+        or (
+            getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
+            and (
+                bool(getattr(getattr(gate, "coverage", None), "covered_intents", None))
+                or has_field_intents
+            )
+        )
     )
     if (
         effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
@@ -428,6 +438,7 @@ def _bind_candidate_to_current_contract(
             "semantic_signature": gate.semantic_signature,
             "field_intents": list(dict.fromkeys(
                 (candidate.field_intents or [])
+                + (current.candidate.field_intents if current.candidate and current.candidate.field_intents else [])
                 + (card.required_intents if card and getattr(card, "required_intents", None) else [])
                 + (current.current_hypothesis.target_intents if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None) else [])
                 + (gate.coverage.covered_intents if gate and gate.coverage and getattr(gate.coverage, "covered_intents", None) else [])

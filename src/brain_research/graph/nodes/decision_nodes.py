@@ -267,6 +267,9 @@ def _inner_research_decision_impl(
                             "candidate_batch": [],
                             "candidate_queue": [],
                             "next_candidate_queued": False,
+                            "reflection_directives": [],
+                            "diagnostic_culprits": [],
+                            "failure_context": None,
                             "status": _resolve_status_for_running(current),
                         }
                     )
@@ -341,6 +344,9 @@ def _inner_research_decision_impl(
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
         output["status"] = _resolve_status_for_running(current)
         return output
 
@@ -366,6 +372,9 @@ def _inner_research_decision_impl(
             output["candidate_queue"] = []
             output["next_candidate_queued"] = False
             output["consecutive_jump_failures"] = 0
+            output["reflection_directives"] = []
+            output["diagnostic_culprits"] = []
+            output["failure_context"] = None
             output["status"] = _resolve_status_for_running(current)
             return output
 
@@ -384,6 +393,9 @@ def _inner_research_decision_impl(
             output["candidate_queue"] = []
             output["next_candidate_queued"] = False
             output["consecutive_jump_failures"] = 0
+            output["reflection_directives"] = []
+            output["diagnostic_culprits"] = []
+            output["failure_context"] = None
             output["status"] = _resolve_status_for_running(current)
             return output
 
@@ -835,6 +847,9 @@ def _inner_research_decision_impl(
         output["candidate"] = cast(Any, None)
         output["candidate_id"] = cast(Any, None)
         output["iteration_id"] = next_iteration_id(current.iteration_id)
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
         output["status"] = _resolve_status_for_running(current)
         return output
 
@@ -974,6 +989,9 @@ def _inner_research_decision_impl(
                     "candidate_id": cast(Any, None),
                     "iteration_id": next_iteration_id(current.iteration_id),
                     "peak_candidate_rollback_attempts": updated_rollback_attempts,
+                    "reflection_directives": [],
+                    "diagnostic_culprits": [],
+                    "failure_context": None,
                     "status": _resolve_status_for_running(current),
                 }
             )
@@ -1032,6 +1050,9 @@ def _inner_research_decision_impl(
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
         output["status"] = _resolve_status_for_running(current)
         return output
 
@@ -1158,6 +1179,9 @@ def _inner_research_decision_impl(
                             "candidate_batch": [],
                             "candidate_queue": [],
                             "next_candidate_queued": False,
+                            "reflection_directives": [],
+                            "diagnostic_culprits": [],
+                            "failure_context": None,
                             "status": _resolve_status_for_running(current),
                         }
                     )
@@ -1326,6 +1350,9 @@ def _inner_research_decision_impl(
     output["evaluation"] = cast(Any, None)
     output["submission_request"] = cast(Any, None)
     output["iteration_id"] = next_iteration_id(current.iteration_id)
+    output["reflection_directives"] = []
+    output["diagnostic_culprits"] = []
+    output["failure_context"] = None
     output["status"] = _resolve_status_for_running(current)
     return output
 
@@ -1405,6 +1432,11 @@ def _research_decision_impl(
                     existing_events.append(ev)
         output["audit_events"] = existing_events
 
+    if output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value:
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
+
     return output
 
 
@@ -1458,6 +1490,10 @@ def _research_decision(
     )
     if input_status_val in TERMINAL_STATUSES and isinstance(output, dict):
         output["status"] = input_status_val
+    if isinstance(output, dict) and output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value:
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
     return output
 
 

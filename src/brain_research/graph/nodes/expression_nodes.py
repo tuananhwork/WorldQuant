@@ -412,6 +412,8 @@ def _expression_agent(
                                 "hypothesis_queue": [],
                                 "excluded_field_names": [],
                                 "reflection_directives": [],
+                                "diagnostic_culprits": [],
+                                "failure_context": None,
                             }
                         )
                         return unsupp_output
@@ -630,21 +632,29 @@ def _expression_agent(
                     or "auth_required" in error_message.lower()
                     or "authentication required" in error_message.lower()
                 )
-                if is_infra_error:
+                if is_infra_error or isinstance(exc, LLMContractError):
+                    if "429" in error_message or "rate" in error_message.lower():
+                        event_type = "GENERATION_RATE_LIMITED"
+                        status_val = RunStatus.RATE_LIMITED.value
+                    elif "auth_required" in error_message.lower() or "authentication required" in error_message.lower():
+                        event_type = "GENERATION_PAUSED"
+                        status_val = RunStatus.PAUSED.value
+                    else:
+                        # Timeout, ReadTimeout, network disconnect, or LLM contract error:
+                        # Mark FAILED so autonomous loop continues to next iteration instead of pausing the entire run.
+                        event_type = "GENERATION_FAILED"
+                        status_val = RunStatus.FAILED.value
+
                     output = _with_event(
                         current,
                         "expression_agent",
-                        "GENERATION_RATE_LIMITED" if ("429" in error_message or "rate" in error_message.lower()) else "GENERATION_PAUSED",
-                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR",
+                        event_type,
+                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR" if is_infra_error else "LLM_CONTRACT_ERROR",
                         error_code=error_code or type(exc).__name__,
                         error_type=type(exc).__name__,
                         error_message=error_message[:2048],
                     )
-                    output["status"] = (
-                        RunStatus.RATE_LIMITED.value
-                        if ("429" in error_message or "rate" in error_message.lower())
-                        else RunStatus.PAUSED.value
-                    )
+                    output["status"] = status_val
                     if current.hypothesis_queue:
                         output["hypothesis_queue"] = [
                             h if isinstance(h, dict) else h.model_dump(mode="json")

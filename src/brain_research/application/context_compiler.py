@@ -1200,17 +1200,47 @@ def retrieve_semantic_fields(
         if is_group(name):
             return False
         name_low = name.lower()
-        if name_low in {"close", "open", "high", "low", "returns", "return", "vwap", "price"}:
+        # Explicit non-price vendor prefixes and analyst/fundamental metric stems
+        if name_low.startswith(("anl4_", "anl_", "fn_", "fnd_", "nws_", "snt_", "opt_", "esg_")):
+            return False
+        if any(bad in name_low for bad in ["target_price", "estimate", "guidance", "ebitda", "assets", "equity", "debt", "cashflow", "income", "sales", "eps"]):
+            return False
+        meta = metadata.get(name)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        if cat and not (cat in {"PRICE_VOLUME", "PV"} or any(k in cat for k in ["PRICE", "VOLUME"])):
+            return False
+
+        # Core Price/Volume canonical fields
+        core_pv = {
+            "close", "open", "high", "low", "volume", "returns", "return",
+            "vwap", "adv20", "adv60", "turnover", "cap", "sharesout", "split", "dividend", "price",
+        }
+        if name_low in core_pv:
             return True
+
         toks = set(re.findall(r"[a-z0-9]+", name_low))
-        return bool(toks & {"close", "open", "high", "low", "returns", "return", "vwap", "price"})
+        # Exclude accounting return ratios (e.g. return_assets, return_equity, return_capital)
+        if "return" in toks or "returns" in toks:
+            if toks & {"assets", "equity", "capital", "invested", "roe", "roa", "roic"}:
+                return False
+        # Exclude analyst / forecast high-low metrics
+        if toks & {"high", "low"} and toks & {"mean", "median", "std", "estimate", "analyst", "forecast", "consensus"}:
+            return False
+
+        return bool(toks & {"close", "open", "high", "low", "returns", "return", "vwap", "price", "volume", "adv20", "adv60", "turnover"})
 
     def is_price_volume(name: str) -> bool:
         if is_group(name):
             return False
+        name_low = name.lower()
+        if name_low.startswith(("anl4_", "anl_", "fn_", "fnd_", "nws_", "snt_", "opt_", "esg_")):
+            return False
+        if any(bad in name_low for bad in ["target_price", "estimate", "guidance", "ebitda", "assets", "equity", "debt", "cashflow", "income", "sales", "eps"]):
+            return False
         meta = metadata.get(name)
         cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
-        name_low = name.lower()
+        if cat and not (cat in {"PRICE_VOLUME", "PV"} or any(k in cat for k in ["PRICE", "VOLUME"])):
+            return False
         return (
             cat in {"PRICE_VOLUME", "PV"}
             or any(k in cat for k in ["PRICE", "VOLUME"])

@@ -388,38 +388,47 @@ def test_robustness_service_decay_variant_settings_sync() -> None:
     )
 
 
-def test_deep_sanitize_binary_multiplication_group_neutralize() -> None:
-    """Test unwrapping group_neutralize inside binary multiplication expression."""
+def test_preserve_binary_multiplication_group_neutralize() -> None:
+    """ADR 107: preserve group_neutralize inside mathematical binary operations."""
     expr = "(rank(close) + rank(volume)) * group_neutralize(returns, subindustry)"
     settings: dict[str, Any] = {"neutralization": "SUBINDUSTRY"}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
-    assert clean == "(rank(close) + rank(volume)) * returns"
+    assert clean == expr
     assert res_settings["neutralization"] == "SUBINDUSTRY"
 
 
-def test_deep_sanitize_binary_addition_group_neutralize() -> None:
-    """Test unwrapping multiple group_neutralize inside binary addition expression."""
+def test_preserve_binary_addition_group_neutralize() -> None:
+    """ADR 107: preserve multiple group_neutralize inside binary addition expression."""
     expr = "group_neutralize(sales, subindustry) + group_neutralize(cash, subindustry)"
     settings: dict[str, Any] = {"neutralization": "SUBINDUSTRY"}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
-    assert clean == "sales + cash"
+    assert clean == expr
     assert res_settings["neutralization"] == "SUBINDUSTRY"
 
 
-def test_deep_sanitize_binary_subtraction_ts_decay_linear() -> None:
-    """Test unwrapping ts_decay_linear inside subtraction and syncing decay window."""
+def test_preserve_binary_subtraction_ts_decay_linear() -> None:
+    """ADR 107: preserve ts_decay_linear inside subtraction and keep settings['decay']."""
     expr = "(close - ts_decay_linear(open, 10))"
     settings: dict[str, Any] = {"decay": 4}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
-    assert clean in ("(close - open)", "close - open")
-    assert res_settings["decay"] == 10
+    assert clean == expr
+    assert res_settings["decay"] == 4
 
 
-def test_deep_sanitize_mixed_groups_in_binary_op() -> None:
-    """Test preserving group_neutralize with different group while unwrapping matching one."""
+def test_preserve_mixed_groups_in_binary_op() -> None:
+    """ADR 107: preserve group_neutralize within binary operations."""
     expr = "group_neutralize(sales, sector) + group_neutralize(cash, subindustry)"
     settings: dict[str, Any] = {"neutralization": "SUBINDUSTRY"}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
-    assert clean == "group_neutralize(sales, sector) + cash"
+    assert clean == expr
     assert res_settings["neutralization"] == "SUBINDUSTRY"
+
+
+def test_root_spine_decay_unwrapped_while_internal_decay_preserved() -> None:
+    """ADR 107: root ts_decay_linear unwraps and sets settings['decay'], while internal decay is strictly preserved."""
+    expr = "ts_decay_linear(multiply(group_rank(close, sector), ts_decay_linear(ts_zscore(returns, 20), 10)), 15)"
+    settings: dict[str, Any] = {"decay": 5}
+    clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
+    assert clean == "multiply(group_rank(close, sector), ts_decay_linear(ts_zscore(returns, 20), 10))"
+    assert res_settings["decay"] == 15
 

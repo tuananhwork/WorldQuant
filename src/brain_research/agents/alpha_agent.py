@@ -7,6 +7,8 @@ import json
 import re
 from typing import Any, Literal, Protocol, Sequence
 
+import httpx
+
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.context_compiler import (
     extract_signal_structural_fingerprint,
@@ -57,6 +59,29 @@ from brain_research.domain.transformations import (
 from brain_research.domain.transformations import (
     apply_metric_remediation as apply_metric_remediation,
 )
+
+
+def _is_timeout_error(exc: BaseException) -> bool:
+    """Check if exception represents a network, socket, or provider timeout."""
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return True
+    cause = getattr(exc, "__cause__", None)
+    if cause and isinstance(cause, (TimeoutError, httpx.TimeoutException)):
+        return True
+    exc_type = type(exc).__name__.lower()
+    cause_type = type(cause).__name__.lower() if cause else ""
+    if "timeout" in exc_type or "timeout" in cause_type:
+        return True
+    msg = str(exc).lower()
+    cause_msg = str(cause).lower() if cause else ""
+    return (
+        "readtimeout" in msg
+        or "readtimeout" in cause_msg
+        or "timed out" in msg
+        or "timed out" in cause_msg
+        or "timeout" in msg
+        or "timeout" in cause_msg
+    )
 
 
 def _safe_candidate_id(
@@ -1308,7 +1333,9 @@ class AlphaAgent:
                 response_model=AlphaRefinementResponse,
                 temperature=temperature,
             )
-        except Exception:
+        except Exception as exc:
+            if _is_timeout_error(exc):
+                raise
             return []
 
         if not isinstance(response, AlphaRefinementResponse):
@@ -1399,7 +1426,9 @@ class AlphaAgent:
                         for err in strict_errors:
                             if err not in val.errors:
                                 val.errors.append(err)
-                except Exception:
+                except Exception as exc:
+                    if _is_timeout_error(exc):
+                        raise
                     break
 
             if not val.valid:
@@ -1813,7 +1842,9 @@ class AlphaAgent:
                         ]
                         response = response.model_copy(update={"forbidden_motifs": filtered_forbidden})
                     return response
-            except Exception:
+            except Exception as exc:
+                if _is_timeout_error(exc):
+                    raise
                 pass
 
         # Safe fallback when client is None or fails
@@ -2145,7 +2176,9 @@ class AlphaAgent:
                 response_model=AlphaRefinementResponse,
                 temperature=temperature,
             )
-        except Exception:
+        except Exception as exc:
+            if _is_timeout_error(exc):
+                raise
             return []
 
         if not isinstance(response, AlphaRefinementResponse):
@@ -2236,7 +2269,9 @@ class AlphaAgent:
                         for err in strict_errors:
                             if err not in val.errors:
                                 val.errors.append(err)
-                except Exception:
+                except Exception as exc:
+                    if _is_timeout_error(exc):
+                        raise
                     break
 
             if not val.valid:

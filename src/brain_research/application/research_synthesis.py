@@ -509,16 +509,16 @@ def assemble_research_packet_from_llm_idea(
     ]
     for q in queries[:4]:
         try:
-            hits = search_vector_datafields(q, catalog=cat, top_k=5)
+            hits = search_vector_datafields(q, top_k=5)
             for hit in hits:
-                fname = hit.get("id") or hit.get("name")
+                fname = hit.get("name") or hit.get("id")
                 if fname and fname not in matched_fields:
                     matched_fields.append(str(fname))
         except Exception:
             pass
 
-    # Fallback to catalog category fields if vector search produced sparse results
-    if len(matched_fields) < 3:
+    # Fallback to catalog category fields ONLY if both vector search AND idea keywords are sparse/empty
+    if len(matched_fields) < 3 and not idea.target_field_keywords:
         for cat_name in idea.target_categories:
             matching_cat_fields = [
                 f.name for f in cat.fields
@@ -527,6 +527,15 @@ def assemble_research_packet_from_llm_idea(
             for f_name in matching_cat_fields[:6]:
                 if f_name not in matched_fields:
                     matched_fields.append(f_name)
+
+    # Preserve LLM research keywords while incorporating vector-matched catalog fields
+    target_kws: list[str] = []
+    for kw in idea.target_field_keywords:
+        if kw and kw not in target_kws:
+            target_kws.append(kw)
+    for mf in matched_fields:
+        if mf and mf not in target_kws:
+            target_kws.append(mf)
 
     # 2. Construct ResearchClaim objects
     claims: list[ResearchClaim] = [
@@ -575,7 +584,7 @@ def assemble_research_packet_from_llm_idea(
         horizon=Horizon(value=horizon_days, unit=HorizonUnit.DAYS),
         falsification_criteria=falsifications,
         target_categories=idea.target_categories[:16],
-        target_field_keywords=(matched_fields[:16] if matched_fields else idea.target_field_keywords[:16]),
+        target_field_keywords=(target_kws[:16] if target_kws else (matched_fields[:16] if matched_fields else idea.target_field_keywords[:16])),
         target_data_descriptions=idea.target_data_descriptions[:16],
         evidence_quality=EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED,
         supporting_claim_ids=[c.claim_id for c in claims],

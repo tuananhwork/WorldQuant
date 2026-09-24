@@ -343,3 +343,54 @@ def test_circuit_breaker_flushes_queue_and_never_falls_back_to_valid_queue() -> 
     assert out["candidate_queue"] == []
     assert out["next_candidate_queued"] is False
     assert out["candidate_batch"] == []
+    assert out["reflection_directives"] == []
+    assert out["diagnostic_culprits"] == []
+    assert out["failure_context"] is None
+
+
+def test_new_hypothesis_clears_prompt_bloat_context() -> None:
+    """When NEW_HYPOTHESIS is decided, reflection_directives, diagnostic_culprits, and failure_context are wiped."""
+    from brain_research.domain.models import FailureContext
+
+    class MockStrategistNewHyp:
+        client = object()
+
+        def reflect_and_decide_strategy(self, **kwargs: Any) -> SynthesisReflectionDecision:
+            return SynthesisReflectionDecision(
+                chosen_decision="NEW_HYPOTHESIS",
+                economic_diagnosis="Hypothesis exhausted, pivoting to new hypothesis",
+            )
+
+    cand = AlphaCandidate(candidate_id="cand-bloat", expression="rank(close)", fingerprint="fp-bloat")
+    hyp = ResearchHypothesis(hypothesis_id="hyp-bloat", statement="Bloat test", title="Bloat")
+    state = GraphStateModel(
+        run_id="run-bloat",
+        iteration_id="it-bloat",
+        status=RunStatus.RUNNING,
+        candidate=cand,
+        current_hypothesis=hyp,
+        reflection_directives=["directive-1", "directive-2"],
+        diagnostic_culprits=["culprit_field_1"],
+        failure_context=FailureContext(candidate_id="cand-bloat", failure_code="LOW_SHARPE"),
+        simulation=SimulationResult(
+            operation_key="op-bloat",
+            candidate_id="cand-bloat",
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.SIMULATED,
+            metrics={"sharpe": 0.20, "turnover": 0.50},
+        ),
+        evaluation=EvaluationDecision(
+            candidate_id="cand-bloat",
+            policy_version="pol-1",
+            passed=False,
+            scorecard={"sharpe": 0.20},
+        ),
+        experiments=[CandidateExperiment(candidate=cand, metrics={"sharpe": 0.20})],
+    ).to_state()
+
+    out = _research_decision(state, alpha_agent=MockStrategistNewHyp())
+
+    assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
+    assert out["reflection_directives"] == []
+    assert out["diagnostic_culprits"] == []
+    assert out["failure_context"] is None

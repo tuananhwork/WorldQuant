@@ -44,3 +44,51 @@ def test_expression_nodes_tuple_handling_with_nonempty_auth_cands():
         node_fn = _expression_agent(generator=None)
         res_state = node_fn(state.to_state())
         assert res_state is not None
+
+
+def test_expression_agent_timeout_marks_failed_not_paused():
+    """Verify ReadTimeout or LLM error marks FAILED with GENERATION_FAILED, never PAUSED."""
+    from datetime import datetime, timezone
+
+    from brain_research.domain.models import (
+        ResearchClaim,
+        ResearchHypothesis,
+        ResearchPacket,
+        RunStatus,
+    )
+
+    hyp = ResearchHypothesis(hypothesis_id="hyp-1", statement="momentum", title="mom")
+    packet = ResearchPacket(
+        packet_id="pkt-std-test",
+        source_manifest=["manifest-std"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-std-1",
+                text="Firms with high momentum generate alpha.",
+                source_ids=["src-std-1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis=hyp.statement,
+        mechanism="momentum anomaly",
+        formula_patterns=[],
+        created_at=datetime.now(timezone.utc),
+    )
+    state = GraphStateModel(
+        run_id="run-timeout-1",
+        status=RunStatus.RUNNING,
+        current_hypothesis=hyp,
+        research_packet=packet,
+        workflow_mode="directed",
+    )
+    mock_agent = MagicMock()
+    mock_agent.generate.side_effect = Exception("ReadTimeout: HTTP connection timed out after 120s")
+
+    node_fn = _expression_agent(generator=None, alpha_agent=mock_agent)
+    res_state = node_fn(state.to_state())
+
+    assert res_state["status"] == RunStatus.FAILED.value
+    assert res_state["status"] != RunStatus.PAUSED.value
+    audit_events = res_state.get("audit_events", [])
+    assert any(e.get("event_type") == "GENERATION_FAILED" for e in audit_events)

@@ -1183,109 +1183,82 @@ def sanitize_ast_root_wrappers(
 
     had_outer_parens = _has_outer_matching_parens(expression)
 
-    def _unwrap_node(node: ASTNode) -> tuple[ASTNode, bool]:
-        current = node
-        any_unwrapped = False
+    # 1. Root-spine unwrapping: strictly unwrap group_neutralize and ts_decay_linear
+    # only at the outermost root wrapper chain. Never recurse into child branches of
+    # mathematical operations (multiply, divide, add, subtract, group_rank, etc.).
+    current = root
+    root_unwrapped = False
 
-        while True:
-            # Check for group_neutralize
-            if (
-                current.kind in ("function", "operator") or current.node_type == "operator"
-            ) and (current.value == "group_neutralize" or current.name == "group_neutralize"):
-                children = current.children or current.args
-                if len(children) == 2:
-                    inner_node = children[0]
-                    group_node = children[1]
-                    group_name = (group_node.value or group_node.name or "").strip()
-                    current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
-                    if group_name and current_neut and group_name.upper() == current_neut.upper():
-                        clean_settings.setdefault("neutralization", group_name.upper())
+    while True:
+        # Check for group_neutralize at root spine
+        if (
+            current.kind in ("function", "operator") or current.node_type == "operator"
+        ) and (current.value == "group_neutralize" or current.name == "group_neutralize"):
+            children = current.children or current.args
+            if len(children) == 2:
+                inner_node = children[0]
+                group_node = children[1]
+                group_name = (group_node.value or group_node.name or "").strip()
+                current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
+                if group_name and current_neut and group_name.upper() == current_neut.upper():
+                    clean_settings.setdefault("neutralization", group_name.upper())
+                    current = inner_node
+                    root_unwrapped = True
+                    continue
+
+        # Check for ts_decay_linear at root spine
+        if (
+            current.kind in ("function", "operator") or current.node_type == "operator"
+        ) and (current.value == "ts_decay_linear" or current.name == "ts_decay_linear"):
+            children = current.children or current.args
+            if len(children) == 2:
+                inner_node = children[0]
+                window_node = children[1]
+                window_str = (window_node.value or window_node.name or "").strip()
+                try:
+                    window_val = int(float(window_str))
+                    if window_val > 0:
+                        clean_settings["decay"] = window_val
                         current = inner_node
-                        any_unwrapped = True
+                        root_unwrapped = True
                         continue
+                except (ValueError, TypeError):
+                    pass
 
-            # Check for ts_decay_linear
-            if (
-                current.kind in ("function", "operator") or current.node_type == "operator"
-            ) and (current.value == "ts_decay_linear" or current.name == "ts_decay_linear"):
-                children = current.children or current.args
-                if len(children) == 2:
-                    inner_node = children[0]
-                    window_node = children[1]
-                    window_str = (window_node.value or window_node.name or "").strip()
-                    try:
-                        window_val = int(float(window_str))
-                        if window_val > 0:
-                            clean_settings["decay"] = window_val
-                            current = inner_node
-                            any_unwrapped = True
-                            continue
-                    except (ValueError, TypeError):
-                        pass
+        break
 
-            break
+    # 2. Normalize single-arity operators (winsorize, scale) throughout the AST tree without
+    # unwrapping any internal mathematical or time-series operators (e.g. ts_decay_linear).
+    def _normalize_single_arity_operators(node: ASTNode) -> tuple[ASTNode, bool]:
+        children = node.children or node.args
+        if not children:
+            return node.clone(), False
 
-        # Recurse into binary and unary arithmetic operators
-        effective_kind = current.kind
-        effective_children = current.children or current.args
-        effective_val = current.value or current.name
+        any_modified = False
+        new_children: list[ASTNode] = []
+        for child in children:
+            new_child, child_modified = _normalize_single_arity_operators(child)
+            if child_modified:
+                any_modified = True
+            new_children.append(new_child)
 
-        if effective_kind == "binary_op" or (len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")):
-            new_children: list[ASTNode] = []
-            for child in effective_children:
-                new_child, child_unwrapped = _unwrap_node(child)
-                if child_unwrapped:
-                    any_unwrapped = True
-                new_children.append(new_child)
-            return ASTNode(
-                kind="binary_op",
-                value=effective_val,
-                children=new_children,
-                name=effective_val,
-                args=new_children,
-                node_type="operator",
-            ), any_unwrapped
+        effective_val = node.value or node.name
+        effective_kind = node.kind
+        if effective_val in ("winsorize", "scale") and len(new_children) > 1:
+            new_children = [new_children[0]]
+            any_modified = True
 
-        if effective_kind == "unary_op" or (len(effective_children) == 1 and effective_val in ("+", "-")):
-            new_child, child_unwrapped = _unwrap_node(effective_children[0])
-            if child_unwrapped:
-                any_unwrapped = True
-            return ASTNode(
-                kind="unary_op",
-                value=effective_val,
-                children=[new_child],
-                name=effective_val,
-                args=[new_child],
-                node_type="operator",
-            ), any_unwrapped
+        return ASTNode(
+            kind=effective_kind,
+            value=effective_val,
+            children=new_children,
+            name=effective_val,
+            args=new_children,
+            node_type=node.node_type,
+        ), any_modified
 
-        # Recurse into all function calls to normalize single-arity operators (winsorize, scale)
-        if effective_children:
-            new_children = []
-            for child in effective_children:
-                new_child, child_unwrapped = _unwrap_node(child)
-                if child_unwrapped:
-                    any_unwrapped = True
-                new_children.append(new_child)
-
-            # WQ Brain Direct API execution engine strictly enforces 1 argument for winsorize and scale.
-            # Override/normalize extra arguments if present (e.g. winsorize(x, 3) -> winsorize(x)).
-            if (effective_val in ("winsorize", "scale")) and len(new_children) > 1:
-                new_children = [new_children[0]]
-                any_unwrapped = True
-
-            return ASTNode(
-                kind=effective_kind,
-                value=effective_val,
-                children=new_children,
-                name=effective_val,
-                args=new_children,
-                node_type=current.node_type,
-            ), any_unwrapped
-
-        return current.clone(), any_unwrapped
-
-    new_root, unwrapped = _unwrap_node(root)
+    new_root, arity_modified = _normalize_single_arity_operators(current)
+    unwrapped = root_unwrapped or arity_modified
     if not unwrapped:
         return expression, clean_settings
 
