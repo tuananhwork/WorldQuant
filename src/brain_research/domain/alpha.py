@@ -192,6 +192,33 @@ class BrainCatalog(StrictModel):
     def field_map(self) -> dict[str, CatalogField]:
         return {field.name: field for field in self.fields}
 
+    @property
+    def grouping_fields(self) -> list[str]:
+        """Return names of valid categorical or group fields in the catalog."""
+        canonical_order = ["subindustry", "industry", "sector"]
+        discovered: list[str] = []
+        for field in self.fields:
+            name_low = field.name.lower()
+            cat = str(getattr(field, "category", "") or "").upper()
+            dtype = str(getattr(field, "data_type", "") or "").lower()
+            role = str(getattr(field, "field_role", "") or "").lower()
+            if (
+                dtype in {"group", "classification"}
+                or cat in {"CLASSIFICATION", "GROUP"}
+                or role in {"group", "classification"}
+                or any(k in name_low for k in ("subindustry", "industry", "sector"))
+            ):
+                if field.name not in discovered:
+                    discovered.append(field.name)
+
+        def _sort_key(name: str) -> tuple[int, str]:
+            n_low = name.lower()
+            if n_low in canonical_order:
+                return (canonical_order.index(n_low), name)
+            return (10, name)
+
+        return sorted(discovered, key=_sort_key)
+
     def get_subset(self, topic: str | None = None, limit: int = 50) -> list[str]:
         """Return subset of available field names matching topic cluster up to limit."""
         from brain_research.domain.catalog_data import get_catalog_subset
@@ -1339,7 +1366,16 @@ def _extract_failed_checks_and_cues(
                 limit = default_limit
 
         diag = chk.get("diagnostic") or chk.get("message")
-        if not diag or "failed validation" in str(diag).lower():
+        if norm_key == "CONCENTRATED_WEIGHT":
+            obs_str = f"{val:.4f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            diag = (
+                f"Statistical Trade-Off (Weight Concentration): Multiplicative or multi-term factor interaction "
+                f"creates heavy distribution tails where outlier stocks absorb excessive capital (observed max weight: {obs_str}, "
+                f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
+                f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
+            )
+        elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
 
         formatted_cues.append({
@@ -1364,9 +1400,19 @@ def _extract_failed_checks_and_cues(
             val = scorecard.get(field_name)
             limit = default_limit
 
-        diag = f"Metric {norm_key} failed evaluation policy bounds."
-        if val is not None:
+        if norm_key == "CONCENTRATED_WEIGHT":
+            obs_str = f"{val:.4f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            diag = (
+                f"Statistical Trade-Off (Weight Concentration): Multiplicative or multi-term factor interaction "
+                f"creates heavy distribution tails where outlier stocks absorb excessive capital (observed max weight: {obs_str}, "
+                f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
+                f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
+            )
+        elif val is not None:
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
+        else:
+            diag = f"Metric {norm_key} failed evaluation policy bounds."
 
         formatted_cues.append({
             "check_name": raw_name,

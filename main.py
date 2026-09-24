@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 from brain_research.adapters.live_probe import LiveContractProbe
@@ -15,6 +16,8 @@ from brain_research.persistence.runtime import (
     PauseControl,
     PolicyApproval,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -143,6 +146,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="only sync operators snapshot without paging data fields",
     )
+    catalog_sync_parser.add_argument(
+        "--vector-only",
+        action="store_true",
+        default=False,
+        help="index local catalog snapshot into vector store without network fetch",
+    )
     catalog_sync_parser.set_defaults(handler=_catalog_sync)
 
     prune_cp = subparsers.add_parser(
@@ -267,6 +276,24 @@ def _doctor(_: argparse.Namespace) -> int:
     else:
         info["operators_snapshot_status"] = {"snapshot_exists": False}
 
+    try:
+        from brain_research.adapters.vector_store import get_vector_store_client
+        v_client = get_vector_store_client()
+        if v_client.collection_exists("wq_datafields"):
+            c_info = v_client.get_collection("wq_datafields")
+            p_cnt = getattr(c_info, "points_count", None) or getattr(c_info, "vectors_count", 0) or 0
+            info["vector_catalog_status"] = {
+                "collection_exists": True,
+                "points_count": p_cnt,
+            }
+        else:
+            info["vector_catalog_status"] = {
+                "collection_exists": False,
+                "points_count": 0,
+            }
+    except Exception as exc:
+        info["vector_catalog_status"] = {"error": str(exc)}
+
     print(json.dumps(info, sort_keys=True, default=str))
     return 0
 
@@ -314,6 +341,33 @@ def _catalog_sync(args: argparse.Namespace) -> int:
     from brain_research.adapters.catalog_sync import sync_operators, sync_rich_catalog
 
     settings = load_settings()
+    if getattr(args, "vector_only", False):
+        print(
+            "Starting vector embedding indexing for local catalog snapshot...",
+            flush=True,
+        )
+        try:
+            from brain_research.adapters.vector_store import index_catalog_datafields
+            from brain_research.domain.alpha import resolve_active_catalog
+
+            cat = resolve_active_catalog()
+            count = index_catalog_datafields(cat)
+            print(
+                json.dumps(
+                    {
+                        "status": "SUCCESS",
+                        "indexed_fields_count": count,
+                        "collection": "wq_datafields",
+                    },
+                    indent=2,
+                ),
+                flush=True,
+            )
+            return 0
+        except Exception as exc:
+            print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
+            return 1
+
     if getattr(args, "operators_only", False):
         print(
             f"Starting operators catalog sync from {settings.wqb_api_base_url}...",
@@ -357,6 +411,14 @@ def _catalog_sync(args: argparse.Namespace) -> int:
             force_refresh_operators=force_ops,
             progress_callback=on_progress,
         )
+        # Automatically index into local Qdrant vector store
+        indexed_vec_count = 0
+        try:
+            from brain_research.adapters.vector_store import index_catalog_datafields
+            indexed_vec_count = index_catalog_datafields(catalog)
+        except Exception as vec_exc:
+            logger.debug("Automatic vector indexing on catalog sync skipped: %s", vec_exc)
+
         print(
             json.dumps(
                 {
@@ -364,6 +426,7 @@ def _catalog_sync(args: argparse.Namespace) -> int:
                     "catalog_version": catalog.catalog_version,
                     "fields_count": len(catalog.fields),
                     "operators_count": len(catalog.operators),
+                    "vector_indexed_count": indexed_vec_count,
                 },
                 indent=2,
             ),

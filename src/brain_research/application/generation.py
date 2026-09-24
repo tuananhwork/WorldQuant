@@ -2278,7 +2278,8 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
+            "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
+            "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
@@ -2765,7 +2766,8 @@ class AlphaGenerator:
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators require a valid group classification field matching operator signature. Each operator call must satisfy catalog argument count bounds.\n"
+            "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
+            "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
@@ -2808,6 +2810,7 @@ class AlphaGenerator:
                 self.compiler.catalog,
                 sorted(self.compiler.catalog.operator_map),
             ),
+            f"Allowed Grouping Fields for group operators (group_neutralize, group_rank, group_scale): {', '.join(getattr(self.compiler.catalog, 'grouping_fields', ['subindustry', 'industry', 'sector']))}",
             dynamic_exploration_section,
             horizon_guidance,
             "Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.",

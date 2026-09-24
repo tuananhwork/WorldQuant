@@ -14,12 +14,13 @@ from sentence_transformers import SentenceTransformer
 logger = logging.getLogger(__name__)
 
 _MODEL_CACHE: dict[str, SentenceTransformer] = {}
+_CLIENT_CACHE: dict[str, QdrantClient] = {}
 
 
 def get_vector_store_client(
     path: str | Path = ".local/qdrant_datafield_catalog",
 ) -> QdrantClient:
-    """Get or initialize a local persistent QdrantClient instance.
+    """Get or initialize a local persistent QdrantClient instance (cached by path).
 
     Args:
         path: Storage directory path or special value ':memory:'.
@@ -28,9 +29,14 @@ def get_vector_store_client(
         Configured QdrantClient instance.
     """
     path_str = str(path)
+    if path_str in _CLIENT_CACHE:
+        return _CLIENT_CACHE[path_str]
+
     if path_str != ":memory:":
         os.makedirs(path_str, exist_ok=True)
-    return QdrantClient(path=path_str)
+    client = QdrantClient(path=path_str)
+    _CLIENT_CACHE[path_str] = client
+    return client
 
 
 def get_embedding_model(
@@ -196,6 +202,44 @@ def index_catalog_datafields(
 
     logger.info("Successfully indexed %d datafields into '%s'.", len(points), collection_name)
     return len(points)
+
+
+def ensure_catalog_indexed(
+    catalog: Sequence[Any] | Any | None = None,
+    collection_name: str = "wq_datafields",
+    client: QdrantClient | None = None,
+    model: SentenceTransformer | None = None,
+    min_points: int = 1000,
+) -> int:
+    """Ensure catalog collection exists and has at least min_points points.
+
+    Args:
+        catalog: List of CatalogField objects/dicts, BrainCatalog object, or None for default.
+        collection_name: Target collection name.
+        client: QdrantClient instance (if None, initializes default persistent client).
+        model: SentenceTransformer model instance (if None, initializes default model).
+        min_points: Minimum number of indexed points expected before skipping indexing.
+
+    Returns:
+        Number of available/indexed points in the collection.
+    """
+    if client is None:
+        client = get_vector_store_client()
+    try:
+        if client.collection_exists(collection_name):
+            info = client.get_collection(collection_name)
+            points_count = getattr(info, "points_count", None) or getattr(info, "vectors_count", 0) or 0
+            if points_count >= min_points:
+                return points_count
+    except Exception as exc:
+        logger.debug("Could not verify collection %s points count: %s", collection_name, exc)
+
+    return index_catalog_datafields(
+        catalog=catalog,
+        collection_name=collection_name,
+        client=client,
+        model=model,
+    )
 
 
 def search_vector_datafields(

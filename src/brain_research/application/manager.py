@@ -259,13 +259,13 @@ class ResearchOpportunityEngine:
                 "suggested_operators": ["ts_delta", "multiply", "rank", "group_neutralize"],
             },
             {
-                "title": "Sovereign Spread & Currency Regime Spillover Dynamics",
+                "title": "Cross-Asset Market Sensitivity & Factor Dispersal Dynamics",
                 "rationale": (
-                    "Foreign exchange volatility and sovereign yield differentials "
+                    "Market beta dislocation and correlation shifts "
                     "inducing persistent capital reallocations across industries."
                 ),
                 "target_categories": ["Model", "Price Volume"],
-                "target_keywords": ["beta", "correlation", "adv20", "cap", "exchange"],
+                "target_keywords": ["beta", "correlation", "adv20", "cap", "volatility"],
                 "suggested_operators": ["ts_decay_linear", "rank", "divide", "group_rank"],
             },
         ],

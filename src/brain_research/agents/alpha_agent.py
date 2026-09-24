@@ -521,8 +521,13 @@ def _resolve_thematic_fields(
     hypothesis: Any | None = None,
     packet: Any | None = None,
     max_fields: int = 50,
+    *,
+    excluded_field_names: Sequence[str] | set[str] | None = None,
+    reflection_directives: Sequence[str] | None = None,
+    economic_diagnosis: str | None = None,
+    candidate_expression: str | None = None,
 ) -> list[str]:
-    """Resolve thematic fields strictly excluding raw EVENT types and prioritizing hypothesis relevance."""
+    """Resolve thematic fields using Vector/Hybrid semantic search and strict blacklisting."""
     if catalog is None:
         return []
 
@@ -532,6 +537,71 @@ def _resolve_thematic_fields(
     all_names = sorted(list(getattr(catalog, "field_names", [])))
     if not all_names and hasattr(catalog, "fields"):
         all_names = sorted([getattr(f, "name", str(f)) for f in catalog.fields])
+
+    excluded_set = {str(f).lower().strip() for f in (excluded_field_names or []) if f}
+
+    # Extract search query components
+    query_parts: list[str] = []
+    if hypothesis:
+        statement = getattr(hypothesis, "statement", None) or (
+            hypothesis.get("statement") if isinstance(hypothesis, dict) else None
+        )
+        if statement:
+            query_parts.append(str(statement))
+        theme = (
+            getattr(hypothesis, "theme", None)
+            or getattr(hypothesis, "anomaly_name", None)
+            or (hypothesis.get("theme") if isinstance(hypothesis, dict) else None)
+        )
+        if theme:
+            query_parts.append(str(theme))
+
+    if packet:
+        title = getattr(packet, "title", None) or (
+            packet.get("title") if isinstance(packet, dict) else None
+        )
+        if title:
+            query_parts.append(str(title))
+        hyp = getattr(packet, "hypothesis", None) or (
+            packet.get("hypothesis") if isinstance(packet, dict) else None
+        )
+        if hyp and hyp not in query_parts:
+            query_parts.append(str(hyp))
+
+    if economic_diagnosis:
+        query_parts.append(str(economic_diagnosis))
+
+    if reflection_directives:
+        for rd in reflection_directives:
+            if rd:
+                query_parts.append(str(rd))
+
+    query_text = " ".join(query_parts).strip()
+
+    # 1. Try vector store search if query is present
+    vector_field_names: list[str] = []
+    if query_text:
+        try:
+            from brain_research.adapters.vector_store import search_vector_datafields
+            v_results = search_vector_datafields(query_text, top_k=max_fields * 2)
+            for item in v_results:
+                f_name = item.get("name")
+                if f_name and f_name.lower() not in excluded_set and f_name in all_names:
+                    if f_name not in vector_field_names:
+                        vector_field_names.append(f_name)
+        except Exception:
+            pass
+
+    def _is_event_field(name: str, obj: Any) -> bool:
+        if name in EVENT_TYPE_FIELDS:
+            return True
+        if obj is not None:
+            if getattr(obj, "is_event", False) or getattr(obj, "event", False):
+                return True
+            dtype = str(getattr(obj, "data_type", getattr(obj, "type", "")) or "").strip().lower()
+            if dtype in {"event", "event_type", "event-type"}:
+                return True
+        return False
 
     target_cats: set[str] = set()
     target_kws: set[str] = set()
@@ -556,21 +626,22 @@ def _resolve_thematic_fields(
         )
         target_cats.update(str(c).lower() for c in cats if c)
 
-    def _is_event_field(name: str, obj: Any) -> bool:
-        if name in EVENT_TYPE_FIELDS:
-            return True
-        if obj is not None:
-            if getattr(obj, "is_event", False) or getattr(obj, "event", False):
-                return True
-            dtype = str(getattr(obj, "data_type", getattr(obj, "type", "")) or "").strip().lower()
-            if dtype in {"event", "event_type", "event-type"}:
-                return True
-        return False
-
     prioritized: list[str] = []
     regular: list[str] = []
 
+    # First add vector search results if not event / excluded
+    for name in vector_field_names:
+        if name.lower() in excluded_set:
+            continue
+        f_obj = field_map.get(name) if isinstance(field_map, dict) else None
+        if _is_event_field(name, f_obj):
+            continue
+        prioritized.append(name)
+
+    # Then check metadata matches from all_names
     for name in all_names:
+        if name.lower() in excluded_set or name in prioritized:
+            continue
         f_obj = field_map.get(name) if isinstance(field_map, dict) else None
         if _is_event_field(name, f_obj):
             continue
@@ -586,7 +657,7 @@ def _resolve_thematic_fields(
         else:
             regular.append(name)
 
-    combined = prioritized + regular
+    combined = [f for f in (prioritized + regular) if f.lower() not in excluded_set]
     return combined[:max_fields]
 
 
@@ -750,6 +821,10 @@ class AlphaAgent:
         generation_depth: int = 1,
         max_depth: int = 10,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
+        excluded_field_names: Sequence[str] | set[str] | None = None,
+        reflection_directives: Sequence[str] | None = None,
+        diagnostic_culprits: Sequence[str] | None = None,
+        quarantined_fields: Sequence[str] | None = None,
     ) -> tuple[str, str]:
         """Build structured system and user prompts strictly in 100% English and zero hardcoded formula templates."""
         cand_id = (
@@ -889,7 +964,25 @@ class AlphaAgent:
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
         allowed_operators = sorted(catalog.operator_map.keys())
-        thematic_fields = _resolve_thematic_fields(catalog, hypothesis=hypothesis, packet=packet, max_fields=50)
+
+        all_excluded_fields = set(str(f).lower() for f in (excluded_field_names or []))
+        if quarantined_fields:
+            all_excluded_fields.update(str(f).lower() for f in quarantined_fields)
+        if diagnostic_culprits:
+            for c in diagnostic_culprits:
+                if c and c.isidentifier():
+                    all_excluded_fields.add(c.lower())
+
+        thematic_fields = _resolve_thematic_fields(
+            catalog,
+            hypothesis=hypothesis,
+            packet=packet,
+            max_fields=50,
+            excluded_field_names=all_excluded_fields,
+            reflection_directives=reflection_directives,
+            candidate_expression=cand_expr,
+        )
+        grouping_fields = catalog.grouping_fields if hasattr(catalog, "grouping_fields") else []
 
         from brain_research.config import load_settings
         settings = load_settings()
@@ -923,8 +1016,13 @@ class AlphaAgent:
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
+            "   - Functional Formulation: Prefer explicit functional operators (e.g. multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) "
+            "over ambiguous parenthesized infix operators like '* (' to guarantee valid AST compilation.\n"
+            "   - Grouping Field Arity: Operators like group_neutralize, group_rank, group_scale, group_zscore strictly require a valid "
+            "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
+            "Never pass continuous transformation expressions as the group classification parameter.\n"
             "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers. "
+            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. max(abs(denom), 0.001) or add(abs(denom), 0.001)). "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "7. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
             "8. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
@@ -1014,25 +1112,6 @@ class AlphaAgent:
             )
         else:
             directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
-            sys_prompt = (
-                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-                "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions, "
-                "maximizing predictive power, Sharpe ratio, and capital efficiency.\n\n"
-                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-                "1. Signal-to-Noise Maximization: Analyze the quantitative scorecard and failed checks. Restructure the inner mathematical "
-                "operators and fields to amplify true economic signal and eliminate noise.\n"
-                "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial fixed templates or excessive nested rank/scale layers. "
-                "The changes must address the core economic mechanism directly.\n"
-                "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
-                "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
-                "4. Capital Efficiency: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions that generate turnover drag.\n"
-                "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
-                "and positive time-series lookbacks.\n"
-                "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "7. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
-                "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
-            )
-
         user_payload: dict[str, Any] = {
             "refinement_directive": directive_str,
             "current_candidate": {
@@ -1058,6 +1137,7 @@ class AlphaAgent:
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
                 "thematic_fields": thematic_fields,
+                "grouping_fields": grouping_fields,
             },
         }
         if prior_generation_batch_outcomes:
@@ -1090,6 +1170,10 @@ class AlphaAgent:
         generation_depth: int = 1,
         max_depth: int = 10,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
+        excluded_field_names: Sequence[str] | set[str] | None = None,
+        reflection_directives: Sequence[str] | None = None,
+        diagnostic_culprits: Sequence[str] | None = None,
+        quarantined_fields: Sequence[str] | None = None,
     ) -> list[AlphaCandidate]:
         """Refine a failed or suboptimal candidate using pure LLM mathematical restructuring."""
         if self.compiler is None:
@@ -1165,6 +1249,10 @@ class AlphaAgent:
             generation_depth=generation_depth,
             max_depth=max_depth,
             prior_generation_batch_outcomes=prior_generation_batch_outcomes,
+            excluded_field_names=excluded_field_names,
+            reflection_directives=reflection_directives,
+            diagnostic_culprits=diagnostic_culprits,
+            quarantined_fields=quarantined_fields,
         )
 
         try:
@@ -1327,10 +1415,15 @@ class AlphaAgent:
         experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
         hypotheses: Sequence[ResearchHypothesis | dict[str, Any]] | None = None,
+        packet: ResearchPacket | dict[str, Any] | None = None,
         policy: Any | None = None,
         catalog: BrainCatalog | None = None,
         negative_memory_prior_variants: Sequence[str | dict[str, Any]] | None = None,
         temperature: float = 0.5,
+        excluded_field_names: Sequence[str] | set[str] | None = None,
+        reflection_directives: Sequence[str] | None = None,
+        diagnostic_culprits: Sequence[str] | None = None,
+        quarantined_fields: Sequence[str] | None = None,
     ) -> SynthesisReflectionDecision:
         """Perform high-level synthesis reflection and return structured strategic decision."""
         cand_id = (
@@ -1455,8 +1548,25 @@ class AlphaAgent:
 
         active_catalog = catalog or (self.compiler.catalog if self.compiler else default_catalog())
         allowed_operators = sorted(active_catalog.operator_map.keys())
-        thematic_fields = _resolve_thematic_fields(active_catalog, hypothesis=hypothesis, max_fields=50)
 
+        all_excluded_fields = set(str(f).lower() for f in (excluded_field_names or []))
+        if quarantined_fields:
+            all_excluded_fields.update(str(f).lower() for f in quarantined_fields)
+        if diagnostic_culprits:
+            for c in diagnostic_culprits:
+                if c and c.isidentifier():
+                    all_excluded_fields.add(c.lower())
+
+        thematic_fields = _resolve_thematic_fields(
+            active_catalog,
+            hypothesis=hypothesis,
+            packet=packet,
+            max_fields=50,
+            excluded_field_names=all_excluded_fields,
+            reflection_directives=reflection_directives,
+            candidate_expression=cand_expr,
+        )
+        grouping_fields = active_catalog.grouping_fields if hasattr(active_catalog, "grouping_fields") else []
         hyp_statement = (
             getattr(hypothesis, "statement", None)
             if hypothesis
@@ -1503,7 +1613,13 @@ class AlphaAgent:
             "   - PROMOTE: If the candidate passes all quality/policy gates and is ready for submission (you may promote multiple candidates in a batch!).\n"
             "   - REFINE: If the candidate shows genuine economic promise but has minor bottlenecks, keeping it in the refinement queue.\n"
             "   - DISCARD: If the candidate exhibits weak predictive power, unresolvable instability, or poor economics, dropping it from the queue.\n"
-            "7. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+            "7. Multi-Horizon Signal Dynamics: Low-frequency fundamental disclosures (e.g. quarterly earnings, sales, book value, capital expenditure) "
+            "provide structural quality moats and low turnover, but low information update frequency. To elevate daily Sharpe and information ratio, "
+            "guide the Modeler to interact structural fundamental anchors with dynamic market flow, price momentum, or analyst consensus updates (revisions). "
+            "This couples structural quality with high-frequency capital reallocation timing.\n"
+            "8. Grouping Field Semantics: Guide the Modeler to utilize valid categorical grouping fields (e.g. subindustry or sector). "
+            "Avoid broad groupings like exchange in US equities which fail to diversify intra-sector risks and cause extreme single-stock weight concentration.\n"
+            "9. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
 
         # Build current_batch_candidates telemetry
@@ -1578,6 +1694,7 @@ class AlphaAgent:
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
                 "thematic_fields": thematic_fields,
+                "grouping_fields": grouping_fields,
             },
         }
 
@@ -1696,6 +1813,10 @@ class AlphaAgent:
         temperature: float = 0.7,
         max_repair_attempts: int = 2,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
+        excluded_field_names: Sequence[str] | set[str] | None = None,
+        reflection_directives: Sequence[str] | None = None,
+        diagnostic_culprits: Sequence[str] | None = None,
+        quarantined_fields: Sequence[str] | None = None,
     ) -> list[AlphaCandidate]:
         """Refine candidate expression using Strategist's synthesis reflection and strategic directives."""
         if self.compiler is None:
@@ -1854,8 +1975,33 @@ class AlphaAgent:
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
         allowed_operators = sorted(catalog.operator_map.keys())
-        thematic_fields = _resolve_thematic_fields(catalog, hypothesis=hypothesis, max_fields=50)
 
+        all_excluded_fields = set(str(f).lower() for f in (excluded_field_names or []))
+        if quarantined_fields:
+            all_excluded_fields.update(str(f).lower() for f in quarantined_fields)
+        if diagnostic_culprits:
+            for c in diagnostic_culprits:
+                if c and c.isidentifier():
+                    all_excluded_fields.add(c.lower())
+
+        directives_to_pass = list(reflection_directives or [])
+        if hasattr(decision, "strategic_directives") and decision.strategic_directives:
+            for sd in decision.strategic_directives:
+                act = getattr(sd, "action", "") if not isinstance(sd, dict) else sd.get("action", "")
+                if act:
+                    directives_to_pass.append(act)
+
+        thematic_fields = _resolve_thematic_fields(
+            catalog,
+            hypothesis=hypothesis,
+            packet=packet,
+            max_fields=50,
+            excluded_field_names=all_excluded_fields,
+            reflection_directives=directives_to_pass,
+            economic_diagnosis=getattr(decision, "economic_diagnosis", None) if hasattr(decision, "economic_diagnosis") else None,
+            candidate_expression=cand_expr,
+        )
+        grouping_fields = catalog.grouping_fields if hasattr(catalog, "grouping_fields") else []
         sys_prompt = (
             "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
             "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
@@ -1870,8 +2016,13 @@ class AlphaAgent:
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
             "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
             "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
+            "   - Functional Formulation: Prefer explicit functional operators (e.g. multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) "
+            "over ambiguous parenthesized infix operators like '* (' to guarantee valid AST compilation.\n"
+            "   - Grouping Field Arity: Operators like group_neutralize, group_rank, group_scale, group_zscore strictly require a valid "
+            "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
+            "Never pass continuous transformation expressions as the group classification parameter.\n"
             "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers. "
+            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. max(abs(denom), 0.001) or add(abs(denom), 0.001)). "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "7. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
             "8. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
@@ -1905,6 +2056,7 @@ class AlphaAgent:
             "available_catalog_context": {
                 "allowed_operators": decision.suggested_operator_pool or allowed_operators,
                 "thematic_fields": thematic_fields,
+                "grouping_fields": grouping_fields,
             },
         }
         if prior_generation_batch_outcomes:

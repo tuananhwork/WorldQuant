@@ -617,8 +617,13 @@ def _inner_research_decision_impl(
                 experiments=current.experiments,
                 hypothesis=current.current_hypothesis,
                 hypotheses=current.hypotheses,
+                packet=current.research_packet,
                 policy=current.policy,
                 catalog=current.catalog or default_catalog(),
+                excluded_field_names=current.excluded_field_names,
+                reflection_directives=current.reflection_directives,
+                diagnostic_culprits=current.diagnostic_culprits,
+                quarantined_fields=current.quarantined_fields,
             )
         except Exception:
             reflection_decision = None
@@ -1030,7 +1035,13 @@ def _inner_research_decision_impl(
                 failed_checks=current.simulation.checks if current.simulation else None,
                 rejection_reasons=current.evaluation.rejection_reasons if current.evaluation else None,
                 hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
                 policy=current.policy,
+                excluded_expressions=current.excluded_expressions,
+                excluded_field_names=current.excluded_field_names,
+                reflection_directives=current.reflection_directives,
+                diagnostic_culprits=current.diagnostic_culprits,
+                quarantined_fields=current.quarantined_fields,
             )
             if not isinstance(refined_candidates, list) or not all(
                 isinstance(c, AlphaCandidate) for c in refined_candidates
@@ -1046,6 +1057,13 @@ def _inner_research_decision_impl(
                 simulation=current.simulation,
                 evaluation=current.evaluation,
                 hypothesis=current.current_hypothesis,
+                packet=current.research_packet,
+                policy=current.policy,
+                excluded_expressions=current.excluded_expressions,
+                excluded_field_names=current.excluded_field_names,
+                reflection_directives=current.reflection_directives,
+                diagnostic_culprits=current.diagnostic_culprits,
+                quarantined_fields=current.quarantined_fields,
             )
             if not isinstance(refined_candidates, list) or not all(
                 isinstance(c, AlphaCandidate) for c in refined_candidates

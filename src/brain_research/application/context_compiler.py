@@ -8,6 +8,7 @@ context pollution or dangling sections.
 from __future__ import annotations
 
 import html
+import logging
 import math
 import re
 from collections.abc import Sequence
@@ -21,6 +22,7 @@ from brain_research.domain.transformations import (
     parse_fast_expr,
 )
 
+logger = logging.getLogger(__name__)
 
 def clean_evidence_text(text: str) -> str:
     """Clean raw crawl/webpage noise, HTML tags, and boilerplate from research text."""
@@ -1160,8 +1162,12 @@ def retrieve_semantic_fields(
                     if f_name and f_name in available and f_name not in vector_ranks:
                         vector_ranks[f_name] = v_rank_idx
                         v_rank_idx += 1
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "Vector store retrieval fallback to lexical/semantic scoring: %s",
+                exc,
+                exc_info=False,
+            )
 
     lexical_ranked = sorted(available, key=lambda n: (-lexical_score_field(n), n))
     semantic_ranked = sorted(available, key=lambda n: (-semantic_scores[n], n))
