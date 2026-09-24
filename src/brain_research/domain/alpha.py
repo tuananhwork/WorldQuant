@@ -368,6 +368,11 @@ class ExpressionValidation(StrictModel):
     referenced_operators: list[str] = Field(default_factory=list)
     operator_depth: int = 0
     rank_nesting_count: int = 0
+    unit: str | None = None
+
+    @property
+    def depth(self) -> int:
+        return self.operator_depth
 
 
 @dataclass(frozen=True)
@@ -422,6 +427,10 @@ def _validate_cached(
             if token.value in {"+", "-"}:
                 child = parse_primary(depth, inside_ts)
                 return _Parsed(token.value + child.text, child.unit, is_event=child.is_event)
+            if token.kind == "string":
+                return _Parsed(token.value, UNIT_DIMENSIONLESS, is_event=False)
+            if token.kind == "bool":
+                return _Parsed(token.value.lower(), UNIT_DIMENSIONLESS, is_event=False)
             if token.kind == "number":
                 value = float(token.value)
                 if not 0 <= value <= 100_000:
@@ -476,17 +485,22 @@ def _validate_cached(
                                 "operator arguments must be comma separated"
                             )
                         position += 1
-                if token.value in {"scale", "winsorize"} and count > 1:
-                    # WorldQuant Brain Direct API only supports scale(x) and winsorize(x) with exactly 1 positional argument.
-                    # Automatically normalize scale/winsorize(x, ...) -> op(x).
-                    arguments = [arguments[0]]
-                    count = 1
                 if not min_args <= count <= max_args:
+                    remediation = (
+                        f"Rewrite '{token.value}' with exactly {min_args} positional argument: {token.value}(x). "
+                        "For custom clipping bounds, use 'clip(x, low, high)'."
+                        if token.value == "winsorize"
+                        else f"Operator '{token.value}' on WorldQuant Brain Direct API strictly expects {min_args} argument(s), but received {count}. Provide exactly {min_args} argument(s) for '{token.value}'."
+                        if min_args == max_args
+                        else f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments."
+                    )
                     raise _semantic_failure(
                         operator=token.value,
                         rule_code="ARITY_MISMATCH",
-                        message=f"Operator '{token.value}' expects {min_args}..{max_args} arguments, but received {count}.",
-                        remediation=f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments.",
+                        message=f"ARITY_MISMATCH: Operator '{token.value}' on WorldQuant Brain Direct API strictly expects {min_args} argument(s), but received {count}."
+                        if min_args == max_args
+                        else f"ARITY_MISMATCH: Operator '{token.value}' expects {min_args}..{max_args} arguments, but received {count}.",
+                        remediation=remediation,
                     )
 
                 group_positions = {
@@ -599,25 +613,11 @@ def _validate_cached(
                     is_lit1 = _numeric_literal(arg1.text) is not None or arg1.unit == UNIT_DIMENSIONLESS
                     is_lit2 = _numeric_literal(arg2.text) is not None or arg2.unit == UNIT_DIMENSIONLESS
 
-                    # If exactly one operand is a numeric literal/dimensionless scalar, it requires an explicitly dimensionless counterpart
                     if is_lit1 ^ is_lit2:
-                        non_lit_unit = u2 if is_lit1 else u1
-                        if non_lit_unit != UNIT_DIMENSIONLESS:
-                            non_lit_arg = arg2 if is_lit1 else arg1
-                            remediation = (
-                                "To invert a rank or percentile, use 'reverse(rank_expr)' instead of 'subtract(1, rank_expr)'. "
-                                "To center or de-mean, use 'group_zscore(expr, group)' instead of adding literal constants."
-                                if any(rk in non_lit_arg.text for rk in ("rank", "quantile"))
-                                else "Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal."
-                            )
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="UNIT_INCOMPATIBLE" if non_lit_unit is not None else "UNIT_UNKNOWN",
-                                message=f"operator '{token.value}' cannot combine numeric literal with non-dimensionless operand unit: {non_lit_unit!r}",
-                                remediation=remediation,
-                            )
-                    # When both operands have explicit units, they must match
-                    elif u1 is not None and u2 is not None:
+                        # Combining matrix with numeric scalar preserves matrix unit
+                        pass
+                    # When both operands have explicit non-literal units, they must match
+                    elif not is_lit1 and not is_lit2 and u1 is not None and u2 is not None:
                         if u1 != u2:
                             raise _semantic_failure(
                                 operator=token.value,
@@ -625,6 +625,16 @@ def _validate_cached(
                                 message=f"operator '{token.value}' cannot combine conflicting operand units: {u1!r} and {u2!r}",
                                 remediation="Use operands with compatible authoritative units.",
                             )
+
+                if token.value == "divide" and len(arguments) == 2:
+                    denom_val = _numeric_literal(arguments[1].text)
+                    if denom_val == 0.0:
+                        raise _semantic_failure(
+                            operator="divide",
+                            rule_code="STATIC_DIVISION_BY_ZERO",
+                            message="Static division by zero detected in 'divide' operator: denominator is literal 0.",
+                            remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
+                        )
 
                 if token.value == "densify":
                     if len(arguments) != 1:
@@ -673,12 +683,13 @@ def _validate_cached(
                             )
 
                 result_unit = output_unit
-                # Explicit catalog marker for operators preserving the first input unit.
-                if result_unit == "propagate" and arguments:
+                if token.value == "bucket":
+                    result_unit = "Group"
+                elif result_unit == "propagate" and arguments:
                     result_unit = arguments[0].unit
 
                 # Multiplicative and ratio unit inference for dimensionless quantities
-                if token.value in {"rank", "group_rank", "zscore", "group_zscore", "ts_rank", "ts_zscore", "quantile", "bucket", "normalize", "winsorize"}:
+                if token.value in {"rank", "group_rank", "zscore", "group_zscore", "ts_rank", "ts_zscore", "quantile", "normalize", "winsorize"}:
                     if arguments and arguments[0].unit == UNIT_DIMENSIONLESS:
                         result_unit = UNIT_DIMENSIONLESS
                 elif token.value == "divide" and len(arguments) == 2:
@@ -694,8 +705,17 @@ def _validate_cached(
                     ):
                         result_unit = UNIT_DIMENSIONLESS
 
-                if result_unit is None and token.value in {"add", "subtract"} and arguments:
-                    result_unit = arguments[0].unit
+                if token.value in {"add", "subtract"} and len(arguments) == 2:
+                    is_lit1 = _numeric_literal(arguments[0].text) is not None or arguments[0].unit == UNIT_DIMENSIONLESS
+                    is_lit2 = _numeric_literal(arguments[1].text) is not None or arguments[1].unit == UNIT_DIMENSIONLESS
+                    if is_lit1 and not is_lit2:
+                        result_unit = arguments[1].unit
+                    elif is_lit2 and not is_lit1:
+                        result_unit = arguments[0].unit
+                    elif arguments[0].unit:
+                        result_unit = arguments[0].unit
+                    elif arguments[1].unit:
+                        result_unit = arguments[1].unit
                 parsed_result = _Parsed(
                     f"{token.value}({','.join(argument.text for argument in arguments)})",
                     result_unit,
@@ -703,10 +723,10 @@ def _validate_cached(
                 )
 
                 # Strict bucket signature validation:
-                # bucket converts a continuous variable into discrete buckets: bucket(x, buckets=5) or bucket(x, range="...").
-                # Calling bucket with 3 arguments (like if_else) or passing expression as bucket count is invalid in FASTEXPR.
+                # bucket converts a continuous variable into discrete buckets: bucket(x, buckets=5), bucket(x, "0, 1, 0.1"),
+                # or bucket(x, buckets, is_closed, is_right) where 3rd and 4th args are booleans.
                 if token.value == "bucket":
-                    if len(arguments) > 2 or len(arguments) == 3:
+                    if len(arguments) > 4:
                         raise _semantic_failure(
                             operator="bucket",
                             rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
@@ -718,19 +738,41 @@ def _validate_cached(
                             ),
                             remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
                         )
-                    if len(arguments) == 2 and _numeric_literal(arguments[1].text) is None:
-                        raise _semantic_failure(
-                            operator="bucket",
-                            rule_code="SEMANTIC_BUCKET_BOUNDARY_TYPE",
-                            message=(
-                                "Operator 'bucket' requires a numeric bucket count "
-                                f"as its second argument, but received '{arguments[1].text}'."
-                            ),
-                            remediation=(
-                                "Use a numeric literal such as bucket(rank(x), 5), "
-                                "or use if_else for conditional branching."
-                            ),
-                        )
+                    if len(arguments) == 2:
+                        arg1_text = arguments[1].text.strip()
+                        is_num = _numeric_literal(arg1_text) is not None
+                        is_str = arg1_text.startswith('"') and arg1_text.endswith('"')
+                        if not is_num and not is_str:
+                            raise _semantic_failure(
+                                operator="bucket",
+                                rule_code="SEMANTIC_BUCKET_BOUNDARY_TYPE",
+                                message=(
+                                    "Operator 'bucket' requires a numeric bucket count or range string "
+                                    f"as its second argument, but received '{arguments[1].text}'."
+                                ),
+                                remediation=(
+                                    "Use a numeric literal such as bucket(rank(x), 5), a range string such as bucket(rank(x), \"0, 1, 0.1\"), "
+                                    "or use if_else for conditional branching."
+                                ),
+                            )
+                    elif len(arguments) in (3, 4):
+                        arg1_text = arguments[1].text.strip()
+                        is_num = _numeric_literal(arg1_text) is not None
+                        is_str = arg1_text.startswith('"') and arg1_text.endswith('"')
+                        arg2_bool = arguments[2].text.strip().lower() in {"true", "false"}
+                        arg3_bool = len(arguments) == 3 or arguments[3].text.strip().lower() in {"true", "false"}
+                        if not (is_num or is_str) or not arg2_bool or not arg3_bool:
+                            raise _semantic_failure(
+                                operator="bucket",
+                                rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
+                                message=(
+                                    f"Operator 'bucket' converts a continuous variable into discrete buckets "
+                                    f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
+                                    f"received {len(arguments)} arguments. For conditional branching, use "
+                                    f"if_else(condition, true_val, false_val)."
+                                ),
+                                remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
+                            )
 
                 # Strict grouping field validation:
                 # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
@@ -939,14 +981,7 @@ def _validate_cached(
                         unit = UNIT_DIMENSIONLESS
                     elif is_lit1 or is_lit2:
                         non_lit_unit = rhs.unit if is_lit1 else unit
-                        if non_lit_unit != UNIT_DIMENSIONLESS:
-                            raise _semantic_failure(
-                                rule_code="UNIT_INCOMPATIBLE" if non_lit_unit is not None else "UNIT_UNKNOWN",
-                                operator=operator,
-                                message=f"arithmetic expression cannot combine numeric literal with non-dimensionless operand unit: {non_lit_unit!r}",
-                                remediation="Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal.",
-                            )
-                        unit = UNIT_DIMENSIONLESS
+                        unit = non_lit_unit
                     elif unit is not None and rhs.unit is not None and unit != rhs.unit:
                         raise _semantic_failure(
                             rule_code="UNIT_INCOMPATIBLE",
@@ -960,14 +995,13 @@ def _validate_cached(
                     unit = unit if rhs.unit == UNIT_DIMENSIONLESS else rhs.unit if unit == UNIT_DIMENSIONLESS else None
                 elif operator == "/":
                     unit = UNIT_DIMENSIONLESS if unit == rhs.unit else unit if rhs.unit == UNIT_DIMENSIONLESS else None
-                if operator == "/":
-
-                    try:
-                        if _numeric_literal(rhs.text) == 0.0:
-                            raise ValueError("static division by zero detected")
-                    except ValueError as exc:
-                        if str(exc) == "static division by zero detected":
-                            raise
+                    if _numeric_literal(rhs.text) == 0.0:
+                        raise _semantic_failure(
+                            operator="/",
+                            rule_code="STATIC_DIVISION_BY_ZERO",
+                            message="Static division by zero detected in '/' operator: denominator is literal 0.",
+                            remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
+                        )
                 parts.append(rhs.text)
             return _Parsed("".join(parts), unit, is_event=has_event)
 
@@ -991,6 +1025,7 @@ def _validate_cached(
     return ExpressionValidation(
         valid=not errors,
         normalized_expression=canonical.text if not errors else normalized,
+        unit=canonical.unit if not errors else None,
         errors=errors,
         error_details=error_details,
         referenced_fields=sorted(set(fields)),
@@ -1004,8 +1039,10 @@ class ExpressionCompiler:
     """Parse a bounded FASTEXPR subset and compile stable candidate identity."""
 
     _token = re.compile(
-        r"\s*(?:(?P<name>[A-Za-z_][A-Za-z0-9_.]*)|"
-        r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+))|"
+        r'\s*(?:(?P<string>"[^"]*")|'
+        r"(?P<bool>true|false|True|False)\b|"
+        r"(?P<name>[A-Za-z_][A-Za-z0-9_.]*)|"
+        r"(?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?)|"
         r"(?P<punct>[(),+\-*/]))"
     )
 
@@ -1104,8 +1141,15 @@ class ExpressionCompiler:
             match = ExpressionCompiler._token.match(expression, position)
             if match is None:
                 raise ValueError(f"unsupported character near offset {position}")
-            kind = "name" if match.group("name") else "number"
-            if match.group("punct"):
+            if match.group("string"):
+                kind = "string"
+            elif match.group("bool"):
+                kind = "bool"
+            elif match.group("name"):
+                kind = "name"
+            elif match.group("number"):
+                kind = "number"
+            else:
                 kind = "punct"
             tokens.append(_Token(kind=kind, value=match.group(0).strip()))
             position = match.end()

@@ -270,7 +270,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "name": "winsorize",
         "category": "Cross Sectional",
         "min_args": 1,
-        "max_args": 3,
+        "max_args": 1,
         "signature": "winsorize(x)",
         "description": "Clips extreme outliers across universe.",
         "example": "winsorize(pe)",
@@ -649,6 +649,7 @@ BRAIN_OPERATORS_CATALOG: list[dict[str, Any]] = [
         "signature": "bucket(x, buckets)",
         "description": "Converts a continuous variable x into discrete buckets.",
         "example": "bucket(rank(close), 10)",
+        "output_unit": "Group",
     },
     {
         "name": "reverse",

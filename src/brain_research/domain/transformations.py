@@ -837,15 +837,15 @@ class SubUniverseStabilizer:
         explicit_candidates: list[str] | None = None,
         failure_reasons: list[str] | None = None,
     ) -> list[str]:
-        """Generate 3-5 stabilized expression variants combining weighting and group neutralization.
+        """Validate explicit remediation candidates; fail-closed without hardcoded templates.
 
-        If explicit_candidates is provided and non-empty, validates and returns valid candidates.
-        If explicit_candidates is None or empty, applies 4 stabilization patterns:
-          1. Liquidity Weighting (log adv20 / rank volume + subindustry neutralization)
-          2. Double Sector/Industry Neutralization (group_rank subindustry + group_neutralize sector)
-          3. Truncation & Capped Neutralization (group_rank industry + group_neutralize subindustry)
-          4. Time-Series Smoothing with Liquidity Weighting
+        In accordance with LLM Formula Sovereignty, deterministic code must NEVER fabricate
+        hardcoded formula templates. If explicit_candidates is None or empty, returns [] so that
+        the LLM AlphaRefiner decides mathematical transformations.
         """
+        if not explicit_candidates:
+            return []
+
         val = self.compiler.validate(expr)
         if not val.valid:
             return []
@@ -853,44 +853,11 @@ class SubUniverseStabilizer:
         variants: list[str] = []
         seen: set[str] = {expr, val.normalized_expression}
 
-        if explicit_candidates:
-            for candidate in explicit_candidates:
-                v_check = self.compiler.validate(candidate)
-                if v_check.valid and v_check.normalized_expression not in seen:
-                    seen.add(v_check.normalized_expression)
-                    variants.append(v_check.normalized_expression)
-            return variants[:5]
-
-        try:
-            ast = parse_fast_expr(expr)
-            core_expr = unwrap_outer_groups(ast).to_expr()
-        except Exception:
-            core_expr = expr
-
-        # Check for field availability in catalog
-        has_adv20 = "adv20" in self.catalog.field_names
-        liq_field = "adv20" if has_adv20 else "volume"
-
-        candidate_patterns = [
-            # Pattern 1A: Liquidity weighting (log adv20 / volume) + subindustry neutralization
-            f"group_neutralize(multiply({core_expr}, log({liq_field})), subindustry)",
-            # Pattern 1B: Liquidity weighting (rank volume) + subindustry neutralization
-            f"group_neutralize(multiply({core_expr}, rank(volume)), subindustry)",
-            # Pattern 2: Double Sector/Industry Neutralization
-            f"group_neutralize(group_rank({core_expr}, subindustry), sector)",
-            # Pattern 3: Truncation & Capped Neutralization
-            f"group_neutralize(group_rank({core_expr}, industry), subindustry)",
-            # Pattern 4: Time-Series Smoothing combined with Liquidity
-            f"ts_decay_linear(group_neutralize(multiply({core_expr}, rank(volume)), subindustry), 5)",
-        ]
-
-        for cand in candidate_patterns:
-            stabilized_cand = stabilize_unstable_denominators(cand, catalog=self.catalog)
-            v = self.compiler.validate(stabilized_cand)
-            if v.valid and v.operator_depth <= 8 and v.normalized_expression not in seen:
-                seen.add(v.normalized_expression)
-                variants.append(v.normalized_expression)
-
+        for candidate in explicit_candidates:
+            v_check = self.compiler.validate(candidate)
+            if v_check.valid and v_check.operator_depth <= 10 and v_check.normalized_expression not in seen:
+                seen.add(v_check.normalized_expression)
+                variants.append(v_check.normalized_expression)
         return variants[:5]
 
 
@@ -900,26 +867,12 @@ def apply_metric_remediation(
     catalog: BrainCatalog | None = None,
     explicit_candidates: list[str] | None = None,
 ) -> list[str]:
-    """Validate explicitly supplied remediation candidates; if None, delegate to SubUniverseStabilizer.
+    """Validate explicitly supplied remediation candidates; fail-closed without hardcoded templates.
 
-    Metric labels select policy gates. If explicit_candidates is None or empty, generates
-    stabilized variants for sub-universe or concentration failure modes.
+    Deterministic code must NEVER fabricate formula templates. If explicit_candidates is None
+    or empty, returns [] so that LLM Refiner handles remediation via diagnostic feedback.
     """
-    if not expression or catalog is None:
-        return []
-
-    stabilizer = SubUniverseStabilizer(catalog)
-    if not explicit_candidates:
-        has_subuniv = any(
-            "SUB_UNIVERSE" in r or "LOW_SUB_UNIVERSE" in r for r in failure_reasons
-        )
-        has_conc = any(
-            "CONCENTRATED" in r or "WEIGHT_CONCENTRATION" in r for r in failure_reasons
-        )
-        if has_subuniv or has_conc:
-            return stabilizer.generate_stabilized_variants(
-                expression, explicit_candidates=None, failure_reasons=failure_reasons
-            )
+    if not expression or catalog is None or not explicit_candidates:
         return []
 
     compiler = ExpressionCompiler(catalog)
@@ -2625,77 +2578,6 @@ def filter_batch_canonical_trap(
 
     return retained
 
-def _is_already_stabilized_denom(denom_str: str) -> bool:
-    s = denom_str.strip()
-    if any(s.startswith(op) for op in [
-        "add(abs(", "max(abs(", "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "group_neutralize("
-    ]):
-        return True
-    if any(tok in s for tok in ["0.0001", "0.001", "0.01", "1e-4", "1e-3"]):
-        return True
-    return False
-
-
-def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | None = None) -> str:
-    """Stabilize unconstrained/near-zero denominators in division expressions."""
-    if not expression or ("divide" not in expression and "/" not in expression and "add(abs(" not in expression):
-        return expression
-
-    cat = catalog or default_catalog()
-    compiler = ExpressionCompiler(cat)
-
-    if "add(abs(" in expression:
-        replaced_max = expression.replace("add(abs(", "max(abs(")
-        v_rep = compiler.validate(replaced_max)
-        if v_rep.valid:
-            expression = v_rep.normalized_expression
-
-    try:
-        ast = parse_fast_expr(expression)
-    except Exception:
-        return expression
-
-    def _build_stabilized_ast(ast_root: ASTNode, wrap_fn: str) -> ASTNode:
-        def _stabilize_node(node: ASTNode) -> ASTNode:
-            new_children = [_stabilize_node(c) for c in (node.children or node.args)]
-            val = node.value or node.name
-
-            if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(new_children) == 2:
-                num, denom = new_children[0], new_children[1]
-                denom_str = denom.to_expr().strip()
-                if not _is_already_stabilized_denom(denom_str):
-                    val_denom = denom.value or denom.name
-                    if val_denom == "abs" and len(denom.children or denom.args) == 1:
-                        inner = (denom.children or denom.args)[0]
-                        abs_node = ASTNode(kind="function", value="abs", children=[inner])
-                    else:
-                        abs_node = ASTNode(kind="function", value="abs", children=[denom])
-                    const_node = ASTNode(kind="number", value="0.0001")
-                    stabilized_denom = ASTNode(kind="function", value=wrap_fn, children=[abs_node, const_node])
-                    return ASTNode(kind="function", value="divide", children=[num, stabilized_denom])
-
-            return ASTNode(kind=node.kind, value=val, children=new_children)
-        return _stabilize_node(ast_root)
-
-    try:
-        cat = catalog or default_catalog()
-        compiler = ExpressionCompiler(cat)
-
-        for fn in ("add", "max"):
-            try:
-                candidate_ast = _build_stabilized_ast(ast, fn)
-                candidate_expr = candidate_ast.to_expr()
-                v = compiler.validate(candidate_expr)
-                if v.valid:
-                    return v.normalized_expression
-            except Exception:
-                continue
-
-        return _build_stabilized_ast(ast, "add").to_expr()
-    except Exception:
-        return expression
-
-
 def is_constant_number(s: str) -> bool:
     s_clean = s.strip()
     try:
@@ -2705,36 +2587,76 @@ def is_constant_number(s: str) -> bool:
         return False
 
 
-def has_unconstrained_divide(expression: str) -> bool:
-    """Check if expression contains division operations with raw/unconstrained denominators."""
-    if not expression or ("divide" not in expression and "/" not in expression):
+def _is_already_stabilized_denom(denom_expr: str) -> bool:
+    return is_denominator_stabilized(denom_expr)
+
+
+def is_denominator_stabilized(denom_expr: str) -> bool:
+    """Check whether a denominator sub-expression is protected against near-zero division.
+
+    Protected patterns include:
+    - Bounded addition/max with positive constant epsilon: add(abs(x), eps), max(abs(x), eps), add(x, eps) where eps >= 1e-4
+    - Normalized bounds: rank(x), group_rank(x, g), ts_rank(x, d)
+    - Standardized bounds: ts_zscore, group_zscore, zscore (when properly bounded)
+    - Non-zero numeric constants: e.g. '10', '100.0'
+    """
+    s = denom_expr.strip()
+    if not s:
         return False
+    if is_constant_number(s):
+        return float(s) != 0.0
+    if any(s.startswith(op) for op in [
+        "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "zscore(", "group_neutralize("
+    ]):
+        return True
+    if s.startswith(("add(abs(", "max(abs(", "add(", "max(")):
+        if any(tok in s for tok in ["0.0001", "0.001", "0.01", "0.1", "1e-4", "1e-3", "1e-2"]):
+            return True
+    return False
+
+
+def find_unconstrained_denominators(expression: str, catalog: BrainCatalog | None = None) -> list[str]:
+    """Parse expression AST and return a list of raw denominator sub-expressions
+    lacking zero-division or extreme-leverage protection.
+    """
+    if not expression or ("divide" not in expression and "/" not in expression):
+        return []
     try:
         ast = parse_fast_expr(expression)
     except Exception:
-        return False
+        return []
 
-    unconstrained = False
+    unconstrained: list[str] = []
 
     def _walk(node: ASTNode) -> None:
-        nonlocal unconstrained
         children = node.children or node.args
         val = node.value or node.name
         if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(children) >= 2:
             denom_str = children[1].to_expr().strip()
-            if not _is_already_stabilized_denom(denom_str) and not is_constant_number(denom_str):
-                unconstrained = True
-                return
+            if not is_denominator_stabilized(denom_str):
+                unconstrained.append(denom_str)
         elif node.kind == "binary_op" and val == "/" and len(children) >= 2:
             denom_str = children[1].to_expr().strip()
-            if not _is_already_stabilized_denom(denom_str) and not is_constant_number(denom_str):
-                unconstrained = True
-                return
+            if not is_denominator_stabilized(denom_str):
+                unconstrained.append(denom_str)
         for child in children:
             _walk(child)
 
     _walk(ast)
     return unconstrained
+
+
+def has_unconstrained_divide(expression: str) -> bool:
+    """Check if expression contains division operations with raw/unconstrained denominators."""
+    return bool(find_unconstrained_denominators(expression))
+
+
+def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | None = None) -> str:
+    """Deprecated passthrough: does NOT mutate expressions to preserve LLM formula sovereignty.
+
+    All mathematical formulation decisions belong 100% to the LLM via Diagnostic Feedback.
+    """
+    return expression
 
 
 KNOWN_GROUP_FIELDS: set[str] = {

@@ -7,6 +7,7 @@ import json
 import re
 from typing import Any, Literal, Protocol, Sequence
 
+from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.context_compiler import (
     extract_signal_structural_fingerprint,
 )
@@ -48,8 +49,8 @@ from brain_research.domain.transformations import (
     ASTGeneticEngine,
     contains_operator_family,
     get_ast_depth,
+    has_unconstrained_divide,
     sanitize_ast_root_wrappers,
-    stabilize_unstable_denominators,
 )
 from brain_research.domain.transformations import (
     apply_metric_remediation as apply_metric_remediation,
@@ -745,7 +746,7 @@ class AlphaAgent:
         policy: Any | None = None,
         mode: str = "refine",
         generation_depth: int = 1,
-        max_depth: int = 6,
+        max_depth: int = 10,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
     ) -> tuple[str, str]:
         """Build structured system and user prompts strictly in 100% English and zero hardcoded formula templates."""
@@ -1102,7 +1103,7 @@ class AlphaAgent:
         max_repair_attempts: int = 2,
         mode: str = "refine",
         generation_depth: int = 1,
-        max_depth: int = 6,
+        max_depth: int = 10,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
     ) -> list[AlphaCandidate]:
         """Refine a failed or suboptimal candidate using pure LLM mathematical restructuring."""
@@ -1196,13 +1197,21 @@ class AlphaAgent:
 
         refined_candidates: list[AlphaCandidate] = []
         seen_normalized: set[str] = set()
+        preflight_validator = StrictAstPreflightValidator(compiler.catalog)
 
         for item in response.refined_candidates:
             raw_expr = str(item.expression).strip()
             if not raw_expr:
                 continue
 
+            is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
             val = compiler.validate(raw_expr)
+            if not is_strict_valid:
+                val.valid = False
+                for err in strict_errors:
+                    if err not in val.errors:
+                        val.errors.append(err)
+
             attempts = 0
             while (
                 not val.valid
@@ -1212,9 +1221,29 @@ class AlphaAgent:
                 attempts += 1
                 hints: list[str] = []
                 if "=" in raw_expr:
-                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x, 3)).")
+                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x)).")
                 if any("EVENT" in str(e) for e in val.errors):
                     hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
+                if has_unconstrained_divide(raw_expr) or any("UNCONSTRAINED" in str(e) for e in val.errors):
+                    hints.append(
+                        "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
+                        "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
+                        "Safeguard the denominator using mathematical bounds such as: "
+                        "(1) Positive bounded guard: divide(num, add(abs(denom), 0.001)), "
+                        "(2) Percentile normalization: divide(num, rank(denom)), or "
+                        "(3) Reformulate as a spread/difference instead of a raw ratio."
+                    )
+                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in getattr(val, "error_details", [])):
+                    hints.append(
+                        "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
+                        "Notice that 'winsorize(x)' and 'scale(x)' accept exactly ONE positional argument. "
+                        "Do not pass secondary threshold parameters to winsorize or scale."
+                    )
+                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in getattr(val, "error_details", [])):
+                    hints.append(
+                        "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
+                    )
+
                 hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
@@ -1237,7 +1266,13 @@ class AlphaAgent:
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
+                        is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
                         val = compiler.validate(raw_expr)
+                        if not is_strict_valid:
+                            val.valid = False
+                            for err in strict_errors:
+                                if err not in val.errors:
+                                    val.errors.append(err)
                     else:
                         break
                 except Exception:
@@ -2670,7 +2705,7 @@ class AlphaAgent:
         for expr in mutated_exprs:
             if len(mutations) >= candidate_limit:
                 break
-            clean_expr = stabilize_unstable_denominators(expr, catalog=self.compiler.catalog if self.compiler else None)
+            clean_expr = expr
             val = self.compiler.validate(clean_expr)
             if not val.valid:
                 continue

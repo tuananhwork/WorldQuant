@@ -32,7 +32,6 @@ from brain_research.application.pipeline_contracts import (
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
-    ExpressionCompiler,
     default_catalog,
 )
 from brain_research.domain.models import (
@@ -46,6 +45,7 @@ from brain_research.domain.models import (
     TransferabilityStatus,
 )
 from brain_research.domain.transformations import (
+    find_unconstrained_denominators,
     has_unconstrained_divide,
     stabilize_unstable_denominators,
 )
@@ -153,18 +153,14 @@ def _make_packet(
 # =========================================================================
 
 def test_stabilize_unstable_denominators_wraps_raw_division(test_catalog: BrainCatalog):
-    """AC-1: Raw divide(sales, assets) is auto-repaired into protected denominator."""
+    """AC-1: Raw divide(sales, assets) is detected by inspector and preserved by passthrough."""
     raw_expr = "divide(sales, assets)"
     assert has_unconstrained_divide(raw_expr) is True
 
     stabilized = stabilize_unstable_denominators(raw_expr, test_catalog)
-    assert has_unconstrained_divide(stabilized) is False
-    assert "abs(assets)" in stabilized
-    assert ("0.0001" in stabilized or "0.001" in stabilized)
-
-    compiler = ExpressionCompiler(test_catalog)
-    val = compiler.validate(stabilized)
-    assert val.valid is True
+    assert stabilized == raw_expr
+    unconstrained = find_unconstrained_denominators(raw_expr)
+    assert unconstrained == ["assets"]
 
 
 def test_stabilize_unstable_denominators_preserves_already_stabilized():
@@ -175,19 +171,20 @@ def test_stabilize_unstable_denominators_preserves_already_stabilized():
 
 
 def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainCatalog):
-    """AC-2: AlphaGenerator auto-repairs raw provider expressions before AST validation."""
+    """AC-2: AlphaGenerator enforces sovereignty: raw unconstrained divide is rejected, protected divide is admitted."""
     mock_client = MagicMock()
     mock_client.current_model_name = "test-model"
     mock_client.last_usage = {"prompt_tokens": 100.0, "completion_tokens": 50.0}
 
-    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
+    # 1. Raw unconstrained divide is rejected without auto-repair
+    def mock_complete_unconstrained(*args: Any, **kwargs: Any) -> Any:
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Sales to assets efficiency",
             expressions=["divide(sales, assets)"],
         )
 
-    mock_client.complete_json = mock_complete_json
+    mock_client.complete_json = mock_complete_unconstrained
     generator = AlphaGenerator(client=mock_client, catalog=test_catalog, max_candidates=3)
 
     statement = "Sales to assets efficiency"
@@ -214,16 +211,31 @@ def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainC
         transferability_status=TransferabilityStatus.DIRECT,
     )
 
-    batch = generator.generate(
+    batch_rejected = generator.generate(
         packet=packet,
         canonical_hypothesis_card=card,
         pipeline_v2_mode="enforced",
     )
+    # Must NOT auto-repair raw unconstrained divide; raw expression is rejected
+    assert all("divide(sales" not in c.expression for c in batch_rejected.candidates)
+    assert any("divide(sales" in expr for expr in batch_rejected.rejected_expressions)
 
-    assert len(batch.candidates) >= 1
-    cand_expr = batch.candidates[0].expression
-    assert has_unconstrained_divide(cand_expr) is False
-    assert ExpressionCompiler(test_catalog).validate(cand_expr).valid is True
+    # 2. LLM-provided safeguarded expression is admitted
+    def mock_complete_safeguarded(*args: Any, **kwargs: Any) -> Any:
+        model_cls = kwargs["response_model"]
+        return model_cls(
+            hypothesis="Sales to assets efficiency",
+            expressions=["divide(sales, add(abs(assets), 0.001))"],
+        )
+
+    mock_client.complete_json = mock_complete_safeguarded
+    batch_admitted = generator.generate(
+        packet=packet,
+        canonical_hypothesis_card=card,
+        pipeline_v2_mode="enforced",
+    )
+    assert len(batch_admitted.candidates) >= 1
+    assert has_unconstrained_divide(batch_admitted.candidates[0].expression) is False
 
 
 # =========================================================================
@@ -487,5 +499,6 @@ def test_expression_agent_auto_repairs_queue_and_batch_denominators(test_catalog
     cand_data = out_state["candidate"]
     assert cand_data is not None
     expr = cand_data.get("expression")
-    assert has_unconstrained_divide(expr) is False
-    assert "abs(assets)" in expr
+    # In accordance with formula sovereignty, raw candidate from queue is preserved verbatim
+    assert expr == "divide(sales, assets)"
+    assert has_unconstrained_divide(expr) is True

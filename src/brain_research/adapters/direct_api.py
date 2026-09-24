@@ -384,10 +384,14 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
         if not output_unit:
             op_lower = op.name.lower()
             if op_lower in {
+                "bucket", "densify",
+            }:
+                output_unit = "Group"
+            elif op_lower in {
                 "rank", "group_rank", "group_zscore", "group_scale",
                 "ts_rank", "ts_zscore", "ts_skewness", "ts_kurtosis",
                 "ts_corr", "quantile", "ts_quantile", "scale", "normalize", "winsorize",
-                "bucket", "and", "or", "not", "equal", "not_equal", "greater",
+                "and", "or", "not", "equal", "not_equal", "greater",
                 "greater_equal", "less", "less_equal", "is_nan",
             }:
                 output_unit = "dimensionless"

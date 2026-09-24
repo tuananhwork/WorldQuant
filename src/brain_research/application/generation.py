@@ -58,7 +58,6 @@ from brain_research.domain.transformations import (
     ASTGeneticEngine,
     _is_already_stabilized_denom,
     has_unconstrained_divide,
-    stabilize_unstable_denominators,
 )
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
@@ -538,8 +537,6 @@ def _catalog_fallback_expressions(
     def add(expression: str) -> None:
         if len(candidates) >= candidate_capacity or expression in candidates:
             return
-        if has_unconstrained_divide(expression):
-            expression = stabilize_unstable_denominators(expression, catalog)
         validation = compiler.validate(expression)
         if validation.valid and validation.normalized_expression not in excluded_normalized:
             is_trap, _ = check_add_accumulation(validation.normalized_expression)
@@ -2993,7 +2990,7 @@ class AlphaGenerator:
 
         seen: set[str] = set()
         raw_expressions = [
-            stabilize_unstable_denominators(str(expr), self.compiler.catalog)
+            str(expr)
             for expr in response.expressions
         ]
 
@@ -3167,7 +3164,6 @@ class AlphaGenerator:
             )
 
         for raw_expr in raw_expressions:
-            raw_expr = stabilize_unstable_denominators(raw_expr, self.compiler.catalog)
             validation = self.compiler.validate(raw_expr)
             if not validation.valid:
                 _record_rejection(
@@ -3600,7 +3596,7 @@ class MCTSMutationEngine:
             score -= 0.15
 
         # Penalize excessive depth or nested rank overload
-        if val.operator_depth > 6 or val.rank_nesting_count > 2:
+        if val.operator_depth > 10 or val.rank_nesting_count > 3:
             score -= 0.25
 
         return max(0.0, score)

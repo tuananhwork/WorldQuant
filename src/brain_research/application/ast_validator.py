@@ -76,6 +76,12 @@ def validate_densify_units(
     if clean_arg in GROUP_FIELDS_ALLOWLIST:
         return True, None
 
+    # If clean_arg is an expression (e.g. bucket(...)), check its unit via compiler
+    if "(" in clean_arg and clean_arg.endswith(")"):
+        v = ExpressionCompiler(active_catalog).validate(clean_arg)
+        if v.valid and v.unit == "Group":
+            return True, None
+
     # Check catalog metadata if available
     field_meta = active_catalog.field_map.get(clean_arg) if hasattr(active_catalog, "field_map") else None
     if field_meta is None:

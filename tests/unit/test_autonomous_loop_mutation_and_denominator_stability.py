@@ -17,6 +17,7 @@ from brain_research.domain.models import (
     SimulationResult,
 )
 from brain_research.domain.transformations import (
+    find_unconstrained_denominators,
     stabilize_unstable_denominators,
 )
 from brain_research.graph.autonomous import (
@@ -27,12 +28,16 @@ from brain_research.graph.state import GraphStateModel
 
 
 def test_stabilize_unstable_denominators_wraps_raw_denominator():
-    """Verify that stabilize_unstable_denominators wraps raw unconstrained denominators with epsilon/max."""
+    """Verify that stabilize_unstable_denominators preserves sovereignty and inspector detects unconstrained denom."""
     raw_expr = "subtract(group_rank(divide(max_operating_cashflow_guidance, abs(working_capital)), sector), rank(earnings_certainty_rank_derivative))"
     stabilized = stabilize_unstable_denominators(raw_expr)
 
-    assert "abs(working_capital)" in raw_expr
-    assert ("add(abs(working_capital)" in stabilized or "max(abs(working_capital)" in stabilized)
+    # Sovereignty: no deterministic auto-wrapping of expressions
+    assert stabilized == raw_expr
+    # Inspector accurately detects raw abs(working_capital)
+    unconstrained = find_unconstrained_denominators(raw_expr)
+    assert len(unconstrained) == 1
+    assert "working_capital" in unconstrained[0]
 
 
 def test_promising_candidate_purges_unrelated_queue():

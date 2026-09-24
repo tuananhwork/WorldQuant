@@ -72,62 +72,49 @@ def test_detect_stagnation_filters_dummy_experiments():
 
 
 def test_sub_universe_stabilizer_generates_variants_without_explicit_candidates():
-    """Test 2: SubUniverseStabilizer.generate_stabilized_variants creates 3-5 valid AST variants
-    when explicit_candidates is None or empty.
+    """Test 2: SubUniverseStabilizer.generate_stabilized_variants fails closed (returns [])
+    when explicit_candidates is None, preserving LLM formula sovereignty.
     """
     catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
     stabilizer = SubUniverseStabilizer(catalog=catalog)
 
     expr = "rank(close / open)"
     variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=None)
+    assert variants == [], "Deterministic code must not fabricate hardcoded formula templates"
 
-    assert len(variants) >= 3
-    for v in variants:
-        val = compiler.validate(v)
-        assert val.valid is True, f"Variant '{v}' is invalid: {val.errors}"
-        assert val.operator_depth <= 8
-        assert any(
-            op in v for op in ("group_neutralize", "group_rank", "multiply", "adv20", "volume")
-        )
+    # Explicit candidates provided by LLM are validated and retained
+    explicit = ["group_neutralize(rank(close / open), subindustry)"]
+    valid = stabilizer.generate_stabilized_variants(expr, explicit_candidates=explicit)
+    assert len(valid) == 1
 
 
 def test_apply_metric_remediation_delegates_to_stabilizer_on_sub_universe():
-    """Test 3: apply_metric_remediation auto-delegates to SubUniverseStabilizer when failure_reasons
-    contain LOW_SUB_UNIVERSE or WEIGHT_CONCENTRATION.
-    """
+    """Test 3: apply_metric_remediation fails closed without explicit LLM candidates."""
     catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
     expr = "ts_decay_linear(rank(close / open), 5)"
 
-    # With SUB_UNIVERSE failure reason and no explicit candidates:
+    # With SUB_UNIVERSE failure reason and no explicit candidates, returns []
     variants = apply_metric_remediation(
         expression=expr,
         failure_reasons=["WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE"],
         catalog=catalog,
         explicit_candidates=None,
     )
-    assert len(variants) >= 3
-    for v in variants:
-        val = compiler.validate(v)
-        assert val.valid is True
+    assert variants == []
 
 
 def test_denominator_protection_stabilizes_division():
-    """Test 4: Denominator protection turns raw divide(A, B) into divide(A, add(abs(B), 0.0001)) or max(abs(B), 0.0001)."""
+    """Test 4: Denominator protection preserves raw expressions for sovereignty and detects unconstrained divide."""
     catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
+    from brain_research.domain.transformations import find_unconstrained_denominators
 
     expr1 = "divide(rank(close), ts_std_dev(returns, 20))"
     stabilized1 = stabilize_unstable_denominators(expr1, catalog=catalog)
-    assert "abs(" in stabilized1 and ("0.0001" in stabilized1 or "1e-4" in stabilized1)
-    val1 = compiler.validate(stabilized1)
-    assert val1.valid is True
+    assert stabilized1 == expr1
+    assert len(find_unconstrained_denominators(expr1)) == 1
 
-    # Already protected expression should not be redundantly nested
     expr2 = "divide(rank(close), max(abs(volume), 0.0001))"
-    stabilized2 = stabilize_unstable_denominators(expr2, catalog=catalog)
-    assert compiler.validate(stabilized2).valid is True
+    assert find_unconstrained_denominators(expr2) == []
 
 
 def test_remediate_raw_fundamental_fields():
