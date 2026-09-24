@@ -262,6 +262,10 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     # 6. OPTIMIZATION & EXECUTION SETTINGS TUNING
     # -------------------------------------------------------------------------
+    enable_post_is_optimization: bool = Field(
+        default=True,
+        description="Mandatory Pareto optimization before final submission (Decision 41/105).",
+    )
     optimized_truncation: float = Field(default=0.05, ge=0.0, le=1.0)
     optimized_decay: str = Field(default="4")
     optimized_universe: str = Field(default="TOP3000")

@@ -262,8 +262,8 @@ def test_optimize_node_execution():
     state["simulation"] = base_sim.model_dump(mode="json")
     state["evaluation_policy"] = EvaluationPolicy(version="1.0").model_dump(mode="json")
 
-    # Verify routing
-    assert _route_after_research_decision(state) == "submit_preflight"
+    # Verify routing (Decision 41/105: routes to optimize_agent before optimization)
+    assert _route_after_research_decision(state) == "optimize_agent"
     # Execute optimize node
     node_fn = _optimize_agent(mock_browser)
     out_state = node_fn(state)

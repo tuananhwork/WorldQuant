@@ -88,7 +88,7 @@ def test_route_after_research_decision_clean_routing() -> None:
     state["status"] = RunStatus.FAILED.value
     assert _route_after_research_decision(state) == "persist_memory"
 
-    # 2. Passed evaluation -> submit_preflight
+    # 2. Passed evaluation -> optimize_agent (pre-opt) or submit_preflight (post-opt)
     state["status"] = RunStatus.RUNNING.value
     state["evaluation"] = EvaluationDecision(
         candidate_id="cand-pass",
@@ -97,6 +97,10 @@ def test_route_after_research_decision_clean_routing() -> None:
         scorecard={"sharpe": 1.8},
         rejection_reasons=[],
     ).model_dump(mode="json")
+    # Pre-optimization routes to optimize_agent (Decision 41/105)
+    assert _route_after_research_decision(state) == "optimize_agent"
+    # Post-optimization routes to submit_preflight
+    state["optimization_report"] = {"improved": True, "best_score": 1.9}
     assert _route_after_research_decision(state) == "submit_preflight"
 
     # 3. CONTINUE_HYPOTHESIS -> expression_agent

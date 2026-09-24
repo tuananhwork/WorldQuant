@@ -297,11 +297,22 @@ def _route_after_research_decision(
     )
     if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
-    # Unconditional submission routing for passed alphas (evaluation.passed = True)
+    from brain_research.config import load_settings
+    settings = load_settings()
+
+    # Post-IS Optimization Gate (Decision 41 & Decision 105):
+    # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
+    # before final submission, unless optimization has already completed or is explicitly disabled.
     if (
         current.evaluation is not None
         and current.evaluation.passed
     ):
+        has_optimized = (
+            state.get("optimization_report") is not None
+            or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+        )
+        if getattr(settings, "enable_post_is_optimization", True) and not has_optimized:
+            return "optimize_agent"
         return "submit_preflight"
 
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
@@ -310,15 +321,6 @@ def _route_after_research_decision(
         return "research_agent"
 
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
-    if (
-        current.evaluation is not None
-        and current.evaluation.passed
-        and (
-            decision_value == ExperimentDecision.PROMOTE.value
-            or eval_sharpe >= 0.65
-        )
-    ):
-        return "optimize_agent"
 
     # Near-Pass Optimization Route: allow promising candidates (high Sharpe or high PnL)
     # that narrowly missed full policy pass to enter optimize_agent for decay/neutralization calibration.
