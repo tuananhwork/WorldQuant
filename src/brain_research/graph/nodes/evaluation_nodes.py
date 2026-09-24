@@ -371,8 +371,12 @@ def _evaluate_impl(
             else ExperimentType.INITIAL_ALPHA
         )
 
-        from brain_research.application.tracing import LangfuseTracer
+        from brain_research.application.tracing import (
+            LangfuseTracer,
+            get_active_trace_context,
+        )
 
+        eval_trace_ctx = get_active_trace_context() or state.get("trace_context")
         batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
         for sim_res in current.simulation_batch:
             cand = cand_map.get(sim_res.candidate_id) or current.candidate
@@ -391,7 +395,7 @@ def _evaluate_impl(
                     "candidate_id": cand_id_str,
                     "operation_key": sim_res.operation_key,
                 },
-                trace_context=state.get("trace_context"),
+                trace_context=eval_trace_ctx,
             ) as eval_span_obs:
                 if sim_res.status != ExternalOperationStatus.SUCCEEDED:
                     failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"

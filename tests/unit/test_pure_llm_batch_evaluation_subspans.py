@@ -61,3 +61,69 @@ def test_evaluate_node_spawns_subspans_for_each_candidate():
 
         # Check that best candidate is chosen by highest Sharpe among passing candidates
         assert res["candidate_id"] == "cand-sp-3"  # has highest sharpe 1.65
+
+
+def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
+    """Verify evaluate_alpha subspans are properly nested under evaluate node span."""
+    from unittest.mock import MagicMock
+
+    from brain_research.application.tracing import traced_graph_node
+
+    mock_client = MagicMock()
+    eval_node_obs = MagicMock()
+    eval_node_obs.id = "eval-node-span-9999"
+    eval_node_obs.trace_id = "trace-test-111"
+
+    sub_span_obs = MagicMock()
+    sub_span_obs.id = "sub-span-0001"
+    sub_span_obs.trace_id = "trace-test-111"
+
+    def fake_start_observation(*args, **kwargs):
+        cm = MagicMock()
+        if kwargs.get("name") == "evaluate":
+            cm.__enter__.return_value = eval_node_obs
+        else:
+            cm.__enter__.return_value = sub_span_obs
+        cm.__exit__.return_value = None
+        return cm
+
+    mock_client.start_as_current_observation.side_effect = fake_start_observation
+
+    cands = [
+        AlphaCandidate(
+            candidate_id="cand-nest-1",
+            expression="rank(close)",
+            fingerprint="fp-nest-1",
+            hypothesis_id="hyp-1",
+        )
+    ]
+    sims = [
+        CandidateSimulation(
+            operation_key="op-nest-1",
+            candidate_id="cand-nest-1",
+            execution_mode="REAL",
+            status=ExternalOperationStatus.SUCCEEDED,
+            metrics={"sharpe": 1.5, "fitness": 1.1, "turnover": 0.05},
+        )
+    ]
+
+    state = initial_state(run_id="run-test-nest", iteration_id="iteration-1", candidate=cands[0], candidate_batch=cands)
+    state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
+    state["catalog"] = default_catalog().model_dump(mode="json")
+    state["trace_context"] = {"trace_id": "trace-test-111", "parent_span_id": "root-run-span-000"}
+
+    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+        wrapped = traced_graph_node("evaluate", "agent")(lambda s: _evaluate(s))
+        wrapped(state)
+
+        # Inspect calls to start_as_current_observation
+        subspan_calls = [
+            call for call in mock_client.start_as_current_observation.call_args_list
+            if call.kwargs.get("name", "").startswith("evaluate_alpha:")
+        ]
+        assert len(subspan_calls) == 1
+        subspan_ctx = subspan_calls[0].kwargs.get("trace_context")
+        assert subspan_ctx is not None
+        parent_id = subspan_ctx.get("parent_span_id") if isinstance(subspan_ctx, dict) else getattr(subspan_ctx, "parent_span_id", None)
+        # Parent MUST be evaluate node's span ID, NOT root run span ID!
+        assert parent_id == "eval-node-span-9999"
