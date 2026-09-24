@@ -25,6 +25,7 @@ from brain_research.domain.models import (
     SimulationResult,
     StrategicDecisionType,
     StrategicDirective,
+    SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
 from brain_research.graph.nodes.decision_nodes import (
@@ -84,11 +85,17 @@ class MockDualAgentLLMClient:
                     )
                 ],
             )
-        elif response_model == AlphaRefinementResponse:
+        elif response_model in (AlphaRefinementResponse, SyntaxRepairResponse):
             self.modeler_call_count += 1
             if self.modeler_responses:
                 idx = min(self.modeler_call_count - 1, len(self.modeler_responses) - 1)
-                return self.modeler_responses[idx]
+                resp = self.modeler_responses[idx]
+                if response_model == SyntaxRepairResponse and isinstance(resp, AlphaRefinementResponse):
+                    expr = resp.refined_candidates[0].expression if resp.refined_candidates else ""
+                    return SyntaxRepairResponse(expression=expr, rationale="Mock repaired")
+                return resp
+            if response_model == SyntaxRepairResponse:
+                return SyntaxRepairResponse(expression="close", rationale="Default repaired")
             return AlphaRefinementResponse(
                 economic_analysis="Default mock modeler analysis.",
                 refined_candidates=[],
@@ -199,7 +206,7 @@ def test_refine_with_strategic_directive() -> None:
                 economic_analysis="Decaying the volume-to-ADV cross-sectional rank resolves turnover bottleneck.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
-                        expression="group_neutralize(ts_decay_linear(group_rank(divide(volume, adv20), subindustry), 8), subindustry)",
+                        expression="group_neutralize(ts_decay_linear(group_rank(divide(volume, max(adv20, 0.001)), subindustry), 8), subindustry)",
                         rationale="Smooths volume shocks across subindustries.",
                         intended_improvements=["Reduces turnover below 0.35"],
                     ),

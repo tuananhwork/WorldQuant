@@ -48,7 +48,7 @@ class ResearchOpportunityEngine:
                     "Exploiting investor overreaction and momentum cascades across "
                     "multi-day price intervals with decay smoothing."
                 ),
-                "target_categories": ["Price Volume", "Technical"],
+                "target_categories": ["Price Volume"],
                 "target_keywords": ["momentum", "reversal", "drift", "trend", "cascade", "exhaustion"],
                 "suggested_operators": ["ts_decay_linear", "ts_mean", "rank", "ts_delta"],
             },
@@ -58,7 +58,7 @@ class ResearchOpportunityEngine:
                     "Capturing intermediate price continuation while hedging systematic "
                     "factor beta through decay-weighted velocity."
                 ),
-                "target_categories": ["Price Volume", "Technical"],
+                "target_categories": ["Price Volume"],
                 "target_keywords": ["velocity", "acceleration", "drift", "residual", "continuation"],
                 "suggested_operators": ["ts_delta", "rank", "ts_decay_linear", "group_neutralize"],
             },
@@ -68,7 +68,7 @@ class ResearchOpportunityEngine:
                     "Identifying statistically stretched price trends prone to sharp "
                     "mean reversion at localized support and resistance bounds."
                 ),
-                "target_categories": ["Price Volume", "Technical"],
+                "target_categories": ["Price Volume"],
                 # Keep the price-reversal opportunity out of the generic
                 # ``spread`` proxy path: that lexical hint can resolve to a
                 # fundamental debt-basis field even though this opportunity
@@ -84,7 +84,7 @@ class ResearchOpportunityEngine:
                     "Capturing informed institutional flow and abnormal turnover "
                     "divergences normalized by volume and market activity."
                 ),
-                "target_categories": ["Price Volume", "Microstructure", "Liquidity"],
+                "target_categories": ["Price Volume"],
                 "target_keywords": ["liquidity", "imbalance", "turnover", "order_flow", "depth", "spread"],
                 "suggested_operators": ["multiply", "divide", "ts_decay_linear", "rank", "group_rank"],
             },
@@ -94,7 +94,7 @@ class ResearchOpportunityEngine:
                     "Detecting anomalous volume surges relative to trailing baselines "
                     "indicating unannounced institutional position building."
                 ),
-                "target_categories": ["Price Volume", "Microstructure", "Liquidity"],
+                "target_categories": ["Price Volume"],
                 "target_keywords": ["turnover", "shock", "accumulation", "volume", "abnormal", "surge"],
                 "suggested_operators": ["divide", "ts_mean", "rank", "group_rank"],
             },
@@ -104,7 +104,7 @@ class ResearchOpportunityEngine:
                     "Exploiting cross-sectional returns dispersion driven by inventory "
                     "imbalances and temporary liquidity scarcity."
                 ),
-                "target_categories": ["Microstructure", "Price Volume", "Liquidity"],
+                "target_categories": ["Price Volume"],
                 "target_keywords": ["illiquidity", "friction", "spread", "inventory", "short_interest", "borrow_fee"],
                 "suggested_operators": ["rank", "ts_decay_linear", "divide", "group_neutralize"],
             },
@@ -116,7 +116,7 @@ class ResearchOpportunityEngine:
                     "Exploiting cash-flow, book value, and earnings mispricings "
                     "relative to industry peers with low portfolio turnover."
                 ),
-                "target_categories": ["Fundamental", "Balance Sheet", "Cash Flow"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["valuation", "yield", "multiple", "cash_flow", "enterprise_value", "book_value"],
                 "suggested_operators": ["group_rank", "group_neutralize", "rank", "divide"],
             },
@@ -126,7 +126,7 @@ class ResearchOpportunityEngine:
                     "Isolating enterprise value discounts relative to operational "
                     "cash generation within standardized industry cohorts."
                 ),
-                "target_categories": ["Fundamental", "Cash Flow", "Financial Ratios"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["enterprise_value", "cash_flow", "fcf", "operating_cash", "ebitda", "multiple"],
                 "suggested_operators": ["divide", "group_rank", "group_neutralize", "rank"],
             },
@@ -136,7 +136,7 @@ class ResearchOpportunityEngine:
                     "Capitalizing on balance sheet conservatism where tangible book "
                     "values significantly deviate from equity valuation."
                 ),
-                "target_categories": ["Fundamental", "Balance Sheet", "Valuation"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["tangibility", "book_value", "balance_sheet", "liabilities", "assets", "arbitrage"],
                 "suggested_operators": ["group_neutralize", "group_zscore", "rank", "divide"],
             },
@@ -148,7 +148,7 @@ class ResearchOpportunityEngine:
                     "High ROIC, margin expansion, and asset turnover compounding "
                     "over distressed and low-quality sector peers."
                 ),
-                "target_categories": ["Fundamental", "Financial Ratios", "Profitability"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["capital_efficiency", "profitability", "roic", "margin_expansion", "asset_turnover"],
                 "suggested_operators": ["group_rank", "group_zscore", "rank", "ts_decay_linear"],
             },
@@ -158,7 +158,7 @@ class ResearchOpportunityEngine:
                     "Deconstructing return on equity into asset efficiency and operational "
                     "margin trajectories to surface quality leaders."
                 ),
-                "target_categories": ["Fundamental", "Financial Ratios", "Profitability"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["margin", "operating_efficiency", "dupont", "turnover", "profit_margin"],
                 "suggested_operators": ["multiply", "group_rank", "rank", "ts_decay_linear"],
             },
@@ -168,7 +168,7 @@ class ResearchOpportunityEngine:
                     "Differentiating genuine economic earnings from working capital "
                     "accrual distortions across reporting entities."
                 ),
-                "target_categories": ["Fundamental", "Cash Flow", "Balance Sheet"],
+                "target_categories": ["Fundamental"],
                 "target_keywords": ["earnings_quality", "accrual", "operating_cash", "working_capital", "persistence"],
                 "suggested_operators": ["subtract", "divide", "group_rank", "rank"],
             },
@@ -180,7 +180,7 @@ class ResearchOpportunityEngine:
                     "Post-earnings announcement drift and revision momentum from "
                     "institutional analyst consensus updates."
                 ),
-                "target_categories": ["Analyst", "Sentiment", "News"],
+                "target_categories": ["Analyst", "News"],
                 "target_keywords": ["revision", "estimate", "consensus", "target_price", "earnings_drift", "recommendation"],
                 "suggested_operators": ["ts_delta", "divide", "rank", "group_neutralize"],
             },
@@ -200,7 +200,7 @@ class ResearchOpportunityEngine:
                     "Capturing persistent equity price continuation following clustered "
                     "positive multi-analyst estimate upgrades."
                 ),
-                "target_categories": ["Analyst", "Sentiment", "News"],
+                "target_categories": ["Analyst", "News"],
                 "target_keywords": ["surprise", "consensus_migration", "upgrade", "earnings", "analyst_drift"],
                 "suggested_operators": ["rank", "ts_decay_linear", "group_neutralize", "ts_delta"],
             },
@@ -212,7 +212,7 @@ class ResearchOpportunityEngine:
                     "Risk-premium capture from market demand for lottery-like high "
                     "volatility stocks versus stable quality equities."
                 ),
-                "target_categories": ["Option", "Volatility", "Price Volume"],
+                "target_categories": ["Option", "Price Volume"],
                 "target_keywords": ["idiosyncratic_volatility", "tail_risk", "volatility", "skew", "hedging"],
                 "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
             },
@@ -222,7 +222,7 @@ class ResearchOpportunityEngine:
                     "Penalizing downside return dispersion while harvesting the premium "
                     "generated by high lottery-demand equity assets."
                 ),
-                "target_categories": ["Option", "Volatility", "Price Volume"],
+                "target_categories": ["Option", "Price Volume"],
                 "target_keywords": ["downside_volatility", "semivariance", "asymmetry", "lottery_demand", "tail"],
                 "suggested_operators": ["ts_std_dev", "rank", "group_neutralize", "multiply"],
             },
@@ -232,7 +232,7 @@ class ResearchOpportunityEngine:
                     "Exploiting pricing divergences between option-implied tail protection "
                     "demand and realized cross-sectional volatility."
                 ),
-                "target_categories": ["Option", "Volatility", "Derivatives"],
+                "target_categories": ["Option", "Price Volume"],
                 "target_keywords": ["implied_volatility", "iv_skew", "tail_risk", "surface_skew", "put_call"],
                 "suggested_operators": ["subtract", "rank", "ts_decay_linear", "group_rank"],
             },
@@ -244,8 +244,8 @@ class ResearchOpportunityEngine:
                     "Cross-asset spillover and economic regime shifts driving industry "
                     "leadership and sector return differentials."
                 ),
-                "target_categories": ["Macro Market", "Cross Asset", "Model"],
-                "target_keywords": ["macro_shift", "sector_rotation", "cross_asset", "intermarket", "regime"],
+                "target_categories": ["Model", "Price Volume"],
+                "target_keywords": ["beta", "correlation", "returns", "volume", "market"],
                 "suggested_operators": ["ts_delta", "rank", "group_neutralize", "ts_decay_linear"],
             },
             {
@@ -254,8 +254,8 @@ class ResearchOpportunityEngine:
                     "Term structure steepening and energy shocks dictating "
                     "cross-sectional factor spreads and cyclical rotation."
                 ),
-                "target_categories": ["Macro Market", "Cross Asset"],
-                "target_keywords": ["yield_curve", "interest_rate", "commodity", "energy_shock", "transmission"],
+                "target_categories": ["Model", "Fundamental"],
+                "target_keywords": ["beta", "correlation", "sales", "operating_income", "returns"],
                 "suggested_operators": ["ts_delta", "multiply", "rank", "group_neutralize"],
             },
             {
@@ -264,8 +264,8 @@ class ResearchOpportunityEngine:
                     "Foreign exchange volatility and sovereign yield differentials "
                     "inducing persistent capital reallocations across industries."
                 ),
-                "target_categories": ["Macro Market", "Cross Asset", "Model"],
-                "target_keywords": ["sovereign_spread", "currency_regime", "spillover", "exchange_rate", "reallocation"],
+                "target_categories": ["Model", "Price Volume"],
+                "target_keywords": ["beta", "correlation", "adv20", "cap", "exchange"],
                 "suggested_operators": ["ts_decay_linear", "rank", "divide", "group_rank"],
             },
         ],

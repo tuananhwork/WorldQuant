@@ -1994,7 +1994,7 @@ def exploration_jump(
 COMBINER_FUNCTIONS: frozenset[str] = frozenset({"add", "subtract", "multiply", "divide"})
 COMBINER_OPS: frozenset[str] = frozenset({"+", "-", "*", "/"})
 WRAPPER_FUNCTIONS: frozenset[str] = frozenset(
-    {"group_neutralize", "group_scale", "group_zscore", "scale", "rank"}
+    {"group_neutralize", "group_scale", "group_zscore", "scale", "rank", "ts_decay_linear", "ts_mean"}
 )
 
 
@@ -2619,7 +2619,7 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
     """Check whether a denominator sub-expression is protected against near-zero division.
 
     Protected patterns include:
-    - Bounded addition/max with positive constant epsilon: add(abs(x), eps), max(abs(x), eps), add(x, eps) where eps >= 1e-4
+    - Bounded addition/max with positive constant epsilon: add(abs(x), eps), max(abs(x), eps), add(x, eps) where eps >= 1e-6
     - Normalized bounds: rank(x), group_rank(x, g), ts_rank(x, d)
     - Standardized bounds: ts_zscore, group_zscore, zscore (when properly bounded)
     - Non-zero numeric constants: e.g. '10', '100.0'
@@ -2628,14 +2628,36 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
     if not s:
         return False
     if is_constant_number(s):
-        return float(s) != 0.0
-    if any(s.startswith(op) for op in [
+        try:
+            return float(s) != 0.0
+        except ValueError:
+            return False
+
+    normalized_prefixes = (
         "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "zscore(", "group_neutralize("
-    ]):
+    )
+    if any(s.startswith(op) for op in normalized_prefixes):
         return True
-    if s.startswith(("add(abs(", "max(abs(", "add(", "max(")):
-        if any(tok in s for tok in ["0.0001", "0.001", "0.01", "0.1", "1e-4", "1e-3", "1e-2"]):
-            return True
+
+    if s.startswith(("add(", "max(")):
+        try:
+            node = parse_fast_expr(s)
+            if (node.kind in ("function", "operator") or node.node_type == "operator") and node.value in ("add", "max"):
+                for child in (node.children or node.args or []):
+                    if child.kind == "number":
+                        try:
+                            if float(child.value) >= 1e-6:
+                                return True
+                        except ValueError:
+                            pass
+        except Exception:
+            m = re.search(r",\s*([0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\s*\)", s)
+            if m:
+                try:
+                    if float(m.group(1)) >= 1e-6:
+                        return True
+                except ValueError:
+                    pass
     return False
 
 

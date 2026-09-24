@@ -12,7 +12,14 @@ from typing import Any
 from pydantic import Field, model_validator
 from typing_extensions import Self
 
-from brain_research.domain.models import AlphaCandidate, CandidateStatus, StrictModel
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateStatus,
+    StrictModel,
+)
+from brain_research.domain.models import (
+    SyntaxRepairResponse as SyntaxRepairResponse,
+)
 
 
 class CatalogField(StrictModel):
@@ -1277,3 +1284,97 @@ def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
 def default_catalog() -> BrainCatalog:
     """Conservative local catalog used before the live catalog is observed."""
     return _default_catalog_base().model_copy(deep=True)
+
+
+def normalize_failure_check_key(raw_name: str) -> str:
+    name = str(raw_name).strip().upper()
+    for prefix in ("THRESHOLD_FAILED:", "WQ_CHECK_FAILED:", "CHECK_FAILED:"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    if name.startswith("LOW_"):
+        name = name[4:]
+    elif name.startswith("HIGH_"):
+        name = name[5:]
+    return name
+
+
+def _extract_failed_checks_and_cues(
+    scorecard: dict[str, Any] | None = None,
+    rejection_reasons: list[str] | None = None,
+    failed_checks_raw: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Deduplicate check failures and map to observed metrics without tautological text."""
+    scorecard = scorecard or {}
+    rejection_reasons = rejection_reasons or []
+    failed_checks_raw = failed_checks_raw or []
+
+    metric_lookup = {
+        "SHARPE": ("is_sharpe", 1.25),
+        "FITNESS": ("is_fitness", 1.0),
+        "TURNOVER": ("is_turnover", 0.70),
+        "DRAWDOWN": ("is_drawdown", 0.25),
+        "MARGIN": ("is_margin", 0.0005),
+        "CONCENTRATED_WEIGHT": ("max_weight", 0.10),
+        "SUB_UNIVERSE_SHARPE": ("sub_universe_sharpe", 1.0),
+    }
+
+    formatted_cues: list[dict[str, Any]] = []
+    seen_normalized_keys: set[str] = set()
+
+    for chk in failed_checks_raw:
+        if not isinstance(chk, dict):
+            continue
+        raw_name = str(chk.get("name", "")).upper()
+        norm_key = normalize_failure_check_key(raw_name)
+        if not norm_key or norm_key in seen_normalized_keys:
+            continue
+        seen_normalized_keys.add(norm_key)
+
+        val = chk.get("value")
+        limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
+        if val is None and norm_key in metric_lookup:
+            field_name, default_limit = metric_lookup[norm_key]
+            val = scorecard.get(field_name)
+            if limit is None:
+                limit = default_limit
+
+        diag = chk.get("diagnostic") or chk.get("message")
+        if not diag or "failed validation" in str(diag).lower():
+            diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
+
+        formatted_cues.append({
+            "check_name": raw_name,
+            "observed_value": val if val is not None else "N/A",
+            "required_threshold": limit if limit is not None else "N/A",
+            "severity": "CRITICAL",
+            "economic_diagnostic": str(diag),
+        })
+
+    for r in rejection_reasons:
+        raw_name = str(r).strip()
+        norm_key = normalize_failure_check_key(raw_name)
+        if not norm_key or norm_key in seen_normalized_keys:
+            continue
+        seen_normalized_keys.add(norm_key)
+
+        val = None
+        limit: Any = "N/A"
+        if norm_key in metric_lookup:
+            field_name, default_limit = metric_lookup[norm_key]
+            val = scorecard.get(field_name)
+            limit = default_limit
+
+        diag = f"Metric {norm_key} failed evaluation policy bounds."
+        if val is not None:
+            diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
+
+        formatted_cues.append({
+            "check_name": raw_name,
+            "observed_value": val if val is not None else "NON_COMPLIANT",
+            "required_threshold": limit,
+            "severity": "CRITICAL",
+            "economic_diagnostic": diag,
+        })
+
+    return formatted_cues
+

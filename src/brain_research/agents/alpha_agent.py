@@ -29,6 +29,7 @@ from brain_research.application.pipeline_contracts import (
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
+    _extract_failed_checks_and_cues,
     default_catalog,
 )
 from brain_research.domain.memory import AlphaPopulation
@@ -43,6 +44,7 @@ from brain_research.domain.models import (
     ResearchPacket,
     StrategicDecisionType,
     StrategicDirective,
+    SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
 from brain_research.domain.transformations import (
@@ -848,42 +850,22 @@ class AlphaAgent:
                 if rr not in eval_reasons:
                     eval_reasons.append(rr)
 
-        formatted_failed_checks: list[dict[str, Any]] = []
-        seen_check_names: set[str] = set()
-        for chk in failed_checks_raw:
-            name = str(chk.get("name", "")).upper()
-            if not name or name in seen_check_names:
-                continue
-            seen_check_names.add(name)
-            val = chk.get("value")
-            chk_limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
-            formatted_failed_checks.append(
-                {
-                    "check_name": name,
-                    "observed_value": val if val is not None else "N/A",
-                    "required_threshold": chk_limit if chk_limit is not None else "N/A",
-                    "severity": "CRITICAL",
-                    "economic_diagnostic": str(
-                        chk.get("diagnostic")
-                        or chk.get("message")
-                        or f"Check {name} failed validation."
-                    ),
-                }
-            )
-
-        for r in eval_reasons:
-            r_name = str(r).upper()
-            if r_name not in seen_check_names:
-                seen_check_names.add(r_name)
-                formatted_failed_checks.append(
-                    {
-                        "check_name": r_name,
-                        "observed_value": "FAIL",
-                        "required_threshold": "PASS",
-                        "severity": "CRITICAL",
-                        "economic_diagnostic": f"Evaluation rejection reason: {r_name}",
-                    }
-                )
+        scorecard_lookup = {
+            "is_sharpe": is_sharpe,
+            "is_fitness": is_fitness,
+            "is_turnover": is_turnover,
+            "is_pnl": is_pnl,
+            "is_returns": is_returns,
+            "is_drawdown": is_drawdown,
+            "is_margin": is_margin,
+            "long_count": long_count,
+            "short_count": short_count,
+        }
+        formatted_failed_checks = _extract_failed_checks_and_cues(
+            scorecard=scorecard_lookup,
+            rejection_reasons=eval_reasons,
+            failed_checks_raw=failed_checks_raw,
+        )
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -1254,27 +1236,35 @@ class AlphaAgent:
                 )
                 try:
                     repaired_resp = client.complete_json(
-                        system=sys_prompt,
+                        system="You are a WorldQuant Brain FASTEXPR syntax repair specialist. Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators. Return only a valid SyntaxRepairResponse JSON.",
                         user=repair_user,
-                        response_model=AlphaRefinementResponse,
+                        response_model=SyntaxRepairResponse,
                         temperature=0.2,
                     )
                     if (
+                        isinstance(repaired_resp, SyntaxRepairResponse)
+                        and repaired_resp.expression
+                    ):
+                        raw_expr = str(repaired_resp.expression).strip()
+                    elif (
                         isinstance(repaired_resp, AlphaRefinementResponse)
                         and repaired_resp.refined_candidates
                     ):
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
-                        is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
-                        val = compiler.validate(raw_expr)
-                        if not is_strict_valid:
-                            val.valid = False
-                            for err in strict_errors:
-                                if err not in val.errors:
-                                    val.errors.append(err)
+                    elif hasattr(repaired_resp, "expression") and repaired_resp.expression:
+                        raw_expr = str(repaired_resp.expression).strip()
                     else:
                         break
+
+                    is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+                    val = compiler.validate(raw_expr)
+                    if not is_strict_valid:
+                        val.valid = False
+                        for err in strict_errors:
+                            if err not in val.errors:
+                                val.errors.append(err)
                 except Exception:
                     break
 
@@ -1440,42 +1430,22 @@ class AlphaAgent:
                 if rr not in eval_reasons:
                     eval_reasons.append(rr)
 
-        formatted_failed_checks: list[dict[str, Any]] = []
-        seen_check_names: set[str] = set()
-        for chk in failed_checks_raw:
-            name = str(chk.get("name", "")).upper()
-            if not name or name in seen_check_names:
-                continue
-            seen_check_names.add(name)
-            val = chk.get("value")
-            chk_limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
-            formatted_failed_checks.append(
-                {
-                    "check_name": name,
-                    "observed_value": val if val is not None else "N/A",
-                    "required_threshold": chk_limit if chk_limit is not None else "N/A",
-                    "severity": "CRITICAL",
-                    "economic_diagnostic": str(
-                        chk.get("diagnostic")
-                        or chk.get("message")
-                        or f"Check {name} failed validation."
-                    ),
-                }
-            )
-
-        for r in eval_reasons:
-            r_name = str(r).upper()
-            if r_name not in seen_check_names:
-                seen_check_names.add(r_name)
-                formatted_failed_checks.append(
-                    {
-                        "check_name": r_name,
-                        "observed_value": "FAIL",
-                        "required_threshold": "PASS",
-                        "severity": "CRITICAL",
-                        "economic_diagnostic": f"Evaluation rejection reason: {r_name}",
-                    }
-                )
+        scorecard_lookup = {
+            "is_sharpe": is_sharpe,
+            "is_fitness": is_fitness,
+            "is_turnover": is_turnover,
+            "is_pnl": is_pnl,
+            "is_returns": is_returns,
+            "is_drawdown": is_drawdown,
+            "is_margin": is_margin,
+            "long_count": long_count,
+            "short_count": short_count,
+        }
+        formatted_failed_checks = _extract_failed_checks_and_cues(
+            scorecard=scorecard_lookup,
+            rejection_reasons=eval_reasons,
+            failed_checks_raw=failed_checks_raw,
+        )
 
         formatted_experiments: list[dict[str, Any]] = (
             compact_historical_experiments(experiments, top_k_sharpe=5, top_k_failures=3)
@@ -1845,42 +1815,22 @@ class AlphaAgent:
                 if rr not in eval_reasons:
                     eval_reasons.append(rr)
 
-        formatted_failed_checks: list[dict[str, Any]] = []
-        seen_check_names: set[str] = set()
-        for chk in failed_checks_raw:
-            name = str(chk.get("name", "")).upper()
-            if not name or name in seen_check_names:
-                continue
-            seen_check_names.add(name)
-            val = chk.get("value")
-            chk_limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
-            formatted_failed_checks.append(
-                {
-                    "check_name": name,
-                    "observed_value": val if val is not None else "N/A",
-                    "required_threshold": chk_limit if chk_limit is not None else "N/A",
-                    "severity": "CRITICAL",
-                    "economic_diagnostic": str(
-                        chk.get("diagnostic")
-                        or chk.get("message")
-                        or f"Check {name} failed validation."
-                    ),
-                }
-            )
-
-        for r in eval_reasons:
-            r_name = str(r).upper()
-            if r_name not in seen_check_names:
-                seen_check_names.add(r_name)
-                formatted_failed_checks.append(
-                    {
-                        "check_name": r_name,
-                        "observed_value": "FAIL",
-                        "required_threshold": "PASS",
-                        "severity": "CRITICAL",
-                        "economic_diagnostic": f"Evaluation rejection reason: {r_name}",
-                    }
-                )
+        scorecard_lookup = {
+            "is_sharpe": sim_metrics.get("sharpe") or sim_metrics.get("Sharpe"),
+            "is_fitness": sim_metrics.get("fitness") or sim_metrics.get("Fitness"),
+            "is_turnover": sim_metrics.get("turnover") or sim_metrics.get("Turnover"),
+            "is_pnl": sim_metrics.get("pnl") or sim_metrics.get("PnL"),
+            "is_returns": sim_metrics.get("returns") or sim_metrics.get("Returns"),
+            "is_drawdown": sim_metrics.get("drawdown") or sim_metrics.get("Drawdown"),
+            "is_margin": sim_metrics.get("margin") or sim_metrics.get("Margin"),
+            "long_count": sim_metrics.get("longCount") or sim_metrics.get("long_count"),
+            "short_count": sim_metrics.get("shortCount") or sim_metrics.get("short_count"),
+        }
+        formatted_failed_checks = _extract_failed_checks_and_cues(
+            scorecard=scorecard_lookup,
+            rejection_reasons=eval_reasons,
+            failed_checks_raw=failed_checks_raw,
+        )
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -2031,27 +1981,35 @@ class AlphaAgent:
                 )
                 try:
                     repaired_resp = client.complete_json(
-                        system=sys_prompt,
+                        system="You are a WorldQuant Brain FASTEXPR syntax repair specialist. Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators. Return only a valid SyntaxRepairResponse JSON.",
                         user=repair_user,
-                        response_model=AlphaRefinementResponse,
+                        response_model=SyntaxRepairResponse,
                         temperature=0.2,
                     )
                     if (
+                        isinstance(repaired_resp, SyntaxRepairResponse)
+                        and repaired_resp.expression
+                    ):
+                        raw_expr = str(repaired_resp.expression).strip()
+                    elif (
                         isinstance(repaired_resp, AlphaRefinementResponse)
                         and repaired_resp.refined_candidates
                     ):
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
-                        is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
-                        val = compiler.validate(raw_expr)
-                        if not is_strict_valid:
-                            val.valid = False
-                            for err in strict_errors:
-                                if err not in val.errors:
-                                    val.errors.append(err)
+                    elif hasattr(repaired_resp, "expression") and repaired_resp.expression:
+                        raw_expr = str(repaired_resp.expression).strip()
                     else:
                         break
+
+                    is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+                    val = compiler.validate(raw_expr)
+                    if not is_strict_valid:
+                        val.valid = False
+                        for err in strict_errors:
+                            if err not in val.errors:
+                                val.errors.append(err)
                 except Exception:
                     break
 

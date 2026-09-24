@@ -233,13 +233,18 @@ class AlphaDiagnosticEngine:
 
         for c in components:
             norm = c.strip()
-            is_denom = has_division and (
-                norm in denominators
-                or any(norm in d or d in norm for d in denominators)
-                or norm in {"cap", "market_cap", "sharesout"}
-                or norm.endswith("/ cap")
-                or norm.endswith(", cap)")
-                or ("divide(" in expression and expression.endswith(f", {norm})"))
+            is_wrapper = norm.startswith(("group_neutralize", "group_rank", "group_zscore", "group_mean", "group_scale", "rank("))
+            is_denom = (
+                has_division
+                and not is_wrapper
+                and (
+                    norm in denominators
+                    or any(norm == d or norm in d for d in denominators)
+                    or norm in {"cap", "market_cap", "sharesout"}
+                    or norm.endswith("/ cap")
+                    or norm.endswith(", cap)")
+                    or ("divide(" in expression and expression.endswith(f", {norm})"))
+                )
             )
             role = classify_component_role(norm, is_denominator=is_denom)
             attributions.append(
@@ -282,10 +287,12 @@ class AlphaDiagnosticEngine:
             a
             for a in attributions
             if has_division
+            and a.role != "Normalizer / Filter"
+            and not a.component_expression.startswith(("group_neutralize", "group_rank", "group_zscore", "group_mean", "group_scale", "rank("))
             and (
                 a.role == "Noise / Toxic Denominator"
                 or a.component_expression in denominators
-                or any(a.component_expression in d or d in a.component_expression for d in denominators)
+                or any(a.component_expression == d or a.component_expression in d for d in denominators)
             )
         ]
 

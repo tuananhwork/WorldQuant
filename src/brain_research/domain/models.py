@@ -815,6 +815,21 @@ class AlphaRefinementResponse(StrictModel):
     refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
 
 
+class SyntaxRepairResponse(StrictModel):
+    """Lightweight single-expression syntax repair response contract."""
+
+    expression: str = Field(default="", min_length=0, max_length=16_384)
+    rationale: str = Field(default="", max_length=4096)
+    economic_analysis: str = Field(default="", max_length=8192)
+    refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _populate_expression(self) -> Self:
+        if not self.expression and self.refined_candidates:
+            self.expression = str(self.refined_candidates[0].expression).strip()
+        return self
+
+
 class StrategicDecisionType(str, Enum):
     """High-level strategic path selected by the LLM Strategist."""
 
