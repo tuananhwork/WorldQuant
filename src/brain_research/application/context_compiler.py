@@ -313,10 +313,14 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
                 continue
             if not s.endswith((".", "!", "?")):
                 s += "."
+            if len(s) > 200:
+                s = truncate_at_sentence_boundary(s, max_chars=200)
             if total_chars + len(s) > 350 and cleaned_sentences:
                 break
-            cleaned_sentences.append(s[:180])
+            cleaned_sentences.append(s)
             total_chars += len(s)
+            if total_chars >= 300:
+                break
         if total_chars >= 300:
             break
 

@@ -433,3 +433,22 @@ def test_trade_when_correlation_fingerprint_payload_discrimination() -> None:
     assert "- Saturated Pattern:" in fb
     assert "trade_when(signal: group_rank(divide(...)))" in fb
     assert "Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: trade_when(signal: group_rank(divide(...)))." in fb
+
+
+def test_clean_evidence_no_midword_truncation() -> None:
+    """Verify evidence text does not truncate words mid-word."""
+    long_sentence = (
+        "Economic Rationale: Institutional investors possessing informed negative outlooks "
+        "or tail-risk hedging demands disproportionately trade out-of-the-money put options "
+        "when spot equity is expensive."
+    )
+    packet = _sample_packet(claims_text=[long_sentence])
+    compressed = compress_research_evidence(packet)
+    assert "spot equit\n" not in compressed and "spot equit " not in compressed and not compressed.endswith("spot equit")
+    assert "spot equity" in compressed or "expensive." in compressed or "out-of-the-money" in compressed
+    for line in compressed.split("\n"):
+        if line.startswith("- Empirical Claim:"):
+            claim_body = line.replace("- Empirical Claim:", "").strip()
+            assert claim_body.endswith((".", "!", "?"))
+            assert not claim_body.endswith(" equit")
+
