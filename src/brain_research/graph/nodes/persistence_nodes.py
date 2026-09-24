@@ -301,25 +301,7 @@ def _route_after_research_decision(
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
-    if current.next_candidate_queued:
-        return "persist_memory"
-    # Unconditional submission routing for passed alphas (evaluation.passed = True)
-    if (
-        current.evaluation is not None
-        and current.evaluation.passed
-        and (
-            decision_value == ExperimentDecision.PROMOTE.value
-            or decision_value in ("PROMOTE", "SUBMIT")
-        )
-    ):
-        return "submit_preflight"
 
-    if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
-    if current.next_candidate_queued:
-        return "persist_memory"
     eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
     if (
         current.evaluation is not None

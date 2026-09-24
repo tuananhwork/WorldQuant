@@ -1074,7 +1074,7 @@ def _inner_research_decision_impl(
                 "candidate_id": primary_candidate.candidate_id,
                 "candidate_batch": [c.model_dump(mode="json") for c in refined_candidates],
                 "candidate_queue": (lambda: [
-                    *[c.model_dump(mode="json") for c in rest_candidates],
+                    *[c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c) for c in rest_candidates],
                     *[
                         (c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c))
                         for c in current.candidate_queue
@@ -1082,6 +1082,10 @@ def _inner_research_decision_impl(
                             disp.candidate_id for disp in getattr(reflection_decision, "batch_dispositions", [])
                             if getattr(disp, "disposition", "") == "DISCARD"
                         }
+                        and (
+                            current.current_hypothesis is None
+                            or (c.hypothesis_id if hasattr(c, "hypothesis_id") else c.get("hypothesis_id")) == current.current_hypothesis.hypothesis_id
+                        )
                     ],
                 ])(),
                 "simulation": cast(Any, None),
