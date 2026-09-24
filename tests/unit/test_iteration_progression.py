@@ -221,23 +221,40 @@ def test_bounded_rollback_circuit_breaker() -> None:
     attempts3 = out3.get("peak_candidate_rollback_attempts", {})
     assert attempts3.get(peak_cand.candidate_id) == 3
 
-    # Round 4: rollback attempt 4 (>= 3 -> Circuit Breaker!)
-    state4 = GraphStateModel(
+    # Round 4 to 7: Peak Sharpe 1.75 has Tier 1 adaptive ceiling = 7.
+    # At attempt 6, rollback continues (6 -> 7)
+    state_near_ceiling = GraphStateModel(
         run_id="run-rb",
-        iteration_id="iteration-4",
+        iteration_id="iteration-7",
         candidate=curr_cand,
         candidate_id=curr_cand.candidate_id,
         current_hypothesis=hypothesis,
         experiments=[peak_exp],
         simulation=curr_sim,
-        peak_candidate_rollback_attempts=attempts3,
+        peak_candidate_rollback_attempts={peak_cand.candidate_id: 6},
     ).to_state()
-    out4 = _inner_research_decision_impl(state4, alpha_agent=agent)
-    assert out4.get("research_decision") in {
+    out_near = _inner_research_decision_impl(state_near_ceiling, alpha_agent=agent)
+    assert out_near.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
+    attempts_near = out_near.get("peak_candidate_rollback_attempts", {})
+    assert attempts_near.get(peak_cand.candidate_id) == 7
+
+    # Round 8: rollback attempt >= 7 -> Circuit Breaker!
+    state_cb = GraphStateModel(
+        run_id="run-rb",
+        iteration_id="iteration-8",
+        candidate=curr_cand,
+        candidate_id=curr_cand.candidate_id,
+        current_hypothesis=hypothesis,
+        experiments=[peak_exp],
+        simulation=curr_sim,
+        peak_candidate_rollback_attempts=attempts_near,
+    ).to_state()
+    out_cb = _inner_research_decision_impl(state_cb, alpha_agent=agent)
+    assert out_cb.get("research_decision") in {
         ExperimentDecision.NEW_HYPOTHESIS.value,
         ExperimentDecision.EXPLORATION_JUMP.value,
     }
-    assert "CIRCUIT_BREAKER" in str(out4.get("research_decision_reason", ""))
+    assert "CIRCUIT_BREAKER" in str(out_cb.get("research_decision_reason", ""))
 
 
 def test_expression_agent_infrastructure_error_resilience() -> None:

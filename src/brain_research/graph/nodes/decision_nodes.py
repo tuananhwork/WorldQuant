@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
+
+if TYPE_CHECKING:
+    from brain_research.config import Settings
 from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
 )
@@ -19,6 +22,7 @@ from brain_research.domain.alpha import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
+    CandidateExperiment,
     CandidateStatus,
     ExperimentDecision,
     ExperimentType,
@@ -69,6 +73,70 @@ def compute_refinement_depth(lineage: list[str]) -> int:
         and ("refine" in step.lower() or "llm_refinement" in step.lower())
         and not (step.lower().startswith("cand") or step.lower().startswith("candidate"))
     )
+
+
+def compute_adaptive_rollback_ceiling(
+    peak_exp: CandidateExperiment | dict[str, Any] | None,
+    settings: Settings | None = None,
+) -> int:
+    """Compute dynamic rollback attempt ceiling based on peak candidate performance tier (7-5-4-3).
+
+    Tiers:
+    - Tier 1 (Near-Pass / High-Conviction): Peak Sharpe >= 1.20 OR PnL > $2,000,000 -> ceiling = 7
+    - Tier 2 (Moderate Potential): 1.00 <= Peak Sharpe < 1.20 OR PnL > $1,000,000 -> ceiling = 5
+    - Tier 3 (Standard Signal): 0.80 <= Peak Sharpe < 1.00 -> ceiling = 4
+    - Tier 4 (Degraded / Low Signal): Peak Sharpe < 0.80 -> ceiling = 3
+    """
+    if settings is None:
+        from brain_research.config import load_settings
+
+        settings = load_settings()
+
+    low_ceiling = getattr(settings, "circuit_breaker_rollback_ceiling_low", 3)
+    standard_ceiling = getattr(settings, "circuit_breaker_rollback_ceiling_standard", 4)
+    moderate_ceiling = getattr(settings, "circuit_breaker_rollback_ceiling_moderate", 5)
+    near_pass_ceiling = getattr(settings, "circuit_breaker_rollback_ceiling_near_pass", 7)
+
+    if peak_exp is None:
+        return low_ceiling
+
+    metrics: dict[str, Any] = {}
+    if isinstance(peak_exp, dict):
+        metrics = dict(peak_exp.get("metrics") or {})
+        if not metrics and peak_exp.get("simulation"):
+            sim = peak_exp["simulation"]
+            if isinstance(sim, dict):
+                metrics = dict(sim.get("metrics") or {})
+            elif hasattr(sim, "metrics"):
+                metrics = dict(sim.metrics or {})
+    else:
+        metrics = dict(getattr(peak_exp, "metrics", {}) or {})
+        if not metrics and getattr(peak_exp, "simulation", None) is not None:
+            sim = getattr(peak_exp, "simulation")
+            if isinstance(sim, dict):
+                metrics = dict(sim.get("metrics") or {})
+            elif hasattr(sim, "metrics"):
+                metrics = dict(sim.metrics or {})
+
+    try:
+        raw_sharpe = metrics.get("sharpe")
+        sharpe = float(raw_sharpe if raw_sharpe is not None else -999.0)
+    except (TypeError, ValueError):
+        sharpe = -999.0
+
+    try:
+        raw_pnl = metrics.get("pnl")
+        pnl = float(raw_pnl if raw_pnl is not None else 0.0)
+    except (TypeError, ValueError):
+        pnl = 0.0
+
+    if sharpe >= 1.20 or pnl > 2_000_000.0:
+        return near_pass_ceiling
+    if (1.00 <= sharpe < 1.20) or pnl > 1_000_000.0:
+        return moderate_ceiling
+    if 0.80 <= sharpe < 1.00:
+        return standard_ceiling
+    return low_ceiling
 
 
 def _inner_research_decision_impl(
@@ -795,12 +863,27 @@ def _inner_research_decision_impl(
         )
 
     from brain_research.config import load_settings
+
     settings = load_settings()
     curr_rollback_attempts = dict(current.peak_candidate_rollback_attempts or {})
     if is_peak_rollback and target_cand is not None:
         peak_cand_id = target_cand.candidate_id
+        target_exp = None
+        for exp in current.experiments:
+            if exp.candidate and exp.candidate.candidate_id == target_cand.candidate_id:
+                target_exp = exp
+                break
+        if (
+            target_exp is None
+            and peak_exp
+            and peak_exp.candidate
+            and peak_exp.candidate.candidate_id == target_cand.candidate_id
+        ):
+            target_exp = peak_exp
+
+        adaptive_ceiling = compute_adaptive_rollback_ceiling(target_exp or peak_exp, settings)
         attempts = curr_rollback_attempts.get(peak_cand_id, 0)
-        if attempts >= settings.circuit_breaker_max_peak_rollback_attempts:
+        if attempts >= adaptive_ceiling:
             compiler = ExpressionCompiler(current.catalog or default_catalog())
             valid_queue = [
                 AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
@@ -816,6 +899,8 @@ def _inner_research_decision_impl(
                     decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
                     reason="EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK",
                     candidate_id=next_cand.candidate_id,
+                    attempts=attempts,
+                    ceiling=adaptive_ceiling,
                 )
                 output.update(
                     {
@@ -839,19 +924,21 @@ def _inner_research_decision_impl(
                 )
                 return output
 
+            reason_str = f"ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED: ceiling={adaptive_ceiling}"
             output = _with_event(
                 current,
                 "research_decision",
                 "DECISION_MADE",
                 decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                reason="PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED",
+                reason=reason_str,
                 peak_candidate_id=peak_cand_id,
                 attempts=attempts,
+                ceiling=adaptive_ceiling,
             )
             output.update(
                 {
                     "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "research_decision_reason": "PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED",
+                    "research_decision_reason": reason_str,
                     "candidate_batch": [],
                     "candidate_queue": [],
                     "next_candidate_queued": False,

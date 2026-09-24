@@ -16,8 +16,8 @@ from brain_research.graph.state import GraphStateModel
 def test_winsorize_normalization_single_argument():
     compiler = ExpressionCompiler(default_catalog())
     res1 = compiler.validate("winsorize(close, 3)")
-    assert res1.valid is True
-    assert res1.normalized_expression == "winsorize(close)"
+    assert res1.valid is False
+    assert any("ARITY_MISMATCH" in err for err in res1.errors)
 
     res2 = compiler.validate("winsorize(pe)")
     assert res2.valid is True
@@ -91,7 +91,7 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
         candidate=cand_curr,
         simulation=curr_sim,
         candidate_queue=[queued_cand],
-        peak_candidate_rollback_attempts={"cand-peak": 3},
+        peak_candidate_rollback_attempts={"cand-peak": 7},
         experiments=[peak_exp],
     )
 

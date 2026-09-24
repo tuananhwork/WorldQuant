@@ -240,6 +240,13 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     circuit_breaker_max_consecutive_jump_failures: int = Field(default=3, ge=1, le=20)
     circuit_breaker_max_peak_rollback_attempts: int = Field(default=3, ge=1, le=20)
+
+    # Adaptive Rollback Ceiling (ARC) 7-5-4-3 Tiers
+    circuit_breaker_rollback_ceiling_near_pass: int = Field(default=7, ge=1, le=20)
+    circuit_breaker_rollback_ceiling_moderate: int = Field(default=5, ge=1, le=20)
+    circuit_breaker_rollback_ceiling_standard: int = Field(default=4, ge=1, le=20)
+    circuit_breaker_rollback_ceiling_low: int = Field(default=3, ge=1, le=20)
+
     circuit_breaker_max_repair_attempts: int = Field(default=2, ge=0, le=10)
     circuit_breaker_max_dedup_failures: int = Field(default=4, ge=1, le=20)
 
