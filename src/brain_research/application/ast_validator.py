@@ -24,6 +24,7 @@ from brain_research.domain.unit_validation import (
 
 __all__ = [
     "StrictAstPreflightValidator",
+    "check_add_accumulation",
     "check_derivative_zscore_safety",
     "check_group_operator_unit_and_arity",
     "check_normalize_arity",
@@ -148,15 +149,86 @@ LOGICAL_COMPARISON_OPS: frozenset[str] = frozenset({
 })
 
 
+def _is_denominator_offset_guard(node: ASTNode) -> bool:
+    """Check if an add node represents safe denominator protection (e.g. add(abs(x), 0.001) or add(abs(x), 1))."""
+    children = node.children or node.args or []
+    if len(children) != 2:
+        return False
+    number_children = []
+    for c in children:
+        c_kind = getattr(c, "kind", "") or ""
+        c_val = getattr(c, "value", "") or getattr(c, "name", "") or ""
+        if c_kind in ("number", "constant"):
+            try:
+                val_f = float(c_val)
+                if val_f > 0:
+                    number_children.append(val_f)
+            except ValueError:
+                pass
+    return len(number_children) == 1
+
+
+def _count_accumulative_adds(node: ASTNode, in_denominator: bool = False) -> int:
+    """Recursively count raw accumulative additions, excluding denominator offset guards."""
+    children = node.children or node.args or []
+    val = (node.value or node.name or "").lower()
+    kind = getattr(node, "kind", "")
+    node_type = getattr(node, "node_type", "")
+
+    is_add = (kind in ("function", "operator") or node_type == "operator") and val == "add"
+    is_divide = (kind in ("function", "operator") or node_type == "operator") and val == "divide"
+    is_div_slash = kind == "binary_op" and val == "/"
+
+    current_count = 0
+    if is_add:
+        if in_denominator and _is_denominator_offset_guard(node):
+            pass
+        else:
+            current_count = 1
+
+    if is_divide or is_div_slash:
+        for idx, child in enumerate(children):
+            child_in_denom = in_denominator or (idx >= 1)
+            current_count += _count_accumulative_adds(child, in_denominator=child_in_denom)
+    else:
+        for child in children:
+            current_count += _count_accumulative_adds(child, in_denominator=in_denominator)
+
+    return current_count
+
+
 def check_add_accumulation(expression: str) -> tuple[bool, str | None]:
-    """Reject expressions with 3 or more nested raw 'add' operators."""
-    add_matches = re.findall(r'\badd\s*\(', expression, flags=re.IGNORECASE)
-    if len(add_matches) >= 3:
-        return True, (
-            f"ADDITIVE_ACCUMULATION_TRAP: expression contains {len(add_matches)} 'add' operators "
-            "(limit is < 3 raw accumulated additions)"
+    """Reject expressions with 3 or more nested raw 'add' operators.
+
+    Excludes 'add' operators with a positive constant in division denominators (offset guards)
+    to prevent SyntaxRepair ping-pong loops when protecting against zero division.
+    """
+    if not expression or "add" not in expression.lower():
+        return False, None
+
+    try:
+        ast = parse_fast_expr(expression)
+        accumulative_count = _count_accumulative_adds(ast)
+        if accumulative_count >= 3:
+            return True, (
+                f"ADDITIVE_ACCUMULATION_TRAP: expression contains {accumulative_count} 'add' operators "
+                "(limit is < 3 raw accumulated additions)"
+            )
+        return False, None
+    except Exception:
+        cleaned = re.sub(
+            r'\bdivide\s*\([^,]+,\s*add\s*\([^,]+,\s*[0-9]+(?:\.[0-9]+)?\s*\)\s*\)',
+            '',
+            expression,
+            flags=re.IGNORECASE,
         )
-    return False, None
+        add_matches = re.findall(r'\badd\s*\(', cleaned, flags=re.IGNORECASE)
+        if len(add_matches) >= 3:
+            return True, (
+                f"ADDITIVE_ACCUMULATION_TRAP: expression contains {len(add_matches)} 'add' operators "
+                "(limit is < 3 raw accumulated additions)"
+            )
+        return False, None
 
 
 def check_group_logical_operators(

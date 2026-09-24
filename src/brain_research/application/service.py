@@ -72,6 +72,9 @@ from brain_research.persistence.submissions import SqlAlchemySubmissionStore
 
 logger = logging.getLogger(__name__)
 
+if not hasattr(PauseControl, "is_paused"):
+    setattr(PauseControl, "is_paused", PauseControl.is_set)
+
 
 class AutonomousRunService:
     """Run one bounded iteration and return the validated terminal graph state."""
@@ -839,6 +842,13 @@ class AutonomousRunService:
             settings=self.settings,
         ) as run_obs:
             for index in range(1, iteration_limit + 1):
+                if self.stop.is_set():
+                    logger.info("Emergency stop is active; breaking research loop.")
+                    break
+                pause_control = PauseControl(self.settings.pause_path)
+                if pause_control.is_paused():  # type: ignore[attr-defined]
+                    logger.info("Research loop paused by control flag; terminating cleanly.")
+                    break
                 submitted_recs: list[Any] = []
                 try:
                     if hasattr(self, "submission_store") and self.submission_store:

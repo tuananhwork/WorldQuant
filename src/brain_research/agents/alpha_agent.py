@@ -516,6 +516,48 @@ class AlphaGenerationPort(Protocol):
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
 
+
+def _curate_grouping_fields(catalog: Any, max_fields: int = 8) -> list[str]:
+    """Curate a concise list of common categorical grouping fields to prevent token bloat.
+
+    Limits to at most max_fields (default 8) common groupings (e.g. subindustry, industry, sector,
+    market, exchange, country) while filtering out synthetic / granular classification fields (pv13_...).
+    """
+    if not hasattr(catalog, "grouping_fields"):
+        return []
+    raw_fields: list[str] = getattr(catalog, "grouping_fields", []) or []
+    canonical_priority = [
+        "subindustry",
+        "industry",
+        "sector",
+        "market",
+        "exchange",
+        "country",
+    ]
+    curated: list[str] = []
+    raw_lower_map = {str(f).lower(): str(f) for f in raw_fields}
+    for p in canonical_priority:
+        if p in raw_lower_map and raw_lower_map[p] not in curated:
+            curated.append(raw_lower_map[p])
+
+    for f in raw_fields:
+        f_str = str(f)
+        if f_str not in curated and not f_str.lower().startswith("pv13_"):
+            curated.append(f_str)
+        if len(curated) >= max_fields:
+            break
+
+    if len(curated) < max_fields:
+        for f in raw_fields:
+            f_str = str(f)
+            if f_str not in curated:
+                curated.append(f_str)
+            if len(curated) >= max_fields:
+                break
+
+    return curated[:max_fields]
+
+
 def _resolve_thematic_fields(
     catalog: Any,
     hypothesis: Any | None = None,
@@ -982,7 +1024,7 @@ class AlphaAgent:
             reflection_directives=reflection_directives,
             candidate_expression=cand_expr,
         )
-        grouping_fields = catalog.grouping_fields if hasattr(catalog, "grouping_fields") else []
+        grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
 
         from brain_research.config import load_settings
         settings = load_settings()
@@ -1012,7 +1054,9 @@ class AlphaAgent:
             "The changes must address the core economic mechanism directly.\n"
             "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
             "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
-            "4. Capital Efficiency: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions that generate turnover drag.\n"
+            "4. Capital Efficiency & Fitness Mechanics: WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
+            "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, so further turnover reduction provides zero fitness gain. "
+            "Focus on optimizing annualized returns (|Returns| >= 0.07) and Sharpe to achieve Fitness >= 1.0.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
@@ -1022,7 +1066,7 @@ class AlphaAgent:
             "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
             "Never pass continuous transformation expressions as the group classification parameter.\n"
             "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. max(abs(denom), 0.001) or add(abs(denom), 0.001)). "
+            "against zero division. Ensure non-zero denominators using safe bounding such as max(abs(x), eps) where eps is a small positive constant. Avoid redundant add operations. "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "7. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
             "8. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
@@ -1053,8 +1097,10 @@ class AlphaAgent:
             directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
             margin_str = f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
             specific_bottleneck_directive = (
-                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00) "
-                f"due to turnover churn ({is_turnover:.2%}) relative to trade margin ({margin_str}). "
+                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00). "
+                "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
+                f"With turnover ({is_turnover:.2%}) and margin ({margin_str}), note that turnover below 12.5% is floored at 0.125. "
+                "The candidate must actively optimize annualized returns (|Returns| >= 0.07) and conviction rather than solely suppressing turnover. "
                 "Multi-tier guidance: for low-frequency fundamental signals (TO 1-8%), target margin >= 10 bps and increase decay window (ts_decay_linear to 15-20 days); "
                 "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
             )
@@ -1424,6 +1470,7 @@ class AlphaAgent:
         reflection_directives: Sequence[str] | None = None,
         diagnostic_culprits: Sequence[str] | None = None,
         quarantined_fields: Sequence[str] | None = None,
+        findings: Sequence[Any] | None = None,
     ) -> SynthesisReflectionDecision:
         """Perform high-level synthesis reflection and return structured strategic decision."""
         cand_id = (
@@ -1566,7 +1613,7 @@ class AlphaAgent:
             reflection_directives=reflection_directives,
             candidate_expression=cand_expr,
         )
-        grouping_fields = active_catalog.grouping_fields if hasattr(active_catalog, "grouping_fields") else []
+        grouping_fields = _curate_grouping_fields(active_catalog, max_fields=8)
         hyp_statement = (
             getattr(hypothesis, "statement", None)
             if hypothesis
@@ -1590,7 +1637,10 @@ class AlphaAgent:
             "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
             "1. Deep Economic & Quantitative Diagnosis: Analyze root causes of failure (e.g. turnover churn, correlation decay, "
             "sub-universe Sharpe divergence, weight concentration, drawdown). Distinguish structural anomalies from random noise.\n"
-            "2. Strategic Path Selection: Choose exactly one strategic action:\n"
+            "2. WorldQuant Brain Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
+            "When Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125. Therefore, reducing turnover below 12.5% provides no marginal fitness gain; "
+            "the model must focus on elevating annualized returns (|Returns| >= 0.07) and conviction to achieve Fitness >= 1.0.\n"
+            "3. Strategic Path Selection: Choose exactly one strategic action:\n"
             "   - DEEP_REFINE: If the core economic anomaly is viable and high-performing, drill down into fine-grained signal enhancements, "
             "lookback adjustments, or factor conditioning to resolve bottleneck checks.\n"
             "   - ORTHOGONAL_PIVOT: If the candidate captures a real economic signal but is limited by risk/turnover, preserve the economic thesis "
@@ -1602,25 +1652,47 @@ class AlphaAgent:
             "   - NEW_HYPOTHESIS: If the current hypothesis has been thoroughly explored or falsified, transition to a new economic hypothesis.\n"
             "   - PROMOTE: If the Alpha candidate satisfies all policy thresholds and simulation checks, promote it for submission.\n"
             "   - ABANDON: If all viable hypothesis avenues are exhausted or budget limits are reached, terminate cleanly.\n"
-            "3. Lineage Target Selection & Peak Rollback: You may designate any past candidate ID from the experiment lineage as target_candidate_id "
+            "4. Lineage Target Selection & Peak Rollback: You may designate any past candidate ID from the experiment lineage as target_candidate_id "
             "if an earlier iteration exhibited superior risk-adjusted profile (PnL, Sharpe, Fitness) compared to recent variants.\n"
-            "4. Strategic Directives for Mathematical Modeler: Provide clear, actionable, non-prescriptive mathematical instructions to guide the Modeler. "
+            "5. Strategic Directives for Mathematical Modeler: Provide clear, actionable, non-prescriptive mathematical instructions to guide the Modeler. "
             "Specify which metrics to improve and what economic mechanisms to exploit without prescribing literal formula text.\n"
-            "5. Forbidden Motifs: Explicitly list mathematical patterns, redundant wrappers, or toxic operator combinations to avoid based on past failures. "
+            "6. Forbidden Motifs: Explicitly list mathematical patterns, redundant wrappers, or toxic operator combinations to avoid based on past failures. "
             "Preserve the mathematical strengths of high-performing candidates and focus refinement on fine-tuning lookbacks or factor conditioning "
             "rather than banning their primary economic mechanisms.\n"
-            "6. Batch Candidate Disposition: Inspect all candidates in 'current_batch_candidates'. For each candidate, provide a disposition in 'batch_dispositions':\n"
+            "7. Batch Candidate Disposition: Inspect all candidates in 'current_batch_candidates'. For each candidate, provide a disposition in 'batch_dispositions':\n"
             "   - PROMOTE: If the candidate passes all quality/policy gates and is ready for submission (you may promote multiple candidates in a batch!).\n"
             "   - REFINE: If the candidate shows genuine economic promise but has minor bottlenecks, keeping it in the refinement queue.\n"
             "   - DISCARD: If the candidate exhibits weak predictive power, unresolvable instability, or poor economics, dropping it from the queue.\n"
-            "7. Multi-Horizon Signal Dynamics: Low-frequency fundamental disclosures (e.g. quarterly earnings, sales, book value, capital expenditure) "
+            "8. Multi-Horizon Signal Dynamics: Low-frequency fundamental disclosures (e.g. quarterly earnings, sales, book value, capital expenditure) "
             "provide structural quality moats and low turnover, but low information update frequency. To elevate daily Sharpe and information ratio, "
             "guide the Modeler to interact structural fundamental anchors with dynamic market flow, price momentum, or analyst consensus updates (revisions). "
             "This couples structural quality with high-frequency capital reallocation timing.\n"
-            "8. Grouping Field Semantics: Guide the Modeler to utilize valid categorical grouping fields (e.g. subindustry or sector). "
+            "9. Grouping Field Semantics: Guide the Modeler to utilize valid categorical grouping fields (e.g. subindustry or sector). "
             "Avoid broad groupings like exchange in US equities which fail to diversify intra-sector risks and cause extreme single-stock weight concentration.\n"
-            "9. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+            "10. Recent Research Findings & Data Sparsity Warnings: Review 'recent_research_findings'. "
+            "If past findings indicate sparse guidance fields (discrete step functions) or falsified economic mechanisms, "
+            "direct the Modeler to avoid repetitive exploration of sparse fields and focus on dense, high-frequency signals or interaction pairs.\n"
+            "11. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
+
+        # Build recent_research_findings telemetry (2-3 most recent findings)
+        recent_findings_summary: list[dict[str, Any]] = []
+        if findings:
+            for f in findings[-3:]:
+                if hasattr(f, "model_dump"):
+                    f_dict = f.model_dump(mode="json")
+                elif isinstance(f, dict):
+                    f_dict = f
+                else:
+                    f_dict = {"insight": str(f)}
+
+                summary_item = {
+                    "finding_id": f_dict.get("finding_id") or f_dict.get("id"),
+                    "insight": f_dict.get("insight") or f_dict.get("statement") or f_dict.get("description") or str(f_dict),
+                    "finding_type": f_dict.get("finding_type") or f_dict.get("type"),
+                    "falsified_mechanism": f_dict.get("falsified_mechanism"),
+                }
+                recent_findings_summary.append({k: v for k, v in summary_item.items() if v is not None})
 
         # Build current_batch_candidates telemetry
         batch_summary_list: list[dict[str, Any]] = []
@@ -1686,6 +1758,7 @@ class AlphaAgent:
             },
             "failed_checks_and_cues": formatted_failed_checks,
             "lineage_experiment_history": formatted_experiments,
+            "recent_research_findings": recent_findings_summary,
             "current_hypothesis": {
                 "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
                 "statement": hyp_statement or "N/A",
@@ -2001,7 +2074,7 @@ class AlphaAgent:
             economic_diagnosis=getattr(decision, "economic_diagnosis", None) if hasattr(decision, "economic_diagnosis") else None,
             candidate_expression=cand_expr,
         )
-        grouping_fields = catalog.grouping_fields if hasattr(catalog, "grouping_fields") else []
+        grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
         sys_prompt = (
             "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
             "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
@@ -2009,8 +2082,9 @@ class AlphaAgent:
              "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
             "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
             "Translate strategic concepts (e.g. cross-sectional rank interaction, decay smoothing, volatility conditioning) into concise, elegant mathematical formulas.\n"
-            "2. Anti-Dilution & High Conviction: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
-            "Target high predictive power and capital efficiency.\n"
+            "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
+            "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). When Turnover < 12.5% (0.125), the denominator is floored at 0.125. "
+            "The model must focus on optimizing annualized returns (|Returns| >= 0.07) to achieve Fitness >= 1.0.\n"
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
@@ -2022,7 +2096,7 @@ class AlphaAgent:
             "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
             "Never pass continuous transformation expressions as the group classification parameter.\n"
             "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. max(abs(denom), 0.001) or add(abs(denom), 0.001)). "
+            "against zero division. Ensure non-zero denominators using safe bounding such as max(abs(x), eps) where eps is a small positive constant. Avoid redundant add operations. "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "7. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
             "8. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."

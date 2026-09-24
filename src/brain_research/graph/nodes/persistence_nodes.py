@@ -222,6 +222,24 @@ def _route_after_simulation(
     state: GraphState,
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
+    status_val = (
+        current.status.value
+        if hasattr(current.status, "value")
+        else str(current.status)
+    )
+    if status_val in terminal_statuses or current.status in terminal_statuses:
+        return "persist_memory"
     cand_st = current.candidate.status if current.candidate else None
     if cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
         return "persist_memory"
@@ -320,7 +338,13 @@ def _route_after_research_decision(
             return "hypothesis_agent"
         return "research_agent"
 
-    eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+    eval_sharpe = (
+        float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
+        if current.evaluation and current.evaluation.scorecard
+        else 0.0
+    )
+    if eval_sharpe <= 0.0 and current.simulation and current.simulation.metrics:
+        eval_sharpe = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0)
 
     # Near-Pass Optimization Route: allow promising candidates (high Sharpe or high PnL)
     # that narrowly missed full policy pass to enter optimize_agent for decay/neutralization calibration.
@@ -334,7 +358,12 @@ def _route_after_research_decision(
             or 1.25
         )
         near_pass_threshold = target_sharpe * 0.95
-        if eval_sharpe >= near_pass_threshold or (cand_pnl > 1_000_000.0 and eval_sharpe >= target_sharpe * 0.5 and cand_turnover <= 0.35):
+        if (
+            eval_sharpe >= 1.20
+            or eval_sharpe >= near_pass_threshold
+            or cand_pnl > 1_000_000.0
+            or (cand_pnl > 1_000_000.0 and eval_sharpe >= target_sharpe * 0.5 and cand_turnover <= 0.35)
+        ):
             return "optimize_agent"
 
     if current.next_candidate_queued:
@@ -441,24 +470,18 @@ def _route_after_persist(
             return "hypothesis_agent"
         return "research_agent"
 
-    if current.next_candidate_queued or bool(current.candidate_queue):
-        return "static_validate"
-
     decision_val = (
         current.research_decision.value
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
 
-    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        return "expression_agent"
-
-    if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
-
-    if decision_val == ExperimentDecision.NEW_HYPOTHESIS.value:
+    # Đổi hoặc từ bỏ giả thuyết: Ưu tiên trước candidate_queue để tránh kẹt trong queue cũ
+    if decision_val in {
+        ExperimentDecision.NEW_HYPOTHESIS.value,
+        ExperimentDecision.MODIFY_HYPOTHESIS.value,
+        ExperimentDecision.ABANDON.value,
+    }:
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
@@ -469,10 +492,11 @@ def _route_after_persist(
     }:
         return END
 
-    if decision_val == ExperimentDecision.ABANDON.value:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
+    if current.next_candidate_queued or bool(current.candidate_queue):
+        return "static_validate"
+
+    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
 
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None

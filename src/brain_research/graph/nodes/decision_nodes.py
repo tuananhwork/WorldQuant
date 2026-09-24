@@ -70,6 +70,30 @@ from brain_research.graph.workflow import (
     next_iteration_id,
 )
 
+TERMINAL_STATUSES: set[str] = {
+    RunStatus.PAUSED.value,
+    RunStatus.BLOCKED.value,
+    RunStatus.NEEDS_REVIEW.value,
+    RunStatus.FAILED.value,
+    RunStatus.RATE_LIMITED.value,
+    RunStatus.AUTH_REQUIRED.value,
+    RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+    RunStatus.COMPLETED.value,
+    RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+}
+
+
+def _resolve_status_for_running(current: GraphStateModel) -> str:
+    """Preserve terminal or paused status instead of overwriting with RUNNING."""
+    status_val = (
+        current.status.value
+        if hasattr(current.status, "value")
+        else str(current.status)
+    )
+    if status_val in TERMINAL_STATUSES:
+        return status_val
+    return RunStatus.RUNNING.value
+
 
 def compute_refinement_depth(lineage: list[str]) -> int:
     """Count the number of refinement steps in candidate lineage."""
@@ -243,7 +267,7 @@ def _inner_research_decision_impl(
                             "candidate_batch": [],
                             "candidate_queue": [],
                             "next_candidate_queued": False,
-                            "status": RunStatus.RUNNING.value,
+                            "status": _resolve_status_for_running(current),
                         }
                     )
                     return output
@@ -280,7 +304,7 @@ def _inner_research_decision_impl(
                         "next_candidate_queued": True,
                         "iteration_id": next_iteration_id(current.iteration_id),
                         "peak_candidate_rollback_attempts": dict(current.peak_candidate_rollback_attempts or {}),
-                        "status": RunStatus.RUNNING.value,
+                        "status": _resolve_status_for_running(current),
                     }
                 )
                 return output
@@ -317,7 +341,7 @@ def _inner_research_decision_impl(
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
-        output["status"] = RunStatus.RUNNING.value
+        output["status"] = _resolve_status_for_running(current)
         return output
 
     eval_sharpe_val = (
@@ -342,7 +366,7 @@ def _inner_research_decision_impl(
             output["candidate_queue"] = []
             output["next_candidate_queued"] = False
             output["consecutive_jump_failures"] = 0
-            output["status"] = RunStatus.RUNNING.value
+            output["status"] = _resolve_status_for_running(current)
             return output
 
         # Circuit Breaker: consecutive jump failures >= 3
@@ -360,7 +384,7 @@ def _inner_research_decision_impl(
             output["candidate_queue"] = []
             output["next_candidate_queued"] = False
             output["consecutive_jump_failures"] = 0
-            output["status"] = RunStatus.RUNNING.value
+            output["status"] = _resolve_status_for_running(current)
             return output
 
         # Execute exploration jump plan
@@ -418,7 +442,7 @@ def _inner_research_decision_impl(
                         "next_candidate_queued": True,
                         "iteration_id": next_iteration_id(current.iteration_id),
                         "peak_candidate_rollback_attempts": dict(current.peak_candidate_rollback_attempts or {}),
-                        "status": RunStatus.RUNNING.value,
+                        "status": _resolve_status_for_running(current),
                     }
                 )
                 return output
@@ -542,7 +566,7 @@ def _inner_research_decision_impl(
                                 "next_candidate_queued": True,
                                 "iteration_id": next_iteration_id(current.iteration_id),
                                 "peak_candidate_rollback_attempts": dict(current.peak_candidate_rollback_attempts or {}),
-                                "status": RunStatus.RUNNING.value,
+                                "status": _resolve_status_for_running(current),
                             }
                         )
                         return output
@@ -587,7 +611,7 @@ def _inner_research_decision_impl(
                     "next_candidate_queued": True,
                     "iteration_id": next_iteration_id(current.iteration_id),
                     "peak_candidate_rollback_attempts": dict(current.peak_candidate_rollback_attempts or {}),
-                    "status": RunStatus.RUNNING.value,
+                    "status": _resolve_status_for_running(current),
                 }
             )
             return output
@@ -726,7 +750,7 @@ def _inner_research_decision_impl(
                 ],
             ]
         output["next_candidate_queued"] = False
-        output["status"] = RunStatus.RUNNING.value
+        output["status"] = _resolve_status_for_running(current)
         output["workflow_mode"] = "exploitation"
         if primary_promote_cand:
             output["parent_candidate"] = primary_promote_cand.model_dump(mode="json")
@@ -811,7 +835,7 @@ def _inner_research_decision_impl(
         output["candidate"] = cast(Any, None)
         output["candidate_id"] = cast(Any, None)
         output["iteration_id"] = next_iteration_id(current.iteration_id)
-        output["status"] = RunStatus.RUNNING.value
+        output["status"] = _resolve_status_for_running(current)
         return output
 
     # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
@@ -894,48 +918,37 @@ def _inner_research_decision_impl(
             target_exp = peak_exp
 
         adaptive_ceiling = compute_adaptive_rollback_ceiling(target_exp or peak_exp, settings)
-        attempts = curr_rollback_attempts.get(peak_cand_id, 0)
-        if attempts >= adaptive_ceiling:
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            valid_queue = [
-                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                for q in (current.candidate_queue or [])
-                if compiler.validate((AlphaCandidate.model_validate(q) if isinstance(q, dict) else q).expression).valid
-            ]
-            if valid_queue:
-                next_cand = valid_queue[0]
-                output = _with_event(
-                    current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    reason="EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK",
-                    candidate_id=next_cand.candidate_id,
-                    attempts=attempts,
-                    ceiling=adaptive_ceiling,
-                )
-                output.update(
-                    {
-                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                        "research_decision_reason": "EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK",
-                        "candidate": next_cand.model_dump(mode="json"),
-                        "candidate_id": next_cand.candidate_id,
-                        "candidate_batch": [],
-                        "candidate_queue": [
-                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
-                            for c in valid_queue[1:]
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "iteration_id": next_iteration_id(current.iteration_id),
-                        "peak_candidate_rollback_attempts": {**curr_rollback_attempts, peak_cand_id: attempts + 1},
-                        "status": RunStatus.RUNNING.value,
-                    }
-                )
-                return output
 
+        # Rollback key resolution: hypothesis_id if present, else AST structural fingerprint
+        rollback_key: str
+        if current.current_hypothesis and current.current_hypothesis.hypothesis_id:
+            rollback_key = current.current_hypothesis.hypothesis_id
+        elif target_cand and getattr(target_cand, "hypothesis_id", None):
+            rollback_key = str(target_cand.hypothesis_id or target_cand.candidate_id)
+        elif target_cand and getattr(target_cand, "expression", None):
+            try:
+                from brain_research.application.context_compiler import (
+                    extract_signal_structural_fingerprint,
+                )
+                fp = extract_signal_structural_fingerprint(target_cand.expression)
+                rollback_key = fp or target_cand.candidate_id
+            except Exception:
+                rollback_key = target_cand.candidate_id
+        else:
+            rollback_key = target_cand.candidate_id if target_cand else "unknown"
+
+        attempts = max(
+            curr_rollback_attempts.get(rollback_key, 0),
+            curr_rollback_attempts.get(peak_cand_id, 0),
+        )
+        updated_rollback_attempts = {
+            **curr_rollback_attempts,
+            rollback_key: attempts + 1,
+        }
+        if peak_cand_id != rollback_key:
+            updated_rollback_attempts[peak_cand_id] = attempts + 1
+
+        if attempts >= adaptive_ceiling:
             reason_str = f"ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED: ceiling={adaptive_ceiling}"
             output = _with_event(
                 current,
@@ -957,13 +970,15 @@ def _inner_research_decision_impl(
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
+                    "candidate": cast(Any, None),
+                    "candidate_id": cast(Any, None),
                     "iteration_id": next_iteration_id(current.iteration_id),
-                    "peak_candidate_rollback_attempts": {**curr_rollback_attempts, peak_cand_id: attempts + 1},
-                    "status": RunStatus.RUNNING.value,
+                    "peak_candidate_rollback_attempts": updated_rollback_attempts,
+                    "status": _resolve_status_for_running(current),
                 }
             )
             return output
-        curr_rollback_attempts[peak_cand_id] = attempts + 1
+        curr_rollback_attempts = updated_rollback_attempts
 
     if target_cand is None:
         if current.candidate_queue:
@@ -1000,7 +1015,7 @@ def _inner_research_decision_impl(
                         "next_candidate_queued": True,
                         "iteration_id": next_iteration_id(current.iteration_id),
                         "peak_candidate_rollback_attempts": curr_rollback_attempts,
-                        "status": RunStatus.RUNNING.value,
+                        "status": _resolve_status_for_running(current),
                     }
                 )
                 return output
@@ -1017,7 +1032,7 @@ def _inner_research_decision_impl(
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
-        output["status"] = RunStatus.RUNNING.value
+        output["status"] = _resolve_status_for_running(current)
         return output
 
     # Invoke Modeler (AlphaRefiner)
@@ -1143,7 +1158,7 @@ def _inner_research_decision_impl(
                             "candidate_batch": [],
                             "candidate_queue": [],
                             "next_candidate_queued": False,
-                            "status": RunStatus.RUNNING.value,
+                            "status": _resolve_status_for_running(current),
                         }
                     )
                     return output
@@ -1194,7 +1209,7 @@ def _inner_research_decision_impl(
                     "next_candidate_queued": True,
                     "iteration_id": next_iteration_id(current.iteration_id),
                     "peak_candidate_rollback_attempts": curr_rollback_attempts,
-                    "status": RunStatus.RUNNING.value,
+                    "status": _resolve_status_for_running(current),
                 }
             )
             return output
@@ -1217,6 +1232,44 @@ def _inner_research_decision_impl(
                 else str(reflection_decision.chosen_decision)
             ),
         )
+
+        cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
+        sim_sharpe = float(cand_metrics.get("sharpe", -999.0) or -999.0)
+        sim_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
+        eval_sharpe = (
+            float(current.evaluation.scorecard.get("sharpe", -999.0) or -999.0)
+            if current.evaluation and current.evaluation.scorecard
+            else -999.0
+        )
+        eff_sharpe = max(sim_sharpe, eval_sharpe)
+        is_near_pass = (
+            (eff_sharpe >= 1.20 or sim_pnl > 1_000_000.0)
+            and current.evaluation is not None
+            and not current.evaluation.passed
+            and current.simulation is not None
+        )
+        if is_near_pass and current.evaluation is not None and current.simulation is not None:
+            output_sim = (
+                current.simulation.model_dump(mode="json")
+                if hasattr(current.simulation, "model_dump")
+                else dict(current.simulation)
+            )
+            output_eval = (
+                current.evaluation.model_dump(mode="json")
+                if hasattr(current.evaluation, "model_dump")
+                else dict(current.evaluation)
+            )
+            if isinstance(output_eval, dict):
+                sc = output_eval.setdefault("scorecard", {})
+                if isinstance(sc, dict):
+                    sharpe_sc_val = sc.get("sharpe")
+                    if sharpe_sc_val is None or float(sharpe_sc_val) <= 0.0:
+                        if eff_sharpe > 0.0:
+                            sc["sharpe"] = eff_sharpe
+        else:
+            output_sim = cast(Any, None)
+            output_eval = cast(Any, None)
+
         output.update(
             {
                 "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -1239,8 +1292,8 @@ def _inner_research_decision_impl(
                         )
                     ],
                 ])(),
-                "simulation": cast(Any, None),
-                "evaluation": cast(Any, None),
+                "simulation": output_sim,
+                "evaluation": output_eval,
                 "submission_request": cast(Any, None),
                 "parent_candidate": (
                     target_cand.model_dump(mode="json")
@@ -1248,7 +1301,7 @@ def _inner_research_decision_impl(
                     else cast(dict[str, Any] | None, target_cand)
                 ),
                 "next_candidate_queued": True,
-                "status": RunStatus.RUNNING.value,
+                "status": _resolve_status_for_running(current),
                 "workflow_mode": "exploitation",
                 "consecutive_jump_failures": 0,
                 "iteration_id": next_iteration_id(current.iteration_id),
@@ -1273,7 +1326,7 @@ def _inner_research_decision_impl(
     output["evaluation"] = cast(Any, None)
     output["submission_request"] = cast(Any, None)
     output["iteration_id"] = next_iteration_id(current.iteration_id)
-    output["status"] = RunStatus.RUNNING.value
+    output["status"] = _resolve_status_for_running(current)
     return output
 
 
@@ -1398,6 +1451,13 @@ def _research_decision(
             if hasattr(merged.parent_candidate, "model_dump")
             else merged.parent_candidate
         )
+    input_status_val = (
+        current_input.status.value
+        if hasattr(current_input.status, "value")
+        else str(current_input.status)
+    )
+    if input_status_val in TERMINAL_STATUSES and isinstance(output, dict):
+        output["status"] = input_status_val
     return output
 
 
