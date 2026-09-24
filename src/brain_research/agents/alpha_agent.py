@@ -942,8 +942,8 @@ class AlphaAgent:
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
             "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers (e.g. divide(num, add(abs(denom), 0.0001)) "
-            "or divide(num, rank(denom))). Bare unconstrained denominators like divide(x, assets) fail preflight validation and are never simulated.\n"
+            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers. "
+            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "7. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
             "8. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
             "9. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
@@ -1224,23 +1224,20 @@ class AlphaAgent:
                 attempts += 1
                 hints: list[str] = []
                 if "=" in raw_expr:
-                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x)).")
+                    hints.append("FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional.")
                 if any("EVENT" in str(e) for e in val.errors):
                     hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
                 if has_unconstrained_divide(raw_expr) or any("UNCONSTRAINED" in str(e) for e in val.errors):
                     hints.append(
                         "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
                         "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
-                        "Safeguard the denominator using mathematical bounds such as: "
-                        "(1) Positive bounded guard: divide(num, add(abs(denom), 0.001)), "
-                        "(2) Percentile normalization: divide(num, rank(denom)), or "
-                        "(3) Reformulate as a spread/difference instead of a raw ratio."
+                        "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
+                        "cross-sectional percentile normalization, or reformulating as a difference/spread."
                     )
                 if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in getattr(val, "error_details", [])):
                     hints.append(
                         "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
-                        "Notice that 'winsorize(x)' and 'scale(x)' accept exactly ONE positional argument. "
-                        "Do not pass secondary threshold parameters to winsorize or scale."
+                        "Ensure single-argument operators do not receive secondary threshold parameters."
                     )
                 if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in getattr(val, "error_details", [])):
                     hints.append(
@@ -1921,10 +1918,13 @@ class AlphaAgent:
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
-            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '=' "
-            "(e.g. std=3 or threshold=0.01 is illegal syntax; use winsorize(x, 3)).\n"
-            "6. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
-            "7. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
+            "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
+            "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
+            "against zero division using catalog-supported absolute magnitude bounds or safe offset wrappers. "
+            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
+            "7. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
+            "8. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
 
         user_payload: dict[str, Any] = {
@@ -1978,12 +1978,20 @@ class AlphaAgent:
         refined_candidates: list[AlphaCandidate] = []
         seen_normalized: set[str] = set()
 
+        preflight_validator = StrictAstPreflightValidator(catalog)
         for item in response.refined_candidates:
             raw_expr = str(item.expression).strip()
             if not raw_expr:
                 continue
 
+            is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
             val = compiler.validate(raw_expr)
+            if not is_strict_valid:
+                val.valid = False
+                for err in strict_errors:
+                    if err not in val.errors:
+                        val.errors.append(err)
+
             attempts = 0
             while (
                 not val.valid
@@ -1993,9 +2001,26 @@ class AlphaAgent:
                 attempts += 1
                 hints: list[str] = []
                 if "=" in raw_expr:
-                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x, 3)).")
+                    hints.append("FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional.")
                 if any("EVENT" in str(e) for e in val.errors):
                     hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
+                if has_unconstrained_divide(raw_expr) or any("UNCONSTRAINED" in str(e) for e in val.errors):
+                    hints.append(
+                        "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
+                        "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
+                        "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
+                        "cross-sectional percentile normalization, or reformulating as a difference/spread."
+                    )
+                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in getattr(val, "error_details", [])):
+                    hints.append(
+                        "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
+                        "Ensure single-argument operators do not receive secondary threshold parameters."
+                    )
+                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in getattr(val, "error_details", [])):
+                    hints.append(
+                        "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
+                    )
+
                 hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
@@ -2018,7 +2043,13 @@ class AlphaAgent:
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
+                        is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
                         val = compiler.validate(raw_expr)
+                        if not is_strict_valid:
+                            val.valid = False
+                            for err in strict_errors:
+                                if err not in val.errors:
+                                    val.errors.append(err)
                     else:
                         break
                 except Exception:

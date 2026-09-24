@@ -252,9 +252,32 @@ def build_evaluation_reflection_feedback(
     parts: list[str] = []
 
     if has_concentrated:
-        con_msg = "Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT)."
+        long_cnt = metrics.get("long_count") if metrics.get("long_count") is not None else metrics.get("longCount")
+        short_cnt = metrics.get("short_count") if metrics.get("short_count") is not None else metrics.get("shortCount")
+        weight_metric = metrics.get("max_weight") or metrics.get("maxWeight") or metrics.get("weight")
+        con_details: list[str] = []
+        if long_cnt is not None and short_cnt is not None:
+            active_cnt = int(long_cnt) + int(short_cnt)
+            con_details.append(f"Active stock holdings: {active_cnt} instruments (long: {int(long_cnt)}, short: {int(short_cnt)})")
+        if weight_metric is not None:
+            try:
+                con_details.append(f"Max single asset weight: {float(weight_metric):.2%}")
+            except (ValueError, TypeError):
+                pass
+
+        detail_str = f" ({', '.join(con_details)})." if con_details else "."
+        con_msg = (
+            f"Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT){detail_str} "
+            "Extreme capital allocation on a narrow subset of assets breaches universe risk thresholds."
+        )
         if pnl_val != 0.0:
             con_msg += f" Observed PnL: ${pnl_val:,.0f}."
+        con_msg += (
+            " [MATHEMATICAL DIVERSITY TRADE-OFF]: Unconditioned signals or signals derived from sparse or "
+            "fat-tailed inputs concentrate capital into a narrow subset of assets. Broad cross-sectional distribution "
+            "bounding, ranking, or liquidity-weighted normalization distributes capital uniformly across the active "
+            "investment universe to mitigate concentrated positions."
+        )
         parts.append(con_msg)
 
     if (has_low_sharpe or has_low_fitness) and not has_turnover and not has_concentrated:
@@ -447,6 +470,32 @@ def _evaluate_impl(
                             )
                         except Exception:
                             pass
+
+                    obs_id = getattr(eval_span_obs, "id", None) if eval_span_obs is not None else None
+                    target_trace_id = None
+                    if isinstance(eval_trace_ctx, dict):
+                        target_trace_id = eval_trace_ctx.get("trace_id")
+                    elif eval_trace_ctx is not None:
+                        target_trace_id = getattr(eval_trace_ctx, "trace_id", None)
+                    if not target_trace_id and eval_span_obs is not None:
+                        target_trace_id = getattr(eval_span_obs, "trace_id", None)
+
+                    LangfuseTracer.record_score(
+                        name="evaluation_passed",
+                        value=False,
+                        data_type="BOOLEAN",
+                        metadata={"candidate_id": cand_id_str},
+                        trace_id=target_trace_id,
+                        observation_id=obs_id,
+                    )
+                    LangfuseTracer.record_score(
+                        name="evaluation_verdict",
+                        value="REJECTED",
+                        data_type="CATEGORICAL",
+                        metadata={"candidate_id": cand_id_str},
+                        trace_id=target_trace_id,
+                        observation_id=obs_id,
+                    )
                     continue
 
                 metric_quality_issue = _metric_quality_issue(sim_res)
@@ -520,6 +569,100 @@ def _evaluate_impl(
                             }
                         )
                     except Exception:
+                        pass
+
+                obs_id = getattr(eval_span_obs, "id", None) if eval_span_obs is not None else None
+                target_trace_id = None
+                if isinstance(eval_trace_ctx, dict):
+                    target_trace_id = eval_trace_ctx.get("trace_id")
+                elif eval_trace_ctx is not None:
+                    target_trace_id = getattr(eval_trace_ctx, "trace_id", None)
+                if not target_trace_id and eval_span_obs is not None:
+                    target_trace_id = getattr(eval_span_obs, "trace_id", None)
+
+                sim_m = sim_res.metrics or {}
+                sharpe_val = sim_m.get("sharpe")
+                fitness_val = sim_m.get("fitness")
+                turnover_val = sim_m.get("turnover")
+                margin_val = sim_m.get("margin")
+                max_dd_val = sim_m.get("drawdown") if sim_m.get("drawdown") is not None else sim_m.get("draw_down")
+                verdict_str = "PASSED" if decision.passed else "REJECTED"
+
+                LangfuseTracer.record_score(
+                    name="evaluation_passed",
+                    value=bool(decision.passed),
+                    data_type="BOOLEAN",
+                    metadata={"candidate_id": cand_id_str},
+                    trace_id=target_trace_id,
+                    observation_id=obs_id,
+                )
+                LangfuseTracer.record_score(
+                    name="evaluation_verdict",
+                    value=verdict_str,
+                    data_type="CATEGORICAL",
+                    metadata={"candidate_id": cand_id_str},
+                    trace_id=target_trace_id,
+                    observation_id=obs_id,
+                )
+                if sharpe_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="sharpe_ratio",
+                            value=float(sharpe_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+                if fitness_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="fitness",
+                            value=float(fitness_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+                if turnover_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="turnover",
+                            value=float(turnover_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+                if margin_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="margin",
+                            value=float(margin_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+                if max_dd_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="max_drawdown",
+                            value=float(max_dd_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
                         pass
 
         if not batch_evals:

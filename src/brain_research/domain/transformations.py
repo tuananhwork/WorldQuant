@@ -1259,6 +1259,30 @@ def sanitize_ast_root_wrappers(
                 node_type="operator",
             ), any_unwrapped
 
+        # Recurse into all function calls to normalize single-arity operators (winsorize, scale)
+        if effective_children:
+            new_children = []
+            for child in effective_children:
+                new_child, child_unwrapped = _unwrap_node(child)
+                if child_unwrapped:
+                    any_unwrapped = True
+                new_children.append(new_child)
+
+            # WQ Brain Direct API execution engine strictly enforces 1 argument for winsorize and scale.
+            # Override/normalize extra arguments if present (e.g. winsorize(x, 3) -> winsorize(x)).
+            if (effective_val in ("winsorize", "scale")) and len(new_children) > 1:
+                new_children = [new_children[0]]
+                any_unwrapped = True
+
+            return ASTNode(
+                kind=effective_kind,
+                value=effective_val,
+                children=new_children,
+                name=effective_val,
+                args=new_children,
+                node_type=current.node_type,
+            ), any_unwrapped
+
         return current.clone(), any_unwrapped
 
     new_root, unwrapped = _unwrap_node(root)

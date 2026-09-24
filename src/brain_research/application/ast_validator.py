@@ -347,7 +347,7 @@ class StrictAstPreflightValidator:
             (is_valid, list_of_error_messages)
         """
         if has_unconstrained_divide(expression):
-            return False, ["UNCONSTRAINED_DIVIDE: division operation requires denominator protection (e.g. add(abs(denom), 0.0001) or rank/zscore scaling)"]
+            return False, ["UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"]
 
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:

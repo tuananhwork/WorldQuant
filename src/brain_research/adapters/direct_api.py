@@ -369,10 +369,15 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
     """Enrich CatalogOperator with canonical BRAIN_OPERATORS_CATALOG metadata if incomplete."""
     known = _KNOWN_OPERATORS_MAP.get(op.name.lower())
     if not known:
+        if op.name.lower() in ("winsorize", "scale"):
+            return op.model_copy(update={"min_args": 1, "max_args": 1})
         return op
     is_default_arity = (op.min_args == 0 and op.max_args == 16)
     min_args = known["min_args"] if is_default_arity and "min_args" in known else op.min_args
     max_args = known.get("max_args", min_args) if is_default_arity and "max_args" in known else op.max_args
+    if op.name.lower() in ("winsorize", "scale"):
+        min_args = 1
+        max_args = 1
     category = op.category if (op.category and op.category.strip() and op.category != "unknown") else known.get("category", op.category)
     description = op.description if (op.description and op.description.strip()) else known.get("description", op.description)
     signature = op.signature if (op.signature and op.signature.strip()) else known.get("signature", op.signature)
@@ -697,6 +702,11 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
 
     if max_args is None:
         max_args = max(min_args, 16)
+
+    # WQ Brain simulation engine strictly rejects secondary arguments on winsorize and scale
+    if op_name.lower() in ("winsorize", "scale"):
+        min_args = 1
+        max_args = 1
 
     # Enrich from BRAIN_OPERATORS_CATALOG only if missing/default
     known = _KNOWN_OPERATORS_MAP.get(op_name.lower())
@@ -1814,6 +1824,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         results: list[SimulationResult | None] = [None] * len(requests)
         requests_to_execute: list[tuple[int, SimulationRequest]] = []
 
+        # Capture trace context for worker threads and cache spans to inherit parent span
+        active_trace_ctx = get_active_trace_context()
+
         # 2. Check SimulationCache BEFORE claiming concurrency slots (Idempotency)
         for idx, req in enumerate(requests):
             ast_fp = compute_ast_fingerprint(req.expression)
@@ -1848,12 +1861,46 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 )
                 if self.simulation_store is not None:
                     self.simulation_store.complete_simulation(reused_res)
+
+                with LangfuseTracer.trace_span(
+                    name=f"simulate_alpha:{req.candidate_id}",
+                    input_data={
+                        "candidate_id": req.candidate_id,
+                        "expression": req.expression,
+                        "settings": req.settings,
+                        "worker_idx": idx,
+                        "cached": True,
+                    },
+                    metadata={
+                        "operation_key": req.operation_key,
+                        "candidate_id": req.candidate_id,
+                        "worker_idx": idx,
+                        "cached": True,
+                        "ast_fingerprint": ast_fp,
+                    },
+                    trace_context=active_trace_ctx,
+                ) as cache_span_obs:
+                    if cache_span_obs is not None and hasattr(cache_span_obs, "update"):
+                        try:
+                            cache_span_obs.update(
+                                output={
+                                    "status": (
+                                        reused_res.status.value
+                                        if hasattr(reused_res.status, "value")
+                                        else str(reused_res.status)
+                                    ),
+                                    "alpha_id": reused_res.alpha_id,
+                                    "metrics": reused_res.metrics,
+                                    "error_code": reused_res.error_code,
+                                    "cache_hit": True,
+                                }
+                            )
+                        except Exception:
+                            pass
+
                 results[idx] = reused_res
             else:
                 requests_to_execute.append((idx, req))
-
-        # Capture trace context for worker threads to inherit parent span
-        active_trace_ctx = get_active_trace_context()
 
         # If all candidates had cache hits, return immediately without network calls
         if not requests_to_execute:

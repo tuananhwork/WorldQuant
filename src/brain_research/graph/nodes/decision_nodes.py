@@ -1088,7 +1088,8 @@ def _inner_research_decision_impl(
                 for m_item in mut_res:
                     cand_variant: AlphaCandidate | None = None
                     if isinstance(m_item, AlphaCandidate):
-                        cand_variant = m_item
+                        if not has_unconstrained_divide(m_item.expression):
+                            cand_variant = m_item
                     else:
                         m_expr = str(m_item)
                         val = compiler.validate(m_expr)
@@ -1103,7 +1104,7 @@ def _inner_research_decision_impl(
                     if cand_variant is not None and not _candidate_is_noop_for_current_request(current, cand_variant):
                         refined_candidates.append(cand_variant)
 
-                if mut_res and not refined_candidates:
+                if mut_res and not refined_candidates and not current.candidate_queue:
                     output = _with_event(
                         current,
                         "research_decision",

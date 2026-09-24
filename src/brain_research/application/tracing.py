@@ -1859,7 +1859,7 @@ def traced_graph_node(
 
                         output_summary = _extract_node_output_summary(name, merged_result)
 
-                        if name == "evaluate":
+                        if name == "evaluate" and not merged_result.get("batch_summary"):
                             trace_ctx = (
                                 state.get("trace_context")
                                 if isinstance(state, dict)

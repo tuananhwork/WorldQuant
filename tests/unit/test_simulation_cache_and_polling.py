@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from pydantic import SecretStr
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.agents.browser_agent import BrowserAgent
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.models import (
     ExecutionMode,
@@ -373,3 +375,67 @@ def test_browser_agent_cache_integration(tmp_path: Path):
     assert res2.status == ExternalOperationStatus.SUCCEEDED
     assert res2.candidate_id == "cand-ba-2"
     assert any("cache://ast_fingerprint/" in ref for ref in res2.evidence_refs)
+
+
+def test_simulate_batch_spawns_subspan_for_cache_hits(tmp_path):
+    """Verify simulate_batch creates simulate_alpha subspan for cache-hit candidates."""
+    def mock_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and "/simulations" in str(request.url):
+            return httpx.Response(
+                201,
+                headers={"Location": "https://api.worldquantbrain.com/simulations/sim-cache-trace-1"},
+            )
+        if request.method == "GET" and "/simulations/sim-cache-trace-1" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"status": "COMPLETE", "alpha": "alpha-cache-trace-1"},
+            )
+        if request.method == "GET" and "/alphas/alpha-cache-trace-1" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"id": "alpha-cache-trace-1", "is": {"sharpe": 1.6, "fitness": 1.2, "turnover": 0.05}},
+            )
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(mock_handler))
+    settings = Settings(
+        wqb_adapter_mode="direct_api",
+        wqb_browser_automation_enabled=True,
+        wqb_cookie_string=SecretStr("token=test"),
+        wqb_simulation_poll_interval_seconds=0.01,
+        emergency_stop_path=tmp_path / "stop",
+        pause_path=tmp_path / "pause",
+        artifact_root=tmp_path / "artifacts",
+    )
+    adapter = BrainDirectApiAdapter(settings, http_client=client)
+
+    req1 = SimulationRequest(
+        operation_key="op-trace-1",
+        candidate_id="cand-trace-1",
+        expression="rank(close)",
+        settings={"region": "USA"},
+    )
+    # First simulation populates the cache
+    adapter.simulate(req1)
+
+    # Now simulate_batch with req2 having identical AST
+    req2 = SimulationRequest(
+        operation_key="op-trace-2",
+        candidate_id="cand-trace-2",
+        expression="rank( close )",
+        settings={"region": "USA"},
+    )
+
+    with patch.object(LangfuseTracer, "trace_span") as mock_trace_span:
+        results = adapter.simulate_batch([req2])
+        assert len(results) == 1
+        assert results[0].candidate_id == "cand-trace-2"
+        assert any("cache://ast_fingerprint/" in ref for ref in results[0].evidence_refs)
+
+        # Check that simulate_alpha span was created for the cache-hit candidate
+        cache_spans = [
+            call for call in mock_trace_span.call_args_list
+            if call.kwargs.get("name") == "simulate_alpha:cand-trace-2"
+        ]
+        assert len(cache_spans) == 1
+        assert cache_spans[0].kwargs.get("metadata", {}).get("cached") is True

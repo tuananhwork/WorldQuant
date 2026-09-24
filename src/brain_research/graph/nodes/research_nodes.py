@@ -271,6 +271,8 @@ def _research_manager(
                 "research_memory": preserved_memory,
             }
         )
+        if alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS and alloc.selected_theme:
+            output["research_topic"] = alloc.selected_theme
         if current.candidate:
             processed_statuses = {
                 "EVALUATED",

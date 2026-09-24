@@ -117,3 +117,17 @@ def test_ast_depth_limit_is_10(compiler: ExpressionCompiler) -> None:
     v = compiler.validate(expr_depth_9)
     assert v.valid is True, f"Failed with errors: {v.errors}"
     assert v.depth <= 10
+
+
+def test_sanitize_ast_root_wrappers_overrides_winsorize_and_scale():
+    """Verify sanitize_ast_root_wrappers strips extra arguments from winsorize and scale for simulation safety."""
+    from brain_research.domain.transformations import sanitize_ast_root_wrappers
+
+    clean1, _ = sanitize_ast_root_wrappers("winsorize(close, 3)")
+    assert clean1 == "winsorize(close)"
+
+    clean2, _ = sanitize_ast_root_wrappers("scale(close, 1)")
+    assert clean2 == "scale(close)"
+
+    clean3, _ = sanitize_ast_root_wrappers("group_neutralize(winsorize(add(close, open), 3), sector)")
+    assert clean3 == "group_neutralize(winsorize(add(close, open)), sector)"

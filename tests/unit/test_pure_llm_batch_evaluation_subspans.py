@@ -127,3 +127,49 @@ def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
         parent_id = subspan_ctx.get("parent_span_id") if isinstance(subspan_ctx, dict) else getattr(subspan_ctx, "parent_span_id", None)
         # Parent MUST be evaluate node's span ID, NOT root run span ID!
         assert parent_id == "eval-node-span-9999"
+
+
+def test_evaluate_node_records_scores_for_each_candidate_in_batch():
+    """Verify that LangfuseTracer.record_score is called for every candidate in batch."""
+    cands = [
+        AlphaCandidate(
+            candidate_id=f"cand-score-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {i + 5}), industry)",
+            fingerprint=f"fp-score-{i}",
+            hypothesis_id="hyp-1",
+        )
+        for i in range(3)
+    ]
+    sims = [
+        CandidateSimulation(
+            operation_key=f"op-score-{i}",
+            candidate_id=f"cand-score-{i}",
+            execution_mode="REAL",
+            status=ExternalOperationStatus.SUCCEEDED,
+            metrics={"sharpe": 1.10 + i * 0.2, "fitness": 0.90 + i * 0.1, "turnover": 0.05, "margin": 0.0015, "drawdown": 0.04},
+        )
+        for i in range(3)
+    ]
+
+    state = initial_state(
+        run_id="run-test-batch-scores",
+        iteration_id="iteration-1",
+        candidate=cands[0],
+        candidate_batch=cands,
+    )
+    state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
+    state["catalog"] = default_catalog().model_dump(mode="json")
+    state["trace_context"] = {"trace_id": "trace-test-score-111", "parent_span_id": "eval-span-000"}
+
+    with patch.object(LangfuseTracer, "record_score") as mock_record_score:
+        res = _evaluate(state)
+        assert res["batch_count"] == 3
+
+        # Check that record_score was called for all 3 candidates
+        sharpe_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "sharpe_ratio"]
+        verdict_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "evaluation_verdict"]
+        passed_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "evaluation_passed"]
+
+        assert len(sharpe_calls) == 3
+        assert len(verdict_calls) == 3
+        assert len(passed_calls) == 3

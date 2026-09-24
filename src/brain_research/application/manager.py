@@ -7,6 +7,7 @@ enforcing hard budget gates, factor cartography, and multi-criteria opportunitie
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 import uuid
@@ -33,6 +34,8 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchOpportunityEngine:
@@ -757,6 +760,53 @@ class ResearchManager:
         scorecards.sort(key=lambda s: s.score, reverse=True)
         return scorecards
 
+    def should_pivot_theme(
+        self,
+        theme_key: str,
+        experiments: list[Experiment],
+        hypotheses: list[ResearchHypothesis],
+    ) -> bool:
+        """Determine if a theme has stalled and should trigger an Adaptive Theme Pivot (Phương án B)."""
+        theme_upper = str(theme_key or "").strip().upper()
+        if not theme_upper:
+            return False
+
+        # 1. Structural failure check: count recent experiments with CONCENTRATED_WEIGHT or SUB_UNIVERSE
+        conc_failures = 0
+        recent_exps = list(reversed(experiments))[:10]
+        for exp in recent_exps:
+            reasons = [str(r).upper() for r in (getattr(exp, "rejection_reasons", []) or [])]
+            if any("CONCENTRATED_WEIGHT" in r or "SUB_UNIVERSE" in r for r in reasons):
+                conc_failures += 1
+        if conc_failures >= 3:
+            return True
+
+        # 2. Hypothesis stagnation check: if 2+ hypotheses tried in this run without passing alphas
+        theme_hyps = [
+            h for h in hypotheses
+            if str(getattr(h, "theme", "") or getattr(h, "title", "")).upper() == theme_upper
+            or any(theme_upper in str(tag).upper() for tag in getattr(h, "tags", []))
+        ]
+        if len(theme_hyps) >= 2:
+            theme_hyp_ids = {h.hypothesis_id for h in theme_hyps}
+            has_passed_alpha = any(
+                getattr(e, "hypothesis_id", None) in theme_hyp_ids
+                and getattr(e, "decision", None) is not None
+                and getattr(e.decision, "passed", False)
+                for e in experiments
+            )
+            if not has_passed_alpha:
+                return True
+
+        # 3. High failure rate in cartography for this theme
+        if self.memory and getattr(self.memory, "cartography", None):
+            exp_count = self.memory.cartography.get_experiment_count(theme_upper)
+            fail_rate = self.memory.cartography.get_failure_rate(theme_upper)
+            if exp_count >= 4 and fail_rate >= 0.85:
+                return True
+
+        return False
+
     def allocate(
         self,
         *,
@@ -860,6 +910,29 @@ class ResearchManager:
                             estimated_cost=0.0,
                         )
 
+        # Check if active or preferred theme has stalled (Adaptive Theme Pivot)
+        current_theme_key = None
+        if preferred_theme:
+            current_theme_key = str(preferred_theme).strip().upper()
+        elif hypotheses:
+            latest_h = hypotheses[-1]
+            current_theme_key = str(getattr(latest_h, "theme", "") or getattr(latest_h, "title", "")).upper()
+            if not current_theme_key and getattr(latest_h, "tags", []):
+                current_theme_key = str(latest_h.tags[0]).upper()
+
+        current_theme_normalized = {
+            "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
+            "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
+            "FUNDAMENTAL_QUALITY": "QUALITY_PROFITABILITY",
+            "QUALITY_PROFITABILITY": "QUALITY_PROFITABILITY",
+            "SHORT_INTEREST": "VOLATILITY_RISK",
+            "VOLATILITY_RISK": "VOLATILITY_RISK",
+        }.get(current_theme_key or "", current_theme_key)
+
+        theme_stalled = False
+        if current_theme_normalized:
+            theme_stalled = self.should_pivot_theme(current_theme_normalized, experiments, hypotheses)
+
         # 3. Evaluate and rank existing hypotheses
         # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
         # prioritize exploring the new packet over continuing old existing hypotheses.
@@ -872,10 +945,10 @@ class ResearchManager:
         per_hyp_limit = goal.max_experiments_per_hypothesis
         scorecards = self.evaluate_hypotheses(hypotheses, experiments, per_hyp_limit)
 
-        # Filter actionable scorecards
+        # Filter actionable scorecards. If theme is stalled, do not continue in the stalled theme!
         actionable_cards = [
             c for c in scorecards if not c.is_exhausted and not c.is_abandoned
-        ] if not is_fresh_packet_exploration else []
+        ] if (not is_fresh_packet_exploration and not theme_stalled) else []
 
         # 4. If no active hypothesis remains, discover and explore new opportunity
         if not actionable_cards:
@@ -888,18 +961,15 @@ class ResearchManager:
                     memory=self.memory,
                     portfolio=latest_portfolio,
                 )
-                if preferred_theme:
+                if preferred_theme and not theme_stalled:
                     preferred_key = str(preferred_theme).strip().upper()
-                    # CLI/research themes use the newer investment-theme name,
-                    # while the opportunity engine keeps the legacy FactorTheme
-                    # key. Normalize at this boundary so an explicit theme is
-                    # not silently replaced by the highest-ranked unrelated
-                    # opportunity.
                     preferred_key = {
                         "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
                         "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
                         "FUNDAMENTAL_QUALITY": "QUALITY_PROFITABILITY",
                         "QUALITY_PROFITABILITY": "QUALITY_PROFITABILITY",
+                        "SHORT_INTEREST": "VOLATILITY_RISK",
+                        "VOLATILITY_RISK": "VOLATILITY_RISK",
                     }.get(preferred_key, preferred_key)
                     themed_opps = [
                         opportunity
@@ -908,6 +978,19 @@ class ResearchManager:
                     ]
                     if themed_opps:
                         ranked_opps = themed_opps
+                elif theme_stalled and current_theme_normalized:
+                    logger.info(
+                        "Adaptive Theme Pivot: Theme '%s' stalled with repeated structural failures. Rotating to fresh theme.",
+                        current_theme_normalized,
+                    )
+                    # Exclude the stalled theme from opportunities to ensure true diversification
+                    diversified_opps = [
+                        opportunity
+                        for opportunity in ranked_opps
+                        if opportunity.theme.value != current_theme_normalized
+                    ]
+                    if diversified_opps:
+                        ranked_opps = diversified_opps
                 top_opp = ranked_opps[0] if ranked_opps else None
                 top_opp_id = top_opp.opportunity_id if top_opp else None
                 top_theme = (
