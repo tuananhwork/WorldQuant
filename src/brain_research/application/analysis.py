@@ -781,7 +781,11 @@ class SynthesisReflection(BaseModel):
 
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
-    conclusion: str = Field(min_length=1, max_length=8_192)
+    conclusion: str = Field(
+        min_length=1,
+        max_length=4_096,
+        description="Concise synthesis under 1000 tokens (1-2 tightly written paragraphs) focusing exclusively on the underlying economic mechanism and key empirical facts.",
+    )
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
     tags: list[str] = Field(default_factory=list, max_length=6)
@@ -834,16 +838,22 @@ def _build_reflection_prompt(
     prior_findings: list[ResearchFinding] | None = None,
 ) -> tuple[str, str]:
     system_prompt = (
-        "You are an expert quantitative researcher analyzing alpha experiment results. "
-        "Synthesize findings by reflecting on why the hypothesis succeeded or failed, "
-        "identifying evidence-grounded economic rationale, market mechanisms, and open research questions. "
+        "You are an expert quantitative researcher analyzing alpha experiment results at WorldQuant Brain.\n"
+        "Synthesize empirical findings by reflecting deeply on why the hypothesis succeeded or failed.\n"
+        "CRITICAL CONCISENESS & PROMPT ECONOMY MANDATE:\n"
+        "1. The 'conclusion' field MUST be concise, under 1000 tokens (strictly 1 to 2 paragraphs).\n"
+        "2. Focus exclusively on the underlying economic mechanism, why the market anomaly held or dissipated, "
+        "and key quantitative empirical facts (observed Sharpe, turnover friction, decay speed).\n"
+        "3. Do NOT enumerate raw experiment rows, CSV dumps, or formula AST tokens.\n"
+        "4. Highlight whether the failure was caused by structural over-turnover, signal decay, or poor cross-sectional dispersion.\n"
+        "5. This conclusion will be fed verbatim and without truncation into future hypothesis planning prompts.\n"
         "Respond with structured JSON adhering to the schema:\n"
         "{\n"
-        '  "conclusion": "Evidence-grounded conclusion about the hypothesis",\n'
-        '  "confidence": "Number between zero and one",\n'
-        '  "evidence_summary": "Observed supporting and contradicting evidence",\n'
+        '  "conclusion": "Concise 1-2 paragraph evidence-grounded economic conclusion (<1000 tokens)",\n'
+        '  "confidence": 0.85,\n'
+        '  "evidence_summary": "Summary of supporting and contradicting evidence",\n'
         '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
-        '  "next_actions": ["Evidence-grounded follow-up question or observation"]\n'
+        '  "next_actions": ["Specific actionable empirical modification"]\n'
         "}"
     )
 
@@ -1241,6 +1251,12 @@ class FindingSynthesizer:
         )
         evidence_experiment_ids = list(dict.fromkeys([*supporting, *contradicting]))
 
+        finding_theme: str | None = None
+        if getattr(hypothesis, "theme", None):
+            finding_theme = str(hypothesis.theme)
+        elif hypothesis.tags:
+            finding_theme = str(hypothesis.tags[0])
+
         return ResearchFinding(
             finding_id=f"finding-{finding_id_hash}",
             hypothesis_id=hypothesis.hypothesis_id,
@@ -1253,6 +1269,7 @@ class FindingSynthesizer:
             failure_patterns=all_failures,
             recommended_next_actions=next_actions,
             tags=tags,
+            theme=finding_theme,
             parent_experiment_id=best_exp.experiment_id if best_exp else None,
             root_cause_code=root_cause_code,
             evidence_experiment_ids=evidence_experiment_ids,

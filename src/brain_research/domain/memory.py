@@ -121,6 +121,22 @@ class PublicObservationDTO(StrictModel):
         return validated
 
 
+class TopicScaffoldedFindings(StrictModel):
+    """Topic-scaffolded findings partitioned into positive seeds and falsified mechanisms."""
+
+    positive_seeds: list[ResearchFinding] = Field(default_factory=list)
+    falsified_mechanisms: list[ResearchFinding] = Field(default_factory=list)
+
+    def __iter__(self) -> Any:
+        return iter((self.positive_seeds, self.falsified_mechanisms))
+
+    def __getitem__(self, idx: int) -> list[ResearchFinding]:
+        return (self.positive_seeds, self.falsified_mechanisms)[idx]
+
+    def __len__(self) -> int:
+        return 2
+
+
 class ApplicabilityLevel(StrEnum):
     """Scope level of pattern applicability."""
 
@@ -1115,6 +1131,81 @@ class ResearchMemory(StrictModel):
             target_fields=target_fields,
             theme=theme_str,
             top_k=top_k,
+        )
+
+    def get_topic_scaffolded_findings(
+        self,
+        theme: str | FactorTheme | None = None,
+        limit: int | None = None,
+        *,
+        min_promising_sharpe: float = 1.20,
+        deduplicate_by_hypothesis: bool = True,
+    ) -> TopicScaffoldedFindings:
+        """Retrieve topic-scaffolded findings partitioned into positive seeds and falsified mechanisms."""
+        theme_str = normalize_theme_str(theme) if theme else ""
+
+        matching_findings: list[ResearchFinding] = []
+        for f in self.findings:
+            f_theme = normalize_theme_str(getattr(f, "theme", None))
+            f_tags = [normalize_theme_str(t) for t in (getattr(f, "tags", []) or [])]
+            if not theme_str or f_theme == theme_str or theme_str in f_tags:
+                matching_findings.append(f)
+
+        if deduplicate_by_hypothesis:
+            dedup_map: dict[str, ResearchFinding] = {}
+            for f in matching_findings:
+                h_id = f.hypothesis_id
+                if h_id not in dedup_map:
+                    dedup_map[h_id] = f
+                else:
+                    prev_created = getattr(dedup_map[h_id], "created_at", None)
+                    cur_created = getattr(f, "created_at", None)
+                    if prev_created is None or (cur_created is not None and cur_created > prev_created):
+                        dedup_map[h_id] = f
+            matching_findings = list(dedup_map.values())
+
+        hyp_max_sharpe: dict[str, float] = {}
+        for exp in self.experiments:
+            exp_h_id = getattr(exp, "hypothesis_id", None)
+            if not exp_h_id:
+                continue
+            metrics = (
+                getattr(exp.simulation, "metrics", None)
+                if getattr(exp, "simulation", None)
+                else getattr(exp, "metrics", {})
+            )
+            metrics = metrics or {}
+            sharpe = metrics.get("sharpe", float("-inf"))
+            if sharpe > hyp_max_sharpe.get(exp_h_id, float("-inf")):
+                hyp_max_sharpe[exp_h_id] = sharpe
+
+        positive_seeds: list[ResearchFinding] = []
+        falsified_mechanisms: list[ResearchFinding] = []
+
+        for f in matching_findings:
+            best_sharpe = hyp_max_sharpe.get(f.hypothesis_id, float("-inf"))
+            failures = getattr(f, "failure_patterns", []) or []
+            contradicting = getattr(f, "contradicting_experiments", []) or []
+            supporting = getattr(f, "supporting_experiments", []) or []
+            confidence = getattr(f, "confidence", 0.5)
+
+            is_positive = (
+                best_sharpe >= min_promising_sharpe
+                or (len(supporting) > 0 and len(contradicting) == 0 and confidence >= 0.70)
+                or (confidence >= 0.70 and not failures and len(contradicting) == 0 and best_sharpe == float("-inf"))
+            )
+            if is_positive:
+                positive_seeds.append(f)
+            else:
+                falsified_mechanisms.append(f)
+
+        if limit is not None and limit > 0:
+            positive_seeds = positive_seeds[:limit]
+            falsified_mechanisms = falsified_mechanisms[:limit]
+
+        return TopicScaffoldedFindings(
+            positive_seeds=positive_seeds,
+            falsified_mechanisms=falsified_mechanisms,
         )
 
     def record_actual_correlation(

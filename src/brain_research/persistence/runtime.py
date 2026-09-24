@@ -1193,7 +1193,6 @@ class DomainStateRepository:
                 findings_stmt = findings_stmt.where(
                     (ResearchFindingRecord.theme == theme_str)
                     | (func.lower(ResearchFindingRecord.theme) == theme_str.lower())
-                    | (ResearchFindingRecord.theme.is_(None))
                 )
             findings_stmt = findings_stmt.order_by(
                 ResearchFindingRecord.created_at.desc()

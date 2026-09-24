@@ -1359,6 +1359,7 @@ class ResearchHypothesis(StrictModel):
     card_hash: str | None = Field(default=None, max_length=64)
     anomaly_name: str | None = Field(default=None, max_length=512)
     source_citation: str | None = Field(default=None, max_length=512)
+    theme: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

@@ -13,6 +13,7 @@ from brain_research.application.pipeline_contracts import normalize_pipeline_mod
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
@@ -506,7 +507,7 @@ class GraphStateModel(StrictModel):
     hypotheses: list[ResearchHypothesis] = Field(default_factory=list)
     current_experiment: CandidateExperiment | None = None
     findings: list[ResearchFinding] = Field(default_factory=list)
-    research_memory: dict[str, Any] = Field(default_factory=dict)
+    research_memory: ResearchMemory | dict[str, Any] = Field(default_factory=dict)
     experiment_plan: ExperimentPlan | None = None
     research_decision: ExperimentDecision | ResearchDecision | str | None = None
     research_decision_reason: str | None = None
@@ -556,9 +557,10 @@ class GraphStateModel(StrictModel):
         return v
 
     @classmethod
-    def from_state(cls, state: GraphState) -> "GraphStateModel":
+    def from_state(cls, state: GraphState | GraphStateModel) -> "GraphStateModel":
         """Validate a graph checkpoint/input at a node boundary."""
-
+        if isinstance(state, cls):
+            return state
         return cls.model_validate(adapt_legacy_checkpoint(state))
 
     def to_state(self) -> GraphState:

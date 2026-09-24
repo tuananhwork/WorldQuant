@@ -265,7 +265,17 @@ def _ensure_research_memory_loaded(current: GraphStateModel) -> dict[str, Any]:
         settings = load_settings()
         engine = create_runtime_engine(settings)
         repo = DomainStateRepository(engine)
-        loaded = repo.load_research_memory(limit=50)
+        theme_arg: str | None = None
+        if current.research_allocation:
+            if isinstance(current.research_allocation, dict):
+                theme_arg = current.research_allocation.get("selected_theme")
+            else:
+                theme_arg = getattr(current.research_allocation, "selected_theme", None)
+        if not theme_arg and current.allocation_contract:
+            theme_arg = current.allocation_contract.get("selected_theme")
+        if not theme_arg and current.research_topic:
+            theme_arg = str(current.research_topic)
+        loaded = repo.load_research_memory(limit=50, theme=theme_arg)
         if isinstance(loaded, dict) and loaded:
             if isinstance(existing_mem, dict):
                 return {**loaded, **existing_mem}

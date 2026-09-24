@@ -41,6 +41,7 @@ from brain_research.domain.models import (
     PipelineV2Mode,
     ResearchClaim,
     ResearchDecision,
+    ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
     ResearchHypothesisBatch,
@@ -583,48 +584,78 @@ def _hypothesis_agent(
         f"Required opportunity categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
         f"Required opportunity keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
     )
-    raw_findings = (
-        memory_payload.get("findings", [])
-        or getattr(current_packet, "findings", [])
-        or current.findings
-    )
-    finding_texts: list[str] = []
-    for f in raw_findings:
-        if isinstance(f, str):
-            t = f
-        elif isinstance(f, dict):
-            t = (
-                f.get("conclusion")
-                or f.get("observation")
-                or f.get("hypothesis_statement")
-                or f.get("evidence_summary")
-                or ""
-            )
-        else:
-            t = (
-                getattr(f, "conclusion", None)
-                or getattr(f, "observation", None)
-                or getattr(f, "hypothesis_statement", None)
-                or getattr(f, "evidence_summary", None)
-                or ""
-            )
-        if t:
-            t_clean = _clean_boundary_truncate(str(t).strip(), 250)
-            if t_clean:
-                finding_texts.append(t_clean)
+    active_theme_str = ""
+    if allocation_theme and allocation_theme != "UNSPECIFIED_THEME":
+        active_theme_str = allocation_theme
+    elif contract_theme:
+        active_theme_str = str(contract_theme)
+    elif current.research_topic:
+        active_theme_str = str(current.research_topic)
 
-    findings_detail = ""
-    if finding_texts:
-        formatted_findings = "\n".join(f"  - {ft}" for ft in finding_texts[:5])
-        findings_detail = f"Actual Research Findings:\n{formatted_findings}\n"
+    mem_domain: ResearchMemory | None = None
+    if isinstance(current.research_memory, ResearchMemory):
+        mem_domain = current.research_memory
+    elif isinstance(memory_payload, dict) and memory_payload:
+        mem_domain = _research_memory_from_payload(memory_payload)
+    elif isinstance(current.research_memory, dict) and current.research_memory:
+        mem_domain = _research_memory_from_payload(current.research_memory)
+
+    if mem_domain is None:
+        mem_domain = ResearchMemory()
+
+    existing_f_ids = {f.finding_id for f in mem_domain.findings}
+    for extra_f in (getattr(current_packet, "findings", []) or current.findings or []):
+        try:
+            if isinstance(extra_f, dict):
+                f_obj = ResearchFinding.model_validate(extra_f)
+            elif isinstance(extra_f, ResearchFinding):
+                f_obj = extra_f
+            else:
+                continue
+            if f_obj.finding_id not in existing_f_ids:
+                existing_f_ids.add(f_obj.finding_id)
+                mem_domain.findings.append(f_obj)
+        except Exception:
+            pass
+
+    positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
+        theme=active_theme_str,
+        min_promising_sharpe=1.20,
+        deduplicate_by_hypothesis=True,
+    )
+
+    findings_sections: list[str] = []
+    if positive_seeds:
+        rendered_pos: list[str] = []
+        for f in positive_seeds[:3]:
+            c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
+            h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
+            rendered_pos.append(f"  * [PROVEN SEED - {h_id}]: {c_text.strip()}")
+        findings_sections.append(
+            "PROVEN PROMISING DIRECTIONS (Positive Seeds to Exploit & Mutate):\n"
+            + "\n".join(rendered_pos)
+        )
+
+    if falsified_mechanisms:
+        rendered_neg: list[str] = []
+        for f in falsified_mechanisms[:5]:
+            c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
+            h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
+            reasons = f.failure_patterns if hasattr(f, "failure_patterns") else []
+            fail_str = f" [Failures: {', '.join(reasons)}]" if reasons else ""
+            rendered_neg.append(f"  * [FALSIFIED - {h_id}{fail_str}]: {c_text.strip()}")
+        findings_sections.append(
+            "FALSIFIED MECHANISMS (Negative Falsifications to Strictly Avoid):\n"
+            + "\n".join(rendered_neg)
+        )
+
+    findings_detail = ("\n\n".join(findings_sections) + "\n") if findings_sections else "No prior findings recorded for this research theme yet.\n"
 
     historical_memory_context = (
-        "Historical research memory counts: "
-        f"findings={len(raw_findings)}, "
-        f"hypotheses={len(memory_payload.get('hypotheses', []))}, "
-        f"experiments={len(memory_payload.get('experiments', []))}.\n"
-        f"{findings_detail}"
-        "Avoid repeating mechanisms already represented in this memory.\n"
+        f"TOPIC-SCAFFOLDED RESEARCH MEMORY (Active Theme: '{active_theme_str or 'GENERAL'}'):\n"
+        f"- Theme-specific positive seeds: {len(positive_seeds)}, falsified mechanisms: {len(falsified_mechanisms)}\n"
+        f"{findings_detail}\n"
+        "MANDATE: Exploit proven economic principles from positive seeds while avoiding repeating any falsified mechanisms.\n"
     )
 
     goal = current.research_goal or ResearchGoal(
