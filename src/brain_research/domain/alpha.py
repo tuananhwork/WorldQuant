@@ -321,6 +321,7 @@ GROUP_OPERATORS: frozenset[str] = frozenset(
 # Group field cannot leak into numeric or logical inputs.
 GROUP_ARGUMENT_POSITIONS: dict[str, frozenset[int]] = {
     **{operator: frozenset({1}) for operator in GROUP_OPERATORS},
+    "group_mean": frozenset({2}),
     "densify": frozenset({0}),
 }
 
@@ -433,7 +434,7 @@ def _validate_cached(
     operators_frozen: tuple[tuple[str, int, int, tuple[str, ...], str | None], ...],
     expression: str,
     max_depth: int = 10,
-    max_rank_nesting: int = 3,
+    max_rank_nesting: int = 5,
 ) -> ExpressionValidation:
     normalized = " ".join(expression.strip().split())
     canonical: _Parsed = _Parsed(normalized, None)
@@ -811,7 +812,7 @@ def _validate_cached(
                 # Strict grouping field validation:
                 # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
                 if token.value in GROUP_OPERATORS:
-                    grp_idx = 1
+                    grp_idx = 2 if token.value == "group_mean" else 1
                     if grp_idx < len(arguments):
                         grp_arg = arguments[grp_idx]
                         grp_field = _single_field(grp_arg.text)
@@ -1088,7 +1089,7 @@ class ExpressionCompiler:
         expression: str,
         *,
         max_depth: int = 10,
-        max_rank_nesting: int = 3,
+        max_rank_nesting: int = 5,
     ) -> ExpressionValidation:
         field_names_frozen = frozenset(self.catalog.field_names)
         field_metadata = tuple(
