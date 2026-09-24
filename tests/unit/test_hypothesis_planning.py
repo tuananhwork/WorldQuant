@@ -102,3 +102,22 @@ def test_normalizer_falls_back_when_no_cited_dossier_claim():
 
     normalized = normalize_hypothesis_formulation(formulation, build_evidence_dossier(_packet()))
     assert normalized.supporting_claim_ids == ["claim-1"]
+
+
+def test_redact_balanced_formula_calls_preserves_english_parentheticals():
+    from brain_research.application.hypothesis_planning import (
+        _redact_balanced_formula_calls,
+    )
+
+    prose = (
+        "knowledge capital investments (R&D and organizational capital embedded in SG&A) "
+        "and downside tail risk (measured by a flat out-of-the-money put-call implied volatility smirk)"
+    )
+    redacted_prose = _redact_balanced_formula_calls(prose)
+    assert redacted_prose == prose
+    assert "[formula omitted]" not in redacted_prose
+
+    formula_text = "The alpha expression is ts_decay_linear(rank(close), 10) + group_rank(volume, sector)."
+    redacted_formula = _redact_balanced_formula_calls(formula_text)
+    assert "[formula omitted]" in redacted_formula
+    assert "ts_decay_linear" not in redacted_formula

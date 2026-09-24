@@ -801,6 +801,44 @@ def _inner_research_decision_impl(
         peak_cand_id = target_cand.candidate_id
         attempts = curr_rollback_attempts.get(peak_cand_id, 0)
         if attempts >= settings.circuit_breaker_max_peak_rollback_attempts:
+            compiler = ExpressionCompiler(current.catalog or default_catalog())
+            valid_queue = [
+                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                for q in (current.candidate_queue or [])
+                if compiler.validate((AlphaCandidate.model_validate(q) if isinstance(q, dict) else q).expression).valid
+            ]
+            if valid_queue:
+                next_cand = valid_queue[0]
+                output = _with_event(
+                    current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    reason="EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK",
+                    candidate_id=next_cand.candidate_id,
+                )
+                output.update(
+                    {
+                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                        "research_decision_reason": "EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK",
+                        "candidate": next_cand.model_dump(mode="json"),
+                        "candidate_id": next_cand.candidate_id,
+                        "candidate_batch": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                            for c in valid_queue[1:]
+                        ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "iteration_id": next_iteration_id(current.iteration_id),
+                        "peak_candidate_rollback_attempts": {**curr_rollback_attempts, peak_cand_id: attempts + 1},
+                        "status": RunStatus.RUNNING.value,
+                    }
+                )
+                return output
+
             output = _with_event(
                 current,
                 "research_decision",

@@ -513,6 +513,79 @@ class AlphaGenerationPort(Protocol):
     ) -> GenerationResult:
         """Generate typed candidate output from a research packet."""
 
+def _resolve_thematic_fields(
+    catalog: Any,
+    hypothesis: Any | None = None,
+    packet: Any | None = None,
+    max_fields: int = 50,
+) -> list[str]:
+    """Resolve thematic fields strictly excluding raw EVENT types and prioritizing hypothesis relevance."""
+    if catalog is None:
+        return []
+
+    from brain_research.domain.alpha import EVENT_TYPE_FIELDS
+
+    field_map = getattr(catalog, "field_map", {})
+    all_names = sorted(list(getattr(catalog, "field_names", [])))
+    if not all_names and hasattr(catalog, "fields"):
+        all_names = sorted([getattr(f, "name", str(f)) for f in catalog.fields])
+
+    target_cats: set[str] = set()
+    target_kws: set[str] = set()
+    if hypothesis:
+        cats = (
+            getattr(hypothesis, "target_categories", None)
+            or (hypothesis.get("target_categories") if isinstance(hypothesis, dict) else None)
+            or []
+        )
+        target_cats.update(str(c).lower() for c in cats if c)
+        kws = (
+            getattr(hypothesis, "target_field_keywords", None)
+            or (hypothesis.get("target_field_keywords") if isinstance(hypothesis, dict) else None)
+            or []
+        )
+        target_kws.update(str(k).lower() for k in kws if k)
+    if packet and not target_cats:
+        cats = (
+            getattr(packet, "target_categories", None)
+            or (packet.get("target_categories") if isinstance(packet, dict) else None)
+            or []
+        )
+        target_cats.update(str(c).lower() for c in cats if c)
+
+    def _is_event_field(name: str, obj: Any) -> bool:
+        if name in EVENT_TYPE_FIELDS:
+            return True
+        if obj is not None:
+            if getattr(obj, "is_event", False) or getattr(obj, "event", False):
+                return True
+            dtype = str(getattr(obj, "data_type", getattr(obj, "type", "")) or "").strip().lower()
+            if dtype in {"event", "event_type", "event-type"}:
+                return True
+        return False
+
+    prioritized: list[str] = []
+    regular: list[str] = []
+
+    for name in all_names:
+        f_obj = field_map.get(name) if isinstance(field_map, dict) else None
+        if _is_event_field(name, f_obj):
+            continue
+        f_cat = str(getattr(f_obj, "category", "") or "").lower()
+        is_match = False
+        if target_cats and any(tc in f_cat for tc in target_cats):
+            is_match = True
+        if target_kws and any(kw in name.lower() for kw in target_kws):
+            is_match = True
+
+        if is_match:
+            prioritized.append(name)
+        else:
+            regular.append(name)
+
+    combined = prioritized + regular
+    return combined[:max_fields]
+
 
 class AlphaAgent:
     """Generate and locally validate candidates; it has no browser permissions."""
@@ -656,6 +729,7 @@ class AlphaAgent:
                         known_correlations=known_correlations,
                         memory=memory,
                     )
+
 
     def _build_refinement_prompt(
         self,
@@ -832,7 +906,7 @@ class AlphaAgent:
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
         allowed_operators = sorted(catalog.operator_map.keys())
-        thematic_fields = sorted(list(catalog.field_names))[:50]
+        thematic_fields = _resolve_thematic_fields(catalog, hypothesis=hypothesis, packet=packet, max_fields=50)
 
         from brain_research.config import load_settings
         settings = load_settings()
@@ -864,7 +938,8 @@ class AlphaAgent:
             "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
             "4. Capital Efficiency: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions that generate turnover drag.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
-            "and positive time-series lookbacks.\n"
+            "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
+            "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
             "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
             "7. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
             "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
@@ -1135,10 +1210,17 @@ class AlphaAgent:
                 and hasattr(client, "complete_json")
             ):
                 attempts += 1
+                hints: list[str] = []
+                if "=" in raw_expr:
+                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x, 3)).")
+                if any("EVENT" in str(e) for e in val.errors):
+                    hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
+                hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
                     f"Compiler validation errors: {val.errors}\n"
-                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}\n"
+                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}"
+                    f"{hint_text}\n"
                     "Please fix the syntax, lookback windows, or arity errors and return a valid JSON response."
                 )
                 try:
@@ -1368,7 +1450,7 @@ class AlphaAgent:
 
         active_catalog = catalog or (self.compiler.catalog if self.compiler else default_catalog())
         allowed_operators = sorted(active_catalog.operator_map.keys())
-        thematic_fields = sorted(list(active_catalog.field_names))[:50]
+        thematic_fields = _resolve_thematic_fields(active_catalog, hypothesis=hypothesis, max_fields=50)
 
         hyp_statement = (
             getattr(hypothesis, "statement", None)
@@ -1409,7 +1491,9 @@ class AlphaAgent:
             "if an earlier iteration exhibited superior risk-adjusted profile (PnL, Sharpe, Fitness) compared to recent variants.\n"
             "4. Strategic Directives for Mathematical Modeler: Provide clear, actionable, non-prescriptive mathematical instructions to guide the Modeler. "
             "Specify which metrics to improve and what economic mechanisms to exploit without prescribing literal formula text.\n"
-            "5. Forbidden Motifs: Explicitly list mathematical patterns, redundant wrappers, or toxic operator combinations to avoid based on past failures.\n"
+            "5. Forbidden Motifs: Explicitly list mathematical patterns, redundant wrappers, or toxic operator combinations to avoid based on past failures. "
+            "Preserve the mathematical strengths of high-performing candidates and focus refinement on fine-tuning lookbacks or factor conditioning "
+            "rather than banning their primary economic mechanisms.\n"
             "6. Batch Candidate Disposition: Inspect all candidates in 'current_batch_candidates'. For each candidate, provide a disposition in 'batch_dispositions':\n"
             "   - PROMOTE: If the candidate passes all quality/policy gates and is ready for submission (you may promote multiple candidates in a batch!).\n"
             "   - REFINE: If the candidate shows genuine economic promise but has minor bottlenecks, keeping it in the refinement queue.\n"
@@ -1520,6 +1604,19 @@ class AlphaAgent:
                     temperature=temperature,
                 )
                 if isinstance(response, SynthesisReflectionDecision):
+                    # Momentum Preservation Guard for Near-Pass / High-Performance candidates:
+                    # Dynamically read thresholds from policy/settings to prevent magic numbers
+                    from brain_research.config import load_settings
+                    settings = load_settings()
+                    min_sh = float(getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25)
+                    near_pass_sharpe = min_sh * 0.95
+                    if (is_sharpe >= near_pass_sharpe) or (is_pnl >= settings.elite_alpha_pnl_threshold and is_sharpe >= min_sh * 0.7):
+                        core_operators = {"multiply", "divide", "group_rank", "rank", "ts_decay_linear", "signed_power", "ts_zscore", "zscore"}
+                        filtered_forbidden = [
+                            m for m in response.forbidden_motifs
+                            if not any(op in m.lower() for op in core_operators)
+                        ]
+                        response = response.model_copy(update={"forbidden_motifs": filtered_forbidden})
                     return response
             except Exception:
                 pass
@@ -1772,7 +1869,7 @@ class AlphaAgent:
 
         catalog = self.compiler.catalog if self.compiler else default_catalog()
         allowed_operators = sorted(catalog.operator_map.keys())
-        thematic_fields = sorted(list(catalog.field_names))[:50]
+        thematic_fields = _resolve_thematic_fields(catalog, hypothesis=hypothesis, max_fields=50)
 
         sys_prompt = (
             "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
@@ -1786,7 +1883,8 @@ class AlphaAgent:
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
-            "and valid positive time-series lookback windows.\n"
+            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '=' "
+            "(e.g. std=3 or threshold=0.01 is illegal syntax; use winsorize(x, 3)).\n"
             "6. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
             "7. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
@@ -1855,10 +1953,17 @@ class AlphaAgent:
                 and hasattr(client, "complete_json")
             ):
                 attempts += 1
+                hints: list[str] = []
+                if "=" in raw_expr:
+                    hints.append("FASTEXPR does not support keyword arguments with '=' (e.g. std=3). All arguments must be positional (e.g. winsorize(x, 3)).")
+                if any("EVENT" in str(e) for e in val.errors):
+                    hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
+                hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
                     f"Compiler validation errors: {val.errors}\n"
-                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}\n"
+                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}"
+                    f"{hint_text}\n"
                     "Please fix the syntax, lookback windows, or arity errors and return a valid JSON response."
                 )
                 try:

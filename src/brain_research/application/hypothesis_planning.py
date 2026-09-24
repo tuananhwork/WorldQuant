@@ -26,7 +26,26 @@ from brain_research.domain.models import (
     StrictModel,
 )
 
-_FORMULA_CALL_START = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\s*\(")
+_FASTEXPR_OPERATORS = {
+    "abs", "add", "and", "bottom", "bucket", "ceiling", "clip", "days_from_last_change",
+    "densify", "divide", "equal", "exp", "floor", "greater", "greater_equal",
+    "group_backfill", "group_max", "group_mean", "group_median", "group_min",
+    "group_neutralize", "group_rank", "group_scale", "group_std_dev", "group_sum",
+    "group_zscore", "hump", "if_else", "inverse", "is_finite", "is_nan", "is_not_finite",
+    "is_not_nan", "less", "less_equal", "log", "max", "min", "multiply", "negate",
+    "normalize", "not", "or", "power", "quantile", "rank", "reverse", "round",
+    "scale", "sign", "signed_power", "sqrt", "subtract", "tail", "to_nan",
+    "trade_when", "truncate", "ts_arg_max", "ts_arg_min", "ts_av_diff", "ts_backfill",
+    "ts_co_kurtosis", "ts_co_skewness", "ts_corr", "ts_covariance", "ts_decay_exp_window",
+    "ts_decay_linear", "ts_delay", "ts_delta", "ts_kurtosis", "ts_max", "ts_max_diff",
+    "ts_mean", "ts_median", "ts_min", "ts_min_diff", "ts_min_max_cps", "ts_min_max_diff",
+    "ts_moment", "ts_partial_corr", "ts_percentage", "ts_poly_regression",
+    "ts_product", "ts_rank", "ts_regression", "ts_returns", "ts_scale", "ts_skewness",
+    "ts_std_dev", "ts_step", "ts_sum", "ts_theil_sen", "ts_triple_corr", "ts_zscore",
+    "vector_neut", "winsorize", "zscore",
+}
+
+_FORMULA_CALL_START = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 _FORMULA_LABEL = re.compile(r"\bformula\s+patterns?\s*:\s*.*", re.IGNORECASE)
 _UNSUPPORTED_INTENT_MARKERS = (
     "13f",
@@ -41,13 +60,18 @@ _UNSUPPORTED_INTENT_MARKERS = (
 
 
 def _redact_balanced_formula_calls(text: str) -> str:
-    """Remove function-shaped formula snippets before crossing the LLM seam."""
+    """Remove function-shaped formula snippets before crossing the LLM seam while preserving natural English parentheticals."""
 
     redacted = text
+    offset = 0
     while True:
-        match = _FORMULA_CALL_START.search(redacted)
+        match = _FORMULA_CALL_START.search(redacted, offset)
         if match is None:
             return redacted
+        func_name = match.group(1).lower()
+        if func_name not in _FASTEXPR_OPERATORS and not func_name.startswith(("ts_", "group_")):
+            offset = match.end()
+            continue
         open_index = redacted.find("(", match.start(), match.end())
         depth = 0
         close_index: int | None = None
@@ -61,8 +85,10 @@ def _redact_balanced_formula_calls(text: str) -> str:
                     close_index = index
                     break
         if close_index is None:
-            return redacted
+            offset = match.end()
+            continue
         redacted = f"{redacted[:match.start()]}[formula omitted]{redacted[close_index + 1:]}"
+        offset = match.start() + len("[formula omitted]")
 
 
 def _english_context(text: object) -> str:

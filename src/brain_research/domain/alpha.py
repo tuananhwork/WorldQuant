@@ -476,9 +476,9 @@ def _validate_cached(
                                 "operator arguments must be comma separated"
                             )
                         position += 1
-                if token.value == "scale" and count > 1:
-                    # WorldQuant Brain Direct API only supports scale(x) with exactly 1 positional argument.
-                    # Automatically normalize scale(x, scale_factor) -> scale(x).
+                if token.value in {"scale", "winsorize"} and count > 1:
+                    # WorldQuant Brain Direct API only supports scale(x) and winsorize(x) with exactly 1 positional argument.
+                    # Automatically normalize scale/winsorize(x, ...) -> op(x).
                     arguments = [arguments[0]]
                     count = 1
                 if not min_args <= count <= max_args:
@@ -603,11 +603,18 @@ def _validate_cached(
                     if is_lit1 ^ is_lit2:
                         non_lit_unit = u2 if is_lit1 else u1
                         if non_lit_unit != UNIT_DIMENSIONLESS:
+                            non_lit_arg = arg2 if is_lit1 else arg1
+                            remediation = (
+                                "To invert a rank or percentile, use 'reverse(rank_expr)' instead of 'subtract(1, rank_expr)'. "
+                                "To center or de-mean, use 'group_zscore(expr, group)' instead of adding literal constants."
+                                if any(rk in non_lit_arg.text for rk in ("rank", "quantile"))
+                                else "Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal."
+                            )
                             raise _semantic_failure(
                                 operator=token.value,
                                 rule_code="UNIT_INCOMPATIBLE" if non_lit_unit is not None else "UNIT_UNKNOWN",
                                 message=f"operator '{token.value}' cannot combine numeric literal with non-dimensionless operand unit: {non_lit_unit!r}",
-                                remediation="Ensure the operand is explicitly dimensionless before adding or subtracting a numeric literal.",
+                                remediation=remediation,
                             )
                     # When both operands have explicit units, they must match
                     elif u1 is not None and u2 is not None:

@@ -404,6 +404,14 @@ def evaluate_simulation(
         )
 
         inv_expr: str | None = None
+        if expression:
+            clean_expr = expression.strip()
+            if clean_expr.startswith("multiply(") and clean_expr.endswith(", -1)"):
+                inv_expr = clean_expr[len("multiply("):-len(", -1)")].strip()
+            elif clean_expr.startswith("multiply(") and clean_expr.endswith(",-1)"):
+                inv_expr = clean_expr[len("multiply("):-len(",-1)")].strip()
+            else:
+                inv_expr = f"multiply({clean_expr}, -1)"
 
         if not inverted_reasons:
             inverted_sharpe = inverted_metrics.get("sharpe", 0.0)

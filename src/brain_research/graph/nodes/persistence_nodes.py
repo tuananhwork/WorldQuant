@@ -312,6 +312,25 @@ def _route_after_research_decision(
         )
     ):
         return "optimize_agent"
+
+    # Near-Pass Optimization Route: allow promising candidates (high Sharpe or high PnL)
+    # that narrowly missed full policy pass to enter optimize_agent for decay/neutralization calibration.
+    # Evaluated BEFORE next_candidate_queued so that near-pass candidates are immediately calibrated.
+    if current.evaluation is not None and not current.evaluation.passed:
+        sim_metrics = current.simulation.metrics if current.simulation else {}
+        cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
+        cand_turnover = float(sim_metrics.get("turnover", 1.0) or 1.0)
+        target_sharpe = float(
+            (current.evaluation_policy.min_sharpe if current.evaluation_policy else None)
+            or 1.25
+        )
+        near_pass_threshold = target_sharpe * 0.95
+        if eval_sharpe >= near_pass_threshold or (cand_pnl > 1_000_000.0 and eval_sharpe >= target_sharpe * 0.5 and cand_turnover <= 0.35):
+            return "optimize_agent"
+
+    if current.next_candidate_queued:
+        return "persist_memory"
+
     return "persist_memory"
 
 
