@@ -908,7 +908,15 @@ class ExpressionFeasibilityGate:
         # when the catalog field name shares no lexical tokens with the intent.
         # Keep the lexical check strict for any referenced fields outside that
         # binding contract.
-        alignment_fields = [field for field in used_fields if field not in authoritative_bound_fields]
+        standard_market_fields = {
+            "returns", "volume", "close", "open", "high", "low",
+            "cap", "adv20", "adv60", "sharesout", "market", "vwap", "turnover",
+        }
+        alignment_fields = [
+            field for field in used_fields
+            if field not in authoritative_bound_fields
+            and field.lower() not in standard_market_fields
+        ]
         if alignment_fields and target_kws:
             used_kw_tokens = {
                 token
