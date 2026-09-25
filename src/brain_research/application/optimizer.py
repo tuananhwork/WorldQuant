@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from brain_research.application.contracts import BrowserOperationTimeoutError
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -275,6 +276,39 @@ class AlphaOptimizerEngine:
                 )
                 break
 
+            logger.info(
+                "[Optimizer] Step %d/%d: evaluating %d variants for candidate %s (best score: %.4f)",
+                step,
+                self.max_steps,
+                len(variants),
+                best_cand.candidate_id,
+                best_score,
+            )
+            # Emit a short-lived progress observation immediately so the UI can see
+            # the step before a long external simulation begins.
+            with LangfuseTracer.trace_span(
+                name=f"optimizer:step:{step}",
+                input_data={
+                    "candidate_id": best_cand.candidate_id,
+                    "step": step,
+                    "max_steps": self.max_steps,
+                    "variant_count": len(variants),
+                    "current_score": best_score,
+                },
+                metadata={
+                    "run_id": run_id,
+                    "iteration_id": iteration_id,
+                    "optimizer_step": step,
+                    "variant_count": len(variants),
+                },
+            ) as step_obs:
+                if step_obs is not None and hasattr(step_obs, "update"):
+                    try:
+                        step_obs.update(output={"status": "STARTED", "step": step, "variant_count": len(variants)})
+                    except Exception:
+                        pass
+                LangfuseTracer.flush()
+
             step_improved = False
             step_best_score = best_score
             step_best_cand = best_cand
@@ -323,7 +357,16 @@ class AlphaOptimizerEngine:
                     variants_skipped += len(variants) - var_idx
                     break
 
-                # Simulate variant
+                logger.info(
+                    "[Optimizer] Step %d variant %d/%d: evaluating %s",
+                    step,
+                    var_idx + 1,
+                    len(variants),
+                    var_cand_id,
+                )
+
+                # Build the request before entering the long-lived child span so
+                # Langfuse exposes the exact external simulation that is running.
                 req_settings = dict(base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS)
                 cand_pnl = float(initial_metrics.get("pnl", 0.0) or 0.0)
                 cand_turnover = float(initial_metrics.get("turnover", 1.0) or 1.0)
@@ -347,20 +390,60 @@ class AlphaOptimizerEngine:
                     expression=var_expr,
                     settings=req_settings,
                 )
-                try:
-                    simulations_run += 1
-                    sim_res = browser.simulate(req)
-                except BrowserOperationTimeoutError as ex:
-                    logger.warning(
-                        f"[Optimizer] Simulation timed out for variant {var_cand_id}: {ex}; skipping variant"
-                    )
-                    variants_skipped += 1
-                    continue
-                except Exception as ex:
-                    logger.warning(
-                        f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"
-                    )
-                    continue
+                with LangfuseTracer.trace_span(
+                    name=f"optimizer:variant:{var_cand_id}",
+                    input_data={
+                        "candidate_id": var_cand_id,
+                        "step": step,
+                        "variant_index": var_idx,
+                        "variant_count": len(variants),
+                        "expression": var_expr,
+                        "settings": req_settings,
+                    },
+                    metadata={
+                        "run_id": run_id,
+                        "iteration_id": iteration_id,
+                        "optimizer_step": step,
+                        "variant_index": var_idx,
+                        "variant_count": len(variants),
+                    },
+                ) as variant_obs:
+                    if variant_obs is not None and hasattr(variant_obs, "update"):
+                        try:
+                            variant_obs.update(output={"status": "RUNNING", "step": step, "variant_index": var_idx})
+                        except Exception:
+                            pass
+                    # Push the RUNNING marker before the external call starts so
+                    # Langfuse can show which variant is currently in flight.
+                    LangfuseTracer.flush()
+                    with LangfuseTracer.trace_span(
+                        name=f"optimizer:variant:simulation:{var_cand_id}",
+                        input_data={"candidate_id": var_cand_id, "step": step, "variant_index": var_idx, "settings": req_settings},
+                        metadata={"run_id": run_id, "iteration_id": iteration_id, "optimizer_step": step, "variant_index": var_idx, "operation": "simulation"},
+                    ) as simulation_obs:
+                        try:
+                            simulations_run += 1
+                            sim_res = browser.simulate(req)
+                            if simulation_obs is not None and hasattr(simulation_obs, "update"):
+                                try:
+                                    simulation_obs.update(output={
+                                        "status": sim_res.status.value if hasattr(sim_res.status, "value") else str(sim_res.status),
+                                        "candidate_id": var_cand_id,
+                                        "metrics": sim_res.metrics,
+                                    })
+                                except Exception:
+                                    pass
+                        except BrowserOperationTimeoutError as ex:
+                            logger.warning(
+                                f"[Optimizer] Simulation timed out for variant {var_cand_id}: {ex}; skipping variant"
+                            )
+                            variants_skipped += 1
+                            continue
+                        except Exception as ex:
+                            logger.warning(
+                                f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"
+                            )
+                            continue
 
                 if deadline_reached():
                     deadline_exceeded = True
@@ -369,6 +452,12 @@ class AlphaOptimizerEngine:
                     break
 
                 if sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                    if variant_obs is not None and hasattr(variant_obs, "update"):
+                        try:
+                            variant_obs.update(output={"status": "SKIPPED", "reason": "SIMULATION_NOT_SUCCEEDED", "candidate_id": var_cand_id})
+                        except Exception:
+                            pass
+                    LangfuseTracer.flush()
                     continue
 
                 # Evaluate simulation
@@ -404,9 +493,24 @@ class AlphaOptimizerEngine:
                 )
 
                 # Must pass all hard IS criteria and exceed prior best score with margin
-                if eval_res.passed and var_score >= (
-                    step_best_score * (1.0 + self.min_improvement)
-                ):
+                variant_improved = bool(
+                    eval_res.passed
+                    and var_score >= (step_best_score * (1.0 + self.min_improvement))
+                )
+                if variant_obs is not None and hasattr(variant_obs, "update"):
+                    try:
+                        variant_obs.update(output={
+                            "status": "EVALUATED",
+                            "candidate_id": var_cand_id,
+                            "score": var_score,
+                            "passed": eval_res.passed,
+                            "improved": variant_improved,
+                            "sharpe": var_metrics.get("sharpe", 0.0),
+                        })
+                    except Exception:
+                        pass
+                LangfuseTracer.flush()
+                if variant_improved:
                     logger.info(
                         f"[Optimizer] Step {step} variant {var_cand_id} improved score: "
                         f"{step_best_score:.4f} -> {var_score:.4f} (Sharpe: {var_metrics.get('sharpe', 0.0):.2f})"

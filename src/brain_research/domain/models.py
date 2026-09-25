@@ -258,7 +258,8 @@ class HypothesisFormulation(StrictModel):
                     break
         elif isinstance(horizon, list):
             numeric_horizons = [
-                item for item in horizon
+                item
+                for item in horizon
                 if isinstance(item, int) and not isinstance(item, bool)
             ]
             if numeric_horizons:
@@ -304,12 +305,16 @@ class HypothesisFormulation(StrictModel):
     # Provider-compatible alias used by evidence-first planners.
     mechanism: str | None = Field(default=None, max_length=8_192)
     lineage_id: str | None = Field(default=None, min_length=1, max_length=128)
-    context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    context_snapshot_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
     target_proxies: list[str] = Field(default_factory=list, max_length=32)
     expected_direction: str = Field(default="positive", max_length=256)
     holding_horizon_days: int = Field(default=20, ge=1, le=10_000)
     falsification_criteria: list[str] = Field(default_factory=list, max_length=32)
-    falsification_thresholds: list[FalsificationMetricThreshold] = Field(default_factory=list, max_length=32)
+    falsification_thresholds: list[FalsificationMetricThreshold] = Field(
+        default_factory=list, max_length=32
+    )
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
@@ -340,7 +345,9 @@ class HypothesisContract(StrictModel):
     expected_direction: ExpectedDirection
     horizon: Horizon
     conditioning: list[str] = Field(default_factory=list, max_length=64)
-    falsification_criteria: list[FalsificationCriterion] = Field(min_length=1, max_length=32)
+    falsification_criteria: list[FalsificationCriterion] = Field(
+        min_length=1, max_length=32
+    )
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
 
 
@@ -383,6 +390,7 @@ class FailureContext(StrictModel):
     @classmethod
     def normalize_failure_code_field(cls, value: str | None) -> str | None:
         return normalize_failure_code(value)
+
     span_id: str | None = Field(default=None, max_length=256)
     observed_metric: float | None = None
     active_threshold: float | None = None
@@ -419,12 +427,16 @@ class ResearchPacket(StrictModel):
     expected_direction: ExpectedDirection | None = None
     horizon: Horizon | None = None
     conditioning: list[str] = Field(default_factory=list, max_length=64)
-    falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
+    falsification_criteria: list[FalsificationCriterion] = Field(
+        default_factory=list, max_length=32
+    )
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     hypothesis_payload: ResearchHypothesisPayload | None = None
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    context_snapshot_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
@@ -443,7 +455,12 @@ class ResearchPacket(StrictModel):
 
     @property
     def has_falsifiable_contract(self) -> bool:
-        return bool(self.mechanism and self.expected_direction and self.horizon and self.falsification_criteria)
+        return bool(
+            self.mechanism
+            and self.expected_direction
+            and self.horizon
+            and self.falsification_criteria
+        )
 
     @model_validator(mode="after")
     def validate_evidence_provenance(self) -> Self:
@@ -452,9 +469,13 @@ class ResearchPacket(StrictModel):
             if self.fallback_reason is None:
                 raise ValueError("synthetic fallback packets require fallback_reason")
             if qualities != {EvidenceQuality.SYNTHETIC_FALLBACK}:
-                raise ValueError("synthetic fallback packet cannot contain cited claims")
+                raise ValueError(
+                    "synthetic fallback packet cannot contain cited claims"
+                )
         elif EvidenceQuality.SYNTHETIC_FALLBACK in qualities:
-            raise ValueError("synthetic fallback evidence cannot be mixed with cited evidence")
+            raise ValueError(
+                "synthetic fallback evidence cannot be mixed with cited evidence"
+            )
         return self
 
     @property
@@ -471,9 +492,13 @@ class ResearchPacket(StrictModel):
         from brain_research.application.hypothesis_planning import (
             _UNSUPPORTED_INTENT_MARKERS,
         )
+
         return [
-            str(item) for item in value
-            if not any(marker in str(item).lower() for marker in _UNSUPPORTED_INTENT_MARKERS)
+            str(item)
+            for item in value
+            if not any(
+                marker in str(item).lower() for marker in _UNSUPPORTED_INTENT_MARKERS
+            )
         ]
 
     @field_validator("claims")
@@ -613,7 +638,11 @@ class CanonicalHypothesisCard(StrictModel):
         )
         packet_data = packet.model_dump(mode="json") if packet is not None else {}
         goal_data = goal.model_dump(mode="json") if goal is not None else {}
-        criteria = list(raw.get("falsification_criteria") or packet_data.get("falsification_criteria") or [])
+        criteria = list(
+            raw.get("falsification_criteria")
+            or packet_data.get("falsification_criteria")
+            or []
+        )
         criteria_text: list[str] = []
         thresholds: list[FalsificationMetricThreshold] = []
         for item in criteria:
@@ -633,7 +662,11 @@ class CanonicalHypothesisCard(StrictModel):
                 criteria_text.append(str(item))
         for item in raw.get("falsification_thresholds") or []:
             thresholds.append(FalsificationMetricThreshold.model_validate(item))
-        direction = raw.get("expected_direction") or packet_data.get("expected_direction") or ExpectedDirection.NULL
+        direction = (
+            raw.get("expected_direction")
+            or packet_data.get("expected_direction")
+            or ExpectedDirection.NULL
+        )
         if isinstance(direction, dict):
             direction = direction.get("value", ExpectedDirection.NULL.value)
         raw_required = list(
@@ -644,29 +677,49 @@ class CanonicalHypothesisCard(StrictModel):
             or packet_data.get("conditioning")
             or []
         )
-        required = raw_required[:2]
+        required = raw_required[:4]
         proxies = list(
             dict.fromkeys(
                 list(
-                    raw.get("allowed_proxy_intents")
-                    or raw.get("target_proxies")
-                    or []
+                    raw.get("allowed_proxy_intents") or raw.get("target_proxies") or []
                 )
-                + raw_required[2:]
+                + raw_required[4:]
             )
         )
-        hypothesis_id = str(raw.get("hypothesis_id") or packet_data.get("hypothesis_id") or "hypothesis-legacy")
-        lineage_id = str(raw.get("lineage_id") or packet_data.get("lineage_id") or hypothesis_id)
-        status = transferability_status or packet_data.get("transferability_status") or TransferabilityStatus.UNVERIFIED
+        hypothesis_id = str(
+            raw.get("hypothesis_id")
+            or packet_data.get("hypothesis_id")
+            or "hypothesis-legacy"
+        )
+        lineage_id = str(
+            raw.get("lineage_id") or packet_data.get("lineage_id") or hypothesis_id
+        )
+        status = (
+            transferability_status
+            or packet_data.get("transferability_status")
+            or TransferabilityStatus.UNVERIFIED
+        )
         if not isinstance(status, TransferabilityStatus):
             status = TransferabilityStatus(str(status))
         return cls(
             hypothesis_id=hypothesis_id,
             card_version="1",
-            goal_id=str(raw.get("goal_id") or packet_data.get("goal_id") or goal_data.get("goal_id") or "goal-legacy"),
+            goal_id=str(
+                raw.get("goal_id")
+                or packet_data.get("goal_id")
+                or goal_data.get("goal_id")
+                or "goal-legacy"
+            ),
             lineage_id=lineage_id,
-            statement=str(raw.get("statement") or packet_data.get("hypothesis") or "").strip(),
-            economic_mechanism=str(raw.get("mechanism") or raw.get("rationale") or packet_data.get("mechanism") or "").strip(),
+            statement=str(
+                raw.get("statement") or packet_data.get("hypothesis") or ""
+            ).strip(),
+            economic_mechanism=str(
+                raw.get("mechanism")
+                or raw.get("rationale")
+                or packet_data.get("mechanism")
+                or ""
+            ).strip(),
             expected_direction=direction,
             holding_horizon_days=int(
                 raw.get("holding_horizon_days")
@@ -675,19 +728,41 @@ class CanonicalHypothesisCard(StrictModel):
                 else raw.get("holding_horizon_days") or 20
             ),
             target_region=str(target_region or goal_data.get("target_region") or "USA"),
-            target_universe=str(target_universe or goal_data.get("target_universe") or "TOP3000"),
-            target_delay=str(target_delay if target_delay is not None else goal_data.get("target_delay") or "1"),
+            target_universe=str(
+                target_universe or goal_data.get("target_universe") or "TOP3000"
+            ),
+            target_delay=str(
+                target_delay
+                if target_delay is not None
+                else goal_data.get("target_delay") or "1"
+            ),
             required_intents=[str(item) for item in required if str(item).strip()][:4],
             allowed_proxy_intents=[str(item) for item in proxies if str(item).strip()],
-            target_categories=list(raw.get("target_categories") or packet_data.get("target_categories") or []),
-            supporting_claim_ids=list(raw.get("supporting_claim_ids") or packet_data.get("supporting_claim_ids") or []),
-            provenance_refs=list(raw.get("provenance_refs") or packet_data.get("provenance_refs") or packet_data.get("source_manifest") or []),
+            target_categories=list(
+                raw.get("target_categories")
+                or packet_data.get("target_categories")
+                or []
+            ),
+            supporting_claim_ids=list(
+                raw.get("supporting_claim_ids")
+                or packet_data.get("supporting_claim_ids")
+                or []
+            ),
+            provenance_refs=list(
+                raw.get("provenance_refs")
+                or packet_data.get("provenance_refs")
+                or packet_data.get("source_manifest")
+                or []
+            ),
             source_universe=str(packet_data.get("source_universe") or ""),
             transferability_status=status,
-            transferability_reason=transferability_reason or str(packet_data.get("transferability_reason") or ""),
+            transferability_reason=transferability_reason
+            or str(packet_data.get("transferability_reason") or ""),
             falsification_criteria=criteria_text,
             falsification_thresholds=thresholds,
-            assumptions=list(raw.get("assumptions") or packet_data.get("assumptions") or []),
+            assumptions=list(
+                raw.get("assumptions") or packet_data.get("assumptions") or []
+            ),
         )
 
 
@@ -1085,15 +1160,16 @@ class SimulationResult(StrictModel):
     @model_validator(mode="after")
     def _reject_proxy_simulation_evidence(self) -> Self:
         if self.provenance is EvidenceProvenance.STRUCTURAL_PROXY:
-            raise ValueError("STRUCTURAL_PROXY cannot be persisted as simulation evidence")
+            raise ValueError(
+                "STRUCTURAL_PROXY cannot be persisted as simulation evidence"
+            )
         return self
 
     @model_validator(mode="after")
     def _normalize_simulation_metrics(self) -> Self:
         raw_sets = self.metric_sets
         has_explicit_holdout = bool(
-            isinstance(raw_sets, dict)
-            and (raw_sets.get("test") or raw_sets.get("os"))
+            isinstance(raw_sets, dict) and (raw_sets.get("test") or raw_sets.get("os"))
         )
         clean_metrics, clean_sets = normalize_metric_sets(
             self.metrics, self.metric_sets
@@ -1175,12 +1251,14 @@ class SubmissionRecord(StrictModel):
             else:
                 sanitized.append({"name": str(item), "result": "UNKNOWN"})
         return sanitized
+
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
 
 class DiagnosticCategory(StrEnum):
     """Categorized root causes of simulation failures on WorldQuant BRAIN."""
+
     CONCENTRATED_WEIGHT = "CONCENTRATED_WEIGHT"
     LOW_SUB_UNIVERSE_SHARPE = "LOW_SUB_UNIVERSE_SHARPE"
     LOW_SHARPE = "LOW_SHARPE"
@@ -1197,6 +1275,7 @@ class DiagnosticCategory(StrEnum):
 
 class DiagnosticSeverity(StrEnum):
     """Severity level of simulation diagnosis."""
+
     FATAL = "FATAL"
     CRITICAL = "CRITICAL"
     WARNING = "WARNING"
@@ -1205,6 +1284,7 @@ class DiagnosticSeverity(StrEnum):
 
 class OperatorFamilyRecommendation(StrictModel):
     """Recommended mathematical operator families with theoretical rationale and trade-offs."""
+
     family_name: str
     suggested_operators: list[str]
     rationale: str
@@ -1213,6 +1293,7 @@ class OperatorFamilyRecommendation(StrictModel):
 
 class DiagnosticCue(StrictModel):
     """Specific quantitative failure observation."""
+
     metric_name: str
     observed_value: float | None = None
     threshold_value: float | None = None
@@ -1221,17 +1302,21 @@ class DiagnosticCue(StrictModel):
 
 class DiagnosticFeedback(StrictModel):
     """Complete diagnostic reflection payload passed to subsequent generation iterations."""
+
     category: DiagnosticCategory
     severity: DiagnosticSeverity
     title: str
     summary: str
     cues: list[DiagnosticCue] = Field(default_factory=list)
-    recommended_operator_families: list[OperatorFamilyRecommendation] = Field(default_factory=list)
+    recommended_operator_families: list[OperatorFamilyRecommendation] = Field(
+        default_factory=list
+    )
     quantitative_evidence: dict[str, Any] = Field(default_factory=dict)
 
 
 class CoverageGateAction(StrEnum):
     """Action determined by pre-simulation coverage validation."""
+
     ALLOW = "ALLOW"
     WARN = "WARN"
     BLOCK = "BLOCK"
@@ -1239,6 +1324,7 @@ class CoverageGateAction(StrEnum):
 
 class CoverageGateResult(StrictModel):
     """Validation result of field coverage across candidate AST."""
+
     passed: bool
     action: CoverageGateAction
     min_coverage: float
@@ -1248,6 +1334,7 @@ class CoverageGateResult(StrictModel):
 
 class SafeDivisionLintResult(StrictModel):
     """Static linter result for unprotected division detection."""
+
     is_safe: bool
     unprotected_div_count: int = 0
     warnings: list[str] = Field(default_factory=list)
@@ -1256,6 +1343,7 @@ class SafeDivisionLintResult(StrictModel):
 
 class InvestmentThemeEnum(StrEnum):
     """Orthogonal investment research themes spanning 84 Datasets."""
+
     ANALYST_CONSENSUS = "analyst_consensus"
     SHORT_INTEREST = "short_interest"
     INSTITUTIONAL_FLOW = "institutional_flow"
@@ -1268,6 +1356,7 @@ class InvestmentThemeEnum(StrEnum):
 
 class DecorrelationPreCheckResult(StrictModel):
     """In-memory decorrelation pre-check result against known submitted alphas."""
+
     passed: bool
     max_jaccard_similarity: float
     correlated_alpha_id: str | None = None
@@ -1357,13 +1446,17 @@ class ResearchHypothesis(StrictModel):
     tags: list[str] = Field(default_factory=list)
     parent_hypothesis_id: str | None = None
     lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    context_snapshot_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
     # Optional fields preserve legacy persistence while making new hypotheses testable.
     mechanism: str | None = Field(default=None, max_length=8_192)
     expected_direction: ExpectedDirection | None = None
     horizon: Horizon | None = None
     conditioning: list[str] = Field(default_factory=list, max_length=64)
-    falsification_criteria: list[FalsificationCriterion] = Field(default_factory=list, max_length=32)
+    falsification_criteria: list[FalsificationCriterion] = Field(
+        default_factory=list, max_length=32
+    )
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
@@ -1381,7 +1474,12 @@ class ResearchHypothesis(StrictModel):
     @property
     def has_falsifiable_contract(self) -> bool:
         """Whether explicit contract fields are complete; never evidence."""
-        return bool(self.mechanism and self.expected_direction and self.horizon and self.falsification_criteria)
+        return bool(
+            self.mechanism
+            and self.expected_direction
+            and self.horizon
+            and self.falsification_criteria
+        )
 
     @property
     def semantic_fingerprint(self) -> str:
@@ -1603,14 +1701,24 @@ class CorrelationFeedback:
             object.__setattr__(
                 self,
                 "correlated_alpha_ids",
-                [r.target_alpha_id for r in self.correlated_records if r.target_alpha_id],
+                [
+                    r.target_alpha_id
+                    for r in self.correlated_records
+                    if r.target_alpha_id
+                ],
             )
         elif self.correlated_alpha_ids and not self.correlated_records:
             object.__setattr__(
                 self,
                 "correlated_records",
-                [CorrelationRecord(target_alpha_id=tid, correlation=self.max_correlation) for tid in self.correlated_alpha_ids],
+                [
+                    CorrelationRecord(
+                        target_alpha_id=tid, correlation=self.max_correlation
+                    )
+                    for tid in self.correlated_alpha_ids
+                ],
             )
+
 
 @dataclass(frozen=True)
 class ASTPrefilterResult:

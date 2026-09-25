@@ -59,6 +59,7 @@ def _planner_agent(
             check_hypothesis_catalog_feasibility,
             pivot_hypothesis_to_catalog_domain,
         )
+
         pivoted_update: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             feasible, reason = check_hypothesis_catalog_feasibility(
@@ -97,12 +98,18 @@ def _planner_agent(
                 )
                 pivoted_update["hypothesis_card"] = pivoted.model_dump(mode="json")
                 if updated_hyp is not None:
-                    pivoted_update["current_hypothesis"] = updated_hyp.model_dump(mode="json")
+                    pivoted_update["current_hypothesis"] = updated_hyp.model_dump(
+                        mode="json"
+                    )
                 pivoted_update["allocation_contract"] = synced_pivoted_contract
 
         intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
-            mode_str = effective_mode.value if hasattr(effective_mode, "value") else str(effective_mode)
+            mode_str = (
+                effective_mode.value
+                if hasattr(effective_mode, "value")
+                else str(effective_mode)
+            )
             intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=mode_str
             ).map(
@@ -118,7 +125,11 @@ def _planner_agent(
                 target_universe="TOP3000",
                 target_delay="1",
             )
-            mode_str = effective_mode.value if hasattr(effective_mode, "value") else str(effective_mode)
+            mode_str = (
+                effective_mode.value
+                if hasattr(effective_mode, "value")
+                else str(effective_mode)
+            )
             intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=mode_str
             ).map(
@@ -129,33 +140,60 @@ def _planner_agent(
         is_unsupported = False
         if intent_map is not None:
             missing_intents = list(getattr(intent_map, "missing_intents", []) or [])
-            unresolved_intents = list(getattr(intent_map, "unresolved_intents", []) or [])
+            unresolved_intents = list(
+                getattr(intent_map, "unresolved_intents", []) or []
+            )
             bindings = list(getattr(intent_map, "bindings", []) or [])
 
             unsupported_bindings = [
-                b for b in bindings
-                if str(getattr(b, "mapping_kind", "")).upper() in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
+                b
+                for b in bindings
+                if str(getattr(b, "mapping_kind", "")).upper()
+                in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
                 or getattr(b, "mapping_kind", None) == "UNSUPPORTED"
             ]
 
-            total_intents_count = len(missing_intents) + len(unresolved_intents) + len(bindings)
-            unsupported_count = len(missing_intents) + len(unresolved_intents) + len(unsupported_bindings)
+            total_intents_count = (
+                len(missing_intents) + len(unresolved_intents) + len(bindings)
+            )
+            unsupported_count = (
+                len(missing_intents)
+                + len(unresolved_intents)
+                + len(unsupported_bindings)
+            )
 
-            if total_intents_count > 0 and (unsupported_count / float(total_intents_count) > 0.50):
+            if missing_intents or unresolved_intents or unsupported_bindings:
                 is_unsupported = True
-            elif intent_map.status in (
-                IntentMapStatus.UNSUPPORTED_METADATA,
-                IntentMapStatus.UNSUPPORTED,
-            ) and total_intents_count > 0:
+            elif (
+                intent_map.status
+                in (
+                    IntentMapStatus.UNSUPPORTED_METADATA,
+                    IntentMapStatus.UNSUPPORTED,
+                )
+                and total_intents_count > 0
+            ):
                 is_unsupported = True
 
         popped_hypothesis_update = {}
         if is_unsupported:
             curr_hyp_id = current.current_hypothesis.hypothesis_id
-            popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list = _pop_next_supported_hypothesis(
-                current, effective_mode, blocked_status=HypothesisStatus.UNSUPPORTED_DATA
+            (
+                popped_hyp,
+                new_card,
+                new_intent_map,
+                new_packet,
+                remaining_queue,
+                updated_hyps_list,
+            ) = _pop_next_supported_hypothesis(
+                current,
+                effective_mode,
+                blocked_status=HypothesisStatus.UNSUPPORTED_DATA,
             )
-            if popped_hyp is not None and new_card is not None and new_intent_map is not None:
+            if (
+                popped_hyp is not None
+                and new_card is not None
+                and new_intent_map is not None
+            ):
                 synced_contract = _sync_allocation_contract_with_hypothesis(
                     current.allocation_contract,
                     popped_hyp,
@@ -177,9 +215,19 @@ def _planner_agent(
                     "current_hypothesis": popped_hyp.model_dump(mode="json"),
                     "hypothesis_card": new_card.model_dump(mode="json"),
                     "field_intent_map": new_intent_map.model_dump(mode="json"),
-                    "research_packet": (new_packet or current.research_packet).model_dump(mode="json") if (new_packet or current.research_packet) else None,
-                    "hypothesis_queue": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in remaining_queue],
-                    "hypotheses": [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in updated_hyps_list],
+                    "research_packet": (
+                        new_packet or current.research_packet
+                    ).model_dump(mode="json")
+                    if (new_packet or current.research_packet)
+                    else None,
+                    "hypothesis_queue": [
+                        h.model_dump(mode="json") if hasattr(h, "model_dump") else h
+                        for h in remaining_queue
+                    ],
+                    "hypotheses": [
+                        h.model_dump(mode="json") if hasattr(h, "model_dump") else h
+                        for h in updated_hyps_list
+                    ],
                     "allocation_contract": synced_contract,
                 }
             else:
@@ -190,10 +238,17 @@ def _planner_agent(
                     unsupported_hypothesis_id=curr_hyp_id,
                     reason="NO_SUPPORTED_HYPOTHESIS_IN_QUEUE",
                 )
-                output.update({
-                    "status": RunStatus.BLOCKED.value,
-                    "errors": bound_errors([*current.errors, f"Hypothesis {curr_hyp_id} requires unsupported data (>50% unresolved intents) and no supported hypothesis remains in queue."]),
-                })
+                output.update(
+                    {
+                        "status": RunStatus.BLOCKED.value,
+                        "errors": bound_errors(
+                            [
+                                *current.errors,
+                                f"Hypothesis {curr_hyp_id} requires unsupported data (>50% unresolved intents) and no supported hypothesis remains in queue.",
+                            ]
+                        ),
+                    }
+                )
                 return output
 
         latest_finding = current.findings[-1] if current.findings else None
@@ -201,24 +256,38 @@ def _planner_agent(
         raw_curr_expr = (
             current.current_experiment.expression
             if current.current_experiment and current.current_experiment.expression
-            else (current.candidate.expression if current.candidate and current.candidate.expression else None)
+            else (
+                current.candidate.expression
+                if current.candidate and current.candidate.expression
+                else None
+            )
         )
-        if raw_curr_expr in ("PENDING_GENERATION", "", None) or (isinstance(raw_curr_expr, str) and raw_curr_expr.startswith("PENDING_")):
+        if raw_curr_expr in ("PENDING_GENERATION", "", None) or (
+            isinstance(raw_curr_expr, str) and raw_curr_expr.startswith("PENDING_")
+        ):
             raw_curr_expr = None
 
-        directive = controller.decide(
-            finding=latest_finding,
-            history=current.experiments,
-            prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
-            current_expression=raw_curr_expr,
-        ) if latest_finding is not None else None
+        directive = (
+            controller.decide(
+                finding=latest_finding,
+                history=current.experiments,
+                prior_experiment_ids=[
+                    experiment.experiment_id for experiment in current.experiments
+                ],
+                current_expression=raw_curr_expr,
+            )
+            if latest_finding is not None
+            else None
+        )
         hyp_exps = [
             e
             for e in current.experiments
             if e.hypothesis_id == current.current_hypothesis.hypothesis_id
         ]
         cand_expr = current.candidate.expression if current.candidate else None
-        if cand_expr in ("PENDING_GENERATION", "", None) or (isinstance(cand_expr, str) and cand_expr.startswith("PENDING_")):
+        if cand_expr in ("PENDING_GENERATION", "", None) or (
+            isinstance(cand_expr, str) and cand_expr.startswith("PENDING_")
+        ):
             cand_expr = None
         base_expr = cand_expr if hyp_exps else None
         try:
@@ -236,11 +305,18 @@ def _planner_agent(
                 matrix_profile=current.simulation_settings,
                 canonical_hypothesis_card=current.hypothesis_card,
                 field_intent_map=intent_map,
-                prior_experiment_ids=[experiment.experiment_id for experiment in current.experiments],
-                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                prior_experiment_ids=[
+                    experiment.experiment_id for experiment in current.experiments
+                ],
+                prior_fingerprints=[
+                    experiment.candidate.fingerprint
+                    for experiment in current.experiments
+                ],
                 prior_findings=current.findings,
                 active_failure_context=current.failure_context,
-                branch_directives=(directive.recommended_next_actions if directive else []),
+                branch_directives=(
+                    directive.recommended_next_actions if directive else []
+                ),
             )
             if current.allocation_contract:
                 params = dict(plan.parameters or {})
@@ -263,7 +339,10 @@ def _planner_agent(
                     ).model_dump(mode="json"),
                     "candidate_id": current.candidate.candidate_id,
                     "errors": bound_errors(
-                        [*current.errors, "no catalog-valid planner intervention available"]
+                        [
+                            *current.errors,
+                            "no catalog-valid planner intervention available",
+                        ]
                     ),
                 }
             )
@@ -284,7 +363,9 @@ def _planner_agent(
             plan_id=plan.plan_id,
             experiment_type=plan.experiment_type.value,
             objective=plan.objective,
-            card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
+            card_hash=current.hypothesis_card.card_hash
+            if current.hypothesis_card
+            else None,
             field_gate_status=intent_map.status.value if intent_map else None,
         )
         if current.allocation_contract:
@@ -322,7 +403,9 @@ def _pop_next_supported_hypothesis(
     list[Any],
     list[ResearchHypothesis],
 ]:
-    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    curr_hyp_id = (
+        current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    )
     updated_hyps_list: list[ResearchHypothesis] = []
     for h in current.hypotheses:
         if curr_hyp_id and h.hypothesis_id == curr_hyp_id:
@@ -346,11 +429,18 @@ def _pop_next_supported_hypothesis(
             else:
                 candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
         except Exception as exc:
-            logger.warning("Failed to validate hypothesis from hypothesis_queue during recovery: %s", exc)
+            logger.warning(
+                "Failed to validate hypothesis from hypothesis_queue during recovery: %s",
+                exc,
+            )
             continue
 
         if candidate_hyp is not None and current.research_packet:
-            packet_claim_ids = [c.claim_id for c in current.research_packet.claims] if current.research_packet.claims else list(current.research_packet.supporting_claim_ids)
+            packet_claim_ids = (
+                [c.claim_id for c in current.research_packet.claims]
+                if current.research_packet.claims
+                else list(current.research_packet.supporting_claim_ids)
+            )
             if not packet_claim_ids and current.research_packet.claims:
                 fallback_c = _fallback_packet_claim(current.research_packet)
                 if fallback_c:
@@ -358,7 +448,9 @@ def _pop_next_supported_hypothesis(
             valid_claim_ids = set(packet_claim_ids)
             if packet_claim_ids and (
                 not candidate_hyp.supporting_claim_ids
-                or not any(cid in valid_claim_ids for cid in candidate_hyp.supporting_claim_ids)
+                or not any(
+                    cid in valid_claim_ids for cid in candidate_hyp.supporting_claim_ids
+                )
             ):
                 candidate_hyp = candidate_hyp.model_copy(
                     update={"supporting_claim_ids": packet_claim_ids[:8]}
@@ -369,8 +461,16 @@ def _pop_next_supported_hypothesis(
             run_id=current.run_id,
             iteration_id=current.iteration_id,
         )
-        target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
-        target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
+        target_cats = list(
+            getattr(scoped_hyp, "target_categories", [])
+            or getattr(current.research_packet, "target_categories", [])
+            or []
+        )
+        target_kws = list(
+            getattr(scoped_hyp, "target_field_keywords", [])
+            or getattr(current.research_packet, "target_field_keywords", [])
+            or []
+        )
         cand_packet = (
             current.research_packet.model_copy(
                 update={
@@ -393,12 +493,24 @@ def _pop_next_supported_hypothesis(
             else None
         )
         target_univ = (
-            (current.simulation_settings.get("universe") if current.simulation_settings else None)
-            or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+            (
+                current.simulation_settings.get("universe")
+                if current.simulation_settings
+                else None
+            )
+            or (
+                current.research_goal.target_universe
+                if current.research_goal
+                else "TOP3000"
+            )
             or "TOP3000"
         )
         target_reg = (
-            (current.simulation_settings.get("region") if current.simulation_settings else None)
+            (
+                current.simulation_settings.get("region")
+                if current.simulation_settings
+                else None
+            )
             or (current.research_goal.target_region if current.research_goal else "USA")
             or "USA"
         )
@@ -413,6 +525,7 @@ def _pop_next_supported_hypothesis(
             card_from_inputs,
             set_card_transferability,
         )
+
         cand_card = card_from_inputs(
             scoped_hyp,
             packet=cand_packet,
@@ -422,7 +535,9 @@ def _pop_next_supported_hypothesis(
             target_delay=current.simulation_settings.get("delay", "1"),
         )
         if cand_packet:
-            source_gate_res = ResearchSourceGate().evaluate(cand_card, cand_packet, target_universe=target_univ)
+            source_gate_res = ResearchSourceGate().evaluate(
+                cand_card, cand_packet, target_universe=target_univ
+            )
             cand_card = set_card_transferability(cand_card, source_gate_res)
         cand_intent_map = FieldIntentMapper(
             current.catalog or default_catalog(), mode=effective_mode.value
@@ -431,17 +546,33 @@ def _pop_next_supported_hypothesis(
             excluded_field_names=[],
         )
         if cand_intent_map.status is IntentMapStatus.SUPPORTED:
-            popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
+            popped_hyp = scoped_hyp.model_copy(
+                update={
+                    "card_hash": cand_card.card_hash,
+                    "status": HypothesisStatus.ACTIVE,
+                }
+            )
             cand_card = cand_card.model_copy(update={"card_hash": popped_hyp.card_hash})
             if cand_packet:
-                cand_packet = cand_packet.model_copy(update={"card_hash": popped_hyp.card_hash})
+                cand_packet = cand_packet.model_copy(
+                    update={"card_hash": popped_hyp.card_hash}
+                )
             new_card = cand_card
             new_intent_map = cand_intent_map
             new_packet = cand_packet
             updated_hyps_list.append(popped_hyp)
             break
         else:
-            unsupp_hyp = scoped_hyp.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+            unsupp_hyp = scoped_hyp.model_copy(
+                update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+            )
             updated_hyps_list.append(unsupp_hyp)
 
-    return popped_hyp, new_card, new_intent_map, new_packet, remaining_queue, updated_hyps_list
+    return (
+        popped_hyp,
+        new_card,
+        new_intent_map,
+        new_packet,
+        remaining_queue,
+        updated_hyps_list,
+    )

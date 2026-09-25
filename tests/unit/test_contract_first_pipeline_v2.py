@@ -11,6 +11,7 @@ from brain_research.application.pipeline_contracts import (
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
+    AlphaCandidate,
     CanonicalHypothesisCard,
     ExpectedDirection,
     HypothesisFormulation,
@@ -106,6 +107,67 @@ def _card() -> CanonicalHypothesisCard:
     )
 
 
+def test_canonical_card_preserves_more_than_two_required_intents() -> None:
+    packet = ResearchPacket(
+        packet_id="packet-four-intents",
+        source_manifest=["source-four"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-four",
+                text="All four concepts are causally relevant.",
+                source_ids=["paper-four"],
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Four required concepts predict returns",
+        target_intents=[
+            "cash_flow",
+            "enterprise_value",
+            "market_beta",
+            "systematic_risk",
+        ],
+        conditioning=[
+            "cash_flow",
+            "enterprise_value",
+            "market_beta",
+            "systematic_risk",
+        ],
+        created_at=utc_now(),
+    )
+
+    card = CanonicalHypothesisCard.from_hypothesis(
+        {
+            "hypothesis_id": "hyp-four",
+            "lineage_id": "lineage-four",
+            "statement": packet.hypothesis,
+        },
+        packet=packet,
+    )
+
+    assert card.required_intents == [
+        "cash_flow",
+        "enterprise_value",
+        "market_beta",
+        "systematic_risk",
+    ]
+    assert card.allowed_proxy_intents == []
+
+    five_intents = [*packet.target_intents, "market_correlation"]
+    fifth_card = CanonicalHypothesisCard.from_hypothesis(
+        {
+            "hypothesis_id": "hyp-five",
+            "lineage_id": "lineage-five",
+            "statement": packet.hypothesis,
+            "required_intents": five_intents,
+            "allowed_proxy_intents": ["approved_proxy"],
+        },
+        packet=packet,
+    )
+    assert fifth_card.required_intents == five_intents[:4]
+    assert fifth_card.allowed_proxy_intents == ["approved_proxy", "market_correlation"]
+
+
 def test_canonical_card_is_immutable_and_parity_is_strict() -> None:
     card = _card()
     assert len(card.card_hash) == 64
@@ -175,14 +237,51 @@ def test_source_gate_blocks_unresolved_claim_and_macro_only_evidence() -> None:
     )
     result = ResearchSourceGate().evaluate(card, packet)
     assert result.status is TransferabilityStatus.NOT_TRANSFERABLE
-    blocked = ResearchSourceGate().evaluate(card.model_copy(update={"supporting_claim_ids": ["missing"]}), packet)
+    blocked = ResearchSourceGate().evaluate(
+        card.model_copy(update={"supporting_claim_ids": ["missing"]}), packet
+    )
     assert blocked.status is TransferabilityStatus.BLOCKED
+
+
+def test_simulation_semantic_errors_block_partial_intent_dispatch() -> None:
+    from brain_research.graph.nodes.simulation_nodes import _simulation_semantic_errors
+
+    catalog = _catalog()
+    card_data = _card().model_dump(mode="json", exclude={"card_hash"})
+    card_data["required_intents"] = ["sentiment_score", "cash_flow"]
+    card = CanonicalHypothesisCard.model_validate(card_data)
+    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(
+        card, regular_only=False
+    )
+    state = GraphStateModel(
+        run_id="run-partial-dispatch",
+        iteration_id="iteration-1",
+        catalog=catalog,
+        hypothesis_card=card,
+        field_intent_map=intent_map,
+        current_hypothesis=None,
+        candidate=AlphaCandidate(
+            candidate_id="candidate-partial",
+            expression="rank(sentiment_score)",
+            fingerprint="fp-partial",
+            field_intents=["sentiment_score", "bid_ask_spread"],
+        ),
+        simulation_settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
+    )
+
+    errors = _simulation_semantic_errors(state)
+
+    assert any(
+        error.startswith("EXPRESSION_GATE:REQUIRED_INTENT_COVERAGE") for error in errors
+    )
 
 
 def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     catalog = _catalog()
     card = _card()
-    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(card, regular_only=False)
+    intent_map = FieldIntentMapper(catalog, mode=PipelineV2Mode.ENFORCED.value).map(
+        card, regular_only=False
+    )
     assert intent_map.status.value == "SUPPORTED"
     gate = ExpressionFeasibilityGate(catalog, mode=PipelineV2Mode.ENFORCED.value)
     event_result = gate.check(
@@ -193,12 +292,12 @@ def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     assert not event_result.simulation_allowed
     assert event_result.blocking_gate == "OPERATOR_OR_AST_CONTRACT"
     assert "EVENT" in " ".join(event_result.reasons)
-    # Partial intent: covering 1 of 2 intents is admitted
+    # Every required intent is mandatory before external simulation.
     partial = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
-    assert partial.simulation_allowed
-    assert partial.blocking_gate is None
+    assert not partial.simulation_allowed
+    assert partial.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert partial.status.value == "PARTIAL"
-    assert any("MISSING_INTENT" in reason for reason in partial.reasons)
+    assert "EXPRESSION_MISSING_INTENTS:bid_ask_spread" in partial.reasons
 
     # Zero intent: covering 0 intents is blocked
     missing = gate.check(card, "rank(returns)", field_intent_map=intent_map)
@@ -216,7 +315,10 @@ def test_controller_denominator_branches_and_low_metric_pivot() -> None:
     assert len(denominator.branches) == 3
     low = controller.decide(
         root_cause_code="LOW_SHARPE",
-        history=[{"failure_context": {"failure_code": "LOW_SHARPE"}}, {"failure_context": {"failure_code": "LOW_SHARPE"}}],
+        history=[
+            {"failure_context": {"failure_code": "LOW_SHARPE"}},
+            {"failure_context": {"failure_code": "LOW_SHARPE"}},
+        ],
         metrics={"sharpe": 0.1, "fitness": 0.1},
     )
     assert low.decision == "EXPLORATION_JUMP"
@@ -254,7 +356,9 @@ def test_unknown_catalog_metadata_is_fail_closed_outside_shadow() -> None:
     assert shadow.simulation_allowed and shadow.shadow_only
 
 
-def test_live_catalog_metadata_without_optional_units_is_usable_for_intent_mapping() -> None:
+def test_live_catalog_metadata_without_optional_units_is_usable_for_intent_mapping() -> (
+    None
+):
     catalog = BrainCatalog(
         catalog_version="live-rich-test",
         fields=[
@@ -288,8 +392,8 @@ def test_live_catalog_metadata_without_optional_units_is_usable_for_intent_mappi
 
     result = FieldIntentMapper(catalog, mode="enforced").map(card)
 
-    assert result.status.value == "SUPPORTED"
-    assert result.bindings[0].metadata_authoritative is True
+    assert result.status.value == "UNSUPPORTED"
+    assert result.missing_intents == ["sentiment_score"]
 
 
 def test_news_event_matrix_does_not_displace_regular_sentiment_proxy() -> None:

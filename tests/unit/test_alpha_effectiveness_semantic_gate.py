@@ -100,7 +100,7 @@ def test_enforced_generation_does_not_emit_fallback_for_unmapped_intent() -> Non
         pipeline_v2_mode="enforced",
     )
 
-    assert len(result.candidates) >= 1
+    assert result.candidates == []
 
 
 def test_shadow_gate_is_not_allowed_to_dispatch_external_simulation() -> None:
@@ -115,7 +115,8 @@ def test_shadow_gate_is_not_allowed_to_dispatch_external_simulation() -> None:
         settings={"region": "USA", "universe": "TOP3000"},
     )
 
-    assert result.simulation_allowed is True
+    assert result.simulation_allowed is False
+    assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
 
 
 def test_live_alias_is_fail_closed_for_unmapped_intent() -> None:
@@ -124,10 +125,13 @@ def test_live_alias_is_fail_closed_for_unmapped_intent() -> None:
         "rank(sentiment_score)",
     )
 
-    assert result.simulation_allowed is True
+    assert result.simulation_allowed is False
+    assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
 
 
-def _authoritative_mapping_fixture() -> tuple[BrainCatalog, CanonicalHypothesisCard, FieldIntentMap]:
+def _authoritative_mapping_fixture() -> tuple[
+    BrainCatalog, CanonicalHypothesisCard, FieldIntentMap
+]:
     catalog = BrainCatalog(
         catalog_version="authoritative-intent-alignment",
         fields=[
@@ -229,7 +233,10 @@ def test_authoritative_supported_bindings_override_lexical_intent_alignment() ->
     )
 
     assert result.passed is True
-    assert "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis" not in result.reasons
+    assert (
+        "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis"
+        not in result.reasons
+    )
 
 
 def test_unbound_field_keeps_lexical_alignment_strict() -> None:
@@ -241,10 +248,17 @@ def test_unbound_field_keeps_lexical_alignment_strict() -> None:
         field_intent_map=intent_map,
     )
 
-    assert "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis" in result.reasons
+    assert (
+        "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis"
+        in result.reasons
+    )
     assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert result.simulation_allowed is False
-def test_expression_feasibility_gate_admits_partial_intent_coverage_in_live_mode() -> None:
+
+
+def test_expression_feasibility_gate_admits_partial_intent_coverage_in_live_mode() -> (
+    None
+):
     catalog = BrainCatalog(
         catalog_version="gate-partial-test",
         fields=[
@@ -297,11 +311,11 @@ def test_expression_feasibility_gate_admits_partial_intent_coverage_in_live_mode
     intent_map = FieldIntentMapper(catalog, mode="live").map(card)
     gate = ExpressionFeasibilityGate(catalog, mode="live")
 
-    # Partial intent fulfillment: An expression covering 1 of 2 required intents is admitted for exploration.
+    # Partial intent fulfillment must be blocked before simulation.
     res_partial = gate.check(card, "rank(sentiment_score)", field_intent_map=intent_map)
-    assert res_partial.passed is True
-    assert res_partial.simulation_allowed is True
-    assert res_partial.blocking_gate is None
+    assert res_partial.passed is False
+    assert res_partial.simulation_allowed is False
+    assert res_partial.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert "sentiment_score" in res_partial.coverage.covered_intents
     assert "operating_profitability" in res_partial.coverage.missing_intents
 
@@ -407,4 +421,7 @@ def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
 
     user_p = str(captured_kwargs.get("user", ""))
     assert "SEMANTIC INTENT CONTRACT:" in user_p
-    assert "Construct FASTEXPR candidate expressions incorporating the target economic intents" in user_p
+    assert (
+        "Construct FASTEXPR candidate expressions incorporating the target economic intents"
+        in user_p
+    )

@@ -41,8 +41,6 @@ from brain_research.graph.workflow import (
 logger = logging.getLogger(__name__)
 
 
-
-
 ResearchProvider = Callable[[str], ResearchPacket]
 
 
@@ -75,8 +73,7 @@ def _graph_lineage_payload(state: GraphStateModel) -> dict[str, str]:
             or metadata.get("opportunity_id")
         ),
         "allocation_id": (
-            contract.get("allocation_id")
-            or getattr(allocation, "allocation_id", None)
+            contract.get("allocation_id") or getattr(allocation, "allocation_id", None)
         ),
         "packet_id": (
             state.research_packet.packet_id
@@ -102,7 +99,9 @@ def _graph_lineage_payload(state: GraphStateModel) -> dict[str, str]:
             if state.experiment_plan is not None
             else (state.candidate.plan_id if state.candidate is not None else None)
         ),
-        "candidate_id": state.candidate.candidate_id if state.candidate is not None else None,
+        "candidate_id": state.candidate.candidate_id
+        if state.candidate is not None
+        else None,
     }
     return {
         key: str(value)
@@ -129,7 +128,9 @@ def _allocation_candidate_fields(contract: dict[str, Any] | None) -> list[str]:
     values = contract.get("allocation_candidate_fields")
     if values is None:
         values = contract.get("candidate_fields", [])
-    return list(dict.fromkeys(str(value).strip() for value in values if str(value).strip()))
+    return list(
+        dict.fromkeys(str(value).strip() for value in values if str(value).strip())
+    )
 
 
 def _bounded_mutation_feedback_payload(
@@ -145,17 +146,13 @@ def _bounded_mutation_feedback_payload(
             return []
         return list(
             dict.fromkeys(
-                str(value).strip()[:256]
-                for value in values
-                if str(value).strip()
+                str(value).strip()[:256] for value in values if str(value).strip()
             )
         )[:8]
 
     return {
         "reflection_feedback": (
-            str(reflection_feedback).strip()[:2048]
-            if reflection_feedback
-            else ""
+            str(reflection_feedback).strip()[:2048] if reflection_feedback else ""
         ),
         "diagnostic_culprits": bounded_items(diagnostic_culprits),
         "reflection_directives": bounded_items(reflection_directives),
@@ -195,9 +192,13 @@ def _mutation_field_replacements(current: GraphStateModel) -> dict[str, str]:
             continue
         replacement = active_by_intent[binding.intent].selected_fields[0]
         for source in binding.selected_fields:
-            if source in excluded and source != replacement and re.search(
-                rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
-                current.candidate.expression,
+            if (
+                source in excluded
+                and source != replacement
+                and re.search(
+                    rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
+                    current.candidate.expression,
+                )
             ):
                 replacements[source] = replacement
     return dict(sorted(replacements.items())[:8])
@@ -234,7 +235,9 @@ def safe_candidate_id(
     """
     clean_root = "cand"
     if base_id:
-        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id)[0][:12]
+        clean_root = re.split(
+            r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id
+        )[0][:12]
         clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
     seed_str = f"{base_id}_{action}_{extra}"
     entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
@@ -331,7 +334,9 @@ def _inject_memory_lessons_into_packet(
     if toxic_ops:
         new_formula_patterns.append("TOXIC_OPERATORS: " + ", ".join(sorted(toxic_ops)))
     if toxic_denoms:
-        new_formula_patterns.append("TOXIC_DENOMINATORS: " + ", ".join(sorted(toxic_denoms)))
+        new_formula_patterns.append(
+            "TOXIC_DENOMINATORS: " + ", ".join(sorted(toxic_denoms))
+        )
 
     new_assumptions = list(packet.assumptions)
     for lesson in lessons[:6]:
@@ -387,7 +392,9 @@ def _bind_candidate_to_current_contract(
         return candidate.model_copy(
             update={
                 "hypothesis_id": hypothesis_id,
-                "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
+                "plan_id": current.experiment_plan.plan_id
+                if current.experiment_plan
+                else candidate.plan_id,
                 "lineage": candidate_lineage,
             }
         )
@@ -410,21 +417,7 @@ def _bind_candidate_to_current_contract(
         ],
         settings=current.simulation_settings,
     )
-    has_field_intents = bool(candidate.field_intents) or (
-        current.candidate is not None and bool(current.candidate.field_intents)
-    )
-    gate_admitted = (
-        gate.passed
-        or bool(getattr(gate, "simulation_allowed", False))
-        or has_field_intents
-        or (
-            getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
-            and (
-                bool(getattr(getattr(gate, "coverage", None), "covered_intents", None))
-                or has_field_intents
-            )
-        )
-    )
+    gate_admitted = gate.passed or bool(getattr(gate, "simulation_allowed", False))
     if (
         effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
         and not gate_admitted
@@ -433,16 +426,39 @@ def _bind_candidate_to_current_contract(
     return candidate.model_copy(
         update={
             "hypothesis_id": card.hypothesis_id,
-            "plan_id": current.experiment_plan.plan_id if current.experiment_plan else candidate.plan_id,
+            "plan_id": current.experiment_plan.plan_id
+            if current.experiment_plan
+            else candidate.plan_id,
             "card_hash": card.card_hash,
             "semantic_signature": gate.semantic_signature,
-            "field_intents": list(dict.fromkeys(
-                (candidate.field_intents or [])
-                + (current.candidate.field_intents if current.candidate and current.candidate.field_intents else [])
-                + (card.required_intents if card and getattr(card, "required_intents", None) else [])
-                + (current.current_hypothesis.target_intents if current.current_hypothesis and getattr(current.current_hypothesis, "target_intents", None) else [])
-                + (gate.coverage.covered_intents if gate and gate.coverage and getattr(gate.coverage, "covered_intents", None) else [])
-            )),
+            "field_intents": list(
+                dict.fromkeys(
+                    (candidate.field_intents or [])
+                    + (
+                        current.candidate.field_intents
+                        if current.candidate and current.candidate.field_intents
+                        else []
+                    )
+                    + (
+                        card.required_intents
+                        if card and getattr(card, "required_intents", None)
+                        else []
+                    )
+                    + (
+                        current.current_hypothesis.target_intents
+                        if current.current_hypothesis
+                        and getattr(current.current_hypothesis, "target_intents", None)
+                        else []
+                    )
+                    + (
+                        gate.coverage.covered_intents
+                        if gate
+                        and gate.coverage
+                        and getattr(gate.coverage, "covered_intents", None)
+                        else []
+                    )
+                )
+            ),
             "lineage": candidate_lineage,
         }
     )
@@ -561,7 +577,7 @@ def _extract_metric_number(
         if k in mapping and mapping[k] is not None:
             try:
                 return float(mapping[k])
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 pass
     return default
 
@@ -585,7 +601,9 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
     if simulation is None or candidate is None:
         return False
     sim_status = simulation.status
-    if sim_status is not ExternalOperationStatus.SUCCEEDED and str(getattr(sim_status, "value", sim_status)).upper() not in ("SUCCEEDED", "SUCCESS"):
+    if sim_status is not ExternalOperationStatus.SUCCEEDED and str(
+        getattr(sim_status, "value", sim_status)
+    ).upper() not in ("SUCCEEDED", "SUCCESS"):
         return False
 
     lineage = getattr(candidate, "lineage", []) or []
@@ -593,9 +611,13 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
         return False
 
     metrics = simulation.metrics or {}
-    sharpe_val = _extract_metric_number(metrics, "sharpe", "test_sharpe", "train_sharpe")
+    sharpe_val = _extract_metric_number(
+        metrics, "sharpe", "test_sharpe", "train_sharpe"
+    )
     if sharpe_val is None and evaluation.scorecard:
-        sharpe_val = _extract_metric_number(evaluation.scorecard, "sharpe", "test_sharpe", "train_sharpe")
+        sharpe_val = _extract_metric_number(
+            evaluation.scorecard, "sharpe", "test_sharpe", "train_sharpe"
+        )
 
     if sharpe_val is None or sharpe_val > -0.75:
         return False
@@ -614,28 +636,107 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
     return True
 
 
-_KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset({
-    # Price, volume, fundamental basics & grouping identifiers
-    "close", "open", "high", "low", "volume", "vwap", "returns", "cap", "sharesout",
-    "subindustry", "industry", "sector", "exchange", "market", "country", "sub_universe",
-    # Basic math and transformation operators
-    "abs", "add", "subtract", "multiply", "divide", "log", "sign", "signed_power", "sqrt",
-    "power", "max", "min", "densify", "pasteurize", "purify", "truncate", "winsorize",
-    "quantile", "bucket", "trade_when", "scale", "normalize", "rank", "zscore",
-    # Logical & comparison operators
-    "if_else", "and", "or", "not", "equal", "not_equal", "greater", "less",
-    "greater_equal", "less_equal", "true", "false", "nan",
-    # Time-series operators
-    "ts_rank", "ts_zscore", "ts_mean", "ts_std_dev", "ts_sum", "ts_decay_linear",
-    "ts_decay_exp_window", "ts_delta", "ts_delay", "ts_min", "ts_max", "ts_median",
-    "ts_quantile", "ts_backfill", "ts_regression", "ts_corr", "ts_cov", "ts_covariance",
-    "ts_correlation", "ts_av_diff", "ts_product", "ts_skewness", "ts_kurtosis",
-    "ts_moment", "ts_scale", "ts_arg_min", "ts_arg_max",
-    # Group operators
-    "group_neutralize", "group_rank", "group_zscore", "group_scale", "group_sum",
-    "group_mean", "group_median", "group_std_dev", "group_backfill", "group_max",
-    "group_min", "group_count",
-})
+_KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset(
+    {
+        # Price, volume, fundamental basics & grouping identifiers
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "vwap",
+        "returns",
+        "cap",
+        "sharesout",
+        "subindustry",
+        "industry",
+        "sector",
+        "exchange",
+        "market",
+        "country",
+        "sub_universe",
+        # Basic math and transformation operators
+        "abs",
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "log",
+        "sign",
+        "signed_power",
+        "sqrt",
+        "power",
+        "max",
+        "min",
+        "densify",
+        "pasteurize",
+        "purify",
+        "truncate",
+        "winsorize",
+        "quantile",
+        "bucket",
+        "trade_when",
+        "scale",
+        "normalize",
+        "rank",
+        "zscore",
+        # Logical & comparison operators
+        "if_else",
+        "and",
+        "or",
+        "not",
+        "equal",
+        "not_equal",
+        "greater",
+        "less",
+        "greater_equal",
+        "less_equal",
+        "true",
+        "false",
+        "nan",
+        # Time-series operators
+        "ts_rank",
+        "ts_zscore",
+        "ts_mean",
+        "ts_std_dev",
+        "ts_sum",
+        "ts_decay_linear",
+        "ts_decay_exp_window",
+        "ts_delta",
+        "ts_delay",
+        "ts_min",
+        "ts_max",
+        "ts_median",
+        "ts_quantile",
+        "ts_backfill",
+        "ts_regression",
+        "ts_corr",
+        "ts_cov",
+        "ts_covariance",
+        "ts_correlation",
+        "ts_av_diff",
+        "ts_product",
+        "ts_skewness",
+        "ts_kurtosis",
+        "ts_moment",
+        "ts_scale",
+        "ts_arg_min",
+        "ts_arg_max",
+        # Group operators
+        "group_neutralize",
+        "group_rank",
+        "group_zscore",
+        "group_scale",
+        "group_sum",
+        "group_mean",
+        "group_median",
+        "group_std_dev",
+        "group_backfill",
+        "group_max",
+        "group_min",
+        "group_count",
+    }
+)
 
 
 def is_quarantine_trigger_failure(
@@ -646,7 +747,9 @@ def is_quarantine_trigger_failure(
     sharpe: float | None = None,
 ) -> bool:
     """Check if rejection reasons or failed simulation checks trigger field quarantine."""
-    all_items = [str(r).upper() for r in (list(reasons or []) + list(failed_checks or []))]
+    all_items = [
+        str(r).upper() for r in (list(reasons or []) + list(failed_checks or []))
+    ]
 
     # Selective quarantine policy (ADR 65 / Spec 65):
     # If candidate is ELITE or PROMISING (PnL >= $500k or Sharpe >= 1.00),
@@ -666,7 +769,9 @@ def is_quarantine_trigger_failure(
             "NAN_HANDLING",
             "MATH_ERROR",
         )
-        has_fatal_math_error = any(term in item for item in all_items for term in fatal_terms)
+        has_fatal_math_error = any(
+            term in item for item in all_items for term in fatal_terms
+        )
         if not has_fatal_math_error:
             # Technical concentration / sub-universe issues only -> exempt from quarantine
             return False
@@ -698,7 +803,7 @@ def extract_quarantine_culprits(
     culprits: list[str] = []
     catalog_non_data = set(_KNOWN_NON_DATA_IDENTIFIERS)
     if catalog is not None and hasattr(catalog, "operators"):
-        for op in (catalog.operators or []):
+        for op in catalog.operators or []:
             if hasattr(op, "name") and op.name:
                 catalog_non_data.add(str(op.name).strip().lower())
 
@@ -715,14 +820,23 @@ def extract_quarantine_culprits(
     if expression:
         tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", expression)
         field_tokens = [
-            t for t in tokens
-            if t.lower() not in catalog_non_data and not t.isdigit()
+            t for t in tokens if t.lower() not in catalog_non_data and not t.isdigit()
         ]
 
         # Suspect fields: _derivative, _diff, _change, revision_rank, sparse
         suspects = [
-            t for t in field_tokens
-            if any(pat in t.lower() for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse"))
+            t
+            for t in field_tokens
+            if any(
+                pat in t.lower()
+                for pat in (
+                    "_derivative",
+                    "_diff",
+                    "_change",
+                    "revision_rank",
+                    "sparse",
+                )
+            )
         ]
         if suspects:
             for s in suspects:

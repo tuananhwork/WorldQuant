@@ -14,8 +14,8 @@ from brain_research.graph.nodes.hypothesis_formulation import (
 )
 
 
-def test_from_hypothesis_limits_required_intents_to_primary():
-    """Verify CanonicalHypothesisCard.from_hypothesis extracts at most 2 primary required intents, moving remainder to proxies."""
+def test_from_hypothesis_preserves_all_required_intents():
+    """Verify all sourced hypothesis intents remain mandatory in the canonical card."""
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-test-1",
         title="Test Multi-Intent Hypothesis",
@@ -27,15 +27,17 @@ def test_from_hypothesis_limits_required_intents_to_primary():
         updated_at=datetime.now(timezone.utc),
     )
     card = CanonicalHypothesisCard.from_hypothesis(hyp)
-    assert len(card.required_intents) <= 2
-    assert card.required_intents == ["analyst_estimates", "sentiment_score"]
-    # Check that additional intents are preserved in allowed_proxy_intents
-    assert "volume" in card.allowed_proxy_intents
-    assert "liquidity" in card.allowed_proxy_intents
+    assert card.required_intents == [
+        "analyst_estimates",
+        "sentiment_score",
+        "volume",
+        "liquidity",
+    ]
+    assert card.allowed_proxy_intents == []
 
 
-def test_reconcile_formulation_intents_scopes_primary_intents():
-    """Verify _reconcile_formulation_intents limits primary target_intents to 2 and moves others to proxies."""
+def test_reconcile_formulation_intents_preserves_supported_intents():
+    """Verify catalog reconciliation never demotes a supported required intent."""
     catalog = default_catalog()
     formulation = HypothesisFormulation(
         title="Test Reconcile",
@@ -47,5 +49,24 @@ def test_reconcile_formulation_intents_scopes_primary_intents():
         target_proxies=["returns"],
     )
     reconciled = _reconcile_formulation_intents(formulation, catalog)
-    assert len(reconciled.target_intents) <= 2
-    assert "returns" in reconciled.target_proxies
+    assert reconciled.target_intents == [
+        "sales_estimate_average",
+        "sentiment",
+        "adv20",
+        "volume",
+    ]
+    assert reconciled.target_proxies == ["returns"]
+
+
+def test_reconcile_preserves_unavailable_required_intent_without_pivot():
+    formulation = HypothesisFormulation(
+        title="Cash flow yield",
+        statement="Operating cash flow relative to enterprise value predicts returns.",
+        rationale="Cash generation can be mispriced.",
+        target_intents=["operating_cash_flow", "enterprise_value"],
+    )
+
+    reconciled = _reconcile_formulation_intents(formulation, default_catalog())
+
+    assert reconciled.target_intents == ["operating_cash_flow", "enterprise_value"]
+    assert reconciled.target_proxies == []

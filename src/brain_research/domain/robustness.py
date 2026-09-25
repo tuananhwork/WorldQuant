@@ -62,6 +62,7 @@ class RobustnessStatus(StrEnum):
     FRAGILE = "FRAGILE"
     INCONCLUSIVE = "INCONCLUSIVE"
     NOT_TESTED = "NOT_TESTED"
+    INCOMPLETE_EVIDENCE = "INCOMPLETE_EVIDENCE"
 
 
 class DeflatedSharpeCalculator:

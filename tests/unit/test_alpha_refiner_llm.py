@@ -673,6 +673,38 @@ def test_refine_candidate_syntax_repair() -> None:
     assert client.total_call_count == 2
 
 
+def test_syntax_repair_rejects_candidate_missing_required_intent() -> None:
+    """A syntactically valid repair cannot drop the parent candidate's intent."""
+    catalog = default_catalog()
+    compiler = ExpressionCompiler(catalog)
+    client = MockDualAgentLLMClient(
+        modeler_responses=[
+            AlphaRefinementResponse(
+                economic_analysis="Repair proposal",
+                refined_candidates=[RefinedAlphaCandidate(expression="group_neutralize(group_rank(volume, subindustry))", rationale="Broken arity")],
+            ),
+            AlphaRefinementResponse(
+                economic_analysis="Syntax fixed but semantic intent dropped",
+                refined_candidates=[RefinedAlphaCandidate(expression="group_neutralize(group_rank(returns, subindustry), subindustry)", rationale="Valid syntax")],
+            ),
+        ]
+    )
+    agent = AlphaAgent(generator=None, catalog=catalog, client=client)
+    parent = compiler.compile(
+        candidate_id="intent-parent", expression="group_rank(sales, subindustry)",
+        hypothesis_id="hyp-intent",
+    ).model_copy(update={"field_intents": ["sales"]})
+    result = agent.refine_with_strategic_directive(
+        decision=SynthesisReflectionDecision(
+            economic_diagnosis="Preserve sales intent",
+            chosen_decision=StrategicDecisionType.DEEP_REFINE,
+            strategic_directives=[StrategicDirective(action="Repair syntax", intended_improvement="Preserve sales")],
+        ),
+        target_candidate=parent, max_repair_attempts=1,
+    )
+    assert result == []
+
+
 def test_refine_candidate_deduplication_and_filtering() -> None:
     """Verify identical expressions or excluded expressions are filtered out."""
     catalog = default_catalog()

@@ -69,7 +69,9 @@ def _catalog_backed_intents(
     if not mapper.has_authoritative_fields():
         # Legacy fixtures and pre-sync states do not have enough metadata to
         # constrain the LLM. The real loader never permits them for execution.
-        return list(dict.fromkeys(str(item).strip() for item in requested if str(item).strip()))
+        return list(
+            dict.fromkeys(str(item).strip() for item in requested if str(item).strip())
+        )
     requested_clean = list(
         dict.fromkeys(str(item).strip() for item in requested if str(item).strip())
     )
@@ -106,39 +108,23 @@ def _reconcile_formulation_intents(
 
     raw_intents = list(formulation.target_intents or formulation.target_proxies)
     from brain_research.application.pipeline_contracts import _field_authoritative
+
     def _has_authoritative_match(intent: str) -> bool:
         cands = mapper._candidates(intent, regular_only=True)
-        return any(score >= 0.85 and _field_authoritative(f) for f, _, score, _ in cands)
+        return any(
+            score >= 0.85 and _field_authoritative(f) for f, _, score, _ in cands
+        )
 
-    valid_intents = [item for item in raw_intents if _has_authoritative_match(item)]
-    unavailable = [item for item in raw_intents if item not in valid_intents]
-    for item in unavailable:
-        replacement = _INTENT_GENERALIZATIONS.get(re.sub(r"[^a-z0-9]+", "_", item.lower()).strip("_"))
-        if replacement and replacement not in valid_intents and _has_authoritative_match(replacement):
-            valid_intents.append(replacement)
-    if not valid_intents:
-        valid_intents = _catalog_backed_intents(active_catalog, [])[:2]
-    if not valid_intents:
+    unavailable = [item for item in raw_intents if not _has_authoritative_match(item)]
+    if unavailable:
+        # Preserve the requested intent contract. Catalog incompatibility must
+        # be surfaced to the field gate, not silently rewritten as a broader proxy.
         return formulation
 
-    supported_proxies = mapper.supported_intents(
-        list(dict.fromkeys(list(formulation.target_proxies) + valid_intents[2:])),
-        require_authoritative=True,
-        regular_only=True,
-    )
-    if not supported_proxies:
-        supported_proxies = list(valid_intents)
-    assumptions = list(formulation.assumptions)
-    if unavailable:
-        rendered = ", ".join(dict.fromkeys(unavailable))
-        assumptions.append(
-            f"The active catalog lacks {rendered}; the hypothesis uses an explicitly approved broader catalog intent proxy."
-        )
     return formulation.model_copy(
         update={
-            "target_intents": valid_intents[:2],
-            "target_proxies": supported_proxies[:32],
-            "assumptions": list(dict.fromkeys(assumptions))[:8],
+            "target_intents": list(dict.fromkeys(raw_intents)),
+            "target_proxies": list(dict.fromkeys(formulation.target_proxies)),
         }
     )
 
@@ -158,7 +144,9 @@ def _fallback_intents_for_packet(
         active_catalog = catalog or default_catalog()
     mapper = FieldIntentMapper(active_catalog, mode=PipelineV2Mode.ENFORCED.value)
     if not mapper.has_authoritative_fields():
-        return list(dict.fromkeys(str(item).strip() for item in requested if str(item).strip()))[:8]
+        return list(
+            dict.fromkeys(str(item).strip() for item in requested if str(item).strip())
+        )[:8]
     resolved = mapper.supported_intents(
         requested,
         require_authoritative=True,
@@ -268,19 +256,34 @@ def _build_hypothesis_from_formulation(
         parsed_criteria = list(packet.falsification_criteria)
 
     statement = formulation.statement.strip()
-    hyp_id = formulation.lineage_id or f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+    hyp_id = (
+        formulation.lineage_id
+        or f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
+    )
     lineage_id = formulation.lineage_id or hyp_id
-    context_snapshot_hash = formulation.context_snapshot_hash or hashlib.sha256(
-        packet.model_dump_json().encode()
-    ).hexdigest()
+    context_snapshot_hash = (
+        formulation.context_snapshot_hash
+        or hashlib.sha256(packet.model_dump_json().encode()).hexdigest()
+    )
     title = (formulation.title or statement)[:60]
-    rationale = (formulation.rationale or formulation.mechanism or packet.mechanism or "").strip()
-    exp_dir = ExpectedDirection(normalize_expected_direction(formulation.expected_direction))
+    rationale = (
+        formulation.rationale or formulation.mechanism or packet.mechanism or ""
+    ).strip()
+    exp_dir = ExpectedDirection(
+        normalize_expected_direction(formulation.expected_direction)
+    )
     horiz = Horizon(
         value=max(1, formulation.holding_horizon_days),
         unit=HorizonUnit.DAYS,
     )
-    unsupported_markers = {"13f", "insider", "borrow_fee", "loan_utilization", "t10y2y", "macro_yield_curve"}
+    unsupported_markers = {
+        "13f",
+        "insider",
+        "borrow_fee",
+        "loan_utilization",
+        "t10y2y",
+        "macro_yield_curve",
+    }
     cond = [
         str(c)
         for c in (formulation.target_proxies or list(packet.conditioning))
@@ -291,14 +294,12 @@ def _build_hypothesis_from_formulation(
         target_cats = _retain_supported_target_categories(target_cats, valid_categories)
     raw_target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
     target_kws = [
-        kw for kw in raw_target_kws
+        kw
+        for kw in raw_target_kws
         if not any(u in str(kw).lower() for u in unsupported_markers)
     ]
     raw_target_descs = list(getattr(formulation, "target_data_descriptions", []) or [])
-    target_descs = [
-        desc for desc in raw_target_descs
-        if str(desc).strip()
-    ]
+    target_descs = [desc for desc in raw_target_descs if str(desc).strip()]
     if not target_descs:
         if formulation.mechanism:
             target_descs = [formulation.mechanism[:256]]
@@ -311,9 +312,7 @@ def _build_hypothesis_from_formulation(
     # on the next node and after checkpoint reloads.
     dossier = build_evidence_dossier(packet)
     packet_claims_by_hash = {
-        claim.content_hash: claim
-        for claim in packet.claims
-        if claim.content_hash
+        claim.content_hash: claim for claim in packet.claims if claim.content_hash
     }
     packet_claims_by_source: dict[str, list[Any]] = {}
     for claim in packet.claims:
@@ -331,7 +330,9 @@ def _build_hypothesis_from_formulation(
             matched = next(
                 (
                     claim
-                    for claim in packet_claims_by_source.get(dossier_claim.source_id, [])
+                    for claim in packet_claims_by_source.get(
+                        dossier_claim.source_id, []
+                    )
                     if claim.claim_id not in used_claim_ids
                 ),
                 None,
@@ -358,7 +359,10 @@ def _build_hypothesis_from_formulation(
     )
     if not has_stock_level_claim and packet.claims:
         fallback_stock_claim = _fallback_packet_claim(packet)
-        if fallback_stock_claim and fallback_stock_claim.claim_id not in supporting_claim_ids:
+        if (
+            fallback_stock_claim
+            and fallback_stock_claim.claim_id not in supporting_claim_ids
+        ):
             supporting_claim_ids.insert(0, fallback_stock_claim.claim_id)
 
     updated_packet = packet.model_copy(
@@ -443,7 +447,10 @@ def _filter_out_performance_sentences(text: str) -> str:
 def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
     """Extract clean title and statement without raw paper abstracts, headers, or dead performance metrics."""
     if not claim_text:
-        return "Exploratory Alpha Hypothesis", "Cross-sectional asset mispricing driven by operational and fundamental factor divergence."
+        return (
+            "Exploratory Alpha Hypothesis",
+            "Cross-sectional asset mispricing driven by operational and fundamental factor divergence.",
+        )
 
     clean = claim_text.strip()
     if "[Academic Quantitative Research via arXiv]" in clean or "Paper 1:" in clean:
@@ -459,9 +466,18 @@ def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
                 abstract_body = line.split("Abstract:", 1)[-1].strip()
 
         if paper_title:
-            cleaned_t = re.sub(r'^(Large Language Model-Driven|LLM-Driven)\s*', '', paper_title, flags=re.IGNORECASE)
-            main_topic = cleaned_t.split(':')[0].strip()
-            title = f"{main_topic[:50]} Strategy" if main_topic else "Academic Research Anomaly Strategy"
+            cleaned_t = re.sub(
+                r"^(Large Language Model-Driven|LLM-Driven)\s*",
+                "",
+                paper_title,
+                flags=re.IGNORECASE,
+            )
+            main_topic = cleaned_t.split(":")[0].strip()
+            title = (
+                f"{main_topic[:50]} Strategy"
+                if main_topic
+                else "Academic Research Anomaly Strategy"
+            )
         else:
             title = "Academic Research Hypothesis"
 
@@ -485,4 +501,3 @@ def _sanitize_fallback_hypothesis_statement(claim_text: str) -> tuple[str, str]:
     title = filtered_clean[:60]
     statement = _clean_boundary_truncate(filtered_clean, 300)
     return title, statement
-

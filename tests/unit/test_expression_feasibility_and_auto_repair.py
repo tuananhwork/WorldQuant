@@ -130,7 +130,9 @@ def _make_packet(
     return ResearchPacket(
         packet_id="pkt-remediation-test",
         source_manifest=["src-manifest-1"],
-        claims=claims if claims is not None else [
+        claims=claims
+        if claims is not None
+        else [
             ResearchClaim(
                 claim_id="claim-1",
                 text="Operating sales to asset turnover provides persistent forward alpha signal.",
@@ -143,7 +145,9 @@ def _make_packet(
         mechanism=mechanism,
         formula_patterns=[],
         target_categories=["Fundamental"],
-        target_field_keywords=target_field_keywords if target_field_keywords is not None else ["sales", "assets", "operating_income"],
+        target_field_keywords=target_field_keywords
+        if target_field_keywords is not None
+        else ["sales", "assets", "operating_income"],
         created_at=datetime.now(timezone.utc),
     )
 
@@ -151,6 +155,7 @@ def _make_packet(
 # =========================================================================
 # 1. AST Auto-Repair Tests
 # =========================================================================
+
 
 def test_stabilize_unstable_denominators_wraps_raw_division(test_catalog: BrainCatalog):
     """AC-1: Raw divide(sales, assets) is detected by inspector and preserved by passthrough."""
@@ -185,7 +190,9 @@ def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainC
         )
 
     mock_client.complete_json = mock_complete_unconstrained
-    generator = AlphaGenerator(client=mock_client, catalog=test_catalog, max_candidates=3)
+    generator = AlphaGenerator(
+        client=mock_client, catalog=test_catalog, max_candidates=3
+    )
 
     statement = "Sales to assets efficiency"
     mechanism = "Asset turnover effect"
@@ -242,8 +249,9 @@ def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainC
 # 2. Partial Intent Fulfillment Tests
 # =========================================================================
 
-def test_feasibility_gate_admits_partial_intent_fulfillment(test_catalog: BrainCatalog):
-    """AC-3: Expression covering 1 or 2 of 4 required intents is admitted for exploration."""
+
+def test_feasibility_gate_blocks_partial_intent_fulfillment(test_catalog: BrainCatalog):
+    """An expression missing any required hypothesis intent cannot be simulated."""
     card = CanonicalHypothesisCard(
         hypothesis_id="hyp-4-intents",
         goal_id="goal-4-intents",
@@ -252,7 +260,12 @@ def test_feasibility_gate_admits_partial_intent_fulfillment(test_catalog: BrainC
         economic_mechanism="Combined multi-factor drivers",
         expected_direction=ExpectedDirection.POSITIVE,
         holding_horizon_days=20,
-        required_intents=["sentiment_score", "operating_profitability", "volatility", "liquidity"],
+        required_intents=[
+            "sentiment_score",
+            "operating_profitability",
+            "volatility",
+            "liquidity",
+        ],
         target_region="USA",
         target_universe="TOP3000",
         transferability_status=TransferabilityStatus.DIRECT,
@@ -265,21 +278,21 @@ def test_feasibility_gate_admits_partial_intent_fulfillment(test_catalog: BrainC
     expr_1_intent = "rank(sentiment_score)"
     res_1 = gate.check(card, expr_1_intent, field_intent_map=intent_map)
 
-    assert res_1.passed is True
-    assert res_1.simulation_allowed is True
-    assert res_1.blocking_gate is None
+    assert res_1.passed is False
+    assert res_1.simulation_allowed is False
+    assert res_1.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert len(res_1.coverage.covered_intents) == 1
     assert "sentiment_score" in res_1.coverage.covered_intents
     assert len(res_1.coverage.missing_intents) == 3
-    assert any("PARTIAL_INTENT_COVERED:sentiment_score" in r for r in res_1.reasons)
+    assert any("EXPRESSION_MISSING_INTENTS:" in r for r in res_1.reasons)
 
     # Expression covers 2 intents: sentiment_score and operating_income (operating_profitability)
     expr_2_intents = "add(rank(sentiment_score), rank(operating_income))"
     res_2 = gate.check(card, expr_2_intents, field_intent_map=intent_map)
 
-    assert res_2.passed is True
-    assert res_2.simulation_allowed is True
-    assert res_2.blocking_gate is None
+    assert res_2.passed is False
+    assert res_2.simulation_allowed is False
+    assert res_2.blocking_gate == "REQUIRED_INTENT_COVERAGE"
     assert len(res_2.coverage.covered_intents) == 2
 
 
@@ -316,7 +329,10 @@ def test_feasibility_gate_blocks_zero_intent_coverage(test_catalog: BrainCatalog
 # 3. Source Transferability Catalog-Grounded Justification Tests
 # =========================================================================
 
-def test_source_transferability_catalog_grounded_justification(test_catalog: BrainCatalog):
+
+def test_source_transferability_catalog_grounded_justification(
+    test_catalog: BrainCatalog,
+):
     """AC-5: Degraded packet with SUPPORTED catalog intent mapping receives Catalog-Grounded Justification."""
     statement = "Profitability alpha from degraded academic paper"
     mechanism = "Operating profitability driver"
@@ -376,6 +392,7 @@ def test_source_transferability_catalog_grounded_justification(test_catalog: Bra
 # 4. Rank Nesting Depth vs Parallel Rank Hygiene Tests
 # =========================================================================
 
+
 def test_compute_rank_topology_metrics():
     """AC-6 & AC-7: compute_rank_topology accurately computes nesting depth and parallel counts."""
     # 1. Single rank
@@ -383,10 +400,14 @@ def test_compute_rank_topology_metrics():
     assert d == 1 and c == 1
 
     # 2. Parallel ranks (3-factor, 4-factor, 5-factor)
-    d3, c3 = compute_rank_topology("add(rank(sales), add(rank(operating_income), rank(close)))")
+    d3, c3 = compute_rank_topology(
+        "add(rank(sales), add(rank(operating_income), rank(close)))"
+    )
     assert d3 == 1 and c3 == 3
 
-    d4, c4 = compute_rank_topology("add(add(rank(sales), rank(assets)), add(rank(close), rank(volume)))")
+    d4, c4 = compute_rank_topology(
+        "add(add(rank(sales), rank(assets)), add(rank(close), rank(volume)))"
+    )
     assert d4 == 1 and c4 == 4
 
     # 3. Nested ranks
@@ -397,7 +418,9 @@ def test_compute_rank_topology_metrics():
     assert d_nest3 == 3 and c_nest3 == 3
 
     # 4. Non-raw rank operators (ts_rank, group_rank) are excluded from raw rank topology
-    d_mixed, c_mixed = compute_rank_topology("rank(ts_rank(group_rank(close, sector), 10))")
+    d_mixed, c_mixed = compute_rank_topology(
+        "rank(ts_rank(group_rank(close, sector), 10))"
+    )
     assert d_mixed == 1 and c_mixed == 1
 
 
@@ -422,7 +445,9 @@ def test_rank_hygiene_validation_allows_parallel_and_blocks_deep_nesting():
     assert "3 > 2" in msg
 
 
-def test_strict_ast_preflight_validator_enforces_rank_hygiene(test_catalog: BrainCatalog):
+def test_strict_ast_preflight_validator_enforces_rank_hygiene(
+    test_catalog: BrainCatalog,
+):
     """StrictAstPreflightValidator rejects nested rank depth > 2 but admits multi-factor parallel ranks."""
     validator = StrictAstPreflightValidator(test_catalog)
 
@@ -439,7 +464,9 @@ def test_strict_ast_preflight_validator_enforces_rank_hygiene(test_catalog: Brai
     assert any("EXCESSIVE_RANK_NESTING" in err for err in errors)
 
 
-def test_expression_agent_auto_repairs_queue_and_batch_denominators(test_catalog: BrainCatalog):
+def test_expression_agent_auto_repairs_queue_and_batch_denominators(
+    test_catalog: BrainCatalog,
+):
     """AC-1 & AC-2: _expression_agent node auto-repairs raw unconstrained denominators in candidates."""
     # Test candidate queue consumption with raw divide expression
     raw_cand = AlphaCandidate(

@@ -228,7 +228,11 @@ def _research_manager(
                 current.research_topic
                 if current.research_topic
                 and current.research_topic != "market-neutral price signal"
-                else None
+                else (
+                    getattr(current.research_packet, "theme", None)
+                    if current.research_packet
+                    else None
+                )
             ),
             packet=current.research_packet,
         )

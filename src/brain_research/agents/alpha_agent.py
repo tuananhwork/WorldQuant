@@ -93,7 +93,9 @@ def _safe_candidate_id(
     """Generate a safe bounded candidate ID."""
     clean_root = "cand"
     if base_id:
-        clean_root = re.split(r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id)[0][:12]
+        clean_root = re.split(
+            r"-(?:jump|plan|opt|rob|cross|cr\d+|refine|smut|inv|mut)", base_id
+        )[0][:12]
         clean_root = re.sub(r"[^a-zA-Z0-9_]", "", clean_root) or "cand"
     seed_str = f"{base_id}_{action}_{extra}"
     entropy_hash = hashlib.sha256(seed_str.encode("utf-8")).hexdigest()[:8]
@@ -107,9 +109,11 @@ def _safe_candidate_id(
 def _get_dynamic_dataset_fields() -> frozenset[str]:
     try:
         from brain_research.domain.alpha import default_catalog
+
         return frozenset(f.name for f in default_catalog().fields)
     except Exception:
         return frozenset()
+
 
 EXTENDED_DATASET_FIELDS: frozenset[str] = _get_dynamic_dataset_fields()
 
@@ -147,7 +151,12 @@ def sanitize_lineage(lineage: Any) -> list[str]:
         s = item.strip()
         if not s:
             continue
-        if "ANALYZE_FEEDBACK:" in s or "reflection_feedback:" in s or "REFLECTION_DIRECTIVE:" in s or len(s) > 128:
+        if (
+            "ANALYZE_FEEDBACK:" in s
+            or "reflection_feedback:" in s
+            or "REFLECTION_DIRECTIVE:" in s
+            or len(s) > 128
+        ):
             prefix = s.split(":")[0] if ":" in s else "remediation"
             if len(prefix) <= 64 and prefix not in clean:
                 clean.append(prefix)
@@ -164,7 +173,11 @@ def _bound_mutation_feedback(
 ) -> tuple[str | None, list[str], list[str]]:
     """Build a small, deterministic context for existing mutation logic."""
 
-    feedback = str(reflection_feedback).strip()[:_MUTATION_FEEDBACK_MAX_CHARS] if reflection_feedback else ""
+    feedback = (
+        str(reflection_feedback).strip()[:_MUTATION_FEEDBACK_MAX_CHARS]
+        if reflection_feedback
+        else ""
+    )
     culprits = _bound_feedback_items(diagnostic_culprits)
     directives = _bound_feedback_items(reflection_directives)
     sections = []
@@ -185,7 +198,9 @@ def _replace_expression_fields(
     """Apply bounded token-safe field proxy replacements to an expression."""
 
     replaced = expression
-    for source, target in sorted((replacements or {}).items(), key=lambda item: -len(item[0]))[:8]:
+    for source, target in sorted(
+        (replacements or {}).items(), key=lambda item: -len(item[0])
+    )[:8]:
         source_name = str(source).strip()
         target_name = str(target).strip()
         if not source_name or not target_name or source_name == target_name:
@@ -219,7 +234,9 @@ def _generate_inner_subtree_and_window_mutations(
     return []
 
 
-def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
+def assess_expression_diversity(
+    expressions: list[str], catalog: BrainCatalog | None = None
+) -> dict[str, Any]:
     """Return informational field and structural diversity metrics, not a gate."""
     if not expressions:
         return {
@@ -236,7 +253,11 @@ def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | 
             "structural_diversity": 0.0,
         }
     available = catalog.field_names if catalog is not None else EXTENDED_DATASET_FIELDS
-    category_map = {field.name: field.category for field in catalog.fields} if catalog is not None else {}
+    category_map = (
+        {field.name: field.category for field in catalog.fields}
+        if catalog is not None
+        else {}
+    )
     operator_names = set(catalog.operator_map.keys()) if catalog is not None else set()
     normalized_available = {field.lower() for field in available}
     covered_count = 0
@@ -252,25 +273,53 @@ def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | 
             op_tokens = sorted(token for token in tokens if token in operator_names)
         else:
             op_tokens = sorted(
-                token for token in tokens
-                if token.startswith((
-                    "ts_", "group_", "rank", "add", "subtract", "multiply", "divide",
-                    "trade_when", "bucket", "signed_power", "clip", "winsorize",
-                    "if_else", "greater", "less", "scale",
-                ))
+                token
+                for token in tokens
+                if token.startswith(
+                    (
+                        "ts_",
+                        "group_",
+                        "rank",
+                        "add",
+                        "subtract",
+                        "multiply",
+                        "divide",
+                        "trade_when",
+                        "bucket",
+                        "signed_power",
+                        "clip",
+                        "winsorize",
+                        "if_else",
+                        "greater",
+                        "less",
+                        "scale",
+                    )
+                )
             )
         signatures.add(tuple(op_tokens))
     categories: dict[str, int] = {}
     price_volume_fields = {
-        "close", "open", "high", "low", "volume", "vwap", "returns",
-        "adv20", "adv60", "turnover", "sharesout", "market_cap",
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "vwap",
+        "returns",
+        "adv20",
+        "adv60",
+        "turnover",
+        "sharesout",
+        "market_cap",
     }
     for field in used_fields:
         category = category_map.get(field, "extended")
         categories[category] = categories.get(category, 0) + 1
     unique = len(set(expressions))
     ratio = covered_count / len(expressions)
-    non_price_count = sum(1 for field in used_fields if field not in price_volume_fields)
+    non_price_count = sum(
+        1 for field in used_fields if field not in price_volume_fields
+    )
     non_price_ratio = non_price_count / len(used_fields) if used_fields else 0.0
     return {
         "total": len(expressions),
@@ -287,10 +336,17 @@ def assess_expression_diversity(expressions: list[str], catalog: BrainCatalog | 
     }
 
 
-def check_extended_field_coverage(expressions: list[str], catalog: BrainCatalog | None = None) -> dict[str, Any]:
+def check_extended_field_coverage(
+    expressions: list[str], catalog: BrainCatalog | None = None
+) -> dict[str, Any]:
     """Deprecated diagnostic alias; this function no longer enforces a pass/fail gate."""
     import warnings
-    warnings.warn("check_extended_field_coverage is deprecated; use assess_expression_diversity", DeprecationWarning, stacklevel=2)
+
+    warnings.warn(
+        "check_extended_field_coverage is deprecated; use assess_expression_diversity",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return assess_expression_diversity(expressions, catalog=catalog)
 
 
@@ -362,7 +418,9 @@ def generate_taxonomy_expressions(
     candidates = list(dict.fromkeys((expressions or []) + effective_paired))
 
     if (call_pairing_engine or include_paired) and catalog is not None:
-        engine_paired = CrossDatasetPairingEngine.generate_paired_expressions(catalog=catalog)
+        engine_paired = CrossDatasetPairingEngine.generate_paired_expressions(
+            catalog=catalog
+        )
         for p in engine_paired:
             if p not in candidates:
                 candidates.append(p)
@@ -373,6 +431,8 @@ def generate_taxonomy_expressions(
         return candidates
     compiler = ExpressionCompiler(catalog)
     return [expr for expr in candidates if compiler.validate(expr).valid]
+
+
 class ASTDecorrelator:
     @staticmethod
     def _find_call_args(
@@ -431,11 +491,7 @@ class ASTDecorrelator:
             return []
 
         tox_denoms = toxic_denominators if toxic_denominators is not None else []
-        tgt_denoms = (
-            target_denominators
-            if target_denominators is not None
-            else []
-        )
+        tgt_denoms = target_denominators if target_denominators is not None else []
 
         results: list[str] = []
 
@@ -450,9 +506,7 @@ class ASTDecorrelator:
                 num = args[0]
                 for target in tgt_denoms:
                     replaced = f"divide({num}, {target})"
-                    new_expr = (
-                        expression[:start_i] + replaced + expression[end_i:]
-                    )
+                    new_expr = expression[:start_i] + replaced + expression[end_i:]
                     _add(new_expr)
 
         # Fallback slash division: X / cap
@@ -484,11 +538,7 @@ class ASTDecorrelator:
                     inner1 = rank1_calls[0][3][0]
 
                     rank_variant = f"add(rank({inner0}), rank({inner1}))"
-                    _add(
-                        expression[:start_i]
-                        + rank_variant
-                        + expression[end_i:]
-                    )
+                    _add(expression[:start_i] + rank_variant + expression[end_i:])
 
                 gen_variant = f"add({arg0}, {arg1})"
                 _add(expression[:start_i] + gen_variant + expression[end_i:])
@@ -507,9 +557,7 @@ class ASTDecorrelator:
                     inner_var = args[0]
                     for rw in rescaled_wins:
                         replaced = f"{func_name}({inner_var}, {rw})"
-                        new_expr = (
-                            expression[:start_i] + replaced + expression[end_i:]
-                        )
+                        new_expr = expression[:start_i] + replaced + expression[end_i:]
                         _add(new_expr)
 
         return results
@@ -650,10 +698,15 @@ def _resolve_thematic_fields(
     if query_text:
         try:
             from brain_research.adapters.vector_store import search_vector_datafields
+
             v_results = search_vector_datafields(query_text, top_k=max_fields * 2)
             for item in v_results:
                 f_name = item.get("name")
-                if f_name and f_name.lower() not in excluded_set and f_name in all_names:
+                if (
+                    f_name
+                    and f_name.lower() not in excluded_set
+                    and f_name in all_names
+                ):
                     if f_name not in vector_field_names:
                         vector_field_names.append(f_name)
         except Exception:
@@ -665,7 +718,11 @@ def _resolve_thematic_fields(
         if obj is not None:
             if getattr(obj, "is_event", False) or getattr(obj, "event", False):
                 return True
-            dtype = str(getattr(obj, "data_type", getattr(obj, "type", "")) or "").strip().lower()
+            dtype = (
+                str(getattr(obj, "data_type", getattr(obj, "type", "")) or "")
+                .strip()
+                .lower()
+            )
             if dtype in {"event", "event_type", "event-type"}:
                 return True
         return False
@@ -675,13 +732,21 @@ def _resolve_thematic_fields(
     if hypothesis:
         cats = (
             getattr(hypothesis, "target_categories", None)
-            or (hypothesis.get("target_categories") if isinstance(hypothesis, dict) else None)
+            or (
+                hypothesis.get("target_categories")
+                if isinstance(hypothesis, dict)
+                else None
+            )
             or []
         )
         target_cats.update(str(c).lower() for c in cats if c)
         kws = (
             getattr(hypothesis, "target_field_keywords", None)
-            or (hypothesis.get("target_field_keywords") if isinstance(hypothesis, dict) else None)
+            or (
+                hypothesis.get("target_field_keywords")
+                if isinstance(hypothesis, dict)
+                else None
+            )
             or []
         )
         target_kws.update(str(k).lower() for k in kws if k)
@@ -740,7 +805,9 @@ class AlphaAgent:
     ) -> None:
         self.generator = generator
         self.compiler = ExpressionCompiler(catalog) if catalog is not None else None
-        self.client = client or (getattr(generator, "client", None) if generator is not None else None)
+        self.client = client or (
+            getattr(generator, "client", None) if generator is not None else None
+        )
 
     def assess_expression_diversity(self, expressions: list[str]) -> dict[str, Any]:
         """Return informational diversity diagnostics without rejecting a batch."""
@@ -794,7 +861,9 @@ class AlphaAgent:
         # Field exclusion should only apply to explicit diagnostic culprits or noisy fields.
         excluded_field_names: set[str] = set()
         catalog = self.compiler.catalog if self.compiler is not None else None
-        known_field_names = {f.name.lower() for f in catalog.fields} if catalog is not None else set()
+        known_field_names = (
+            {f.name.lower() for f in catalog.fields} if catalog is not None else set()
+        )
 
         if diagnostic_culprits:
             for culprit in diagnostic_culprits:
@@ -814,7 +883,11 @@ class AlphaAgent:
         if negative_constraints:
             existing_neg = gen_kwargs.get("negative_constraints")
             if existing_neg:
-                combined_neg = list(existing_neg) if isinstance(existing_neg, list) else [str(existing_neg)]
+                combined_neg = (
+                    list(existing_neg)
+                    if isinstance(existing_neg, list)
+                    else [str(existing_neg)]
+                )
                 combined_neg.extend(negative_constraints)
                 gen_kwargs["negative_constraints"] = combined_neg
             else:
@@ -822,7 +895,9 @@ class AlphaAgent:
         gen_kwargs["excluded_field_names"] = sorted(excluded_field_names)
 
         if reflection_directives:
-            reflection_directives = synthesize_remediation_directives(reflection_directives)
+            reflection_directives = synthesize_remediation_directives(
+                reflection_directives
+            )
 
         try:
             return self.generator.generate(
@@ -871,7 +946,6 @@ class AlphaAgent:
                         memory=memory,
                     )
 
-
     def _build_refinement_prompt(
         self,
         candidate: AlphaCandidate | dict[str, Any],
@@ -917,9 +991,25 @@ class AlphaAgent:
         hyp_theme = None
         if hypothesis:
             if isinstance(hypothesis, dict):
-                hyp_theme = hypothesis.get("theme") or hypothesis.get("anomaly_name") or (hypothesis.get("target_categories", [None])[0] if hypothesis.get("target_categories") else None)
+                hyp_theme = (
+                    hypothesis.get("theme")
+                    or hypothesis.get("anomaly_name")
+                    or (
+                        hypothesis.get("target_categories", [None])[0]
+                        if hypothesis.get("target_categories")
+                        else None
+                    )
+                )
             else:
-                hyp_theme = getattr(hypothesis, "anomaly_name", None) or (getattr(hypothesis, "target_categories", [None])[0] if getattr(hypothesis, "target_categories", None) else None) or getattr(hypothesis, "theme", None)
+                hyp_theme = (
+                    getattr(hypothesis, "anomaly_name", None)
+                    or (
+                        getattr(hypothesis, "target_categories", [None])[0]
+                        if getattr(hypothesis, "target_categories", None)
+                        else None
+                    )
+                    or getattr(hypothesis, "theme", None)
+                )
 
         sim_metrics = (
             (
@@ -1052,17 +1142,38 @@ class AlphaAgent:
         grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
 
         from brain_research.config import load_settings
+
         settings = load_settings()
 
-        min_sh_thresh = float(getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25)
-        min_fit_thresh = float(getattr(policy, "min_fitness", settings.evaluation_min_fitness) or 0.70)
+        min_sh_thresh = float(
+            getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25
+        )
+        min_fit_thresh = float(
+            getattr(policy, "min_fitness", settings.evaluation_min_fitness) or 0.70
+        )
 
-        is_elite_alpha = (is_pnl >= settings.elite_alpha_pnl_threshold and is_sharpe >= min_sh_thresh) or (is_sharpe >= min_sh_thresh and is_fitness >= min_fit_thresh) or (is_sharpe >= min_sh_thresh)
-        is_promising_alpha = (is_pnl >= settings.promising_alpha_pnl_threshold and is_sharpe >= min_sh_thresh * 0.8) or (is_sharpe >= min_sh_thresh * 0.8 and is_fitness >= min_fit_thresh * 0.6) or (is_sharpe >= min_sh_thresh * 0.8)
+        is_elite_alpha = (
+            (
+                is_pnl >= settings.elite_alpha_pnl_threshold
+                and is_sharpe >= min_sh_thresh
+            )
+            or (is_sharpe >= min_sh_thresh and is_fitness >= min_fit_thresh)
+            or (is_sharpe >= min_sh_thresh)
+        )
+        is_promising_alpha = (
+            (
+                is_pnl >= settings.promising_alpha_pnl_threshold
+                and is_sharpe >= min_sh_thresh * 0.8
+            )
+            or (is_sharpe >= min_sh_thresh * 0.8 and is_fitness >= min_fit_thresh * 0.6)
+            or (is_sharpe >= min_sh_thresh * 0.8)
+        )
         is_elite_or_promising = is_elite_alpha or is_promising_alpha
         has_conc_failure = any(
-            "CONCENTRATED_WEIGHT" in str(item).upper() or "WEIGHT_CONCENTRATION" in str(item).upper()
-            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
+            "CONCENTRATED_WEIGHT" in str(item).upper()
+            or "WEIGHT_CONCENTRATION" in str(item).upper()
+            for item in list(eval_reasons)
+            + [chk.get("name", "") for chk in failed_checks_raw]
         )
 
         generation_info: dict[str, Any] | None = None
@@ -1098,7 +1209,10 @@ class AlphaAgent:
             "9. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
-        if is_sharpe is not None and is_sharpe <= settings.inverse_predictability_sharpe_threshold:
+        if (
+            is_sharpe is not None
+            and is_sharpe <= settings.inverse_predictability_sharpe_threshold
+        ):
             directive_str = "INVERSE_PREDICTABILITY_POLARITY_INVERSION"
             specific_bottleneck_directive = (
                 f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is deeply negative ({is_sharpe:.2f}). "
@@ -1110,17 +1224,42 @@ class AlphaAgent:
             is_sharpe is not None
             and is_sharpe >= min_sh_thresh
             and is_fitness is not None
-            and settings.near_miss_fitness_min <= is_fitness <= settings.near_miss_fitness_max
+            and settings.near_miss_fitness_min
+            <= is_fitness
+            <= settings.near_miss_fitness_max
             and is_turnover is not None
             and (
                 is_turnover > settings.churn_turnover_extreme
-                or (is_turnover > settings.churn_turnover_tier3_threshold and (is_sharpe < settings.churn_tier3_min_sharpe or (is_margin is not None and is_margin < settings.margin_tier3_min)))
-                or (settings.churn_turnover_tier2_threshold < is_turnover <= settings.churn_turnover_tier3_threshold and is_margin is not None and is_margin < settings.margin_tier2_min)
-                or (settings.churn_turnover_tier1_threshold < is_turnover <= settings.churn_turnover_tier2_threshold and is_margin is not None and is_margin < settings.margin_tier_floor)
+                or (
+                    is_turnover > settings.churn_turnover_tier3_threshold
+                    and (
+                        is_sharpe < settings.churn_tier3_min_sharpe
+                        or (
+                            is_margin is not None
+                            and is_margin < settings.margin_tier3_min
+                        )
+                    )
+                )
+                or (
+                    settings.churn_turnover_tier2_threshold
+                    < is_turnover
+                    <= settings.churn_turnover_tier3_threshold
+                    and is_margin is not None
+                    and is_margin < settings.margin_tier2_min
+                )
+                or (
+                    settings.churn_turnover_tier1_threshold
+                    < is_turnover
+                    <= settings.churn_turnover_tier2_threshold
+                    and is_margin is not None
+                    and is_margin < settings.margin_tier_floor
+                )
             )
         ):
             directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
-            margin_str = f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
+            margin_str = (
+                f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
+            )
             specific_bottleneck_directive = (
                 f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00). "
                 "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
@@ -1188,7 +1327,10 @@ class AlphaAgent:
             "current_candidate": {
                 "candidate_id": cand_id,
                 "expression": cand_expr,
-                "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
+                "hypothesis_id": cand_hyp_id
+                or (
+                    getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
+                ),
                 "hypothesis_statement": hyp_statement or "N/A",
                 "factor_theme": hyp_theme or "N/A",
             },
@@ -1212,11 +1354,15 @@ class AlphaAgent:
             },
         }
         if prior_generation_batch_outcomes:
-            user_payload["prior_generation_batch_outcomes"] = list(prior_generation_batch_outcomes)
+            user_payload["prior_generation_batch_outcomes"] = list(
+                prior_generation_batch_outcomes
+            )
         if generation_info is not None:
             user_payload["generation_info"] = generation_info
         if specific_bottleneck_directive is not None:
-            user_payload["specific_bottleneck_directive"] = specific_bottleneck_directive
+            user_payload["specific_bottleneck_directive"] = (
+                specific_bottleneck_directive
+            )
 
         user_prompt = json.dumps(user_payload, indent=2)
         return sys_prompt, user_prompt
@@ -1350,7 +1496,9 @@ class AlphaAgent:
             if not raw_expr:
                 continue
 
-            is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+            is_strict_valid, strict_errors = preflight_validator.validate_expression(
+                raw_expr
+            )
             val = compiler.validate(raw_expr)
             if not is_strict_valid:
                 val.valid = False
@@ -1367,27 +1515,41 @@ class AlphaAgent:
                 attempts += 1
                 hints: list[str] = []
                 if "=" in raw_expr:
-                    hints.append("FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional.")
+                    hints.append(
+                        "FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional."
+                    )
                 if any("EVENT" in str(e) for e in val.errors):
-                    hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
-                if has_unconstrained_divide(raw_expr) or any("UNCONSTRAINED" in str(e) for e in val.errors):
+                    hints.append(
+                        "EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field."
+                    )
+                if has_unconstrained_divide(raw_expr) or any(
+                    "UNCONSTRAINED" in str(e) for e in val.errors
+                ):
                     hints.append(
                         "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
                         "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
                         "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
                         "cross-sectional percentile normalization, or reformulating as a difference/spread."
                     )
-                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in getattr(val, "error_details", [])):
+                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(
+                    getattr(d, "rule_code", "") == "ARITY_MISMATCH"
+                    for d in getattr(val, "error_details", [])
+                ):
                     hints.append(
                         "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
                         "Ensure single-argument operators do not receive secondary threshold parameters."
                     )
-                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in getattr(val, "error_details", [])):
+                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
+                    getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
+                    for d in getattr(val, "error_details", [])
+                ):
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
                     )
 
-                hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
+                hint_text = (
+                    ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
+                )
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
                     f"Compiler validation errors: {val.errors}\n"
@@ -1414,12 +1576,17 @@ class AlphaAgent:
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
-                    elif hasattr(repaired_resp, "expression") and repaired_resp.expression:
+                    elif (
+                        hasattr(repaired_resp, "expression")
+                        and repaired_resp.expression
+                    ):
                         raw_expr = str(repaired_resp.expression).strip()
                     else:
                         break
 
-                    is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+                    is_strict_valid, strict_errors = (
+                        preflight_validator.validate_expression(raw_expr)
+                    )
                     val = compiler.validate(raw_expr)
                     if not is_strict_valid:
                         val.valid = False
@@ -1442,6 +1609,10 @@ class AlphaAgent:
             ):
                 continue
 
+            # Preserve parent expression fields; intent labels are not field names.
+            parent_fields = set(compiler.validate(cand_expr).referenced_fields)
+            if parent_fields and not parent_fields.issubset(set(val.referenced_fields)):
+                continue
             seen_normalized.add(norm_expr)
             compiled_cand = compiler.compile(
                 candidate_id=_safe_candidate_id(
@@ -1505,27 +1676,43 @@ class AlphaAgent:
         cand_id = (
             candidate.candidate_id
             if isinstance(candidate, AlphaCandidate)
-            else (str(candidate.get("candidate_id", "")) if isinstance(candidate, dict) else "")
+            else (
+                str(candidate.get("candidate_id", ""))
+                if isinstance(candidate, dict)
+                else ""
+            )
         )
         cand_expr = (
             candidate.expression
             if isinstance(candidate, AlphaCandidate)
-            else (str(candidate.get("expression", "")) if isinstance(candidate, dict) else "")
+            else (
+                str(candidate.get("expression", ""))
+                if isinstance(candidate, dict)
+                else ""
+            )
         )
         cand_lineage = (
             list(getattr(candidate, "lineage", []))
             if isinstance(candidate, AlphaCandidate)
-            else (list(candidate.get("lineage", [])) if isinstance(candidate, dict) else [])
+            else (
+                list(candidate.get("lineage", []))
+                if isinstance(candidate, dict)
+                else []
+            )
         )
         cand_version = (
             getattr(candidate, "version", 1)
             if isinstance(candidate, AlphaCandidate)
-            else (int(candidate.get("version", 1)) if isinstance(candidate, dict) else 1)
+            else (
+                int(candidate.get("version", 1)) if isinstance(candidate, dict) else 1
+            )
         )
         cand_hyp_id = (
             candidate.hypothesis_id
             if isinstance(candidate, AlphaCandidate)
-            else (candidate.get("hypothesis_id") if isinstance(candidate, dict) else None)
+            else (
+                candidate.get("hypothesis_id") if isinstance(candidate, dict) else None
+            )
         )
 
         sim_metrics = (
@@ -1617,12 +1804,16 @@ class AlphaAgent:
         )
 
         formatted_experiments: list[dict[str, Any]] = (
-            compact_historical_experiments(experiments, top_k_sharpe=5, top_k_failures=3)
+            compact_historical_experiments(
+                experiments, top_k_sharpe=5, top_k_failures=3
+            )
             if experiments
             else []
         )
 
-        active_catalog = catalog or (self.compiler.catalog if self.compiler else default_catalog())
+        active_catalog = catalog or (
+            self.compiler.catalog if self.compiler else default_catalog()
+        )
         allowed_operators = sorted(active_catalog.operator_map.keys())
 
         all_excluded_fields = set(str(f).lower() for f in (excluded_field_names or []))
@@ -1717,11 +1908,16 @@ class AlphaAgent:
 
                 summary_item = {
                     "finding_id": f_dict.get("finding_id") or f_dict.get("id"),
-                    "insight": f_dict.get("insight") or f_dict.get("statement") or f_dict.get("description") or str(f_dict),
+                    "insight": f_dict.get("insight")
+                    or f_dict.get("statement")
+                    or f_dict.get("description")
+                    or str(f_dict),
                     "finding_type": f_dict.get("finding_type") or f_dict.get("type"),
                     "falsified_mechanism": f_dict.get("falsified_mechanism"),
                 }
-                recent_findings_summary.append({k: v for k, v in summary_item.items() if v is not None})
+                recent_findings_summary.append(
+                    {k: v for k, v in summary_item.items() if v is not None}
+                )
 
         # Build current_batch_candidates telemetry
         batch_summary_list: list[dict[str, Any]] = []
@@ -1729,30 +1925,52 @@ class AlphaAgent:
             sim_batch_map = {}
             if simulation_batch:
                 for sb in simulation_batch:
-                    cid = sb.candidate_id if hasattr(sb, "candidate_id") else sb.get("candidate_id")
+                    cid = (
+                        sb.candidate_id
+                        if hasattr(sb, "candidate_id")
+                        else sb.get("candidate_id")
+                    )
                     if cid:
                         sim_batch_map[cid] = sb
             for bc in candidate_batch:
-                bc_id = bc.candidate_id if hasattr(bc, "candidate_id") else bc.get("candidate_id", "N/A")
-                bc_expr = bc.expression if hasattr(bc, "expression") else bc.get("expression", "N/A")
-                bc_sim = sim_batch_map.get(bc_id) or (simulation if bc_id == cand_id else None)
-                bc_m = (bc_sim.metrics if hasattr(bc_sim, "metrics") else (bc_sim.get("metrics") if isinstance(bc_sim, dict) else {})) or {}
-                batch_summary_list.append({
-                    "candidate_id": bc_id,
-                    "expression": bc_expr,
-                    "metrics": {
-                        "sharpe": bc_m.get("sharpe"),
-                        "fitness": bc_m.get("fitness"),
-                        "turnover": bc_m.get("turnover"),
-                        "margin": bc_m.get("margin"),
-                        "returns": bc_m.get("returns"),
-                        "drawdown": bc_m.get("drawdown"),
-                        "pnl": bc_m.get("pnl"),
-                    },
-                })
+                bc_id = (
+                    bc.candidate_id
+                    if hasattr(bc, "candidate_id")
+                    else bc.get("candidate_id", "N/A")
+                )
+                bc_expr = (
+                    bc.expression
+                    if hasattr(bc, "expression")
+                    else bc.get("expression", "N/A")
+                )
+                bc_sim = sim_batch_map.get(bc_id) or (
+                    simulation if bc_id == cand_id else None
+                )
+                bc_m = (
+                    bc_sim.metrics
+                    if hasattr(bc_sim, "metrics")
+                    else (bc_sim.get("metrics") if isinstance(bc_sim, dict) else {})
+                ) or {}
+                batch_summary_list.append(
+                    {
+                        "candidate_id": bc_id,
+                        "expression": bc_expr,
+                        "metrics": {
+                            "sharpe": bc_m.get("sharpe"),
+                            "fitness": bc_m.get("fitness"),
+                            "turnover": bc_m.get("turnover"),
+                            "margin": bc_m.get("margin"),
+                            "returns": bc_m.get("returns"),
+                            "drawdown": bc_m.get("drawdown"),
+                            "pnl": bc_m.get("pnl"),
+                        },
+                    }
+                )
 
         user_payload: dict[str, Any] = {
-            "current_batch_candidates": batch_summary_list if batch_summary_list else [
+            "current_batch_candidates": batch_summary_list
+            if batch_summary_list
+            else [
                 {
                     "candidate_id": cand_id or "N/A",
                     "expression": cand_expr or "N/A",
@@ -1772,7 +1990,10 @@ class AlphaAgent:
                 "expression": cand_expr or "N/A",
                 "lineage": cand_lineage,
                 "version": cand_version,
-                "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
+                "hypothesis_id": cand_hyp_id
+                or (
+                    getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
+                ),
             },
             "simulation_scorecard": {
                 "is_sharpe": is_sharpe,
@@ -1789,7 +2010,10 @@ class AlphaAgent:
             "lineage_experiment_history": formatted_experiments,
             "recent_research_findings": recent_findings_summary,
             "current_hypothesis": {
-                "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
+                "hypothesis_id": cand_hyp_id
+                or (
+                    getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
+                ),
                 "statement": hyp_statement or "N/A",
                 "theme": hyp_theme or "N/A",
             },
@@ -1831,16 +2055,35 @@ class AlphaAgent:
                     # Momentum Preservation Guard for Near-Pass / High-Performance candidates:
                     # Dynamically read thresholds from policy/settings to prevent magic numbers
                     from brain_research.config import load_settings
+
                     settings = load_settings()
-                    min_sh = float(getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25)
+                    min_sh = float(
+                        getattr(policy, "min_sharpe", settings.evaluation_min_sharpe)
+                        or 1.25
+                    )
                     near_pass_sharpe = min_sh * 0.95
-                    if (is_sharpe >= near_pass_sharpe) or (is_pnl >= settings.elite_alpha_pnl_threshold and is_sharpe >= min_sh * 0.7):
-                        core_operators = {"multiply", "divide", "group_rank", "rank", "ts_decay_linear", "signed_power", "ts_zscore", "zscore"}
+                    if (is_sharpe >= near_pass_sharpe) or (
+                        is_pnl >= settings.elite_alpha_pnl_threshold
+                        and is_sharpe >= min_sh * 0.7
+                    ):
+                        core_operators = {
+                            "multiply",
+                            "divide",
+                            "group_rank",
+                            "rank",
+                            "ts_decay_linear",
+                            "signed_power",
+                            "ts_zscore",
+                            "zscore",
+                        }
                         filtered_forbidden = [
-                            m for m in response.forbidden_motifs
+                            m
+                            for m in response.forbidden_motifs
                             if not any(op in m.lower() for op in core_operators)
                         ]
-                        response = response.model_copy(update={"forbidden_motifs": filtered_forbidden})
+                        response = response.model_copy(
+                            update={"forbidden_motifs": filtered_forbidden}
+                        )
                     return response
             except Exception as exc:
                 if _is_timeout_error(exc):
@@ -1849,14 +2092,18 @@ class AlphaAgent:
 
         # Safe fallback when client is None or fails
         eval_passed = (
-            evaluation.passed
-            if isinstance(evaluation, CandidateEvaluation)
-            else (
-                bool(evaluation.get("passed"))
-                if isinstance(evaluation, dict)
-                else False
+            (
+                evaluation.passed
+                if isinstance(evaluation, CandidateEvaluation)
+                else (
+                    bool(evaluation.get("passed"))
+                    if isinstance(evaluation, dict)
+                    else False
+                )
             )
-        ) if evaluation else False
+            if evaluation
+            else False
+        )
 
         if eval_passed:
             return SynthesisReflectionDecision(
@@ -2049,7 +2296,8 @@ class AlphaAgent:
             "is_drawdown": sim_metrics.get("drawdown") or sim_metrics.get("Drawdown"),
             "is_margin": sim_metrics.get("margin") or sim_metrics.get("Margin"),
             "long_count": sim_metrics.get("longCount") or sim_metrics.get("long_count"),
-            "short_count": sim_metrics.get("shortCount") or sim_metrics.get("short_count"),
+            "short_count": sim_metrics.get("shortCount")
+            or sim_metrics.get("short_count"),
         }
         formatted_failed_checks = _extract_failed_checks_and_cues(
             scorecard=scorecard_lookup,
@@ -2091,7 +2339,11 @@ class AlphaAgent:
         directives_to_pass = list(reflection_directives or [])
         if hasattr(decision, "strategic_directives") and decision.strategic_directives:
             for sd in decision.strategic_directives:
-                act = getattr(sd, "action", "") if not isinstance(sd, dict) else sd.get("action", "")
+                act = (
+                    getattr(sd, "action", "")
+                    if not isinstance(sd, dict)
+                    else sd.get("action", "")
+                )
                 if act:
                     directives_to_pass.append(act)
 
@@ -2102,7 +2354,9 @@ class AlphaAgent:
             max_fields=50,
             excluded_field_names=all_excluded_fields,
             reflection_directives=directives_to_pass,
-            economic_diagnosis=getattr(decision, "economic_diagnosis", None) if hasattr(decision, "economic_diagnosis") else None,
+            economic_diagnosis=getattr(decision, "economic_diagnosis", None)
+            if hasattr(decision, "economic_diagnosis")
+            else None,
             candidate_expression=cand_expr,
         )
         grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
@@ -2110,7 +2364,7 @@ class AlphaAgent:
             "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
             "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
             "faithfully implementing the high-level Strategic Directives and Economic Diagnosis provided by the Principal Strategist.\n\n"
-             "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
             "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
             "Translate strategic concepts (e.g. cross-sectional rank interaction, decay smoothing, volatility conditioning) into concise, elegant mathematical formulas.\n"
             "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
@@ -2152,20 +2406,29 @@ class AlphaAgent:
             "target_candidate": {
                 "candidate_id": cand_id,
                 "expression": cand_expr,
-                "hypothesis_id": cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
-                "hypothesis_statement": (getattr(hypothesis, "statement", None) if hypothesis else None) or "N/A",
+                "hypothesis_id": cand_hyp_id
+                or (
+                    getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
+                ),
+                "hypothesis_statement": (
+                    getattr(hypothesis, "statement", None) if hypothesis else None
+                )
+                or "N/A",
             },
             "simulation_scorecard": sim_metrics,
             "failed_checks_and_cues": formatted_failed_checks,
             "negative_memory_prior_variants": formatted_prior_variants,
             "available_catalog_context": {
-                "allowed_operators": decision.suggested_operator_pool or allowed_operators,
+                "allowed_operators": decision.suggested_operator_pool
+                or allowed_operators,
                 "thematic_fields": thematic_fields,
                 "grouping_fields": grouping_fields,
             },
         }
         if prior_generation_batch_outcomes:
-            user_payload["prior_generation_batch_outcomes"] = list(prior_generation_batch_outcomes)
+            user_payload["prior_generation_batch_outcomes"] = list(
+                prior_generation_batch_outcomes
+            )
 
         user_prompt = json.dumps(user_payload, indent=2)
 
@@ -2193,7 +2456,9 @@ class AlphaAgent:
             if not raw_expr:
                 continue
 
-            is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+            is_strict_valid, strict_errors = preflight_validator.validate_expression(
+                raw_expr
+            )
             val = compiler.validate(raw_expr)
             if not is_strict_valid:
                 val.valid = False
@@ -2210,27 +2475,41 @@ class AlphaAgent:
                 attempts += 1
                 hints: list[str] = []
                 if "=" in raw_expr:
-                    hints.append("FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional.")
+                    hints.append(
+                        "FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional."
+                    )
                 if any("EVENT" in str(e) for e in val.errors):
-                    hints.append("EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field.")
-                if has_unconstrained_divide(raw_expr) or any("UNCONSTRAINED" in str(e) for e in val.errors):
+                    hints.append(
+                        "EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field."
+                    )
+                if has_unconstrained_divide(raw_expr) or any(
+                    "UNCONSTRAINED" in str(e) for e in val.errors
+                ):
                     hints.append(
                         "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
                         "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
                         "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
                         "cross-sectional percentile normalization, or reformulating as a difference/spread."
                     )
-                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in getattr(val, "error_details", [])):
+                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(
+                    getattr(d, "rule_code", "") == "ARITY_MISMATCH"
+                    for d in getattr(val, "error_details", [])
+                ):
                     hints.append(
                         "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
                         "Ensure single-argument operators do not receive secondary threshold parameters."
                     )
-                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in getattr(val, "error_details", [])):
+                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
+                    getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
+                    for d in getattr(val, "error_details", [])
+                ):
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
                     )
 
-                hint_text = ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
+                hint_text = (
+                    ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
+                )
                 repair_user = (
                     f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
                     f"Compiler validation errors: {val.errors}\n"
@@ -2257,12 +2536,17 @@ class AlphaAgent:
                         raw_expr = str(
                             repaired_resp.refined_candidates[0].expression
                         ).strip()
-                    elif hasattr(repaired_resp, "expression") and repaired_resp.expression:
+                    elif (
+                        hasattr(repaired_resp, "expression")
+                        and repaired_resp.expression
+                    ):
                         raw_expr = str(repaired_resp.expression).strip()
                     else:
                         break
 
-                    is_strict_valid, strict_errors = preflight_validator.validate_expression(raw_expr)
+                    is_strict_valid, strict_errors = (
+                        preflight_validator.validate_expression(raw_expr)
+                    )
                     val = compiler.validate(raw_expr)
                     if not is_strict_valid:
                         val.valid = False
@@ -2283,6 +2567,10 @@ class AlphaAgent:
                 or norm_expr in seen_normalized
                 or raw_expr in excluded_set
             ):
+                continue
+
+            parent_fields = set(compiler.validate(cand_expr).referenced_fields)
+            if parent_fields and not parent_fields.issubset(set(val.referenced_fields)):
                 continue
 
             seen_normalized.add(norm_expr)
@@ -2381,7 +2669,11 @@ class AlphaAgent:
             for candidate in explicit_candidates:
                 validation = self.compiler.validate(candidate)
                 normalized = validation.normalized_expression
-                if validation.valid and normalized != expression and normalized not in seen_explicit:
+                if (
+                    validation.valid
+                    and normalized != expression
+                    and normalized not in seen_explicit
+                ):
                     seen_explicit.add(normalized)
                     explicit_valid.append(normalized)
                     if len(explicit_valid) >= limit:
@@ -2398,36 +2690,47 @@ class AlphaAgent:
         # stricter depth-preserving path above.
         avail_ops = catalog.operator_map
         smoothing_ops = [
-            op for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+            op
+            for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
             if op in avail_ops
         ]
         if not smoothing_ops:
             smoothing_ops = [
-                op.name for op in catalog.operators
+                op.name
+                for op in catalog.operators
                 if op.category
                 and "time" in op.category.lower()
                 and any(k in op.name for k in ("decay", "mean", "smooth"))
             ]
         group_ops = [
-            op for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
+            op
+            for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
             if op in avail_ops
         ]
 
-        has_self_corr = "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
-        has_turnover = "HIGH_TURNOVER" in reason_upper or ("TURNOVER" in reason_upper and "LOW_TURNOVER" not in reason_upper)
+        has_self_corr = (
+            "SELF_CORRELATION" in reason_upper or "CORRELATION" in reason_upper
+        )
+        has_turnover = "HIGH_TURNOVER" in reason_upper or (
+            "TURNOVER" in reason_upper and "LOW_TURNOVER" not in reason_upper
+        )
         has_negative_pnl = any(
             term in reason_upper
-            for term in ("NEGATIVE_PNL", "NEGATIVE_SHARPE", "DEEP_NEGATIVE_PNL", "SHARPE_NEGATIVE")
+            for term in (
+                "NEGATIVE_PNL",
+                "NEGATIVE_SHARPE",
+                "DEEP_NEGATIVE_PNL",
+                "SHARPE_NEGATIVE",
+            )
         )
 
         if has_self_corr:
             decorrelated = self.mutate_decorrelate(expression)
             if not decorrelated:
                 genetic_engine = ASTGeneticEngine(catalog)
-                decorrelated = (
-                    genetic_engine.operator_perturbation(expression)
-                    + genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
-                )
+                decorrelated = genetic_engine.operator_perturbation(
+                    expression
+                ) + genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
 
             valid_decorr: list[str] = []
             seen_decorr: set[str] = set()
@@ -2464,14 +2767,20 @@ class AlphaAgent:
             or f.name in ("subindustry", "sector", "industry", "market")
         }
         auxiliary_fields = set(group_fields)
-        if any(r in reason_upper for r in ("FITNESS", "SHARPE", "VOLUME", "VOLATILITY")):
-            auxiliary_fields.update({"volume", "returns", "vwap", "adv20", "adv60", "volatility"})
+        if any(
+            r in reason_upper for r in ("FITNESS", "SHARPE", "VOLUME", "VOLATILITY")
+        ):
+            auxiliary_fields.update(
+                {"volume", "returns", "vwap", "adv20", "adv60", "volatility"}
+            )
 
         def is_pure_field_preserving(norm_expr: str) -> bool:
             if self.compiler is None or not parent_fields:
                 return True
             validation = self.compiler.validate(norm_expr)
-            return validation.valid and set(validation.referenced_fields) <= parent_fields
+            return (
+                validation.valid and set(validation.referenced_fields) <= parent_fields
+            )
 
         def is_aux_preserving(norm_expr: str) -> bool:
             if self.compiler is None or not parent_fields:
@@ -2479,12 +2788,34 @@ class AlphaAgent:
             validation = self.compiler.validate(norm_expr)
             if not validation.valid:
                 return False
-            return (set(validation.referenced_fields) - auxiliary_fields) <= parent_fields
+            return (
+                set(validation.referenced_fields) - auxiliary_fields
+            ) <= parent_fields
 
         # Hard Diagnostic Directives: inject structural risk control wrappers for low Sharpe / fitness / positive candidate optimization
-        has_low_sharpe = any(r in reason_upper for r in ("SHARPE", "FITNESS", "LOW_SHARPE", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE", "PROMISING", "OPTIMIZE", "POSITIVE", "CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL"))
+        has_low_sharpe = any(
+            r in reason_upper
+            for r in (
+                "SHARPE",
+                "FITNESS",
+                "LOW_SHARPE",
+                "LOW_FITNESS",
+                "LOW_SUB_UNIVERSE_SHARPE",
+                "PROMISING",
+                "OPTIMIZE",
+                "POSITIVE",
+                "CONCENTRATED_WEIGHT",
+                "WEIGHT_CONCENTRATION",
+                "SUB_UNIVERSE",
+                "HIGH_PNL",
+            )
+        )
         if has_low_sharpe or has_turnover:
-            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
+            expr_pool.extend(
+                _generate_inner_subtree_and_window_mutations(
+                    expression, forbid_trivial_window_only=has_negative_pnl
+                )
+            )
 
         if has_low_sharpe:
             try:
@@ -2492,17 +2823,20 @@ class AlphaAgent:
                 from brain_research.domain.transformations import (
                     unwrap_outer_groups,
                 )
+
                 core_expr = unwrap_outer_groups(parse_fast_expr(expression)).to_expr()
             except Exception:
                 core_expr = expression
 
-            expr_pool.extend([
-                f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
-                f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 20)",
-                f"ts_mean(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
-                f"ts_mean(multiply(rank({core_expr}), rank(volume)), 10)",
-                f"ts_decay_linear(multiply(rank({core_expr}), rank(volume)), 5)",
-            ])
+            expr_pool.extend(
+                [
+                    f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
+                    f"ts_decay_linear(divide(rank({core_expr}), ts_std_dev(returns, 20)), 20)",
+                    f"ts_mean(divide(rank({core_expr}), ts_std_dev(returns, 20)), 10)",
+                    f"ts_mean(multiply(rank({core_expr}), rank(volume)), 10)",
+                    f"ts_decay_linear(multiply(rank({core_expr}), rank(volume)), 5)",
+                ]
+            )
 
             if not already_has_group:
                 expr_pool.append(f"group_zscore(ts_mean({expression}, 5), subindustry)")
@@ -2511,12 +2845,13 @@ class AlphaAgent:
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_zscore({expression}, 20)")
 
-
             genetic_engine = ASTGeneticEngine(catalog)
             ast_candidates = (
                 genetic_engine.operator_perturbation(expression)
                 + genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
-                + _generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl)
+                + _generate_inner_subtree_and_window_mutations(
+                    expression, forbid_trivial_window_only=has_negative_pnl
+                )
             )
             for cand in ast_candidates:
                 if self.compiler is not None:
@@ -2532,7 +2867,9 @@ class AlphaAgent:
                 expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 expr_pool.append(f"ts_mean({expression}, 5)")
             if not already_has_group:
-                expr_pool.append(f"group_rank(ts_decay_linear({expression}, 5), sector)")
+                expr_pool.append(
+                    f"group_rank(ts_decay_linear({expression}, 5), sector)"
+                )
                 expr_pool.append(f"group_rank(ts_mean({expression}, 5), subindustry)")
 
         parent_structural_fp = extract_signal_structural_fingerprint(expression)
@@ -2546,7 +2883,11 @@ class AlphaAgent:
                 for m in window_matches:
                     old_val = int(m.group(1))
                     start, end = m.span(1)
-                    candidate_windows = (20, 15, 30, 10, 5) if (has_turnover or has_low_sharpe) else (10, 5, 20, 15)
+                    candidate_windows = (
+                        (20, 15, 30, 10, 5)
+                        if (has_turnover or has_low_sharpe)
+                        else (10, 5, 20, 15)
+                    )
                     for w in candidate_windows:
                         if w != old_val:
                             cand = expression[:start] + str(w) + expression[end:]
@@ -2554,18 +2895,28 @@ class AlphaAgent:
 
             if has_low_sharpe:
                 if not already_has_group:
-                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
+                    expr_pool.append(
+                        f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)"
+                    )
                 if not already_has_smoothing:
                     expr_pool.append(f"ts_decay_linear({expression}, 5)")
                     expr_pool.append(f"ts_decay_linear({expression}, 10)")
                 if not already_has_group and not already_has_smoothing:
-                    expr_pool.append(f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)")
+                    expr_pool.append(
+                        f"group_neutralize(ts_decay_linear({expression}, 5), subindustry)"
+                    )
 
             # 2. Operator perturbation & subtree mutation without increasing depth
             genetic_engine = ASTGeneticEngine(catalog)
             expr_pool.extend(genetic_engine.operator_perturbation(expression))
-            expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
-            expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
+            expr_pool.extend(
+                genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
+            )
+            expr_pool.extend(
+                _generate_inner_subtree_and_window_mutations(
+                    expression, forbid_trivial_window_only=has_negative_pnl
+                )
+            )
 
             # Must return immediately: do not fall-through to structural wrapping below
             valid_exprs: list[str] = []
@@ -2580,7 +2931,17 @@ class AlphaAgent:
                     norm_expr = val.normalized_expression
                 else:
                     norm_expr = raw_expr
-                if any(f"{op}({op}(" in norm_expr for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale", "ts_decay_linear", "ts_mean")):
+                if any(
+                    f"{op}({op}(" in norm_expr
+                    for op in (
+                        "group_neutralize",
+                        "group_rank",
+                        "group_zscore",
+                        "group_scale",
+                        "ts_decay_linear",
+                        "ts_mean",
+                    )
+                ):
                     continue
                 if norm_expr not in seen and norm_expr != expression:
                     seen.add(norm_expr)
@@ -2589,7 +2950,7 @@ class AlphaAgent:
                 key=lambda item: (
                     not is_pure_field_preserving(item),
                     extract_signal_structural_fingerprint(item) == parent_structural_fp,
-                    not is_aux_preserving(item)
+                    not is_aux_preserving(item),
                 )
             )
             return valid_exprs[: limit * 3]
@@ -2604,15 +2965,27 @@ class AlphaAgent:
             )
         )
         expr_pool.extend(genetic_engine.operator_perturbation(expression))
-        expr_pool.extend(genetic_engine.subtree_mutation(expression, max_variants=limit * 2))
-        expr_pool.extend(_generate_inner_subtree_and_window_mutations(expression, forbid_trivial_window_only=has_negative_pnl))
+        expr_pool.extend(
+            genetic_engine.subtree_mutation(expression, max_variants=limit * 2)
+        )
+        expr_pool.extend(
+            _generate_inner_subtree_and_window_mutations(
+                expression, forbid_trivial_window_only=has_negative_pnl
+            )
+        )
 
         if has_negative_pnl:
-            expr_pool = [e for e in expr_pool if has_inner_subtree_mutation(expression, e)]
+            expr_pool = [
+                e for e in expr_pool if has_inner_subtree_mutation(expression, e)
+            ]
 
         valid_exprs = []
         seen = set()
-        max_allowed_depth = max(6, expr_depth + 2) if (has_turnover or has_low_sharpe) else max(4, expr_depth)
+        max_allowed_depth = (
+            max(6, expr_depth + 2)
+            if (has_turnover or has_low_sharpe)
+            else max(4, expr_depth)
+        )
 
         for raw_expr in expr_pool:
             if len(valid_exprs) >= max(limit * 8, 24):
@@ -2634,17 +3007,40 @@ class AlphaAgent:
             # checks prevent adding redundant outer layers while still letting
             # same-depth operator replacements and field-preserving wrappers
             # escape a failed composed expression.
-            if already_has_smoothing and any(
-                norm_expr.startswith(f"{op}(")
-                for op in ("ts_decay_linear", "ts_decay_exp_window")
-            ) and cand_depth > expr_depth:
+            if (
+                already_has_smoothing
+                and any(
+                    norm_expr.startswith(f"{op}(")
+                    for op in ("ts_decay_linear", "ts_decay_exp_window")
+                )
+                and cand_depth > expr_depth
+            ):
                 continue
-            if already_has_group and any(
-                norm_expr.startswith(f"{op}(")
-                for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
-            ) and cand_depth > expr_depth:
+            if (
+                already_has_group
+                and any(
+                    norm_expr.startswith(f"{op}(")
+                    for op in (
+                        "group_neutralize",
+                        "group_rank",
+                        "group_zscore",
+                        "group_scale",
+                    )
+                )
+                and cand_depth > expr_depth
+            ):
                 continue
-            if any(f"{op}({op}(" in norm_expr for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale", "ts_decay_linear", "ts_mean")):
+            if any(
+                f"{op}({op}(" in norm_expr
+                for op in (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_zscore",
+                    "group_scale",
+                    "ts_decay_linear",
+                    "ts_mean",
+                )
+            ):
                 continue
 
             if norm_expr not in seen and norm_expr != expression:
@@ -2654,9 +3050,21 @@ class AlphaAgent:
         # Enforce AST Topology Fingerprint Novelty: prioritize novel AST topology over identical parent AST structure
         valid_exprs.sort(
             key=lambda item: (
-                not ((has_turnover or has_low_sharpe) and any(op in item for op in ("ts_decay_linear", "ts_mean", "group_rank", "volume", "ts_std_dev"))),
+                not (
+                    (has_turnover or has_low_sharpe)
+                    and any(
+                        op in item
+                        for op in (
+                            "ts_decay_linear",
+                            "ts_mean",
+                            "group_rank",
+                            "volume",
+                            "ts_std_dev",
+                        )
+                    )
+                ),
                 extract_signal_structural_fingerprint(item) == parent_structural_fp,
-                not is_aux_preserving(item)
+                not is_aux_preserving(item),
             )
         )
         return valid_exprs[: limit * 3]
@@ -2684,31 +3092,79 @@ class AlphaAgent:
             1
             for item in candidate.lineage
             if isinstance(item, str)
-            and (item.startswith("mutation-hop-") or item == "mutation-v1" or item.startswith("mcts-mutation-"))
+            and (
+                item.startswith("mutation-hop-")
+                or item == "mutation-v1"
+                or item.startswith("mcts-mutation-")
+            )
         )
 
         current_param_depth = sum(
             1
             for item in candidate.lineage
             if isinstance(item, str)
-            and any(p in item.lower() for p in ("param", "decay", "window", "smooth", "ts_decay"))
-            and not any(s in item.lower() for s in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural"))
+            and any(
+                p in item.lower()
+                for p in ("param", "decay", "window", "smooth", "ts_decay")
+            )
+            and not any(
+                s in item.lower()
+                for s in (
+                    "neutralize",
+                    "orthogonal",
+                    "crossover",
+                    "stabilize",
+                    "ratio",
+                    "structural",
+                )
+            )
         )
         current_structural_depth = sum(
             1
             for item in candidate.lineage
             if isinstance(item, str)
-            and any(s in item.lower() for s in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "group_rank"))
+            and any(
+                s in item.lower()
+                for s in (
+                    "neutralize",
+                    "orthogonal",
+                    "crossover",
+                    "stabilize",
+                    "ratio",
+                    "structural",
+                    "group_rank",
+                )
+            )
         )
 
         is_structural_change = any(
             keyword in str(r).lower()
             for r in rejection_reasons
-            for keyword in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "sub_universe", "concentrated", "diversify")
+            for keyword in (
+                "neutralize",
+                "orthogonal",
+                "crossover",
+                "stabilize",
+                "ratio",
+                "structural",
+                "sub_universe",
+                "concentrated",
+                "diversify",
+            )
         ) or any(
             keyword in str(d).lower()
             for d in (reflection_directives or [])
-            for keyword in ("neutralize", "orthogonal", "crossover", "stabilize", "ratio", "structural", "sub_universe", "concentrated", "diversify")
+            for keyword in (
+                "neutralize",
+                "orthogonal",
+                "crossover",
+                "stabilize",
+                "ratio",
+                "structural",
+                "sub_universe",
+                "concentrated",
+                "diversify",
+            )
         )
 
         if self.compiler is None:
@@ -2716,39 +3172,63 @@ class AlphaAgent:
 
         if is_structural_change:
             effective_max_depth = max(max_mutation_depth, 4)
-            if current_structural_depth >= effective_max_depth or current_depth >= effective_max_depth:
+            if (
+                current_structural_depth >= effective_max_depth
+                or current_depth >= effective_max_depth
+            ):
                 return []
         else:
             effective_max_depth = min(max_mutation_depth, 2)
-            if current_param_depth >= effective_max_depth or current_depth >= effective_max_depth:
+            if (
+                current_param_depth >= effective_max_depth
+                or current_depth >= effective_max_depth
+            ):
                 return []
 
-        mutation_context, bounded_culprits, bounded_directives = _bound_mutation_feedback(
-            reflection_feedback,
-            diagnostic_culprits,
-            reflection_directives,
+        mutation_context, bounded_culprits, bounded_directives = (
+            _bound_mutation_feedback(
+                reflection_feedback,
+                diagnostic_culprits,
+                reflection_directives,
+            )
         )
         mutation_reasons = [
             str(reason).strip()[:256]
             for reason in rejection_reasons
             if str(reason).strip()
         ]
-        mutation_reasons.extend(f"DIAGNOSTIC_CULPRIT:{value}" for value in bounded_culprits)
-        mutation_reasons.extend(f"REFLECTION_DIRECTIVE:{value}" for value in bounded_directives)
+        mutation_reasons.extend(
+            f"DIAGNOSTIC_CULPRIT:{value}" for value in bounded_culprits
+        )
+        mutation_reasons.extend(
+            f"REFLECTION_DIRECTIVE:{value}" for value in bounded_directives
+        )
         if mutation_context:
             mutation_reasons.append(f"ANALYZE_FEEDBACK:{mutation_context}")
         bounded_replacements = {
             str(source).strip()[:128]: str(target).strip()[:128]
             for source, target in (field_replacements or {}).items()
-            if str(source).strip() and str(target).strip() and str(source).strip() != str(target).strip()
+            if str(source).strip()
+            and str(target).strip()
+            and str(source).strip() != str(target).strip()
         }
         mutation_reasons.extend(
             f"FIELD_PROXY_REPLACEMENT:{source}->{target}"
             for source, target in sorted(bounded_replacements.items())[:8]
         )
-        forbidden_list = list(dict.fromkeys(
-            [str(s).strip() for s in (forbidden_unchanged_subtrees or kwargs.get("forbidden_unchanged_subtrees") or []) if str(s).strip()]
-        ))
+        forbidden_list = list(
+            dict.fromkeys(
+                [
+                    str(s).strip()
+                    for s in (
+                        forbidden_unchanged_subtrees
+                        or kwargs.get("forbidden_unchanged_subtrees")
+                        or []
+                    )
+                    if str(s).strip()
+                ]
+            )
+        )
         # Expand forbidden subtrees with unwrapped inner cores for accurate AST matching
         expanded_forbidden: list[str] = []
         for item in forbidden_list:
@@ -2757,6 +3237,7 @@ class AlphaAgent:
             try:
                 from brain_research.application.context_compiler import parse_fast_expr
                 from brain_research.domain.transformations import unwrap_outer_groups
+
                 item_ast = parse_fast_expr(item)
                 item_core = unwrap_outer_groups(item_ast).to_expr()
                 if item_core and item_core not in expanded_forbidden:
@@ -2765,14 +3246,20 @@ class AlphaAgent:
                 pass
         forbidden_list = expanded_forbidden
 
-        mutation_reasons.extend(f"FORBIDDEN_UNCHANGED_SUBTREE:{sub[:128]}" for sub in forbidden_list[:4])
+        mutation_reasons.extend(
+            f"FORBIDDEN_UNCHANGED_SUBTREE:{sub[:128]}" for sub in forbidden_list[:4]
+        )
         mutation_reasons = list(dict.fromkeys(mutation_reasons))[:24]
         reason = ",".join(sorted(set(mutation_reasons))) or "evaluation_failed"
         candidate_limit = max(1, min(limit, 3))
 
         cand_pnl = pnl
         cand_sharpe = sharpe
-        cand_turnover = float(metrics["turnover"]) if (metrics and "turnover" in metrics and metrics["turnover"] is not None) else None
+        cand_turnover = (
+            float(metrics["turnover"])
+            if (metrics and "turnover" in metrics and metrics["turnover"] is not None)
+            else None
+        )
         if metrics:
             if cand_pnl is None and "pnl" in metrics:
                 cand_pnl = float(metrics["pnl"])
@@ -2785,8 +3272,16 @@ class AlphaAgent:
         # Identify candidates with PnL > $200,000 USD or Turnover < 0.10 or Sharpe >= 0.20
         is_high_pnl_or_promising_sharpe = (
             (cand_pnl is not None and cand_pnl > 200000.0)
-            or (cand_turnover is not None and cand_turnover < 0.10 and cand_turnover > 0.0)
-            or (cand_sharpe is not None and cand_sharpe >= 0.20 and (cand_turnover is None or cand_turnover < 0.15))
+            or (
+                cand_turnover is not None
+                and cand_turnover < 0.10
+                and cand_turnover > 0.0
+            )
+            or (
+                cand_sharpe is not None
+                and cand_sharpe >= 0.20
+                and (cand_turnover is None or cand_turnover < 0.15)
+            )
             or (cand_sharpe is not None and cand_sharpe >= 0.40)
             or any("HIGH_PNL" in r or "PROMISING_SHARPE" in r for r in mutation_reasons)
         )
@@ -2807,7 +3302,10 @@ class AlphaAgent:
             bounded_replacements,
         )
         if replacement_expression != candidate.expression:
-            if self.compiler is None or self.compiler.validate(replacement_expression).valid:
+            if (
+                self.compiler is None
+                or self.compiler.validate(replacement_expression).valid
+            ):
                 mutation_bases.insert(0, replacement_expression)
 
         parent_norm = (
@@ -2818,38 +3316,66 @@ class AlphaAgent:
         mutated_exprs: list[str] = []
         seen_mutated_exprs: set[str] = {parent_norm, candidate.expression}
 
-        long_count = metrics.get("longCount") if (metrics and "longCount" in metrics) else (metrics.get("long_count") if metrics else None)
-        short_count = metrics.get("shortCount") if (metrics and "shortCount" in metrics) else (metrics.get("short_count") if metrics else None)
+        long_count = (
+            metrics.get("longCount")
+            if (metrics and "longCount" in metrics)
+            else (metrics.get("long_count") if metrics else None)
+        )
+        short_count = (
+            metrics.get("shortCount")
+            if (metrics and "shortCount" in metrics)
+            else (metrics.get("short_count") if metrics else None)
+        )
         try:
             long_num = float(long_count) if long_count is not None else None
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             long_num = None
         try:
             short_num = float(short_count) if short_count is not None else None
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             short_num = None
-        has_low_stock_count = (long_num is not None and long_num < 20) or (short_num is not None and short_num < 20)
-        has_concentrated_weight = any(
-            term in r
-            for r in mutation_reasons
-            for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE", "HIGH_PNL", "POSITIVE")
-        ) or is_high_pnl_or_promising_sharpe or has_low_stock_count
+        has_low_stock_count = (long_num is not None and long_num < 20) or (
+            short_num is not None and short_num < 20
+        )
+        has_concentrated_weight = (
+            any(
+                term in r
+                for r in mutation_reasons
+                for term in (
+                    "CONCENTRATED_WEIGHT",
+                    "WEIGHT_CONCENTRATION",
+                    "SUB_UNIVERSE",
+                    "HIGH_PNL",
+                    "POSITIVE",
+                )
+            )
+            or is_high_pnl_or_promising_sharpe
+            or has_low_stock_count
+        )
         if has_concentrated_weight or has_low_stock_count:
-            mutation_reasons.append("DIVERSIFY_FIELD_SUBSET:FIELD_EXPANSION_DIRECTIVE:add_orthogonal_liquidity_fundamental_field_or_sector_neutralization")
+            mutation_reasons.append(
+                "DIVERSIFY_FIELD_SUBSET:FIELD_EXPANSION_DIRECTIVE:add_orthogonal_liquidity_fundamental_field_or_sector_neutralization"
+            )
 
         ref_depth = sum(
             1
             for step in getattr(candidate, "lineage", [])
             if isinstance(step, str)
             and ("refine" in step.lower() or "llm_refinement" in step.lower())
-            and not (step.lower().startswith("cand") or step.lower().startswith("candidate"))
+            and not (
+                step.lower().startswith("cand") or step.lower().startswith("candidate")
+            )
         )
         cand_pnl = float(metrics.get("pnl", 0.0) or 0.0) if metrics else 0.0
         cand_sharpe = float(metrics.get("sharpe", 0.0) or 0.0) if metrics else 0.0
         cand_fitness = float(metrics.get("fitness", 0.0) or 0.0) if metrics else 0.0
         if cand_pnl >= 1000000.0 or cand_sharpe >= 1.25:
             max_depth = 4
-        elif cand_pnl >= 500000.0 or (cand_sharpe >= 0.80 and cand_fitness >= 0.40) or cand_sharpe >= 0.80:
+        elif (
+            cand_pnl >= 500000.0
+            or (cand_sharpe >= 0.80 and cand_fitness >= 0.40)
+            or cand_sharpe >= 0.80
+        ):
             max_depth = 3
         else:
             max_depth = 2
@@ -2867,20 +3393,29 @@ class AlphaAgent:
                 generation_depth=ref_depth + 1,
             )
             for ref_c in refined:
-                if ref_c.expression != candidate.expression and ref_c.expression not in group_valid_exprs:
+                if (
+                    ref_c.expression != candidate.expression
+                    and ref_c.expression not in group_valid_exprs
+                ):
                     group_valid_exprs.append(ref_c.expression)
 
         # Collect genetic & field mutations from mutate_expression
         expr_mutations: list[str] = []
         for mutation_base in mutation_bases:
-            if mutation_base != candidate.expression and mutation_base not in expr_mutations:
+            if (
+                mutation_base != candidate.expression
+                and mutation_base not in expr_mutations
+            ):
                 expr_mutations.append(mutation_base)
             for mutated_expr in self.mutate_expression(
                 mutation_base,
                 rejection_reasons=mutation_reasons,
                 limit=candidate_limit,
             ):
-                if mutated_expr not in expr_mutations and mutated_expr != candidate.expression:
+                if (
+                    mutated_expr not in expr_mutations
+                    and mutated_expr != candidate.expression
+                ):
                     expr_mutations.append(mutated_expr)
 
         # Prioritize structural smoothing/neutralization remediation for high Sharpe / concentration candidates
@@ -2896,14 +3431,22 @@ class AlphaAgent:
         else:
             max_comb = max(len(expr_mutations), len(group_valid_exprs))
             for i in range(max_comb):
-                if i < len(expr_mutations) and expr_mutations[i] not in seen_mutated_exprs:
+                if (
+                    i < len(expr_mutations)
+                    and expr_mutations[i] not in seen_mutated_exprs
+                ):
                     mutated_exprs.append(expr_mutations[i])
                     seen_mutated_exprs.add(expr_mutations[i])
-                if i < len(group_valid_exprs) and group_valid_exprs[i] not in seen_mutated_exprs:
+                if (
+                    i < len(group_valid_exprs)
+                    and group_valid_exprs[i] not in seen_mutated_exprs
+                ):
                     mutated_exprs.append(group_valid_exprs[i])
                     seen_mutated_exprs.add(group_valid_exprs[i])
 
-        card: CanonicalHypothesisCard | None = kwargs.get("hypothesis_card") or kwargs.get("card")
+        card: CanonicalHypothesisCard | None = kwargs.get(
+            "hypothesis_card"
+        ) or kwargs.get("card")
         intent_map = None
         if card is not None and self.compiler is not None:
             intent_map = FieldIntentMapper(self.compiler.catalog).map(card)
@@ -2917,6 +3460,7 @@ class AlphaAgent:
                     is_complex_subtree,
                     unwrap_outer_groups,
                 )
+
                 mut_ast = parse_fast_expr(mut_expr)
                 mut_core = unwrap_outer_groups(mut_ast).to_expr().replace(" ", "")
             except Exception:
@@ -2931,9 +3475,12 @@ class AlphaAgent:
                         is_complex_subtree,
                         unwrap_outer_groups,
                     )
+
                     forb_ast = parse_fast_expr(forb)
                     if is_complex_subtree(forb_ast):
-                        forb_core = unwrap_outer_groups(forb_ast).to_expr().replace(" ", "")
+                        forb_core = (
+                            unwrap_outer_groups(forb_ast).to_expr().replace(" ", "")
+                        )
                         if mut_core == forb_core:
                             return True
                     elif mut_expr.replace(" ", "") == forb.replace(" ", ""):
@@ -2944,13 +3491,17 @@ class AlphaAgent:
             return False
 
         if self.compiler is not None:
-            parent_fields = set(self.compiler.validate(candidate.expression).referenced_fields)
+            parent_fields = set(
+                self.compiler.validate(candidate.expression).referenced_fields
+            )
             group_fields = {"subindustry", "sector", "industry", "market", "exchange"}
+
             def _is_extra_fields(e: str) -> bool:
                 v = self.compiler.validate(e)
                 if not v.valid:
                     return True
                 return bool((set(v.referenced_fields) - group_fields) - parent_fields)
+
             mutated_exprs.sort(key=_is_extra_fields)
 
         mutations: list[AlphaCandidate] = []
@@ -2979,32 +3530,44 @@ class AlphaAgent:
                 )
                 if not gate_admitted:
                     continue
-            elif expected_required_fields and "divide(" not in val.normalized_expression and not expected_required_fields.issubset(set(val.referenced_fields)):
+            elif (
+                expected_required_fields
+                and "divide(" not in val.normalized_expression
+                and not expected_required_fields.issubset(set(val.referenced_fields))
+            ):
                 continue
 
             mutated = self.compiler.compile(
                 candidate_id=f"{candidate.candidate_id}-mut-{current_depth + 1}-{len(mutations) + 1}",
                 expression=val.normalized_expression,
-                lineage=sanitize_lineage([
-                    *candidate.lineage,
-                    candidate.candidate_id,
-                    f"mutation-hop-{current_depth + 1}",
-                    reason,
-                ]),
+                lineage=sanitize_lineage(
+                    [
+                        *candidate.lineage,
+                        candidate.candidate_id,
+                        f"mutation-hop-{current_depth + 1}",
+                        reason,
+                    ]
+                ),
             )
             field_intents_to_set = list(candidate.field_intents)
             if card and getattr(card, "required_intents", None):
                 field_intents_to_set.extend(card.required_intents)
             if intent_map and getattr(intent_map, "required_intents", None):
                 field_intents_to_set.extend(intent_map.required_intents)
-            if gate_check and gate_check.coverage and gate_check.coverage.covered_intents:
+            if (
+                gate_check
+                and gate_check.coverage
+                and gate_check.coverage.covered_intents
+            ):
                 field_intents_to_set.extend(gate_check.coverage.covered_intents)
             field_intents_to_set = list(dict.fromkeys(field_intents_to_set))
 
             mutated = mutated.model_copy(
                 update={
-                    "hypothesis_id": candidate.hypothesis_id or (card.hypothesis_id if card else None),
-                    "card_hash": candidate.card_hash or (card.card_hash if card else None),
+                    "hypothesis_id": candidate.hypothesis_id
+                    or (card.hypothesis_id if card else None),
+                    "card_hash": candidate.card_hash
+                    or (card.card_hash if card else None),
                     "field_intents": field_intents_to_set,
                 }
             )
@@ -3053,7 +3616,12 @@ class AlphaAgent:
                 update={
                     "hypothesis_id": parent1.hypothesis_id or parent2.hypothesis_id,
                     "card_hash": parent1.card_hash or parent2.card_hash,
-                    "field_intents": list(dict.fromkeys((parent1.field_intents or []) + (parent2.field_intents or []))),
+                    "field_intents": list(
+                        dict.fromkeys(
+                            (parent1.field_intents or [])
+                            + (parent2.field_intents or [])
+                        )
+                    ),
                 }
             )
             if cand.fingerprint not in seen:
@@ -3072,7 +3640,9 @@ class AlphaAgent:
         if self.compiler is None:
             return None
         mcts_engine = MCTSMutationEngine(self.compiler.catalog)
-        best_expr = mcts_engine.mutate(candidate.expression, depth=depth, iterations=iterations)
+        best_expr = mcts_engine.mutate(
+            candidate.expression, depth=depth, iterations=iterations
+        )
         val = self.compiler.validate(best_expr)
         if not val.valid:
             return None
@@ -3083,7 +3653,11 @@ class AlphaAgent:
         compiled = self.compiler.compile(
             candidate_id=cand_id,
             expression=val.normalized_expression,
-            lineage=[*candidate.lineage, candidate.candidate_id, f"mcts-mutation-{depth}step"],
+            lineage=[
+                *candidate.lineage,
+                candidate.candidate_id,
+                f"mcts-mutation-{depth}step",
+            ],
         )
         return compiled.model_copy(
             update={

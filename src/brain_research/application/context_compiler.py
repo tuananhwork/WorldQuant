@@ -1405,6 +1405,47 @@ def retrieve_semantic_fields(
             break
         try_add(p)
 
+    # Target Keyword / Opportunity Proxy Coverage:
+    # Ensure every explicit target keyword (e.g. beta, correlation, cashflow, roic) has its best
+    # available clean catalog field included, preventing unmatched proxy starvation and synthetic approximations.
+    explicit_target_keywords = list(target_keywords or [])
+    if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
+        for kw in packet.target_field_keywords:
+            if kw not in explicit_target_keywords:
+                explicit_target_keywords.append(kw)
+
+    if explicit_target_keywords:
+        for kw in explicit_target_keywords:
+            if len(selected) >= target_count:
+                break
+            kw_clean = str(kw).strip().lower()
+            if not kw_clean or len(kw_clean) < 2:
+                continue
+            best_kw_match: tuple[float, str] | None = None
+            for f in available:
+                if f in selected or f.lower() in excluded_set:
+                    continue
+                f_low = f.lower()
+                meta = metadata.get(f)
+                f_desc = str(getattr(meta, "description", "") or "").lower() if meta else ""
+                if kw_clean in f_low or kw_clean in f_desc:
+                    cov = float(getattr(meta, "coverage", 0.0) or 0.0) if meta else 0.0
+                    kw_score = cov
+                    if f_low == kw_clean:
+                        kw_score += 10.0
+                    elif f_low.startswith(kw_clean + "_") or f_low.endswith("_" + kw_clean):
+                        kw_score += 5.0
+                    elif kw_clean in f_low:
+                        kw_score += 3.0
+                    else:
+                        kw_score += 1.0
+                    if "guidance" in f_low and "guidance" not in kw_clean:
+                        kw_score -= 10.0
+                    if best_kw_match is None or kw_score > best_kw_match[0]:
+                        best_kw_match = (kw_score, f)
+            if best_kw_match and best_kw_match[0] > 0.0:
+                try_add(best_kw_match[1])
+
     # Determine theme characteristics for Thematic-Adaptive Quotas (Decision 49)
     has_explicit_fundamental = any(
         any(k in c.upper() for k in ["FUNDAMENTAL", "VALUATION", "RATIO", "QUALITY", "FINANCIAL"])

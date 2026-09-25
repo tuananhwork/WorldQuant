@@ -97,7 +97,9 @@ def test_clean_boundary_truncate() -> None:
     assert not truncated.endswith("improv")
     assert not truncated.endswith("o")
     # Must end with full word or punctuation
-    assert truncated.endswith(".") or truncated.endswith("...") or truncated[-1].isalnum()
+    assert (
+        truncated.endswith(".") or truncated.endswith("...") or truncated[-1].isalnum()
+    )
 
 
 def test_known_abstract_theme_survives_physical_category_filter() -> None:
@@ -121,8 +123,12 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
         expected_direction=ExpectedDirection.POSITIVE,
         horizon=Horizon(value=60, unit=HorizonUnit.DAYS),
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="in-sample"),
-            FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="in-sample"),
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=1.25, window="in-sample"
+            ),
+            FalsificationCriterion(
+                metric="turnover", operator=">", threshold=0.70, window="in-sample"
+            ),
         ],
         claims=[
             ResearchClaim(
@@ -146,9 +152,7 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
                 {"name": "target_price", "category": "ANALYST_ESTIMATES"},
                 {"name": "close", "category": "PRICE_VOLUME"},
             ],
-            "operators": [
-                {"name": "abs", "min_args": 1, "max_args": 1}
-            ],
+            "operators": [{"name": "abs", "min_args": 1, "max_args": 1}],
         },
         simulation_settings={"universe": "TOP500", "region": "USA"},
         research_decision="NEW_HYPOTHESIS",
@@ -169,10 +173,10 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
             )
         ],
         target_categories=["ANALYST_ESTIMATES", "MACROECONOMIC"],
-            target_field_keywords=["target_price", "est_eps", "yield_curve"],
-            target_proxies=["analyst_target_revision"],
-            supporting_claim_ids=["claim-1"],
-        )
+        target_field_keywords=["target_price", "est_eps", "yield_curve"],
+        target_proxies=["analyst_target_revision"],
+        supporting_claim_ids=["claim-1"],
+    )
 
     out = _hypothesis_agent(state, llm_client=mock_client)
     assert out["current_hypothesis"] is not None
@@ -188,6 +192,7 @@ def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -
     system_prompt = call_args.kwargs.get("system") or call_args[1].get("system")
     assert "ANALYST_ESTIMATES" in user_prompt or "ANALYST_ESTIMATES" in system_prompt
     assert "TOP500" in user_prompt or "TOP500" in system_prompt
+
 
 def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
     """_build_hypothesis_from_formulation must filter out 13f, insider, borrow_fee, and macro curve markers."""
@@ -218,7 +223,13 @@ def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
         falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
         falsification_thresholds=[],
         target_categories=["ANALYST", "FUNDAMENTAL"],
-        target_field_keywords=["insider_trading", "13f_holdings", "borrow_fee", "est_eps", "sales"],
+        target_field_keywords=[
+            "insider_trading",
+            "13f_holdings",
+            "borrow_fee",
+            "est_eps",
+            "sales",
+        ],
         target_proxies=["insider_net_buy", "borrow_fee_bps", "consensus_eps"],
     )
 
@@ -296,8 +307,12 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
         expected_direction=ExpectedDirection.POSITIVE,
         horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="in-sample"),
-            FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="in-sample"),
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=1.25, window="in-sample"
+            ),
+            FalsificationCriterion(
+                metric="turnover", operator=">", threshold=0.70, window="in-sample"
+            ),
         ],
         claims=[
             ResearchClaim(
@@ -338,7 +353,15 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
                 "metadata_status": "authoritative",
             },
         ],
-        operators=[{"name": "rank", "min_args": 1, "max_args": 1, "category": "Cross Sectional", "signature": "rank(x)"}],
+        operators=[
+            {
+                "name": "rank",
+                "min_args": 1,
+                "max_args": 1,
+                "category": "Cross Sectional",
+                "signature": "rank(x)",
+            }
+        ],
     )
     formulation = HypothesisFormulation(
         title="Sentiment and liquidity friction",
@@ -365,14 +388,8 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
     out = _hypothesis_agent(state, llm_client=client)
 
     card = out["hypothesis_card"]
-    assert card["required_intents"] == ["sentiment_score", "liquidity"]
-    assert "bid_ask_spread" not in card["required_intents"]
-    assert any("bid_ask_spread" in assumption for assumption in card["assumptions"])
-    intent_map = FieldIntentMapper(catalog, mode="enforced").map(
-        CanonicalHypothesisCard.model_validate(card)
-    )
-    assert intent_map.status.value == "SUPPORTED"
-    assert intent_map.bindings[0].selected_fields == ["mean_composite_sentiment_score"]
+    assert card["required_intents"] == ["sentiment_score", "bid_ask_spread"]
+    assert card["allowed_proxy_intents"] == []
     prompt = client.complete_json.call_args.kwargs["user"]
     assert "bid_ask_spread" not in prompt
 
@@ -385,7 +402,9 @@ def test_source_shaped_packet_can_be_reformulated_from_evidence_dossier() -> Non
         "We study uncertainty-aware portfolio construction across multiple stock-selection regimes and holding periods. "
         "The paper evaluates model-predicted risk, transaction costs, and macro exposure in Russell 2000 equities."
     )
-    generated = "News sentiment and trading liquidity predict cross-sectional equity returns."
+    generated = (
+        "News sentiment and trading liquidity predict cross-sectional equity returns."
+    )
 
     assert _hypothesis_statement_consistent(source_packet, generated)
     assert not _hypothesis_statement_consistent(

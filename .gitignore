@@ -30,6 +30,7 @@ artifacts/
 data/artifacts/
 data/qdrant_datafield_catalog/
 data/research_lab_runs/
+data/[0-9a-f][0-9a-f]/
 data/user/
 data/catalog_snapshot.json
 data/operators_snapshot.json

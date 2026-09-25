@@ -51,7 +51,11 @@ def _norm(value: object) -> str:
 
 
 def _tokens(value: object) -> set[str]:
-    return {token for token in re.split(r"[^a-z0-9]+", str(value or "").lower()) if len(token) > 1}
+    return {
+        token
+        for token in re.split(r"[^a-z0-9]+", str(value or "").lower())
+        if len(token) > 1
+    }
 
 
 def normalize_pipeline_mode(mode: object | None, *, default: str = "enforced") -> str:
@@ -108,10 +112,17 @@ def validate_card_parity(
     """Reject a structured view that diverges from the immutable card."""
 
     reasons: list[str] = []
-    for label, value in (("structured_hypothesis", structured_hypothesis), ("research_packet", packet)):
+    for label, value in (
+        ("structured_hypothesis", structured_hypothesis),
+        ("research_packet", packet),
+    ):
         if value is None:
             continue
-        raw = value.model_dump(mode="json") if isinstance(value, StrictModel) else dict(value)
+        raw = (
+            value.model_dump(mode="json")
+            if isinstance(value, StrictModel)
+            else dict(value)
+        )
         identifier = raw.get("hypothesis_id")
         if identifier and str(identifier) != card.hypothesis_id:
             reasons.append(f"{label.upper()}_HYPOTHESIS_ID_MISMATCH")
@@ -122,7 +133,11 @@ def validate_card_parity(
         if statement and str(statement).strip() != card.statement.strip():
             reasons.append(f"{label.upper()}_STATEMENT_MISMATCH")
         mechanism = raw.get("mechanism") or raw.get("economic_mechanism")
-        if mechanism and card.economic_mechanism and _norm(mechanism) != _norm(card.economic_mechanism):
+        if (
+            mechanism
+            and card.economic_mechanism
+            and _norm(mechanism) != _norm(card.economic_mechanism)
+        ):
             reasons.append(f"{label.upper()}_MECHANISM_MISMATCH")
         direction = raw.get("expected_direction")
         if isinstance(direction, dict):
@@ -187,7 +202,9 @@ class ResearchSourceGate:
         unresolved = [claim_id for claim_id in requested if claim_id not in claims]
         if not requested:
             unresolved = ["<missing-supporting-claim-id>"]
-        mechanism_terms = _tokens(card.economic_mechanism) | _tokens(card.required_intents)
+        mechanism_terms = _tokens(card.economic_mechanism) | _tokens(
+            card.required_intents
+        )
         relevant: list[str] = []
         regime: list[str] = []
         source_tiers: list[str] = []
@@ -196,7 +213,10 @@ class ResearchSourceGate:
             tier = str(claim.source_tier).lower()
             source_tiers.append(tier)
             claim_terms = _tokens(claim.text)
-            if tier in self._macro_tiers or "fred" in " ".join(claim.source_ids).lower():
+            if (
+                tier in self._macro_tiers
+                or "fred" in " ".join(claim.source_ids).lower()
+            ):
                 regime.append(claim_id)
             elif not mechanism_terms or mechanism_terms & claim_terms:
                 relevant.append(claim_id)
@@ -210,7 +230,10 @@ class ResearchSourceGate:
                 reason="one or more supporting claim IDs do not resolve in the research packet",
             )
         if not relevant:
-            if field_intent_map is not None and field_intent_map.status is IntentMapStatus.SUPPORTED:
+            if (
+                field_intent_map is not None
+                and field_intent_map.status is IntentMapStatus.SUPPORTED
+            ):
                 return ClaimResolutionResult(
                     status=TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
                     resolved_claim_ids=resolved,
@@ -222,7 +245,11 @@ class ResearchSourceGate:
                         "academic claims degraded but Brain catalog authoritatively supports required intents."
                     ),
                 )
-            status = TransferabilityStatus.NOT_TRANSFERABLE if regime else TransferabilityStatus.UNVERIFIED
+            status = (
+                TransferabilityStatus.NOT_TRANSFERABLE
+                if regime
+                else TransferabilityStatus.UNVERIFIED
+            )
             return ClaimResolutionResult(
                 status=status,
                 resolved_claim_ids=resolved,
@@ -237,10 +264,16 @@ class ResearchSourceGate:
             )
         source_universe = _norm(card.source_universe)
         target = _norm(target_universe or card.target_universe)
-        same_universe = not source_universe or source_universe == target or target in source_universe
+        same_universe = (
+            not source_universe
+            or source_universe == target
+            or target in source_universe
+        )
         if same_universe and not regime:
             status = TransferabilityStatus.DIRECT
-            reason = "resolved relevant evidence targets the active asset class/universe"
+            reason = (
+                "resolved relevant evidence targets the active asset class/universe"
+            )
         else:
             status = TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION
             reason = (
@@ -282,24 +315,80 @@ def _field_authoritative(field: CatalogField) -> bool:
     field_name = str(getattr(field, "field_name", "") or "").strip().lower()
 
     authoritative_categories = {
-        "fundamental_basic", "financial_ratios", "analyst_estimates",
-        "price_volume", "classification", "macro_market", "esg_sustainability", "news_sentiment"
+        "fundamental_basic",
+        "financial_ratios",
+        "analyst_estimates",
+        "price_volume",
+        "classification",
+        "macro_market",
+        "esg_sustainability",
+        "news_sentiment",
     }
     authoritative_fundamental_fields = {
-        "sales", "equity", "assets", "liabilities", "working_capital", "operating_income", "ebitda",
-        "net_income", "gross_profit", "ebit", "capex", "cashflow_op", "inventory", "retained_earnings",
-        "debt", "cash", "interest_expense", "fnd_pe", "fnd_pb", "fnd_roe", "fnd_roa", "fnd_debt_to_equity",
-        "fnd_current_ratio", "pe", "pb", "ps", "ev_ebitda", "book_value", "dividend_yield", "roe", "roic",
-        "gross_margin", "operating_margin", "net_margin", "fcf", "asset_turnover", "debt_equity", "current_ratio",
-        "free_cash_flow", "bookvalue", "min_net_income_guidance", "eps", "est_eps", "target_price",
-        "anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean", "scl12_sentiment", "sales_estimate_count_2",
-        "snt_buzz_bfl", "anl4_fs_detail_estimates_basic_af_v4_nd_eps_number"
+        "sales",
+        "equity",
+        "assets",
+        "liabilities",
+        "working_capital",
+        "operating_income",
+        "ebitda",
+        "net_income",
+        "gross_profit",
+        "ebit",
+        "capex",
+        "cashflow_op",
+        "inventory",
+        "retained_earnings",
+        "debt",
+        "cash",
+        "interest_expense",
+        "fnd_pe",
+        "fnd_pb",
+        "fnd_roe",
+        "fnd_roa",
+        "fnd_debt_to_equity",
+        "fnd_current_ratio",
+        "pe",
+        "pb",
+        "ps",
+        "ev_ebitda",
+        "book_value",
+        "dividend_yield",
+        "roe",
+        "roic",
+        "gross_margin",
+        "operating_margin",
+        "net_margin",
+        "fcf",
+        "asset_turnover",
+        "debt_equity",
+        "current_ratio",
+        "free_cash_flow",
+        "bookvalue",
+        "min_net_income_guidance",
+        "eps",
+        "est_eps",
+        "target_price",
+        "anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean",
+        "scl12_sentiment",
+        "sales_estimate_count_2",
+        "snt_buzz_bfl",
+        "anl4_fs_detail_estimates_basic_af_v4_nd_eps_number",
     }
-    if name in authoritative_fundamental_fields or field_name in authoritative_fundamental_fields or category in authoritative_categories:
+    if (
+        name in authoritative_fundamental_fields
+        or field_name in authoritative_fundamental_fields
+        or category in authoritative_categories
+    ):
         return True
 
     data_type = str(field.data_type or "").strip().lower()
-    has_scope = bool(field.scope) or bool(field.region and field.universe) or bool(field.region) or bool(getattr(field, "dataset_id", None))
+    has_scope = (
+        bool(field.scope)
+        or bool(field.region and field.universe)
+        or bool(field.region)
+        or bool(getattr(field, "dataset_id", None))
+    )
     return bool(
         category
         and category not in {"unknown", "other"}
@@ -309,13 +398,15 @@ def _field_authoritative(field: CatalogField) -> bool:
         and has_scope
     )
 
+
 def _operator_authoritative(operator: CatalogOperator) -> bool:
     return bool(
         operator.name
         and operator.min_args <= operator.max_args
         and (operator.signature or operator.definition)
         and str(operator.category or "").strip()
-        and str(operator.metadata_status or "authoritative").lower() not in {"unknown", ""}
+        and str(operator.metadata_status or "authoritative").lower()
+        not in {"unknown", ""}
     )
 
 
@@ -324,13 +415,33 @@ class FieldIntentMapper:
 
     _authoritative_rotation_pool_size = 3
 
-    def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
+    def __init__(
+        self, catalog: BrainCatalog | None = None, *, mode: str = "enforced"
+    ) -> None:
         self.catalog = catalog or default_catalog()
         self.mode = normalize_pipeline_mode(mode)
 
     _approved_proxy_names: dict[str, set[str]] = {
-        "capital_efficiency": {"roic", "roa", "asset_turnover", "capital_turnover", "operating_income", "ebitda", "assets", "working_capital"},
-        "operating_profitability": {"operating_income", "operating_margin", "ebit", "ebitda", "roic", "gross_profit", "sales", "net_income"},
+        "capital_efficiency": {
+            "roic",
+            "roa",
+            "asset_turnover",
+            "capital_turnover",
+            "operating_income",
+            "ebitda",
+            "assets",
+            "working_capital",
+        },
+        "operating_profitability": {
+            "operating_income",
+            "operating_margin",
+            "ebit",
+            "ebitda",
+            "roic",
+            "gross_profit",
+            "sales",
+            "net_income",
+        },
         "sentiment_score": {
             "sent_sentiment_score",
             "news_sentiment",
@@ -341,30 +452,160 @@ class FieldIntentMapper:
         "liquidity": {"adv20", "adv60", "turnover", "bid_ask_spread"},
         "volatility": {"returns", "realized_volatility", "volatility"},
         "cross_sectional_factor": {
-            "returns", "close", "open", "volume", "vwap", "cap", "market_cap", "adv20", "turnover"
+            "returns",
+            "close",
+            "open",
+            "volume",
+            "vwap",
+            "cap",
+            "market_cap",
+            "adv20",
+            "turnover",
         },
         "roe": {"equity", "net_income", "roe", "fnd_roe", "operating_income"},
         "fnd_roe": {"equity", "net_income", "roe", "fnd_roe", "operating_income"},
         "roa": {"assets", "net_income", "roa", "fnd_roa", "operating_income"},
         "fnd_roa": {"assets", "net_income", "roa", "fnd_roa", "operating_income"},
-        "roic": {"operating_income", "ebitda", "ebit", "assets", "working_capital", "roic"},
+        "roic": {
+            "operating_income",
+            "ebitda",
+            "ebit",
+            "assets",
+            "working_capital",
+            "roic",
+        },
         "gross_margin": {"gross_profit", "sales", "gross_margin", "operating_income"},
-        "operating_margin": {"operating_income", "ebit", "ebitda", "sales", "operating_margin"},
+        "operating_margin": {
+            "operating_income",
+            "ebit",
+            "ebitda",
+            "sales",
+            "operating_margin",
+        },
         "net_margin": {"net_income", "sales", "net_margin"},
         "asset_turnover": {"sales", "assets", "asset_turnover", "turnover"},
         "current_ratio": {"working_capital", "assets", "liabilities", "current_ratio"},
-        "fnd_current_ratio": {"working_capital", "assets", "liabilities", "current_ratio"},
+        "fnd_current_ratio": {
+            "working_capital",
+            "assets",
+            "liabilities",
+            "current_ratio",
+        },
         "debt_equity": {"liabilities", "equity", "debt", "debt_equity"},
         "fnd_debt_to_equity": {"liabilities", "equity", "debt", "debt_equity"},
-        "target_price": {"target_price_mean", "target_price", "eps_estimate_value", "analyst_revision_rank_derivative", "anl4_detailrecv4_est", "anl4_buy"},
-        "revision_velocity": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
-        "disagreement": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev", "eps_revisions", "eps_est_revision"},
-        "dispersion": {"sales_estimate_dispersion", "sales_estimate_standard_deviation", "net_income_stddev", "adj_net_income_stddev", "pretax_income_stddev", "shareholders_equity_stddev"},
-        "surprise": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
-        "earnings_drift": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "composite_factor_score_derivative"},
-        "consensus_migration": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "sales_estimate_count_2"},
-        "upgrade": {"analyst_revision_rank_derivative", "anl4_buy", "anl4_detailrecv4_est", "eps_estimate_value"},
-        "analyst_estimates": {"analyst_revision_rank_derivative", "eps_estimate_value", "eps_previous_estimate_value", "sales_estimate_average", "sales_estimate_dispersion"},
+        "target_price": {
+            "target_price_mean",
+            "target_price",
+            "eps_estimate_value",
+            "analyst_revision_rank_derivative",
+            "anl4_detailrecv4_est",
+            "anl4_buy",
+        },
+        "revision_velocity": {
+            "analyst_revision_rank_derivative",
+            "eps_estimate_value",
+            "eps_previous_estimate_value",
+            "sales_estimate_average",
+            "composite_factor_score_derivative",
+        },
+        "disagreement": {
+            "sales_estimate_dispersion",
+            "sales_estimate_standard_deviation",
+            "net_income_stddev",
+            "adj_net_income_stddev",
+            "pretax_income_stddev",
+            "shareholders_equity_stddev",
+            "eps_revisions",
+            "eps_est_revision",
+        },
+        "dispersion": {
+            "sales_estimate_dispersion",
+            "sales_estimate_standard_deviation",
+            "net_income_stddev",
+            "adj_net_income_stddev",
+            "pretax_income_stddev",
+            "shareholders_equity_stddev",
+        },
+        "surprise": {
+            "analyst_revision_rank_derivative",
+            "eps_estimate_value",
+            "eps_previous_estimate_value",
+            "sales_estimate_average",
+            "composite_factor_score_derivative",
+        },
+        "earnings_drift": {
+            "analyst_revision_rank_derivative",
+            "eps_estimate_value",
+            "eps_previous_estimate_value",
+            "sales_estimate_average",
+            "composite_factor_score_derivative",
+        },
+        "consensus_migration": {
+            "analyst_revision_rank_derivative",
+            "eps_estimate_value",
+            "eps_previous_estimate_value",
+            "sales_estimate_average",
+            "sales_estimate_count_2",
+        },
+        "upgrade": {
+            "analyst_revision_rank_derivative",
+            "anl4_buy",
+            "anl4_detailrecv4_est",
+            "eps_estimate_value",
+        },
+        "analyst_estimates": {
+            "analyst_revision_rank_derivative",
+            "eps_estimate_value",
+            "eps_previous_estimate_value",
+            "sales_estimate_average",
+            "sales_estimate_dispersion",
+        },
+        "earnings": {
+            "operating_income",
+            "net_income",
+            "ebitda",
+            "ebit",
+            "sales",
+            "cashflow_op",
+        },
+        "operating_cash_flow": {
+            "cashflow_op",
+            "fnd6_fcf",
+            "operating_income",
+            "ebitda",
+        },
+        "cash_flow": {"cashflow_op", "fnd6_fcf", "operating_income", "ebitda"},
+        "free_cash_flow": {"cashflow_op", "fnd6_fcf", "operating_income"},
+        "enterprise_value": {"cap", "assets", "debt", "equity"},
+        "beta": {
+            "beta_last_30_days_spy",
+            "beta_last_360_days_spy",
+            "beta_last_60_days_spy",
+            "beta_last_90_days_spy",
+        },
+        "market_beta": {
+            "beta_last_30_days_spy",
+            "beta_last_360_days_spy",
+            "beta_last_60_days_spy",
+            "beta_last_90_days_spy",
+        },
+        "correlation": {
+            "correlation_last_30_days_spy",
+            "correlation_last_360_days_spy",
+            "correlation_last_60_days_spy",
+            "correlation_last_90_days_spy",
+        },
+        "market_correlation": {
+            "correlation_last_30_days_spy",
+            "correlation_last_360_days_spy",
+            "correlation_last_60_days_spy",
+            "correlation_last_90_days_spy",
+        },
+        "systematic_risk": {
+            "systematic_risk_last_30_days",
+            "beta_last_30_days_spy",
+            "correlation_last_30_days_spy",
+        },
     }
 
     def _candidates(
@@ -385,45 +626,193 @@ class FieldIntentMapper:
                 continue
             if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
                 continue
-            field_keys = {_norm(field.name), _norm(field.field_name), _norm(field.field_role)}
+            is_guidance = (
+                "guidance" in field.name.lower()
+                or "guidance" in str(field.description or "").lower()
+            )
+            if is_guidance and "guidance" not in intent_tokens:
+                continue
+            field_keys = {
+                _norm(field.name),
+                _norm(field.field_name),
+                _norm(field.field_role),
+            }
             if intent_key in field_keys:
-                exact.append((field, MappingKind.DIRECT, 1.0, "field name directly matches the economic intent"))
+                exact.append(
+                    (
+                        field,
+                        MappingKind.DIRECT,
+                        1.0,
+                        "field name directly matches the economic intent",
+                    )
+                )
                 continue
             if _norm(field.name) in self._approved_proxy_names.get(intent_key, set()):
-                proxies.append((field, MappingKind.APPROVED_PROXY, 0.85, "field is an explicitly recognized economic proxy"))
+                proxies.append(
+                    (
+                        field,
+                        MappingKind.APPROVED_PROXY,
+                        0.85,
+                        "field is an explicitly recognized economic proxy",
+                    )
+                )
                 continue
-            generic_intent_tokens = {"score", "index", "value", "ratio", "factor", "metric", "rate", "level", "derivative", "rank", "type", "data", "fnd"}
+            generic_intent_tokens = {
+                "score",
+                "index",
+                "value",
+                "ratio",
+                "factor",
+                "metric",
+                "rate",
+                "level",
+                "derivative",
+                "rank",
+                "type",
+                "data",
+                "fnd",
+            }
             meaningful_intent_tokens = intent_tokens - generic_intent_tokens
-            searchable = _tokens(" ".join([field.name, field.field_name or "", field.field_role or "", field.category or "", field.description]))
+            searchable = _tokens(
+                " ".join(
+                    [
+                        field.name,
+                        field.field_name or "",
+                        field.field_role or "",
+                        field.category or "",
+                        field.description,
+                    ]
+                )
+            )
 
             if meaningful_intent_tokens:
-                overlap = len(meaningful_intent_tokens & searchable) / max(1, len(meaningful_intent_tokens))
+                overlap = len(meaningful_intent_tokens & searchable) / max(
+                    1, len(meaningful_intent_tokens)
+                )
             else:
                 overlap = len(intent_tokens & searchable) / max(1, len(intent_tokens))
 
             if overlap >= 0.6:
-                proxies.append((field, MappingKind.APPROVED_PROXY, round(min(0.95, overlap), 3), "catalog description/role supports an approved proxy"))
-            elif intent_key in ("fnd_roe", "fnd_roa", "roe", "roa", "roic", "gross_margin", "operating_margin", "net_margin", "asset_turnover"):
-                if str(field.category or "").upper() in ("FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS", "ANALYST_ESTIMATES"):
-                    proxies.append((field, MappingKind.APPROVED_PROXY, 0.70, "fundamental catalog field serves as financial ratio proxy"))
+                proxies.append(
+                    (
+                        field,
+                        MappingKind.APPROVED_PROXY,
+                        round(min(0.95, overlap), 3),
+                        "catalog description/role supports an approved proxy",
+                    )
+                )
+            elif intent_key in (
+                "fnd_roe",
+                "fnd_roa",
+                "roe",
+                "roa",
+                "roic",
+                "gross_margin",
+                "operating_margin",
+                "net_margin",
+                "asset_turnover",
+            ):
+                if str(field.category or "").upper() in (
+                    "FUNDAMENTAL_BASIC",
+                    "FINANCIAL_RATIOS",
+                    "ANALYST_ESTIMATES",
+                ):
+                    proxies.append(
+                        (
+                            field,
+                            MappingKind.APPROVED_PROXY,
+                            0.70,
+                            "fundamental catalog field serves as financial ratio proxy",
+                        )
+                    )
         if not exact and not proxies:
             # Finding 2 Fix: Fallback to proxy catalog fields in the same category
             category_keywords = {
-                "macro": ("price_volume", "macro", "technical", "returns", "volume", "adv20", "vwap", "market_cap"),
+                "macro": (
+                    "price_volume",
+                    "macro",
+                    "technical",
+                    "returns",
+                    "volume",
+                    "adv20",
+                    "vwap",
+                    "market_cap",
+                ),
                 "yield": ("price_volume", "macro", "returns", "volume", "adv20"),
                 "curve": ("price_volume", "macro", "returns", "volume", "adv20"),
                 "rate": ("price_volume", "macro", "returns", "volume", "adv20"),
-                "volatility": ("volatility", "option", "price_volume", "realized_volatility", "returns", "adv20"),
-                "skew": ("volatility", "option", "price_volume", "realized_volatility", "returns"),
-                "turnover": ("liquidity", "microstructure", "price_volume", "turnover", "volume", "adv20"),
-                "volume": ("liquidity", "microstructure", "price_volume", "volume", "turnover", "adv20"),
+                "volatility": (
+                    "volatility",
+                    "option",
+                    "price_volume",
+                    "realized_volatility",
+                    "returns",
+                    "adv20",
+                ),
+                "skew": (
+                    "volatility",
+                    "option",
+                    "price_volume",
+                    "realized_volatility",
+                    "returns",
+                ),
+                "turnover": (
+                    "liquidity",
+                    "microstructure",
+                    "price_volume",
+                    "turnover",
+                    "volume",
+                    "adv20",
+                ),
+                "volume": (
+                    "liquidity",
+                    "microstructure",
+                    "price_volume",
+                    "volume",
+                    "turnover",
+                    "adv20",
+                ),
                 "shock": ("price_volume", "liquidity", "volume", "returns", "adv20"),
-                "tangibility": ("fundamental_basic", "financial_ratios", "assets", "equity", "liabilities"),
-                "asset": ("fundamental_basic", "financial_ratios", "assets", "equity", "net_income"),
-                "balance": ("fundamental_basic", "financial_ratios", "assets", "equity", "liabilities"),
-                "fundamental": ("fundamental_basic", "financial_ratios", "assets", "net_income", "sales"),
-                "analyst": ("analyst_estimates", "news_sentiment", "analyst_revision_rank_derivative", "eps_estimate_value"),
-                "sentiment": ("news_sentiment", "analyst_estimates", "snt_sentiment_score", "news_sentiment"),
+                "tangibility": (
+                    "fundamental_basic",
+                    "financial_ratios",
+                    "assets",
+                    "equity",
+                    "liabilities",
+                ),
+                "asset": (
+                    "fundamental_basic",
+                    "financial_ratios",
+                    "assets",
+                    "equity",
+                    "net_income",
+                ),
+                "balance": (
+                    "fundamental_basic",
+                    "financial_ratios",
+                    "assets",
+                    "equity",
+                    "liabilities",
+                ),
+                "fundamental": (
+                    "fundamental_basic",
+                    "financial_ratios",
+                    "assets",
+                    "net_income",
+                    "sales",
+                ),
+                "analyst": (
+                    "analyst_estimates",
+                    "news_sentiment",
+                    "analyst_revision_rank_derivative",
+                    "eps_estimate_value",
+                ),
+                "sentiment": (
+                    "news_sentiment",
+                    "analyst_estimates",
+                    "snt_sentiment_score",
+                    "news_sentiment",
+                ),
             }
             fallback_matches: list[tuple[CatalogField, MappingKind, float, str]] = []
             for field in self.catalog.fields:
@@ -436,17 +825,35 @@ class FieldIntentMapper:
                 for token in intent_tokens:
                     if token in category_keywords:
                         kw_targets = category_keywords[token]
-                        if any(target in f_cat or target in f_name for target in kw_targets):
-                            fallback_matches.append((field, MappingKind.APPROVED_PROXY, 0.70, f"category proxy fallback for novel intent '{intent}'"))
+                        if any(
+                            target in f_cat or target in f_name for target in kw_targets
+                        ):
+                            fallback_matches.append(
+                                (
+                                    field,
+                                    MappingKind.APPROVED_PROXY,
+                                    0.70,
+                                    f"category proxy fallback for novel intent '{intent}'",
+                                )
+                            )
                             break
             if not fallback_matches:
                 # Ultimate fallback: return any valid matrix catalog fields
                 for field in self.catalog.fields:
                     if self._is_excluded(field, excluded_field_keys):
                         continue
-                    if field.name.lower().endswith(("_currency", "_code", "_flag", "_id")):
+                    if field.name.lower().endswith(
+                        ("_currency", "_code", "_flag", "_id")
+                    ):
                         continue
-                    fallback_matches.append((field, MappingKind.APPROVED_PROXY, 0.60, f"general catalog field proxy for intent '{intent}'"))
+                    fallback_matches.append(
+                        (
+                            field,
+                            MappingKind.APPROVED_PROXY,
+                            0.60,
+                            f"general catalog field proxy for intent '{intent}'",
+                        )
+                    )
             proxies = fallback_matches
 
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
@@ -464,7 +871,11 @@ class FieldIntentMapper:
             ),
             reverse=True,
         )
-        return exact or proxies
+        if exact:
+            return exact
+        if proxies and any(candidate[2] >= 0.85 for candidate in proxies):
+            return proxies
+        return []
 
     @staticmethod
     def _candidate_name_key(
@@ -486,7 +897,14 @@ class FieldIntentMapper:
         if kind is not MappingKind.APPROVED_PROXY:
             return True
         approved = {_norm(value) for value in card.allowed_proxy_intents}
-        return not approved or _norm(_field.name) in approved or _norm(_field.field_name) in approved
+        return bool(
+            approved
+            and (
+                _norm(_field.name) in approved
+                or _norm(_field.field_name) in approved
+                or _norm(_field.field_role) in approved
+            )
+        )
 
     @staticmethod
     def _is_excluded(
@@ -508,7 +926,8 @@ class FieldIntentMapper:
             candidate
             for candidate in candidates
             if _field_authoritative(candidate[0])
-            and str(candidate[0].metadata_status or "").strip().lower() not in {"unknown", ""}
+            and str(candidate[0].metadata_status or "").strip().lower()
+            not in {"unknown", ""}
             and candidate[0].is_event is not True
             and self._proxy_is_approved(card, candidate)
         ]
@@ -534,7 +953,9 @@ class FieldIntentMapper:
         seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}"
         if exclusion_snapshot:
             seed += f":{json.dumps(exclusion_snapshot, separators=(',', ':'))}"
-        offset = int.from_bytes(hashlib.sha256(seed.encode()).digest()[:8], "big") % len(pool)
+        offset = int.from_bytes(
+            hashlib.sha256(seed.encode()).digest()[:8], "big"
+        ) % len(pool)
         return pool[offset]
 
     def has_authoritative_fields(self) -> bool:
@@ -592,7 +1013,8 @@ class FieldIntentMapper:
         excluded_field_keys = frozenset(
             normalized
             for value in (excluded_field_names or ())
-            if (normalized := _norm(value)) and normalized not in required_intent_fields_set
+            if (normalized := _norm(value))
+            and normalized not in required_intent_fields_set
         )
         exclusion_snapshot = tuple(sorted(excluded_field_keys))
         required = list(dict.fromkeys(card.required_intents))
@@ -608,8 +1030,12 @@ class FieldIntentMapper:
                 excluded_field_keys=excluded_field_keys,
                 regular_only=regular_only,
             )
-            raw_authoritative_regular = self._authoritative_regular_candidates(card, raw_candidates)
-            remaining_authoritative_regular = self._authoritative_regular_candidates(card, candidates)
+            raw_authoritative_regular = self._authoritative_regular_candidates(
+                card, raw_candidates
+            )
+            remaining_authoritative_regular = self._authoritative_regular_candidates(
+                card, candidates
+            )
             if raw_authoritative_regular and not remaining_authoritative_regular:
                 reason = f"EXCLUDED_FIELD_POOL_EMPTY:{_norm(intent)}"
                 excluded_pool_empty = True
@@ -679,7 +1105,11 @@ class FieldIntentMapper:
             authoritative = _field_authoritative(field)
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
-                if approved and _norm(field.name) not in approved and _norm(intent) not in approved:
+                if (
+                    approved
+                    and _norm(field.name) not in approved
+                    and _norm(intent) not in approved
+                ):
                     missing.append(intent)
                     bindings.append(
                         FieldIntentBinding(
@@ -742,7 +1172,9 @@ class FieldIntentMapper:
             )
             covered.append(intent)
         if excluded_pool_empty:
-            status = IntentMapStatus.UNSUPPORTED if not covered else IntentMapStatus.PARTIAL
+            status = (
+                IntentMapStatus.UNSUPPORTED if not covered else IntentMapStatus.PARTIAL
+            )
         elif reasons:
             status = IntentMapStatus.UNSUPPORTED_METADATA
         elif not required or not covered:
@@ -776,12 +1208,18 @@ def semantic_signature(
 
     active_catalog = catalog or default_catalog()
     validation = ExpressionCompiler(active_catalog).validate(expression)
-    normalized = validation.normalized_expression if validation.valid else " ".join(expression.split())
+    normalized = (
+        validation.normalized_expression
+        if validation.valid
+        else " ".join(expression.split())
+    )
     if validation.valid:
         try:
             from brain_research.domain.portfolio import ASTDistanceCalculator
 
-            canonical_norm = ASTDistanceCalculator._parse_and_canonicalize(normalized, abstract_constants=False)
+            canonical_norm = ASTDistanceCalculator._parse_and_canonicalize(
+                normalized, abstract_constants=False
+            )
             if canonical_norm and canonical_norm != normalized:
                 canon_val = ExpressionCompiler(active_catalog).validate(canonical_norm)
                 if canon_val.valid:
@@ -796,7 +1234,9 @@ def semantic_signature(
     fields = []
     for name in validation.referenced_fields:
         field = active_catalog.field_map.get(name)
-        fields.append(_norm(field.field_role or field.category or name) if field else _norm(name))
+        fields.append(
+            _norm(field.field_role or field.category or name) if field else _norm(name)
+        )
     operators = sorted(_norm(value) for value in validation.referenced_operators)
     payload = {
         "canonical_ast": normalized,
@@ -806,13 +1246,17 @@ def semantic_signature(
         "card_hash": card.card_hash if card else None,
         "settings": settings or {},
     }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 class ExpressionFeasibilityGate:
     """Run the ordered card, intent, metadata, AST, and novelty gates."""
 
-    def __init__(self, catalog: BrainCatalog | None = None, *, mode: str = "enforced") -> None:
+    def __init__(
+        self, catalog: BrainCatalog | None = None, *, mode: str = "enforced"
+    ) -> None:
         self.raw_mode = str(mode or "").strip().lower()
         self.catalog = catalog or default_catalog()
         self.mode = normalize_pipeline_mode(mode)
@@ -831,8 +1275,12 @@ class ExpressionFeasibilityGate:
         settings: dict[str, Any] | None = None,
         external_simulation: bool = False,
     ) -> ExpressionGateResult:
-        parity = validate_card_parity(card, structured_hypothesis=structured_hypothesis, packet=packet)
-        intent_map = field_intent_map or FieldIntentMapper(self.catalog, mode=self.mode).map(card)
+        parity = validate_card_parity(
+            card, structured_hypothesis=structured_hypothesis, packet=packet
+        )
+        intent_map = field_intent_map or FieldIntentMapper(
+            self.catalog, mode=self.mode
+        ).map(card)
         validation = self.compiler.validate(expression)
         used_fields = list(validation.referenced_fields)
         reasons: list[str] = []
@@ -845,7 +1293,10 @@ class ExpressionFeasibilityGate:
             TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
         }
         if not is_transferable:
-            if intent_map is not None and intent_map.status is IntentMapStatus.SUPPORTED:
+            if (
+                intent_map is not None
+                and intent_map.status is IntentMapStatus.SUPPORTED
+            ):
                 is_transferable = True
                 reasons.append("SOURCE_TRANSFERABILITY:CATALOG_JUSTIFIED")
             else:
@@ -854,16 +1305,31 @@ class ExpressionFeasibilityGate:
                 reasons.append(
                     f"SOURCE_TRANSFERABILITY:{card.transferability_status.value}"
                 )
-        if intent_map.card_hash != card.card_hash or intent_map.hypothesis_id != card.hypothesis_id:
+        if (
+            intent_map.card_hash != card.card_hash
+            or intent_map.hypothesis_id != card.hypothesis_id
+        ):
             blocking_gate = blocking_gate or "CARD_PARITY"
             reasons.append("FIELD_INTENT_MAP_CARD_MISMATCH")
         if intent_map.status is IntentMapStatus.UNSUPPORTED:
             if self.mode in {"canary", "enforced"}:
                 blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
-            reasons.extend([f"UNSUPPORTED_INTENT:{value}" for value in intent_map.missing_intents])
+            reasons.extend(
+                [f"UNSUPPORTED_INTENT:{value}" for value in intent_map.missing_intents]
+            )
         elif intent_map.status is IntentMapStatus.PARTIAL:
-            reasons.extend([f"PARTIAL_INTENT_MAPPED:{value}" for value in intent_map.covered_intents])
-            reasons.extend([f"UNSUPPORTED_INTENT_INFO:{value}" for value in intent_map.missing_intents])
+            reasons.extend(
+                [
+                    f"PARTIAL_INTENT_MAPPED:{value}"
+                    for value in intent_map.covered_intents
+                ]
+            )
+            reasons.extend(
+                [
+                    f"UNSUPPORTED_INTENT_INFO:{value}"
+                    for value in intent_map.missing_intents
+                ]
+            )
         if intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
             blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
             reasons.extend(intent_map.reasons)
@@ -891,29 +1357,63 @@ class ExpressionFeasibilityGate:
                 target_kws.update(
                     re.sub(r"[^a-z0-9]+", "_", str(kw).lower()).strip("_")
                     for kw in (getattr(card, attr, []) or [])
-                    if str(kw).strip() and str(kw).lower() not in ("fundamental", "price_volume", "technical", "analyst", "usa", "top3000")
+                    if str(kw).strip()
+                    and str(kw).lower()
+                    not in (
+                        "fundamental",
+                        "price_volume",
+                        "technical",
+                        "analyst",
+                        "usa",
+                        "top3000",
+                    )
                 )
         if structured_hypothesis is not None:
             struct_kws = (
                 structured_hypothesis.target_field_keywords
                 if hasattr(structured_hypothesis, "target_field_keywords")
-                else (structured_hypothesis.get("target_field_keywords", []) if isinstance(structured_hypothesis, dict) else [])
+                else (
+                    structured_hypothesis.get("target_field_keywords", [])
+                    if isinstance(structured_hypothesis, dict)
+                    else []
+                )
             )
             target_kws.update(
                 re.sub(r"[^a-z0-9]+", "_", str(kw).lower()).strip("_")
                 for kw in (struct_kws or [])
-                if str(kw).strip() and str(kw).lower() not in ("fundamental", "price_volume", "technical", "analyst", "usa", "top3000")
+                if str(kw).strip()
+                and str(kw).lower()
+                not in (
+                    "fundamental",
+                    "price_volume",
+                    "technical",
+                    "analyst",
+                    "usa",
+                    "top3000",
+                )
             )
         # Authoritative intent bindings already establish the semantic link even
         # when the catalog field name shares no lexical tokens with the intent.
         # Keep the lexical check strict for any referenced fields outside that
         # binding contract.
         standard_market_fields = {
-            "returns", "volume", "close", "open", "high", "low",
-            "cap", "adv20", "adv60", "sharesout", "market", "vwap", "turnover",
+            "returns",
+            "volume",
+            "close",
+            "open",
+            "high",
+            "low",
+            "cap",
+            "adv20",
+            "adv60",
+            "sharesout",
+            "market",
+            "vwap",
+            "turnover",
         }
         alignment_fields = [
-            field for field in used_fields
+            field
+            for field in used_fields
             if field not in authoritative_bound_fields
             and field.lower() not in standard_market_fields
         ]
@@ -925,8 +1425,12 @@ class ExpressionFeasibilityGate:
                 if len(token) > 2
             }
             overlap = target_kws.intersection(used_kw_tokens)
-            if not overlap and not any(any(kw in f.lower() for kw in target_kws) for f in alignment_fields):
-                reasons.append("INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis")
+            if not overlap and not any(
+                any(kw in f.lower() for kw in target_kws) for f in alignment_fields
+            ):
+                reasons.append(
+                    "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis"
+                )
         group_fields = {
             field.name
             for field in self.catalog.fields
@@ -934,35 +1438,66 @@ class ExpressionFeasibilityGate:
             or _norm(field.unit) == "group"
         }
         unsupported_fields = [
-            field for field in used_fields
+            field
+            for field in used_fields
             if field not in group_fields
-            and (field not in binding_by_field or (
-                not binding_by_field[field].metadata_authoritative and self.mode in {"canary", "enforced"}
-            ))
-            and not (self.catalog and (f_obj := self.catalog.field_map.get(field)) and _field_authoritative(f_obj))
+            and (
+                field not in binding_by_field
+                or (
+                    not binding_by_field[field].metadata_authoritative
+                    and self.mode in {"canary", "enforced"}
+                )
+            )
+            and not (
+                self.catalog
+                and (f_obj := self.catalog.field_map.get(field))
+                and _field_authoritative(f_obj)
+            )
         ]
         if unsupported_fields:
-            blocking_gate = blocking_gate or ("CATALOG_METADATA_UNKNOWN" if self.mode in {"canary", "enforced"} else "FIELD_COVERAGE")
-            reasons.extend([f"UNSUPPORTED_FIELD:{value}" for value in unsupported_fields])
+            blocking_gate = blocking_gate or (
+                "CATALOG_METADATA_UNKNOWN"
+                if self.mode in {"canary", "enforced"}
+                else "FIELD_COVERAGE"
+            )
+            reasons.extend(
+                [f"UNSUPPORTED_FIELD:{value}" for value in unsupported_fields]
+            )
         covered_intents = [
             binding.intent
             for binding in intent_map.bindings
             if (
                 set(binding.selected_fields) & set(used_fields)
-                or (set(used_fields) & FieldIntentMapper._approved_proxy_names.get(_norm(binding.intent), set()))
+                or (
+                    set(used_fields)
+                    & FieldIntentMapper._approved_proxy_names.get(
+                        _norm(binding.intent), set()
+                    )
+                )
             )
             and binding.mapping_kind is not MappingKind.UNSUPPORTED
         ]
-        missing_intents = [value for value in intent_map.required_intents if value not in covered_intents]
-        if intent_map.required_intents and len(covered_intents) == 0:
+        missing_intents = [
+            value
+            for value in intent_map.required_intents
+            if value not in covered_intents
+        ]
+        if missing_intents:
             blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
-            reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
-        elif missing_intents:
-            reasons.extend([f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents])
-            reasons.extend([f"EXPRESSION_MISSING_INTENT_INFO:{value}" for value in missing_intents])
+            if not covered_intents:
+                reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
+            else:
+                reasons.append(
+                    "EXPRESSION_MISSING_INTENTS:" + ",".join(missing_intents)
+                )
+                reasons.extend(
+                    [f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents]
+                )
         if has_unconstrained_divide(expression):
             blocking_gate = blocking_gate or "UNCONSTRAINED_DIVIDE"
-            reasons.append("UNCONSTRAINED_DIVIDE: division operation requires denominator protection")
+            reasons.append(
+                "UNCONSTRAINED_DIVIDE: division operation requires denominator protection"
+            )
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:
             blocking_gate = blocking_gate or "ADDITIVE_ACCUMULATION_TRAP"
@@ -975,9 +1510,15 @@ class ExpressionFeasibilityGate:
         if has_norm_err and norm_err:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
             reasons.append(norm_err)
-        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(expression, self.catalog)
+        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(
+            expression, self.catalog
+        )
         if has_grp_unit_err and grp_unit_err:
-            blocking_gate = blocking_gate or ("OPERATOR_OR_AST_CONTRACT" if "OPERATOR_ARITY" in grp_unit_err else "SEMANTIC_GROUP_OPERATOR_UNIT_MISMATCH")
+            blocking_gate = blocking_gate or (
+                "OPERATOR_OR_AST_CONTRACT"
+                if "OPERATOR_ARITY" in grp_unit_err
+                else "SEMANTIC_GROUP_OPERATOR_UNIT_MISMATCH"
+            )
             reasons.append(grp_unit_err)
         if not validation.valid:
             blocking_gate = blocking_gate or "OPERATOR_OR_AST_CONTRACT"
@@ -986,25 +1527,52 @@ class ExpressionFeasibilityGate:
             operator = self.catalog.operator_map.get(operator_name)
             if operator is None:
                 continue
-            if not _operator_authoritative(operator) and self.mode in {"canary", "enforced"}:
+            if not _operator_authoritative(operator) and self.mode in {
+                "canary",
+                "enforced",
+            }:
                 blocking_gate = blocking_gate or "CATALOG_METADATA_UNKNOWN"
                 reasons.append(f"CATALOG_METADATA_UNKNOWN:operator:{operator_name}")
-        signature = semantic_signature(expression, card=card, catalog=self.catalog, settings=settings)
+        signature = semantic_signature(
+            expression, card=card, catalog=self.catalog, settings=settings
+        )
         prior_sigs: set[str] = set(str(value) for value in (prior_fingerprints or []))
         for prior in prior_experiments or []:
-            raw = prior.model_dump(mode="json") if isinstance(prior, StrictModel) else dict(prior)
+            raw = (
+                prior.model_dump(mode="json")
+                if isinstance(prior, StrictModel)
+                else dict(prior)
+            )
             candidate = raw.get("candidate") or {}
-            prior_sigs.add(str(raw.get("semantic_signature") or candidate.get("semantic_signature") or ""))
+            prior_sigs.add(
+                str(
+                    raw.get("semantic_signature")
+                    or candidate.get("semantic_signature")
+                    or ""
+                )
+            )
             prior_expression = candidate.get("expression") or raw.get("expression")
             if prior_expression:
-                prior_sigs.add(semantic_signature(str(prior_expression), card=card, catalog=self.catalog, settings=settings))
-        if signature in prior_sigs or (validation.valid and validation.normalized_expression in set(prior_sigs)):
+                prior_sigs.add(
+                    semantic_signature(
+                        str(prior_expression),
+                        card=card,
+                        catalog=self.catalog,
+                        settings=settings,
+                    )
+                )
+        if signature in prior_sigs or (
+            validation.valid and validation.normalized_expression in set(prior_sigs)
+        ):
             blocking_gate = blocking_gate or "DUPLICATE"
             reasons.append("SEMANTIC_DUPLICATE")
         status = ExpressionCoverageStatus.SUPPORTED
         if not validation.valid:
             status = ExpressionCoverageStatus.INVALID
-        elif unsupported_fields or intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA:
+        elif (
+            unsupported_fields
+            or intent_map.status is IntentMapStatus.UNSUPPORTED_METADATA
+        ):
             status = ExpressionCoverageStatus.UNSUPPORTED_METADATA
         elif missing_intents or intent_map.status is not IntentMapStatus.SUPPORTED:
             status = ExpressionCoverageStatus.PARTIAL
@@ -1043,7 +1611,6 @@ class ExpressionFeasibilityGate:
     validate = check
 
 
-
 class ResearchValidationResult(StrictModel):
     """Quality validation result for an incoming ResearchPacket."""
 
@@ -1058,8 +1625,20 @@ class ResearchValidator:
     """Validate research packets for evidence quality, provenance, and data catalog feasibility before hypothesis planning."""
 
     _allowed_tiers = {
-        "official-macro", "macro", "academic-arxiv", "academic",
-        "sec-filing", "sec", "oecd", "fred", "worldbank", "quantpedia", "nber", "boe", "ecb", "fed"
+        "official-macro",
+        "macro",
+        "academic-arxiv",
+        "academic",
+        "sec-filing",
+        "sec",
+        "oecd",
+        "fred",
+        "worldbank",
+        "quantpedia",
+        "nber",
+        "boe",
+        "ecb",
+        "fed",
     }
 
     def validate(
@@ -1103,6 +1682,7 @@ class ResearchValidator:
         from brain_research.application.hypothesis_planning import (
             build_evidence_dossier,
         )
+
         dossier = build_evidence_dossier(packet)
 
         if not dossier.claims:
@@ -1118,6 +1698,7 @@ class ResearchValidator:
             validated_claims_count=len(dossier.claims),
             evidence_dossier=dossier,
         )
+
 
 __all__ = [
     "CardParityResult",

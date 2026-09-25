@@ -144,19 +144,13 @@ def _enforce_hypothesis_intent_feasibility(
     if len(resolvable) == len(card.required_intents):
         return card
 
+    # Keep the thesis contract intact. Downstream planning and expression gates
+    # must see unsupported intents and fail closed rather than silently pivot.
     unresolvable = [i for i in card.required_intents if i not in resolvable]
     logger.info(
-        "Feasibility Gate: Filtering unresolvable intents %s for hypothesis card",
+        "Feasibility Gate: Keeping unresolvable thesis intents for explicit blocking %s",
         unresolvable,
     )
-    if resolvable:
-        return card.model_copy(update={"required_intents": resolvable[:4]})
-
-    fallback_intents = mapper.supported_intents(
-        _CATALOG_INTENT_FALLBACKS, require_authoritative=True, regular_only=True
-    )[:2]
-    if fallback_intents:
-        return card.model_copy(update={"required_intents": fallback_intents})
     return card
 
 
@@ -286,6 +280,7 @@ def _hypothesis_agent(
                 if not has_claim_match:
                     from datetime import datetime, timezone
                     from uuid import uuid4
+
                     new_claim = ResearchClaim(
                         claim_id=f"clm-{uuid4().hex[:8]}",
                         text=synced_claim_text,
@@ -299,7 +294,9 @@ def _hypothesis_agent(
                             "supporting_claim_ids": [new_claim.claim_id],
                         }
                     )
-                    hyp = hyp.model_copy(update={"supporting_claim_ids": [new_claim.claim_id]})
+                    hyp = hyp.model_copy(
+                        update={"supporting_claim_ids": [new_claim.claim_id]}
+                    )
             hyp = hyp.model_copy(update={"card_hash": None})
 
             target_univ = (
@@ -536,17 +533,24 @@ def _hypothesis_agent(
         if sanitize_english_context(category)
     ]
     allocation = current.research_allocation
-    decision_str = str(getattr(current.research_decision, "value", current.research_decision) or "")
+    decision_str = str(
+        getattr(current.research_decision, "value", current.research_decision) or ""
+    )
     is_fresh_hyp_allocation = (
         decision_str in {"NEW_HYPOTHESIS", "PIVOT"}
-        or (allocation is not None and getattr(allocation, "action", None) == ResearchAction.EXPLORE_NEW_HYPOTHESIS)
+        or (
+            allocation is not None
+            and getattr(allocation, "action", None)
+            == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+        )
         or not current.allocation_contract
     )
     allocation_contract = (
         _materialize_allocation_contract(allocation, current.catalog)
         if is_fresh_hyp_allocation and allocation is not None
         else (
-            current.allocation_contract or (
+            current.allocation_contract
+            or (
                 _materialize_allocation_contract(allocation, current.catalog)
                 if allocation is not None
                 else {}
@@ -604,7 +608,7 @@ def _hypothesis_agent(
         mem_domain = ResearchMemory()
 
     existing_f_ids = {f.finding_id for f in mem_domain.findings}
-    for extra_f in (getattr(current_packet, "findings", []) or current.findings or []):
+    for extra_f in getattr(current_packet, "findings", []) or current.findings or []:
         try:
             if isinstance(extra_f, dict):
                 f_obj = ResearchFinding.model_validate(extra_f)
@@ -649,7 +653,11 @@ def _hypothesis_agent(
             + "\n".join(rendered_neg)
         )
 
-    findings_detail = ("\n\n".join(findings_sections) + "\n") if findings_sections else "No prior findings recorded for this research theme yet.\n"
+    findings_detail = (
+        ("\n\n".join(findings_sections) + "\n")
+        if findings_sections
+        else "No prior findings recorded for this research theme yet.\n"
+    )
 
     historical_memory_context = (
         f"TOPIC-SCAFFOLDED RESEARCH MEMORY (Active Theme: '{active_theme_str or 'GENERAL'}'):\n"
@@ -929,7 +937,7 @@ def _hypothesis_agent(
                         metadata=hypothesis_llm_metadata,
                         strict_schema=False,
                     )
-                except (TypeError, LLMContractError, ValidationError):
+                except TypeError, LLMContractError, ValidationError:
                     try:
                         raw_pivot = client.complete_json(
                             system=system_prompt,
@@ -1253,11 +1261,14 @@ def _hypothesis_agent(
                 packet = current_packet
                 anomaly_name = (
                     packet.hypothesis_payload.anomaly_name
-                    if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name
+                    if packet.hypothesis_payload
+                    and packet.hypothesis_payload.anomaly_name
                     else (
                         packet.title
                         if packet.title
-                        else truncate_at_sentence_boundary(packet.hypothesis, max_chars=256)
+                        else truncate_at_sentence_boundary(
+                            packet.hypothesis, max_chars=256
+                        )
                     )
                 )
                 dossier = build_evidence_dossier(packet)
@@ -1341,7 +1352,7 @@ def _hypothesis_agent(
                             metadata=hypothesis_llm_metadata,
                             strict_schema=False,
                         )
-                    except (TypeError, LLMContractError, ValidationError):
+                    except TypeError, LLMContractError, ValidationError:
                         try:
                             batch_res = client.complete_json(
                                 system=system_prompt,

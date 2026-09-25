@@ -207,6 +207,27 @@ def test_alpha_optimizer_honors_run_simulation_budget():
     assert mock_browser.simulate.call_count == 2
 
 
+def test_alpha_optimizer_rejects_initial_candidate_when_semantic_gate_fails():
+    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    candidate = _make_candidate("cand-initial-gate", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    evaluation = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
+    simulation = _make_sim_result(candidate.candidate_id, candidate.expression, 1.50, 1.30, 0.30)
+    browser = MagicMock()
+
+    result = optimizer.optimize(
+        candidate=candidate,
+        initial_evaluation=evaluation,
+        initial_simulation=simulation,
+        browser=browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        candidate_gate=lambda _candidate: None,
+    )
+
+    assert result.simulations_run == 0
+    assert result.best_candidate.candidate_id == candidate.candidate_id
+    browser.simulate.assert_not_called()
+
+
 def test_alpha_optimizer_applies_active_candidate_gate_before_simulation():
     optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
     base_cand = _make_candidate(
@@ -277,6 +298,45 @@ def test_optimize_node_execution():
     # Verify routing after optimize
     merged_state = cast(GraphState, {**state, **out_state})
     assert _route_after_optimize(merged_state) == "robustness_agent"
+
+
+def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
+    from contextlib import contextmanager
+
+    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    base_cand = _make_candidate("cand-trace", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
+    base_sim = _make_sim_result("cand-trace", base_cand.expression, 1.50, 1.30, 0.30)
+    mock_browser = MagicMock()
+    mock_browser.simulate.side_effect = lambda req: _make_sim_result(
+        req.candidate_id, req.expression, sharpe=1.10, fitness=0.80, turnover=0.60
+    )
+    spans = []
+
+    @contextmanager
+    def fake_trace_span(name, **kwargs):
+        observation = MagicMock()
+        spans.append((name, kwargs, observation))
+        yield observation
+
+    import brain_research.application.optimizer as optimizer_module
+    monkeypatch.setattr(optimizer_module, "LangfuseTracer", MagicMock(trace_span=fake_trace_span))
+    optimizer.optimize(
+        candidate=base_cand,
+        initial_evaluation=base_eval,
+        initial_simulation=base_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(version="1.0"),
+        run_id="run-trace",
+        iteration_id="iter-trace",
+    )
+
+    names = [name for name, _, _ in spans]
+    assert any(name == "optimizer:step:1" for name in names)
+    assert any(name.startswith("optimizer:variant:") for name in names)
+    variant = next(kwargs for name, kwargs, _ in spans if name.startswith("optimizer:variant:"))
+    assert variant["metadata"]["optimizer_step"] == 1
+    assert "variant_index" in variant["metadata"]
 
 
 def test_optimize_node_terminalizes_external_timeout():

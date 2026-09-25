@@ -961,8 +961,9 @@ class ResearchManager:
                     memory=self.memory,
                     portfolio=latest_portfolio,
                 )
-                if preferred_theme and not theme_stalled:
-                    preferred_key = str(preferred_theme).strip().upper()
+                target_theme_source = preferred_theme or (getattr(packet, "theme", None) if packet else None)
+                if target_theme_source and not theme_stalled:
+                    preferred_key = str(target_theme_source).strip().upper()
                     preferred_key = {
                         "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
                         "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
@@ -978,6 +979,33 @@ class ResearchManager:
                     ]
                     if themed_opps:
                         ranked_opps = themed_opps
+                    elif is_fresh_packet_exploration and packet is not None:
+                        try:
+                            packet_theme = FactorTheme(preferred_key)
+                        except ValueError:
+                            ranked_opps = []
+                        else:
+                            packet_title = (
+                                getattr(packet, "title", None)
+                                or getattr(packet, "hypothesis", None)
+                                or "Research packet allocation"
+                            )
+                            ranked_opps = [
+                                ResearchOpportunity(
+                                    theme=packet_theme,
+                                    title=str(packet_title)[:512],
+                                    economic_rationale=(
+                                        getattr(packet, "mechanism", None)
+                                        or getattr(packet, "hypothesis", None)
+                                        or "Packet-derived research hypothesis."
+                                    ),
+                                    target_categories=list(getattr(packet, "target_categories", [])),
+                                    target_keywords=list(getattr(packet, "target_field_keywords", [])),
+                                    expected_value=0.5,
+                                    expected_information_gain=0.5,
+                                    score=0.5,
+                                )
+                            ]
                 elif theme_stalled and current_theme_normalized:
                     logger.info(
                         "Adaptive Theme Pivot: Theme '%s' stalled with repeated structural failures. Rotating to fresh theme.",

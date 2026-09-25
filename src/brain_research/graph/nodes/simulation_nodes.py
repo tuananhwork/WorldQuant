@@ -62,7 +62,11 @@ from brain_research.persistence.runtime import (
 def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
     """Re-check the semantic contract immediately before any simulation call using StrictAstPreflightValidator."""
     validator = StrictAstPreflightValidator(current.catalog or default_catalog())
-    candidates = list(current.candidate_batch) if current.candidate_batch else [current.candidate]
+    candidates = (
+        list(current.candidate_batch)
+        if current.candidate_batch
+        else [current.candidate]
+    )
     errors: list[str] = []
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     intent_map = _field_intent_map_for_state(current)
@@ -80,19 +84,13 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                 structured_hypothesis=current.current_hypothesis,
                 packet=current.research_packet,
                 prior_experiments=current.experiments,
-                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                prior_fingerprints=[
+                    experiment.candidate.fingerprint
+                    for experiment in current.experiments
+                ],
                 settings=current.simulation_settings,
             )
-            gate_admitted = (
-                gate.simulation_allowed
-                or gate.passed
-                or (
-                    getattr(gate, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
-                    and getattr(gate, "coverage", None)
-                    and getattr(gate.coverage, "covered_intents", None)
-                )
-                or bool(candidate.field_intents)
-            )
+            gate_admitted = gate.simulation_allowed or gate.passed
             if not gate_admitted:
                 errors.extend(
                     [
@@ -110,9 +108,18 @@ def _screening_simulate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
+        configured_budget = (
+            current.research_budget.max_total_experiments
+            if current.research_budget
+            else 1
+        )
         if current.simulation_count >= configured_budget:
-            return _with_event(current, "screening_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.BLOCKED.value}
+            return _with_event(
+                current,
+                "screening_simulate",
+                "FAIL_FAST",
+                reason="SIMULATION_INVOCATION_BOUND",
+            ) | {"status": RunStatus.BLOCKED.value}
         intent_map = _field_intent_map_for_state(current)
         semantic_errors = _simulation_semantic_errors(current)
         if semantic_errors:
@@ -122,7 +129,9 @@ def _screening_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_PREFLIGHT}).model_dump(mode="json")
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_PREFLIGHT}
+            ).model_dump(mode="json")
             output["candidate_batch"] = []
             output["status"] = current.status.value
             output["errors"] = bound_errors([*current.errors, *semantic_errors])
@@ -148,7 +157,9 @@ def _screening_simulate(
             if "region" in current.simulation_settings:
                 screening_settings["region"] = current.simulation_settings["region"]
             if "instrumentType" in current.simulation_settings:
-                screening_settings["instrumentType"] = current.simulation_settings["instrumentType"]
+                screening_settings["instrumentType"] = current.simulation_settings[
+                    "instrumentType"
+                ]
 
         clean_expr, clean_settings = sanitize_ast_root_wrappers(
             current.candidate.expression, screening_settings
@@ -194,7 +205,9 @@ def _screening_simulate(
                     "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "extraction_status": "UNKNOWN",
                     "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
+                    "failure_context": make_failure_context(
+                        current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -258,13 +271,21 @@ def _screening_simulate(
                 "simulation_count": current.simulation_count + 1,
                 "status": (
                     RunStatus.RUNNING.value
-                    if result.status in (ExternalOperationStatus.SUCCEEDED, ExternalOperationStatus.FAILED)
+                    if result.status
+                    in (
+                        ExternalOperationStatus.SUCCEEDED,
+                        ExternalOperationStatus.FAILED,
+                    )
                     else RunStatus.FAILED.value
                 ),
             }
         )
         curr_excluded = list(current.excluded_expressions or [])
-        if current.candidate and current.candidate.expression and current.candidate.expression not in curr_excluded:
+        if (
+            current.candidate
+            and current.candidate.expression
+            and current.candidate.expression not in curr_excluded
+        ):
             curr_excluded.append(current.candidate.expression)
         output["excluded_expressions"] = curr_excluded[:50]
         if intent_map is not None:
@@ -281,19 +302,46 @@ def _browser_simulate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        completed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
-        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 1
+        completed_simulations = max(
+            current.simulation_count,
+            current.research_budget.experiments_consumed
+            if current.research_budget
+            else 0,
+        )
+        configured_budget = (
+            current.research_budget.max_total_experiments
+            if current.research_budget
+            else 1
+        )
         remaining_budget = max(0, configured_budget - completed_simulations)
         if remaining_budget <= 0:
-            return _with_event(current, "browser_simulate", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND") | {"status": RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
-        preflight = ActivityPreflight().check({
-            "paused": current.status == RunStatus.PAUSED,
-            "emergency_stop": current.status == RunStatus.BLOCKED and any("EMERGENCY" in error.upper() for error in current.errors),
-            "quota": remaining_budget,
-        })
+            return _with_event(
+                current,
+                "browser_simulate",
+                "FAIL_FAST",
+                reason="SIMULATION_INVOCATION_BOUND",
+            ) | {"status": RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
+        preflight = ActivityPreflight().check(
+            {
+                "paused": current.status == RunStatus.PAUSED,
+                "emergency_stop": current.status == RunStatus.BLOCKED
+                and any("EMERGENCY" in error.upper() for error in current.errors),
+                "quota": remaining_budget,
+            }
+        )
         if not preflight.allowed:
-            output = _with_event(current, "browser_simulate", "ACTIVITY_PREFLIGHT_BLOCKED", blocked_gate=preflight.blocked_gate, next_action=preflight.next_action)
-            output["status"] = RunStatus.PAUSED.value if preflight.blocked_gate == "PAUSED" else RunStatus.BLOCKED.value
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "ACTIVITY_PREFLIGHT_BLOCKED",
+                blocked_gate=preflight.blocked_gate,
+                next_action=preflight.next_action,
+            )
+            output["status"] = (
+                RunStatus.PAUSED.value
+                if preflight.blocked_gate == "PAUSED"
+                else RunStatus.BLOCKED.value
+            )
             output["errors"] = bound_errors([*current.errors, *preflight.reasons])
             return output
         allocation_mismatches = _allocation_contract_mismatches(current)
@@ -311,9 +359,7 @@ def _browser_simulate(
                         update={"status": CandidateStatus.BLOCKED}
                     ).model_dump(mode="json"),
                     "candidate_batch": [],
-                    "errors": bound_errors(
-                        [*current.errors, *allocation_mismatches]
-                    ),
+                    "errors": bound_errors([*current.errors, *allocation_mismatches]),
                 }
             )
             return output
@@ -326,7 +372,9 @@ def _browser_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_PREFLIGHT}).model_dump(mode="json")
+            output["candidate"] = current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_PREFLIGHT}
+            ).model_dump(mode="json")
             output["candidate_batch"] = []
             output["simulation"] = cast(Any, None)
             output["simulation_batch"] = []
@@ -377,7 +425,11 @@ def _browser_simulate(
             )
 
         try:
-            sim_results = browser.simulate_batch(requests) if hasattr(browser, "simulate_batch") else None
+            sim_results = (
+                browser.simulate_batch(requests)
+                if hasattr(browser, "simulate_batch")
+                else None
+            )
             if not sim_results:
                 sim_results = [browser.simulate(req) for req in requests]
         except BrowserOperationTimeoutError as exc:
@@ -407,7 +459,9 @@ def _browser_simulate(
                     "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "extraction_status": "UNKNOWN",
                     "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
+                    "failure_context": make_failure_context(
+                        current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -460,21 +514,28 @@ def _browser_simulate(
             return output
 
         fail_fast_observation = None
-        is_transient_infra_error = sim_results and all(
-            result.status == ExternalOperationStatus.FAILED for result in sim_results
-        ) and any(
-            "RATE_LIMITED" in str(r.error_code or "").upper()
-            or "429" in str(r.error_code or "")
-            or "503" in str(r.error_code or "")
-            or "302" in str(r.error_code or "")
-            or "TIMEOUT" in str(r.error_code or "").upper()
-            or "CONNECTION" in str(r.error_code or "").upper()
-            or "PROVIDER_UNAVAILABLE" in str(r.error_code or "").upper()
-            or "SERVICE_UNAVAILABLE" in str(r.error_code or "").upper()
-            for r in sim_results
+        is_transient_infra_error = (
+            sim_results
+            and all(
+                result.status == ExternalOperationStatus.FAILED
+                for result in sim_results
+            )
+            and any(
+                "RATE_LIMITED" in str(r.error_code or "").upper()
+                or "429" in str(r.error_code or "")
+                or "503" in str(r.error_code or "")
+                or "302" in str(r.error_code or "")
+                or "TIMEOUT" in str(r.error_code or "").upper()
+                or "CONNECTION" in str(r.error_code or "").upper()
+                or "PROVIDER_UNAVAILABLE" in str(r.error_code or "").upper()
+                or "SERVICE_UNAVAILABLE" in str(r.error_code or "").upper()
+                for r in sim_results
+            )
         )
 
-        if sim_results and all(result.status == ExternalOperationStatus.FAILED for result in sim_results):
+        if sim_results and all(
+            result.status == ExternalOperationStatus.FAILED for result in sim_results
+        ):
             if not is_transient_infra_error:
                 observation = failure_controller.observe("SIMULATION_FAILED")
                 if observation.fail_fast:
@@ -497,7 +558,8 @@ def _browser_simulate(
         ]
         if succeeded_sims:
             positive_sims = [
-                r for r in succeeded_sims
+                r
+                for r in succeeded_sims
                 if float(r.metrics.get("sharpe", 0.0) or 0.0) >= 0.0
             ]
             if positive_sims:
@@ -507,7 +569,8 @@ def _browser_simulate(
                 )
             else:
                 invertible_sims = [
-                    r for r in succeeded_sims
+                    r
+                    for r in succeeded_sims
                     if float(r.metrics.get("sharpe", 0.0) or 0.0) <= -0.75
                     and float(r.metrics.get("longCount", 0.0) or 0.0) >= 300
                     and float(r.metrics.get("shortCount", 0.0) or 0.0) >= 300
@@ -528,11 +591,17 @@ def _browser_simulate(
 
         updated_cands = []
         for cand in candidates_to_simulate:
-            sim_match = next((r for r in sim_results if r.candidate_id == cand.candidate_id), None)
+            sim_match = next(
+                (r for r in sim_results if r.candidate_id == cand.candidate_id), None
+            )
             if sim_match and sim_match.status == ExternalOperationStatus.FAILED:
-                updated_cands.append(cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY}))
+                updated_cands.append(
+                    cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+                )
             elif sim_match and sim_match.status == ExternalOperationStatus.SUCCEEDED:
-                updated_cands.append(cand.model_copy(update={"status": CandidateStatus.SIMULATED}))
+                updated_cands.append(
+                    cand.model_copy(update={"status": CandidateStatus.SIMULATED})
+                )
             else:
                 updated_cands.append(cand)
 
@@ -567,7 +636,11 @@ def _browser_simulate(
             evidence_refs=primary_sim.evidence_refs,
             completed_at=primary_sim.observed_at,
         )
-        event_type = "FAIL_FAST" if fail_fast_observation is not None else "EXTERNAL_RESULT_RECONCILED"
+        event_type = (
+            "FAIL_FAST"
+            if fail_fast_observation is not None
+            else "EXTERNAL_RESULT_RECONCILED"
+        )
         event_payload: dict[str, Any] = {
             "status": primary_sim.status.value,
             "batch_count": len(sim_results),
@@ -588,7 +661,10 @@ def _browser_simulate(
         )
         if current.research_budget:
             updated_budget = current.research_budget.model_copy(
-                update={"experiments_consumed": current.research_budget.experiments_consumed + len(sim_results)}
+                update={
+                    "experiments_consumed": current.research_budget.experiments_consumed
+                    + len(sim_results)
+                }
             )
         else:
             updated_budget = None
@@ -596,22 +672,47 @@ def _browser_simulate(
             {
                 "candidate": primary_cand.model_dump(mode="json"),
                 "candidate_id": primary_cand.candidate_id,
-                "candidate_batch": [c.model_dump(mode="json") for c in updated_cands] if current.candidate_batch else [],
+                "candidate_batch": [c.model_dump(mode="json") for c in updated_cands]
+                if current.candidate_batch
+                else [],
                 "simulation": primary_sim.model_dump(mode="json"),
                 "simulation_batch": [r.model_dump(mode="json") for r in sim_results],
-                "research_budget": updated_budget.model_dump(mode="json") if updated_budget is not None else (current.research_budget.model_dump(mode="json") if current.research_budget else {}),
+                "research_budget": updated_budget.model_dump(mode="json")
+                if updated_budget is not None
+                else (
+                    current.research_budget.model_dump(mode="json")
+                    if current.research_budget
+                    else {}
+                ),
                 "simulation_count": current.simulation_count + len(sim_results),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "graph_status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else (RunStatus.RUNNING.value if primary_sim.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value),
+                "graph_status": RunStatus.RATE_LIMITED.value
+                if is_transient_infra_error
+                else (
+                    RunStatus.RUNNING.value
+                    if primary_sim.status == ExternalOperationStatus.SUCCEEDED
+                    else RunStatus.FAILED.value
+                ),
                 "simulation_status": primary_sim.status.value,
-                "extraction_status": "COMPLETED" if primary_sim.status == ExternalOperationStatus.SUCCEEDED and (primary_sim.metrics or primary_sim.metric_sets) else "FAILED" if primary_sim.status == ExternalOperationStatus.FAILED else "UNKNOWN",
-                "evaluation_status": "PENDING" if primary_sim.status == ExternalOperationStatus.SUCCEEDED else "SKIPPED",
-                "status": RunStatus.RATE_LIMITED.value if is_transient_infra_error else RunStatus.RUNNING.value,
+                "extraction_status": "COMPLETED"
+                if primary_sim.status == ExternalOperationStatus.SUCCEEDED
+                and (primary_sim.metrics or primary_sim.metric_sets)
+                else "FAILED"
+                if primary_sim.status == ExternalOperationStatus.FAILED
+                else "UNKNOWN",
+                "evaluation_status": "PENDING"
+                if primary_sim.status == ExternalOperationStatus.SUCCEEDED
+                else "SKIPPED",
+                "status": RunStatus.RATE_LIMITED.value
+                if is_transient_infra_error
+                else RunStatus.RUNNING.value,
             }
         )
         simulated_ids = {c.candidate_id for c in candidates_to_simulate}
         remaining_queue: list[dict[str, Any]] = [
-            c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+            c.model_dump(mode="json")
+            if hasattr(c, "model_dump")
+            else cast(dict[str, Any], c)
             for c in current.candidate_queue
             if (
                 getattr(c, "candidate_id", None)
@@ -630,7 +731,12 @@ def _browser_simulate(
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
         if primary_sim.status == ExternalOperationStatus.FAILED:
-            output["failure_context"] = (primary_sim.failure_context or make_failure_context(current, primary_sim.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
+            output["failure_context"] = (
+                primary_sim.failure_context
+                or make_failure_context(
+                    current, primary_sim.error_code or "SIMULATION_FAILED"
+                )
+            ).model_dump(mode="json")
         if fail_fast_observation is not None:
             output["graph_status"] = RunStatus.BLOCKED.value
             output["status"] = RunStatus.BLOCKED.value
@@ -647,17 +753,27 @@ def _route_after_simulation(
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     """Route after simulation execution: prioritize PAUSED status before checking candidates/results."""
     current = GraphStateModel.from_state(state)
-    if (
-        current.status in {RunStatus.PAUSED, RunStatus.PAUSED.value, "PAUSED"}
-        or state.get("status") in {RunStatus.PAUSED, RunStatus.PAUSED.value, "PAUSED"}
-    ):
+    if current.status in {
+        RunStatus.PAUSED,
+        RunStatus.PAUSED.value,
+        "PAUSED",
+    } or state.get("status") in {RunStatus.PAUSED, RunStatus.PAUSED.value, "PAUSED"}:
         return "persist_memory"
     cand_st = current.candidate.status if current.candidate else None
-    if cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+    if cand_st in {
+        CandidateStatus.REJECTED_PREFLIGHT,
+        CandidateStatus.BLOCKED,
+        CandidateStatus.BLOCKED.value,
+    }:
         return "persist_memory"
     sim_st = current.simulation.status if current.simulation else None
     if (
-        sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.FAILED.value, "FAILED"}
+        sim_st
+        in {
+            ExternalOperationStatus.FAILED,
+            ExternalOperationStatus.FAILED.value,
+            "FAILED",
+        }
         or state.get("simulation_status") == "FAILED"
         or state.get("graph_status") == "FAILED"
     ):
