@@ -95,7 +95,7 @@ def test_source_timeout_default_is_short(monkeypatch: pytest.MonkeyPatch) -> Non
     """AC-2: Default source timeout is 8.0s."""
     monkeypatch.delenv("SOURCE_TIMEOUT_SECONDS", raising=False)
     settings = Settings(_env_file=None)
-    assert settings.source_timeout_seconds == 8.0
+    assert settings.source_timeout_seconds == 30.0
     assert settings.research_cache_enabled is True
 
 

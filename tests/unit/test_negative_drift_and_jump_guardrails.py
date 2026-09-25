@@ -198,13 +198,9 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
     kwargs = mock_client.complete_json.call_args.kwargs
     system_prompt = kwargs.get("system", "")
 
-    expected_directive = (
-        "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon."
-    )
-    assert expected_directive in system_prompt
+    assert "Informed Directional Pressure (fundamental decay where high metric predicts underperformance)" in system_prompt
+    assert "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)" in system_prompt
+    assert "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon" in system_prompt
 
 
 def test_research_decision_prevents_jump_on_severe_negative_sharpe() -> None:

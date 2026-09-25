@@ -326,6 +326,7 @@ def test_configurable_evaluation_thresholds_and_decorrelation() -> None:
 
     settings = Settings(
         evaluation_max_correlation=0.60,
+        evaluation_optimal_correlation=0.60,
         evaluation_min_sharpe=1.50,
         evaluation_min_fitness=0.80,
         evaluation_max_turnover=0.40,

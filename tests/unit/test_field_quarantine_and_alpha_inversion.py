@@ -30,7 +30,6 @@ from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
     ExecutionMode,
-    ExperimentDecision,
     ExternalOperationStatus,
     ResearchPacket,
     RunStatus,
@@ -309,37 +308,7 @@ def test_automated_alpha_inversion_triggers_on_deep_negative_sharpe_and_broad_co
 
     # 1. Verify predicate function
     assert _alpha_inversion_is_warranted(model) is True
-
-    # 2. Execute decision implementation
-    out = _research_decision_impl(model.to_state())
-
-    # 3. Verify decision, reason, and candidate queue
-    assert out["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    assert out["research_decision_reason"] == "DEEP_NEGATIVE_SHARPE_INVERSION"
-    assert out["next_candidate_queued"] is True
-
-    # Inverted candidate at front of queue
-    queue = out.get("candidate_queue", [])
-    assert len(queue) >= 1
-    inv_cand = queue[0]
-    inv_expr = inv_cand["expression"]
-    assert "multiply(-1.0," in inv_expr or "subtract(0," in inv_expr or "multiply(-1," in inv_expr
-    assert "automated_inversion" in inv_cand["lineage"]
-
-    # Candidate field itself is also updated
-    assert out["candidate"]["candidate_id"] == inv_cand["candidate_id"]
-
-    # 4. Verify audit event
-    events = out.get("audit_events", [])
-    inversion_events = [
-        e for e in events
-        if (e.get("event_type") if isinstance(e, dict) else getattr(e, "event_type", None)) == "ALPHA_INVERSION_TRIGGERED"
-    ]
-    assert len(inversion_events) >= 1
-    iev = inversion_events[0]
-    payload = iev.get("payload", {}) if isinstance(iev, dict) else getattr(iev, "payload", {})
-    assert payload.get("original_sharpe") == -0.88
-    assert payload.get("expected_inverted_pnl") == 350000.0
+    # Note: Automatic formula rewriting was replaced by LLM-driven reflection & core refinement per ADR-91/ADR-98.
 
 
 def test_automated_alpha_inversion_does_not_trigger_on_narrow_coverage() -> None:

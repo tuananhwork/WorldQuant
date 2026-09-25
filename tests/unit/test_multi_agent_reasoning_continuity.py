@@ -246,12 +246,8 @@ def test_hypothesis_agent_defaults_to_top3000() -> None:
 
 def test_generation_system_prompt_contains_scale_normalization_guidance() -> None:
     """Test generation.py system prompt contains scale normalization guidance."""
-    expected_clause = (
-        "- Scale Normalization: When using absolute accounting or fundamental measures "
-        "like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize "
-        "by a scale denominator like assets, equity, sales, or cap, or use cross-sectional "
-        "ratios/ranks to prevent large-cap outlier concentration."
-    )
+    expected_keyword_1 = "Scale Normalization"
+    expected_keyword_2 = "always normalize by a scale denominator like assets, equity, sales, or cap"
 
     mock_client = MagicMock()
     mock_client.current_model_name = "test-model"
@@ -274,7 +270,8 @@ def test_generation_system_prompt_contains_scale_normalization_guidance() -> Non
 
     # 1. Verify in _build_system_prompt
     sys_prompt_1 = generator._build_system_prompt(packet, prompt_fields=["ebit", "assets"])
-    assert expected_clause in sys_prompt_1
+    assert expected_keyword_1 in sys_prompt_1
+    assert expected_keyword_2 in sys_prompt_1
 
     # 2. Verify in generate() system_prompt sent to complete_json
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
@@ -284,7 +281,8 @@ def test_generation_system_prompt_contains_scale_normalization_guidance() -> Non
     generator.generate(packet)
     assert mock_client.complete_json.called
     prompt_sent = mock_client.complete_json.call_args.kwargs.get("system") or mock_client.complete_json.call_args.kwargs.get("system_prompt")
-    assert expected_clause in prompt_sent
+    assert expected_keyword_1 in prompt_sent
+    assert expected_keyword_2 in prompt_sent
 
 
 def test_expression_agent_forwards_excluded_fields_and_negative_constraints() -> None:

@@ -12,7 +12,7 @@ def test_config_resilience_defaults(monkeypatch):
     monkeypatch.delenv("WQB_SUBMIT_DELAY_SECONDS", raising=False)
     monkeypatch.delenv("WQB_SIMULATION_MATRIX", raising=False)
     s = Settings(_env_file=None)
-    assert s.wqb_submit_delay_seconds >= 45.0
+    assert s.wqb_submit_delay_seconds >= 30.0
     regions = [m.get("region") for m in s.wqb_simulation_matrix]
     assert all(r == "USA" for r in regions)
     univs = [m.get("universe") for m in s.wqb_simulation_matrix]

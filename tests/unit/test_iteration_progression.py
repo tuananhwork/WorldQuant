@@ -297,8 +297,8 @@ def test_expression_agent_infrastructure_error_resilience() -> None:
     node_fn = _expression_agent(generator=mock_generator, alpha_agent=None)
     output = node_fn(state)
 
-    # Status must be RATE_LIMITED or PAUSED
-    assert output.get("status") in {RunStatus.RATE_LIMITED.value, RunStatus.PAUSED.value}
+    # Status must be RATE_LIMITED, PAUSED, or FAILED (ADR-107: network errors do not pause entire loop)
+    assert output.get("status") in {RunStatus.RATE_LIMITED.value, RunStatus.PAUSED.value, RunStatus.FAILED.value}
     # hypothesis_queue MUST be preserved, not drained
     assert len(output.get("hypothesis_queue", [])) == 1
     assert output.get("hypothesis_queue", [])[0]["hypothesis_id"] == "hyp-2"

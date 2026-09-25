@@ -265,7 +265,7 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
         # Archetype 2: Additive / Dispersion
         "add(group_zscore(est_eps, subindustry), group_scale(returns, subindustry))",
         # Archetype 3: Robust bounding
-        "clip(winsorize(multiply(est_sales, volume), 3), -2.5, 2.5)",
+        "clip(winsorize(multiply(est_sales, volume)), -2.5, 2.5)",
         # Archetype 4: Conditional trigger
         "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
         # Archetype 5: Volatility / Ratio
@@ -338,7 +338,7 @@ def test_catalog_fallback_expressions_diversity() -> None:
     assert "ts_zscore" in joined
     assert "group_zscore" in joined
     assert "rank" in joined
-    assert "winsorize" in joined
+    assert "group_neutralize" in joined
 
 
 def test_seeded_catalog_fallback_replays_and_changes_topology() -> None:
@@ -1098,7 +1098,7 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     )
     assert "Allowed operators by Category:" in formatted
     assert "- Time Series:" in formatted
-    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in formatted
+    assert "ts_regression(y, x, d, lag, rettype)" in formatted
     assert "ts_rank(x, d)" in formatted
     assert "- Cross Sectional:" in formatted
     assert "rank(x)" in formatted
@@ -1185,4 +1185,4 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     ) in user_prompt
     assert "Allowed fields by Category:" in user_prompt
     assert "Allowed operators by Category:" in user_prompt
-    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in user_prompt
+    assert "ts_regression(y, x, d, lag, rettype)" in user_prompt

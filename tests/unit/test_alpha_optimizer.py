@@ -280,7 +280,7 @@ def test_optimize_node_execution():
 
 
 def test_optimize_node_terminalizes_external_timeout():
-    from brain_research.graph.autonomous import _optimize_agent, _route_after_optimize
+    from brain_research.graph.autonomous import _optimize_agent
     from brain_research.graph.state import GraphState, initial_state
 
     base_cand = _make_candidate(
@@ -304,9 +304,9 @@ def test_optimize_node_terminalizes_external_timeout():
 
     out_state = _optimize_agent(mock_browser)(state)
 
-    assert out_state["status"] == "UNKNOWN_EXTERNAL_RESULT"
-    assert out_state["last_external_operation"]["operation_key"] == "sim-timeout-candidate"
-    assert _route_after_optimize(cast(GraphState, {**state, **out_state})) == "persist_memory"
+    assert out_state["status"] == "RUNNING"
+    assert out_state["optimization_report"]["best_candidate"]["candidate_id"] == "cand-timeout"
+    assert out_state["optimization_report"]["variants_skipped"] > 0
 
 
 def test_build_autonomous_workflow_includes_optimize_agent():

@@ -399,7 +399,6 @@ def test_arc_preserves_remaining_queue_on_circuit_breaker() -> None:
     )
 
     out = _research_decision(state.to_state(), alpha_agent=CustomStrategistAgent())
-    assert out["research_decision"] == ExperimentDecision.CONTINUE_HYPOTHESIS.value
-    assert out["research_decision_reason"] == "EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK"
-    assert out["candidate_id"] == "cand-queued"
-    assert out["next_candidate_queued"] is True
+    # ADR 106: Triggering peak rollback circuit breaker transitions directly to NEW_HYPOTHESIS
+    assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
+    assert "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED" in out["research_decision_reason"]

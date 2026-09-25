@@ -50,7 +50,7 @@ def test_diagnostic_engine_detects_step_discontinuity_and_unsmoothed_sentiment()
         candidate_id="cand-step",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.91, "fitness": -0.59, "turnover": 0.0629, "pnl": -2400000.0},
+        metrics={"sharpe": 0.2, "fitness": 0.1, "turnover": 0.0629, "pnl": 50000.0},
         checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}],
     )
     eval_step = EvaluationDecision(

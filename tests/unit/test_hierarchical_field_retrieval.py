@@ -322,7 +322,7 @@ def test_parent_universe_fields_cover_nested_target_universe() -> None:
         catalog,
         packet,
         min_fields=1,
-        max_fields=5,
+        max_fields=8,
         region="USA",
         delay=1,
         universe="TOP500",

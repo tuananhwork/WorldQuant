@@ -427,7 +427,7 @@ def test_static_validate_pop_queue_uses_none_for_simulation_and_evaluation() -> 
     """static_validate must set simulation and evaluation to None (not {}) when popping candidate."""
     prev_cand = AlphaCandidate(
         candidate_id="cand-01",
-        expression="rank(close)",
+        expression="invalid_syntax(((",
         fingerprint="fp-cand-01",
         status=CandidateStatus.REJECTED_EARLY,
     )
@@ -452,7 +452,7 @@ def test_static_validate_pop_queue_uses_none_for_simulation_and_evaluation() -> 
     assert output.get("simulation") is None
     assert output.get("evaluation") is None
     assert output.get("candidate_id") == "cand-02"
-    assert output.get("next_candidate_queued") is True
+    assert output.get("candidate_queue") == []
 
     # Pydantic validation of merged state must succeed cleanly
     merged_state = dict(state)

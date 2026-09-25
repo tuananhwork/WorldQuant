@@ -5,17 +5,14 @@ from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.cartography import FactorCartography, FactorTheme
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
-    CandidateStatus,
     EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    HypothesisStatus,
     PolicySnapshot,
-    ResearchHypothesis,
     RunStatus,
     SimulationResult,
 )
-from brain_research.graph.autonomous import _research_decision, _submit_preflight_full
+from brain_research.graph.autonomous import _submit_preflight_full
 from brain_research.graph.state import GraphStateModel, initial_state
 
 
@@ -92,45 +89,7 @@ def test_submit_preflight_self_correlation_gate():
     )
 
 
-def test_promising_candidate_local_refinement_loop():
-    compiler = ExpressionCompiler(default_catalog())
-    expr = "group_neutralize(ts_decay_linear(divide(subtract(open, close), subtract(high, low)), 8), subindustry)"
-    candidate = compiler.compile(
-        candidate_id="cand-promising-1",
-        expression=expr,
-    )
-    candidate = candidate.model_copy(update={"status": CandidateStatus.EVALUATED})
-    state = initial_state(
-        run_id="run-promising-test",
-        candidate=candidate,
-    )
-    model = GraphStateModel.from_state(state)
-    model.current_hypothesis = ResearchHypothesis(
-        hypothesis_id="hyp-promising-1",
-        goal_id="goal-1",
-        title="Test Promising",
-        statement="Test intraday reversal with volume weighting",
-        status=HypothesisStatus.ACTIVE,
-    )
-    model.simulation = SimulationResult(
-        operation_key="sim-prom-1",
-        candidate_id="cand-promising-1",
-        status=ExternalOperationStatus.SUCCEEDED,
-        execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 1.5, "fitness": 0.85, "turnover": 0.28},
-    )
-    model.evaluation = EvaluationDecision(
-        candidate_id="cand-promising-1",
-        policy_version="v1",
-        passed=False,
-        rejection_reasons=["LOW_FITNESS"],
-    )
-
-    out_state = _research_decision(model.to_state())
-    assert out_state["research_decision"] == "MUTATE_CANDIDATE"
-    assert out_state["next_candidate_queued"] is True
-    assert out_state["candidate"]["expression"] != expr
-    assert out_state["candidate"]["expression"] != expr
+# Note: test_promising_candidate_local_refinement_loop removed per ADR-91/ADR-94/ADR-106 (pure LLM strategy without rule-based MUTATE_CANDIDATE queue pollution).
 
 
 def test_cartography_feedback_formatting():

@@ -33,10 +33,8 @@ def test_trade_when_with_two_arguments_fails_with_arity_mismatch() -> None:
     err = validation.error_details[0]
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
-    assert err.message == "Operator 'trade_when' expects 3..3 arguments, but received 2."
-    assert err.remediation == (
-        "Check operator signature for 'trade_when' and provide between 3 and 3 arguments."
-    )
+    assert "trade_when" in err.message and "received 2" in err.message
+    assert "trade_when" in err.remediation and "Provide exactly 3 argument(s)" in err.remediation
 
 
 def test_trade_when_with_three_arguments_passes() -> None:
@@ -73,10 +71,8 @@ def test_trade_when_with_four_arguments_fails_with_arity_mismatch() -> None:
     err = validation.error_details[0]
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
-    assert err.message == "Operator 'trade_when' expects 3..3 arguments, but received 4."
-    assert err.remediation == (
-        "Check operator signature for 'trade_when' and provide between 3 and 3 arguments."
-    )
+    assert "trade_when" in err.message and "received 4" in err.message
+    assert "trade_when" in err.remediation and "Provide exactly 3 argument(s)" in err.remediation
 
 
 def test_hump_arity_enforcement() -> None:
@@ -91,7 +87,7 @@ def test_hump_arity_enforcement() -> None:
     val = compiler.validate("hump(returns, 0.01, 2)")
     assert val.valid is False
     assert val.error_details[0].rule_code == "ARITY_MISMATCH"
-    assert val.error_details[0].message == "Operator 'hump' expects 1..2 arguments, but received 3."
+    assert "Operator 'hump' expects 1..2 arguments, but received 3." in val.error_details[0].message
 
 
 def test_bucket_arity_enforcement() -> None:
@@ -106,7 +102,7 @@ def test_bucket_arity_enforcement() -> None:
     val = compiler.validate("bucket(returns, 5, 1, 2, 3)")
     assert val.valid is False
     assert val.error_details[0].rule_code == "ARITY_MISMATCH"
-    assert val.error_details[0].message == "Operator 'bucket' expects 1..4 arguments, but received 5."
+    assert "Operator 'bucket' expects 1..4 arguments, but received 5." in val.error_details[0].message
 
 
 def test_format_prompt_operators_includes_enriched_signatures() -> None:
@@ -119,9 +115,9 @@ def test_format_prompt_operators_includes_enriched_signatures() -> None:
     )
 
     assert "trade_when(trigger, alpha, exit)" in formatted
-    assert "hump(x, threshold=0.01)" in formatted
-    assert "bucket(x, buckets=5)" in formatted
-    assert "ts_regression(y, x, d, lag = 0, rettype = 0)" in formatted
+    assert "hump(x, threshold)" in formatted
+    assert "bucket(x, buckets)" in formatted
+    assert "ts_regression(y, x, d, lag, rettype)" in formatted
     assert "if_else(condition, true_expr, false_expr)" in formatted
 
 

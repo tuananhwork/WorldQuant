@@ -105,10 +105,9 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
 
     out = _research_decision(state.to_state(), alpha_agent=custom_agent)
 
-    assert out["research_decision"] == ExperimentDecision.CONTINUE_HYPOTHESIS.value
-    assert out["research_decision_reason"] == "EXPLORE_REMAINING_QUEUE_AFTER_PEAK_ROLLBACK"
-    assert out["candidate_id"] == "cand-queue-2"
-    assert out["next_candidate_queued"] is True
+    # ADR 106: Triggering peak rollback circuit breaker transitions directly to NEW_HYPOTHESIS
+    assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
+    assert "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED" in out["research_decision_reason"]
 
 def test_near_pass_not_shadowed_by_next_candidate_queued():
     cand = AlphaCandidate(candidate_id="cand-near-queued", expression="rank(close)", fingerprint="fp-nq")

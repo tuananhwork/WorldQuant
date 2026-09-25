@@ -179,4 +179,4 @@ def test_route_after_research_decision_routes_promote_to_preflight():
     state["evaluation"] = evaluation.model_dump(mode="json")
 
     target = _route_after_research_decision(state)
-    assert target == "submit_preflight"
+    assert target == "optimize_agent"

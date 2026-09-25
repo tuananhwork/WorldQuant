@@ -137,8 +137,8 @@ def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
 
     # 2. Custom robust operator vs standard winsorize/clip: no special bonus for winsorize
     score_custom_clip = engine.evaluate_value("custom_clip(sales / assets, 3)")
-    score_std_winsorize = engine.evaluate_value("winsorize(sales / assets, 3)")
-    assert score_std_winsorize == score_custom_clip
+    score_custom_winsorize = engine.evaluate_value("custom_winsorize(sales / assets, 3)")
+    assert score_custom_winsorize == score_custom_clip
 
     # 3. Field scaling: volume / returns vs custom factor: no named field bonus
     score_custom_field = engine.evaluate_value("ts_rank(custom_factor, 10)")

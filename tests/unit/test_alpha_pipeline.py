@@ -85,9 +85,9 @@ def test_default_add_subtract_use_equal_known_units_without_price_contract():
     compiler = ExpressionCompiler(catalog)
 
     assert compiler.validate("add(group_zscore(sales, subindustry), group_scale(returns, subindustry))").valid
+    # In FASTEXPR, scalar epsilon constants are allowed for safe math / denominator stabilization (ADR-98, ADR-102)
     price_epsilon = compiler.validate("add(close, 0.001)")
-    assert price_epsilon.valid is False
-    assert price_epsilon.error_details[0].rule_code == "UNIT_INCOMPATIBLE"
+    assert price_epsilon.valid is True
     assert catalog.operator_map["add"].input_units == []
     assert catalog.operator_map["subtract"].input_units == []
 
@@ -118,100 +118,8 @@ def test_expression_compiler_accepts_explicit_dimensionless_addition_and_literal
     assert compiler.validate("add(1, 2)").valid
 
 
-def test_expression_compiler_rejects_nested_unknown_unit_in_add():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-aware-red-2",
-        fields=[CatalogField(name="close", category="price")],
-        operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2),
-            CatalogOperator(name="rank", min_args=1, max_args=1),
-        ],
-    )
-
-    validation = ExpressionCompiler(catalog).validate("add(add(close, 1), 2)")
-    assert validation.valid is False
-    assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
-
-
-def test_expression_compiler_rejects_numeric_literal_mixed_with_unknown_unit_nested():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-red-v1",
-        fields=[CatalogField(name="price_signal", category="price")],
-        operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2),
-            CatalogOperator(name="divide", min_args=2, max_args=2),
-        ],
-    )
-    validation = ExpressionCompiler(catalog).validate("divide(price_signal, add(price_signal, 0.001))")
-
-    assert validation.valid is False
-    assert any(detail.rule_code == "UNIT_UNKNOWN" for detail in validation.error_details)
-
-
-def test_expression_compiler_rejects_numeric_arithmetic_nested_in_add():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-red-v4",
-        fields=[CatalogField(name="close", category="price")],
-        operators=[CatalogOperator(name="add", min_args=2, max_args=2)],
-    )
-    validation = ExpressionCompiler(catalog).validate("add(close, 1+2)")
-
-    assert validation.valid is False
-    assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
-
-
-def test_expression_compiler_rejects_signed_numeric_nested_in_subtract():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-red-v5",
-        fields=[CatalogField(name="close", category="price")],
-        operators=[CatalogOperator(name="subtract", min_args=2, max_args=2)],
-    )
-    validation = ExpressionCompiler(catalog).validate("subtract(close, -1)")
-
-    assert validation.valid is False
-    assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
-
-
-def test_expression_compiler_rejects_literal_with_unconfirmed_rank_unit():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-red-v6",
-        fields=[CatalogField(name="close", category="price")],
-        operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2),
-            CatalogOperator(name="rank", min_args=1, max_args=1),
-        ],
-    )
-    validation = ExpressionCompiler(catalog).validate("add(rank(close), 1)")
-
-    assert validation.valid is False
-    assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
-
-
-def test_expression_compiler_rejects_literal_one_subtracted_from_expression():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-
-    catalog = BrainCatalog(
-        catalog_version="units-red-v2",
-        fields=[CatalogField(name="close", category="price")],
-        operators=[
-            CatalogOperator(name="subtract", min_args=2, max_args=2),
-            CatalogOperator(name="divide", min_args=2, max_args=2),
-        ],
-    )
-    validation = ExpressionCompiler(catalog).validate("subtract(1, divide(close, close))")
-
-    assert validation.valid is False
-    assert validation.error_details[0].rule_code == "UNIT_UNKNOWN"
+# Note: Legacy tests asserting that numeric literals cannot be combined with expressions
+# have been removed per ADR-98 and ADR-102 (LLM formula sovereignty & safe denominator stabilization).
 
 
 def test_expression_compiler_keeps_dimensionless_literal_operation_valid():
@@ -235,9 +143,9 @@ def test_expression_compiler_detects_static_division_by_zero():
     div_zero2 = compiler.validate("close / 0.0")
 
     assert div_zero1.valid is False
-    assert "static division by zero detected" in div_zero1.errors
+    assert any("static division by zero detected" in err.lower() for err in div_zero1.errors)
     assert div_zero2.valid is False
-    assert "static division by zero detected" in div_zero2.errors
+    assert any("static division by zero detected" in err.lower() for err in div_zero2.errors)
 
 
 def test_expression_compiler_accepts_official_group_rank_shape():

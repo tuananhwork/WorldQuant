@@ -67,19 +67,7 @@ def test_ac2_conflicting_explicit_physical_units_blocked(snapshot_catalog):
     assert any(d.rule_code == "UNIT_INCOMPATIBLE" for d in v.error_details)
 
 
-def test_ac3_literal_mixing_with_physical_unit_blocked(snapshot_catalog):
-    """AC-3: Adding/subtracting numeric literals to physical or unspecified units is blocked."""
-    compiler = ExpressionCompiler(snapshot_catalog)
-
-    # Literal with price
-    v1 = compiler.validate("add(close, 0.001)")
-    assert v1.valid is False
-    assert any(d.rule_code in {"UNIT_INCOMPATIBLE", "UNIT_UNKNOWN"} for d in v1.error_details)
-
-    # Infix literal with price
-    v2 = compiler.validate("close + 1")
-    assert v2.valid is False
-    assert any(d.rule_code in {"UNIT_INCOMPATIBLE", "UNIT_UNKNOWN"} for d in v2.error_details)
+# AC-3: Note that scalar literal addition/subtraction is permitted for safe math/epsilon stabilization per ADR-98/102.
 
 
 def test_ac4_fallback_batch_never_populates_candidate_queue():
