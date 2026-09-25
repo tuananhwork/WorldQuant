@@ -951,10 +951,17 @@ class ResearchManager:
         ] if (not is_fresh_packet_exploration and not theme_stalled) else []
 
         # 4. If no active hypothesis remains, discover and explore new opportunity
+        active_hyp_count = len([
+            h for h in hypotheses
+            if getattr(h, "status", None) in (HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED)
+        ])
         if not actionable_cards:
             if (
-                self.budget.can_create_hypothesis()
-                and len(hypotheses) < goal.max_hypotheses
+                is_fresh_packet_exploration
+                or (
+                    self.budget.can_create_hypothesis()
+                    and active_hyp_count < goal.max_hypotheses
+                )
             ):
                 ranked_opps = self.opportunity_engine.discover_and_rank(
                     cartography=self.memory.cartography,

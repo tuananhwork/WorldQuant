@@ -2061,7 +2061,8 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "  * Liquidity & Microstructure: Analyze trading volume imbalances, turnover dynamics, and order-flow friction.\n"
         "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
         "or through bounded ratios rather than deep unconstrained polynomial products.\n"
-        "- Group Operators: When using group operators (group_neutralize, group_rank, group_zscore), always use standard classification groups (subindustry, industry, or sector) as the group parameter. Never pass matrix fields or custom sector vectors as group arguments."
+        "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups (e.g. using group_rank or group_zscore) prior to combining or interacting them.\n"
+        "- Temporal Smoothing & Neutralization: Apply temporal smoothing (such as ts_decay_linear with lookbacks of 5 to 20 days) and neutralizations (group_neutralize) to maintain low turnover (<0.30) and prevent concentrated instrument weights."
     )
 
 
