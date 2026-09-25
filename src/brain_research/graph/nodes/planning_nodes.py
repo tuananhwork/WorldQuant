@@ -156,11 +156,6 @@ def _planner_agent(
             total_intents_count = (
                 len(missing_intents) + len(unresolved_intents) + len(bindings)
             )
-            unsupported_count = (
-                len(missing_intents)
-                + len(unresolved_intents)
-                + len(unsupported_bindings)
-            )
 
             if missing_intents or unresolved_intents or unsupported_bindings:
                 is_unsupported = True

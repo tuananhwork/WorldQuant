@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.application.thematic_research import (
     THEME_ARXIV_QUERIES,
     extract_economic_hypothesis,
@@ -17,7 +16,6 @@ from brain_research.application.thematic_research import (
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import (
-    CanonicalHypothesisCard,
     ExpectedDirection,
     FalsificationCriterion,
     FalsificationMetricThreshold,

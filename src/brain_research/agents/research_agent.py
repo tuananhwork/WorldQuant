@@ -392,18 +392,27 @@ class ResearchAgent:
         mode = getattr(self.settings, "research_engine_mode", "pure_llm")
         if mode == "pure_llm":
             if (should_refresh or existing is None) and self.research_generator is not None:
-                try:
-                    pure_packet = self.synthesize_pure_llm_packet(
-                        theme=category or topic,
-                        topic=topic,
-                        goal=goal,
-                        memory=memory,
-                        catalog=catalog,
-                    )
-                    if pure_packet is not None:
-                        return pure_packet
-                except Exception as exc:
-                    logger.warning("Pure LLM research synthesis failed: %s", exc)
+                max_retries = 3
+                for attempt in range(max_retries):
+                    try:
+                        pure_packet = self.synthesize_pure_llm_packet(
+                            theme=category or topic,
+                            topic=topic,
+                            goal=goal,
+                            memory=memory,
+                            catalog=catalog,
+                        )
+                        if pure_packet is not None:
+                            return pure_packet
+                    except Exception as exc:
+                        logger.warning(
+                            "Pure LLM research synthesis attempt %d/%d failed: %s",
+                            attempt + 1,
+                            max_retries,
+                            exc,
+                        )
+                        if attempt == max_retries - 1:
+                            logger.error("All Pure LLM research synthesis attempts failed.")
 
             # Fail-Closed enforcement: Never fallback to external paper fetching in pure_llm mode
             if existing is not None and not force_refresh and not has_rejections:

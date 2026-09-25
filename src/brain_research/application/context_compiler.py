@@ -2060,7 +2060,8 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "  * Volatility & Tail Risk: Exploit variance differentials, volatility skews, and market regime conditions.\n"
         "  * Liquidity & Microstructure: Analyze trading volume imbalances, turnover dynamics, and order-flow friction.\n"
         "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
-        "or through bounded ratios rather than deep unconstrained polynomial products."
+        "or through bounded ratios rather than deep unconstrained polynomial products.\n"
+        "- Group Operators: When using group operators (group_neutralize, group_rank, group_zscore), always use standard classification groups (subindustry, industry, or sector) as the group parameter. Never pass matrix fields or custom sector vectors as group arguments."
     )
 
 

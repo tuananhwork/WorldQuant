@@ -391,8 +391,23 @@ def _parse_json_content(content: Any) -> Any:
     if not isinstance(content, str):
         return content
     cleaned = content.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
-    return json.loads(fenced.group(1) if fenced else cleaned)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        pass
+    match_fenced = re.search(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
+    if match_fenced:
+        try:
+            return json.loads(match_fenced.group(1).strip())
+        except Exception:
+            pass
+    match_object = re.search(r"(\{.*\}|\[.*\])", cleaned, flags=re.DOTALL)
+    if match_object:
+        try:
+            return json.loads(match_object.group(1).strip())
+        except Exception:
+            pass
+    return json.loads(cleaned)
 
 
 def compute_llm_exponential_backoff(

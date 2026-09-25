@@ -1,8 +1,8 @@
-# Kế hoạch khắc phục run-13a08dd9
+# Kế hoạch khắc phục các run d53f8cac và 13a08dd9
 
 **Trạng thái:** PROPOSED — chưa triển khai
-**Ngày cập nhật:** 2026-09-26
-**Mục tiêu:** Xử lý các nguyên nhân đã xác minh từ run `run-13a08dd9-4699-4d9d-8ed5-281ee0e58fe2`, cải thiện tỷ lệ candidate hợp lệ mà không nới cổng chất lượng, và bảo đảm có provenance đủ để kiểm toán các lần chạy sau.
+**Ngày cập nhật:** 2026-09-25
+**Mục tiêu:** Khắc phục root causes có thể sửa được từ các run `run-d53f8cac-62eb-4baf-bb66-cffe7361fe6f` và `run-13a08dd9-4699-4d9d-8ed5-281ee0e58fe2`, cải thiện hiệu quả candidate mà không nới cổng chất lượng và tăng provenance kiểm toán.
 **Nguồn tham chiếu:** `docs/reports/audit-run-13a08dd9-end-to-end.md`; `docs/reports/audit-llm-run-13a08dd9.md`; `.local/run-13a08dd9-audit-evidence.json`; `docs/dev_rules/CLAUDE.md`; `docs/dev_rules/AI_DOCUMENT_RULES.md`; `docs/dev_rules/LLM_PROMPT_RULES.md`; `docs/dev_rules/GIT.md`.
 **Assumption:** Export JSON là aggregate của run đích; report ghi 20 candidate, 0 duplicate, 20 simulation (16 succeeded), 16 evaluation (0 pass), 0 submission. Bốn artifact iteration 4–5 có WARNING unit mismatch; chưa chứng minh validator là nguyên nhân. Không giả định mọi candidate đều cùng thesis hoặc metric failures là policy bug.
 **Câu hỏi mở:** Cần có raw trace/LLM call logs và run-scoped DB/checkpoint payloads như thế nào để lưu bền vững? Unit warning cụ thể nào có thể phát hiện tĩnh bằng catalog hiện hành? Iteration 6 pending là do rate limit hay stop control? Các câu hỏi này cần xác minh từ artifacts/logs, không suy đoán.
@@ -10,13 +10,17 @@
 **Change log:** 2026-09-26 — lập kế hoạch từ hai audit độc lập của run thật.
 
 ## Phạm vi
-Chỉ xử lý (a) kiểm tra unit mismatch có bằng chứng từ response artifacts, (b) observability/provenance gaps khiến audit không thể tái dựng call/event/run state, và (c) generation/evaluation funnel sau khi có root cause trực tiếp. Không đổi công thức, không giảm tiêu chuẩn evaluation, không xóa semantic gate, không tự submit. Không tuyên bố novelty kém nếu không có source/hypothesis lineage.
+Ưu tiên defect schema của hypothesis batch/pivot, bỏ prompt archetype priming, hạn chế formula-pattern data chạm generation boundary, và chặn lãng phí do 429/timeout/auth churn bằng cơ chế retry có giới hạn. Bổ sung provenance raw/event/call nếu thiết kế được bảo vệ dữ liệu. Chỉ sửa queue-claim overwrite hoặc novelty logic sau khi test/trace tái dựng được hành vi. Không sửa metric policy/threshold, không bypass submit gate, không tự submit.
 
 ## Findings đã xác minh và hợp đồng
-1. **Unit warning:** 4 response artifacts ở iterations 4–5 trả warning `incompatible unit at max`; acceptance: candidate bị static gate chặn trước simulation khi cùng điều kiện unit incompatibility tái dựng được bằng catalog; mọi thay đổi có test red/green. Nếu không tái dựng được thì chỉ cải thiện phân loại/reporting, không suy rộng.
-2. **Throughput/evaluation:** 16 quyết định, 0 pass; candidate có metrics thấp, ví dụ Sharpe -0.24/fitness -0.1; acceptance: giữ evaluation policy fail-closed; chỉ thay generation/validation nếu evidence/tests chứng minh root cause, không đổi thresholds nhằm đạt pass.
-3. **Provenance:** aggregate export có counters nhưng không có per-call prompts/outputs hoặc audit event IDs, target domain rows/checkpoint thiếu theo hai audit; acceptance: mọi run mới có run-scoped persisted event IDs/payload references và trace LLM liên kết node/call/candidate; audit report đối chiếu được. Phân biệt summary/export với event trace.
-4. **Iteration 6:** export cho thấy 4 simulation pending, metrics rỗng; acceptance: terminal status phải giữ pending/unknown, dừng retry/fanout theo rate-limit/stop policy và không đánh giá như metrics thành công. Chưa sửa trước khi xác định cause bằng raw operation state.
+1. **Pivot response schema:** [1msrc/brain_research/graph/nodes/hypothesis_nodes.py:1345-1371[0m prompt yêu cầu `ResearchHypothesisBatch` nhưng fallback retries xác thực `HypothesisFormulation` đơn. Pivot path cũng có mismatch tại `:932-956`. Runtime stderr lượt sau có hai lỗi validation batch sau sáu retries; đây là runtime evidence, còn mismatch source được đọc trực tiếp. Acceptance: prompt, response_model và retry contract đồng nhất; có test batch/single/fallback.
+2. **Prompt archetype priming:** báo cáo LLM ghi prompt buộc ghép structural quality anchors với catalysts/dual-force. Acceptance: prompt generic, không định sẵn công thức/archetype; kiểm thử tuân thủ `LLM_PROMPT_RULES.md`.
+3. **Research diversity/provenance:** DB có 19 packet/hypothesis trong 23 iterations, mọi packet manifest dùng `synthetic://llm-research/...`; hypotheses lặp nhiều cụm quality/ROIC/margin + beta/correlation. Acceptance: không đánh đồng số packet với nghiên cứu độc lập; lưu source provenance và đo semantic diversity bằng evidence. Không suy đoán synthetic manifest là fabricated evidence ngoài fact manifest.
+4. **Queue claims overwrite risk:** audited code path `hypothesis_nodes.py:274-299` có thể thay packet claims bằng synthetic rationale claim; nhánh target-run chưa được xác nhận. Acceptance: giữ source claims và phân loại rationale synthetic riêng; yêu cầu test/reproduction hoặc exact-run event trước patch.
+5. **Evaluation funnel:** run mới 71 decisions, 0 pass; rejection counts 70 fitness failures, 70 Sharpe failures, 41 concentrated weight, 39 sub-universe Sharpe. Acceptance: không thay thresholds; chỉ sửa generation/validation khi test và root-cause evidence chứng minh.
+6. **Rate limit/timeout/auth:** stderr có nhiều HTTP 429/backoff, ít nhất một simulation deadline timeout, nhiều 401 renewal attempts; run FAILED ở iteration 23. Acceptance: bounded retries/concurrency, honor stop/quota/auth, classify rate-limit terminally; không bypass hoặc retry vô hạn.
+7. **Missing per-call provenance:** exact export có aggregate counters nhưng không có raw LLM input/output; audit không tìm thấy local trace JSON khớp ID. Acceptance: run mới persist node/call/event identifiers, redacted input/output references, model/version/retries/usage và candidate lineage.
+8. **Submission:** run report ghi 0 submit attempts; 71 decisions đều failed. Acceptance: không mở submit gate để đạt số; chỉ tính ba mới sau API confirmation OS.
 
 ## Dependencies và kế hoạch
 - Bước 1 — trích xuất/hash các 4 artifact WARNING từ `data/**`, xác định biểu thức và catalog metadata, viết regression tests fail trước thay code. Dependency: artifact availability; acceptance: reproducible test fixture và cùng unit semantics. Stop nếu response artifact không chứa expression/canonical inputs cần thiết.
