@@ -35,6 +35,7 @@ data/user/
 data/catalog_snapshot.json
 data/operators_snapshot.json
 /reports/
+/logs/
 
 # IDE
 .idea/

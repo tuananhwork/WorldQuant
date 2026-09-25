@@ -287,7 +287,7 @@ def test_decision_node_pure_harness_full_dual_agent_flow() -> None:
                 economic_analysis="Neutralizing by subindustry.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
-                        expression="group_neutralize(group_rank(ts_zscore(volume, 10), subindustry), subindustry)",
+                        expression="group_neutralize(group_rank(ts_zscore(adv20, 10), country), country)",
                         rationale="Standardized volume shock.",
                         intended_improvements=["Resolves LOW_SUB_UNIVERSE_SHARPE"],
                     )
@@ -350,7 +350,7 @@ def test_decision_node_pure_harness_full_dual_agent_flow() -> None:
 
     assert output["research_decision"] == "MUTATE_CANDIDATE"
     assert output["research_decision_reason"] == "LLM_REFINED_CORE_EXPRESSION"
-    assert output["candidate"]["expression"] == compiler.validate("group_neutralize(group_rank(ts_zscore(volume, 10), subindustry), subindustry)").normalized_expression
+    assert output["candidate"]["expression"] == compiler.validate("group_neutralize(group_rank(ts_zscore(adv20, 10), country), country)").normalized_expression
     assert output["next_candidate_queued"] is True
     assert client.strategist_call_count == 1
     assert client.modeler_call_count == 1

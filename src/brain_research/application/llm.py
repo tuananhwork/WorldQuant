@@ -170,6 +170,11 @@ class OpenAICompatibleClient:
         response_status: int | None = None
         response_id: str | None = None
 
+        from brain_research.application.run_logging import active_run_log
+        run_log = active_run_log()
+        if run_log is not None:
+            run_log.write("llm_request", name=effective_name, model=self.model_name, messages=body["messages"], request_body=body, metadata=generation_metadata)
+
         with LangfuseTracer.trace_generation(
             name=effective_name,
             model=self.model_name,
@@ -229,6 +234,8 @@ class OpenAICompatibleClient:
                     ) from exc
 
                 payload = response.json()
+                if run_log is not None:
+                    run_log.write("llm_response_raw", name=effective_name, attempt=attempt, status_code=response.status_code, response=payload)
                 raw_response_id = payload.get("id") if isinstance(payload, dict) else None
                 response_id = str(raw_response_id) if raw_response_id is not None else None
                 self._record_usage(payload)
@@ -236,6 +243,8 @@ class OpenAICompatibleClient:
                     content = payload["choices"][0]["message"]["content"]
                     parsed = _parse_json_content(content)
                     result = response_model.model_validate(parsed)
+                    if run_log is not None:
+                        run_log.write("llm_output_parsed", name=effective_name, output=result.model_dump(mode="json"), response_id=response_id, response_status=response_status, usage=self._last_usage, attempt=attempt)
                     if generation_obs is not None and hasattr(generation_obs, "update"):
                         try:
                             prompt_tok = int(self._last_usage.get("prompt_tokens", 0))

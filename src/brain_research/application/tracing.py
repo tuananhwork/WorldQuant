@@ -409,11 +409,15 @@ class LangfuseTracer:
         When called inside an active trace_run, nests as a child chain span.
         When called standalone, establishes the root trace for the iteration.
         """
-        client = cls.get_client(settings)
-        if client is None:
-            yield None
-            return
+        import uuid
 
+        from brain_research.application.run_logging import (
+            RunLog,
+            activate_run_log,
+            reset_run_log,
+        )
+
+        client = cls.get_client(settings)
         full_meta = {
             "run_id": run_id,
             "iteration_id": iteration_id,
@@ -421,13 +425,23 @@ class LangfuseTracer:
         }
 
         is_nested = _has_active_trace(client)
+        trace_id = None
+        if client is not None:
+            try:
+                trace_id = client.get_current_trace_id()
+            except Exception:
+                trace_id = None
+        trace_id = str(trace_id or uuid.uuid4().hex)
+        run_log = RunLog(trace_id, run_id, iteration_id)
+        run_log_token = activate_run_log(run_log)
+        run_log.write("iteration_context", metadata=full_meta, langfuse_enabled=client is not None)
 
         prop_cm = None
         obs_cm = None
         obs = None
         exit_info: tuple[Any, Any, Any] = (None, None, None)
         try:
-            if not is_nested:
+            if client is not None and not is_nested:
                 from langfuse import propagate_attributes
 
                 prop_cm = propagate_attributes(
@@ -438,23 +452,24 @@ class LangfuseTracer:
                 )
                 prop_cm.__enter__()
 
-            obs_name = (
-                f"worldquant:{iteration_id}"
-                if is_nested
-                else "worldquant:autonomous_iteration"
-            )
-            obs_cm = client.start_as_current_observation(
-                trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
-                name=obs_name,
-                as_type="chain",
-                input={
-                    "run_id": run_id,
-                    "iteration_id": iteration_id,
-                    **(metadata or {}),
-                },
-                metadata=full_meta,
-            )
-            obs = obs_cm.__enter__()
+            if client is not None:
+                obs_name = (
+                    f"worldquant:{iteration_id}"
+                    if is_nested
+                    else "worldquant:autonomous_iteration"
+                )
+                obs_cm = client.start_as_current_observation(
+                    trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
+                    name=obs_name,
+                    as_type="chain",
+                    input={
+                        "run_id": run_id,
+                        "iteration_id": iteration_id,
+                        **(metadata or {}),
+                    },
+                    metadata=full_meta,
+                )
+                obs = obs_cm.__enter__()
         except Exception:
             obs = None
 
@@ -463,9 +478,12 @@ class LangfuseTracer:
                 yield obs
         except Exception as exc:
             exit_info = (type(exc), exc, exc.__traceback__)
+            run_log.write("iteration_error", error_type=type(exc).__name__, error=str(exc))
             _mark_observation_error(obs, exc)
             raise
         finally:
+            run_log.write("iteration_end", status="ERROR" if exit_info[1] is not None else "COMPLETED")
+            reset_run_log(run_log_token)
             if obs_cm is not None:
                 try:
                     obs_cm.__exit__(*exit_info)
@@ -476,7 +494,7 @@ class LangfuseTracer:
                     prop_cm.__exit__(*exit_info)
                 except Exception:
                     pass
-            if not is_nested:
+            if client is not None and not is_nested:
                 try:
                     client.flush()
                 except Exception:
@@ -1800,6 +1818,14 @@ def traced_graph_node(
         fn: Callable[[GraphState], GraphState],
     ) -> Callable[[GraphState], GraphState]:
         def wrapped(state: GraphState) -> GraphState:
+            import time
+
+            from brain_research.application.run_logging import get_run_log
+
+            run_log = get_run_log(state)
+            started_at = time.monotonic()
+            if run_log is not None:
+                run_log.write("node_start", node=name, input_state=state)
             input_summary = _extract_node_input_summary(name, state)
             state_trace_ctx = (
                 state.get("trace_context") if isinstance(state, dict) else getattr(state, "trace_context", None)
@@ -1817,8 +1843,13 @@ def traced_graph_node(
             ) as obs:
                 try:
                     result = fn(state)
-                except Exception:
+                except Exception as exc:
+                    if run_log is not None:
+                        run_log.write("node_error", node=name, input_state=state, error_type=type(exc).__name__, error=str(exc), duration_seconds=time.monotonic() - started_at)
                     raise
+                if run_log is not None:
+                    merged_state = {**state, **result} if isinstance(state, dict) and isinstance(result, dict) else result
+                    run_log.write("node_end", node=name, output_delta=result, output_state=merged_state, duration_seconds=time.monotonic() - started_at)
 
                 if obs is not None and hasattr(obs, "update"):
                     try:

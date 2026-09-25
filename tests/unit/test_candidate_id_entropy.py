@@ -77,6 +77,7 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
         candidate_id="cand-peak-99bac5eb",
         expression="rank(close)",
         fingerprint="fp-peak-1",
+        lineage=["seed"],
     )
     hypothesis = ResearchHypothesis(
         hypothesis_id="hyp-1",
@@ -118,8 +119,8 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
                 intended_improvements=["Turnover"],
             ),
             RefinedAlphaCandidate(
-                expression="group_zscore(returns, subindustry)",
-                rationale="Return standardization",
+                expression="group_zscore(close, industry)",
+                rationale="Industry-level close standardization",
                 intended_improvements=["Turnover"],
             ),
         ],
@@ -143,6 +144,8 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
 
     assert len(round1_cands) == 2
     assert len(round2_cands) == 2
+    assert len({candidate.candidate_id for candidate in round1_cands}) == 2
+    assert len({candidate.candidate_id for candidate in round2_cands}) == 2
 
     r1_ids = {c.candidate_id for c in round1_cands}
     r2_ids = {c.candidate_id for c in round2_cands}

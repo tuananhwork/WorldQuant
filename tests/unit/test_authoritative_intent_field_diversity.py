@@ -45,7 +45,7 @@ def _card(hypothesis_id: str, *, allowed_proxy_intents: list[str] | None = None)
         expected_direction=ExpectedDirection.POSITIVE,
         holding_horizon_days=20,
         required_intents=["capital_efficiency"],
-        allowed_proxy_intents=allowed_proxy_intents or [],
+        allowed_proxy_intents=allowed_proxy_intents if allowed_proxy_intents is not None else ["roic", "roa", "asset_turnover"],
         target_region="USA",
         target_universe="TOP3000",
     )

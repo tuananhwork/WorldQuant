@@ -11,11 +11,25 @@ from brain_research.domain.models import ResearchClaim, ResearchPacket
 
 
 @pytest.fixture(scope="module", autouse=True)
-def setup_indexed_vector_store():
-    """Ensure catalog datafields are indexed in local Qdrant before running hypothesis tests."""
+def setup_indexed_vector_store(tmp_path_factory):
+    """Index a temporary Qdrant store without touching the live application store."""
+    from _pytest.monkeypatch import MonkeyPatch
+
+    from brain_research.adapters import vector_store
+
     catalog = default_catalog()
-    index_count = index_catalog_datafields(catalog=catalog, collection_name="wq_datafields")
+    client = vector_store.get_vector_store_client(
+        tmp_path_factory.mktemp("qdrant-hypotheses")
+    )
+    patch = MonkeyPatch()
+    patch.setattr(vector_store, "get_vector_store_client", lambda path="data/qdrant_datafield_catalog": client)
+    index_count = index_catalog_datafields(
+        catalog=catalog, collection_name="wq_datafields", client=client
+    )
     assert index_count > 0
+    yield
+    patch.undo()
+    client.close()
 
 
 def _make_packet(hypothesis_id: str, hypothesis: str, mechanism: str, topic: str, categories: list[str], keywords: list[str]) -> ResearchPacket:
