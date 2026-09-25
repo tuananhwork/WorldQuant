@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import random
 import re
 import time
 from pathlib import Path
@@ -116,6 +118,7 @@ class OpenAICompatibleClient:
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
         name: str | None = None,
+        max_retries: int | None = None,
     ) -> ModelT:
         schema = response_model.model_json_schema()
         body: dict[str, Any] = {
@@ -157,102 +160,160 @@ class OpenAICompatibleClient:
             }
         )
 
+        effective_name = name or f"llm:{response_model.__name__}"
+        generation_metadata["operation_name"] = effective_name
+
+        attempts = (max_retries if max_retries is not None else self.settings.llm_max_retries) + 1
+        last_failure = "unknown transient provider failure"
+        current_body = dict(body)
         fallback_used = False
         response_status: int | None = None
         response_id: str | None = None
-        effective_name = name or f"llm:{response_model.__name__}"
-        generation_metadata["operation_name"] = effective_name
+
         with LangfuseTracer.trace_generation(
             name=effective_name,
             model=self.model_name,
             input_messages=body["messages"],
             metadata=generation_metadata,
         ) as generation_obs:
-            response = self._post_with_retries(body)
-            response_status = response.status_code
-            if strict_schema and response.status_code in {400, 422}:
-                # Some compatible proxies expose JSON mode but not the newer
-                # json_schema response format.  Pydantic remains the final contract.
-                fallback_body = {
-                    **body,
-                    "response_format": {"type": "json_object"},
-                }
-                response = self._post_with_retries(fallback_body)
-                fallback_used = True
+            for attempt in range(attempts):
+                generation_metadata["retry_attempt"] = attempt
+                try:
+                    response = self._client.post("/chat/completions", json=current_body)
+                except httpx.HTTPError as exc:
+                    last_failure = f"{type(exc).__name__}: {exc}"
+                    if attempt == attempts - 1:
+                        raise LLMContractError(
+                            f"LLM provider request failed ({last_failure})"
+                        ) from exc
+                    self._sleep_backoff(attempt)
+                    continue
+
                 response_status = response.status_code
-            try:
-                response.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise LLMContractError(
-                    "LLM provider returned an unusable response"
-                ) from exc
-            payload = response.json()
-            raw_response_id = payload.get("id") if isinstance(payload, dict) else None
-            response_id = str(raw_response_id) if raw_response_id is not None else None
-            self._record_usage(payload)
-            try:
-                content = payload["choices"][0]["message"]["content"]
-                parsed = _parse_json_content(content)
-                result = response_model.model_validate(parsed)
-                if generation_obs is not None and hasattr(generation_obs, "update"):
+                if strict_schema and response.status_code in {400, 422} and not fallback_used:
+                    fallback_body = {
+                        **body,
+                        "response_format": {"type": "json_object"},
+                    }
+                    fallback_used = True
+                    current_body = fallback_body
                     try:
-                        prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
-                        completion_tok = int(self._last_usage.get("completion_tokens", 0))
-                        usage_details = {
-                            "input": prompt_tok,
-                            "output": completion_tok,
-                            "total": prompt_tok + completion_tok,
-                        }
-                        cost_details = {
-                            key: float(self._last_usage[key])
-                            for key in ("cost", "total_cost", "cost_usd")
-                            if key in self._last_usage
-                        }
-                        if not cost_details and (prompt_tok > 0 or completion_tok > 0):
-                            cost_details = compute_model_cost(
-                                self.model_name or self.settings.llm_model_name,
-                                prompt_tokens=prompt_tok,
-                                completion_tokens=completion_tok,
-                            )
-                        total_cost = cost_details.get("total", 0.0) if cost_details else 0.0
-                        update_kwargs: dict[str, Any] = {
-                            "output": result.model_dump(mode="json"),
-                            "usage_details": usage_details,
-                            "metadata": {
-                                **generation_metadata,
-                                "response_status": response_status,
-                                "response_id": response_id,
-                                "fallback_json_mode": fallback_used,
-                                "usage_present": bool(self._last_usage),
-                                "totalCost": total_cost,
-                                "usageDetails": usage_details,
-                            },
-                        }
-                        if cost_details:
-                            update_kwargs["cost_details"] = cost_details
-                        generation_obs.update(**update_kwargs)
-                    except Exception:
-                        pass
-                return result
-            except (
-                KeyError,
-                IndexError,
-                TypeError,
-                json.JSONDecodeError,
-                ValidationError,
-            ) as exc:
-                raise LLMContractError(
-                    f"structured completion did not match {response_model.__name__}"
-                ) from exc
+                        response = self._client.post("/chat/completions", json=current_body)
+                    except httpx.HTTPError as exc:
+                        last_failure = f"{type(exc).__name__}: {exc}"
+                        if attempt == attempts - 1:
+                            raise LLMContractError(
+                                f"LLM provider request failed ({last_failure})"
+                            ) from exc
+                        self._sleep_backoff(attempt)
+                        continue
+                    response_status = response.status_code
+
+                if response.status_code in {429, *range(500, 600)}:
+                    body_preview = response.text.strip().replace("\n", " ")[:256]
+                    last_failure = f"HTTP {response.status_code}"
+                    if body_preview:
+                        last_failure += f": {body_preview}"
+                    if attempt == attempts - 1:
+                        raise LLMContractError(
+                            f"LLM provider remained unavailable ({last_failure})"
+                        )
+                    self._sleep_backoff(attempt)
+                    continue
+
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPError as exc:
+                    raise LLMContractError(
+                        "LLM provider returned an unusable response"
+                    ) from exc
+
+                payload = response.json()
+                raw_response_id = payload.get("id") if isinstance(payload, dict) else None
+                response_id = str(raw_response_id) if raw_response_id is not None else None
+                self._record_usage(payload)
+                try:
+                    content = payload["choices"][0]["message"]["content"]
+                    parsed = _parse_json_content(content)
+                    result = response_model.model_validate(parsed)
+                    if generation_obs is not None and hasattr(generation_obs, "update"):
+                        try:
+                            prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
+                            completion_tok = int(self._last_usage.get("completion_tokens", 0))
+                            usage_details = {
+                                "input": prompt_tok,
+                                "output": completion_tok,
+                                "total": prompt_tok + completion_tok,
+                            }
+                            cost_details = {
+                                key: float(self._last_usage[key])
+                                for key in ("cost", "total_cost", "cost_usd")
+                                if key in self._last_usage
+                            }
+                            if not cost_details and (prompt_tok > 0 or completion_tok > 0):
+                                cost_details = compute_model_cost(
+                                    self.model_name or self.settings.llm_model_name,
+                                    prompt_tokens=prompt_tok,
+                                    completion_tokens=completion_tok,
+                                )
+                            total_cost = cost_details.get("total", 0.0) if cost_details else 0.0
+                            update_kwargs: dict[str, Any] = {
+                                "output": result.model_dump(mode="json"),
+                                "usage_details": usage_details,
+                                "metadata": {
+                                    **generation_metadata,
+                                    "response_status": response_status,
+                                    "response_id": response_id,
+                                    "fallback_json_mode": fallback_used,
+                                    "usage_present": bool(self._last_usage),
+                                    "totalCost": total_cost,
+                                    "usageDetails": usage_details,
+                                    "retries_exhausted": False,
+                                    "total_attempts": attempt + 1,
+                                },
+                            }
+                            if cost_details:
+                                update_kwargs["cost_details"] = cost_details
+                            generation_obs.update(**update_kwargs)
+                        except Exception:
+                            pass
+                    return result
+                except (
+                    KeyError,
+                    IndexError,
+                    TypeError,
+                    json.JSONDecodeError,
+                    ValidationError,
+                ) as exc:
+                    last_failure = f"{type(exc).__name__}: {exc}"
+                    if attempt == attempts - 1:
+                        raise LLMContractError(
+                            f"structured completion did not match {response_model.__name__} after {attempts} attempts ({last_failure})"
+                        ) from exc
+                    self._sleep_backoff(attempt)
+                    continue
+
+            raise LLMContractError(
+                f"LLM provider request did not complete after {attempts} attempts ({last_failure})"
+            )
 
     def close(self) -> None:
         self._client.close()
         LangfuseTracer.flush()
 
-    def _post_with_retries(self, body: dict[str, Any]) -> httpx.Response:
-        """Retry only transient provider failures with a bounded backoff."""
+    def _sleep_backoff(self, attempt: int) -> None:
+        delay = compute_llm_exponential_backoff(
+            attempt,
+            initial_backoff=getattr(self.settings, "llm_retry_initial_backoff", 1.0),
+            factor=getattr(self.settings, "llm_retry_backoff_factor", 2.0),
+            max_backoff=getattr(self.settings, "llm_retry_max_backoff", 32.0),
+        )
+        time.sleep(delay)
 
-        attempts = self.settings.llm_max_retries + 1
+    def _post_with_retries(self, body: dict[str, Any], max_retries: int | None = None) -> httpx.Response:
+        """Retry only transient provider failures with a bounded exponential backoff."""
+
+        attempts = (max_retries if max_retries is not None else self.settings.llm_max_retries) + 1
         last_failure = "unknown transient provider failure"
         for attempt in range(attempts):
             try:
@@ -263,7 +324,7 @@ class OpenAICompatibleClient:
                     raise LLMContractError(
                         f"LLM provider request failed ({last_failure})"
                     ) from exc
-                _bounded_backoff(attempt)
+                self._sleep_backoff(attempt)
                 continue
             if response.status_code not in {429, *range(500, 600)}:
                 return response
@@ -275,7 +336,7 @@ class OpenAICompatibleClient:
                 raise LLMContractError(
                     f"LLM provider remained unavailable ({last_failure})"
                 )
-            _bounded_backoff(attempt)
+            self._sleep_backoff(attempt)
         raise LLMContractError(
             f"LLM provider request did not complete ({last_failure})"
         )
@@ -325,10 +386,32 @@ def _parse_json_content(content: Any) -> Any:
     return json.loads(fenced.group(1) if fenced else cleaned)
 
 
+def compute_llm_exponential_backoff(
+    attempt: int,
+    initial_backoff: float = 1.0,
+    factor: float = 2.0,
+    max_backoff: float = 32.0,
+    jitter: bool = True,
+    fast_test: bool | None = None,
+) -> float:
+    """Compute exponential backoff delay with optional jitter and fast test mode."""
+    if fast_test is None:
+        fast_test = "PYTEST_CURRENT_TEST" in os.environ
+
+    if fast_test:
+        return 0.001
+
+    base_delay = initial_backoff * (factor**attempt)
+    clamped_delay = min(max_backoff, base_delay)
+    if jitter:
+        clamped_delay += random.uniform(0.05, 0.5)
+    return min(max_backoff, clamped_delay)
+
+
 def _bounded_backoff(attempt: int) -> None:
     """Keep transient retries short and deterministic for the run budget."""
-
-    time.sleep(min(2**attempt, 4))
+    delay = compute_llm_exponential_backoff(attempt)
+    time.sleep(delay)
 
 
 def _first_cli_proxy_api_key(path: Path) -> str | None:

@@ -929,7 +929,7 @@ def _hypothesis_agent(
                         metadata=hypothesis_llm_metadata,
                         strict_schema=False,
                     )
-                except TypeError, LLMContractError, ValidationError:
+                except (TypeError, LLMContractError, ValidationError):
                     try:
                         raw_pivot = client.complete_json(
                             system=system_prompt,
@@ -1341,7 +1341,7 @@ def _hypothesis_agent(
                             metadata=hypothesis_llm_metadata,
                             strict_schema=False,
                         )
-                    except TypeError, LLMContractError, ValidationError:
+                    except (TypeError, LLMContractError, ValidationError):
                         try:
                             batch_res = client.complete_json(
                                 system=system_prompt,
