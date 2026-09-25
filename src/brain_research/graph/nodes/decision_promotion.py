@@ -150,31 +150,18 @@ def _optimize_agent(
                 deadline_at=deadline_at,
             )
         except BrowserOperationTimeoutError as exc:
+            logger.warning("[Optimizer] Simulation timed out: %s; proceeding with base candidate", exc)
             output = _with_event(
                 current,
                 "optimize_agent",
-                "EXTERNAL_RESULT_UNKNOWN",
+                "EXTERNAL_RESULT_TIMEOUT_SKIPPED",
                 reason="BROWSER_TIMEOUT",
                 operation_key=exc.operation_key,
             )
             output.update(
                 {
-                    "last_external_operation": ExternalOperation(
-                        operation_key=exc.operation_key,
-                        operation_type="SIMULATE",
-                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                        request_hash=current.candidate.fingerprint,
-                    ).model_dump(mode="json"),
-                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(
-                        current, "BROWSER_TIMEOUT"
-                    ).model_dump(mode="json"),
-                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "errors": bound_errors(
-                        [*current.errors, "OPTIMIZER_EXTERNAL_TIMEOUT"]
-                    ),
+                    "optimization_report": None,
+                    "status": RunStatus.RUNNING.value,
                 }
             )
             return output

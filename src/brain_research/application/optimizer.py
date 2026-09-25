@@ -350,8 +350,12 @@ class AlphaOptimizerEngine:
                 try:
                     simulations_run += 1
                     sim_res = browser.simulate(req)
-                except BrowserOperationTimeoutError:
-                    raise
+                except BrowserOperationTimeoutError as ex:
+                    logger.warning(
+                        f"[Optimizer] Simulation timed out for variant {var_cand_id}: {ex}; skipping variant"
+                    )
+                    variants_skipped += 1
+                    continue
                 except Exception as ex:
                     logger.warning(
                         f"[Optimizer] Simulation failed for variant {var_cand_id}: {ex}"
