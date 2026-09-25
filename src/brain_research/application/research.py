@@ -93,7 +93,7 @@ class SourceCollector:
         self.backoff_factor = backoff_factor
         self._last_arxiv_fetch_timestamp = SourceCollector._last_arxiv_fetch_timestamp
         self.cache_db_path = Path(cache_db_path) if cache_db_path else (
-            Path(getattr(settings, "artifact_root", ".local/artifacts")) / "research_cache.sqlite"
+            Path(getattr(settings, "artifact_root", "data")) / "research_cache.sqlite"
         )
         if self.enable_cache:
             self._init_cache_db()

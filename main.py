@@ -160,8 +160,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prune_cp.add_argument(
         "--db-path",
-        default=".local/checkpoints.sqlite",
-        help="path to checkpoints.sqlite (default: .local/checkpoints.sqlite)",
+        default="data/checkpoints.sqlite",
+        help="path to checkpoints.sqlite (default: data/checkpoints.sqlite)",
     )
     prune_cp.add_argument(
         "--older-than-days",
@@ -231,6 +231,10 @@ def _doctor(_: argparse.Namespace) -> int:
     settings = load_settings()
     info = settings.redacted()
     cat_path = settings.artifact_root / "catalog_snapshot.json"
+    if not cat_path.is_file():
+        alt_cat = settings.artifact_root / "fields" / "catalog_snapshot.json"
+        if alt_cat.is_file():
+            cat_path = alt_cat
     if cat_path.is_file():
         try:
             from brain_research.adapters.direct_api import (
@@ -262,6 +266,10 @@ def _doctor(_: argparse.Namespace) -> int:
         info["catalog_status"] = {"snapshot_exists": False}
 
     op_path = settings.artifact_root / "operators_snapshot.json"
+    if not op_path.is_file():
+        alt_op = settings.artifact_root / "operators" / "operators_snapshot.json"
+        if alt_op.is_file():
+            op_path = alt_op
     if op_path.is_file():
         try:
             op_data = json.loads(op_path.read_text(encoding="utf-8"))

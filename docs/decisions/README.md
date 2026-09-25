@@ -106,6 +106,7 @@
 | **2026-09-25** | [`107-remediate-robustness-state-sync-and-ast-root-sanitizer.md`](107-remediate-robustness-state-sync-and-ast-root-sanitizer.md) | **APPROVED** | Đồng bộ trạng thái Robustness Alpha sang Promotion, chuẩn hóa bóc tách AST root decay, và nâng cao độ bền trước timeout mạng LLM. | `decision_promotion.py`, `transformations.py`, `expression_nodes.py`, `config.py`, `research_synthesis.py` |
 | **2026-09-25** | [`106-remediate-pipeline-logic-flow-and-llm-search-space.md`](106-remediate-pipeline-logic-flow-and-llm-search-space.md) | **APPROVED** | Tái thiết kế toàn diện State Machine, Circuit Breakers, Queue Hygiene, Phục hồi Near-Pass Optimization, và Chuẩn hóa Prompt Kiến trúc LLM. | State Machine, Decision Nodes, Persistence Router, Alpha Agent, AST Validator |
 | **2026-09-24** | [`105-re-enable-mandatory-post-is-optimization-gate.md`](105-re-enable-mandatory-post-is-optimization-gate.md) | **APPROVED** | Tái kích hoạt cổng tối ưu hóa Post-IS leo đồi Pareto bắt buộc trước khi nộp sàn, xử lý triệt để xung đột router shadowing. | `config.py`, `persistence_nodes.py`, `decision_promotion.py`, `tests/` |
+| **2026-09-25** | [`108-unify-data-and-database-storage-under-data-directory.md`](108-unify-data-and-database-storage-under-data-directory.md) | **APPROVED** | Hợp nhất toàn bộ tài sản dữ liệu (catalogs, datasets, operators) và cơ sở dữ liệu (SQLite, LangGraph checkpoints, Qdrant vector store) vào thư mục data/. | `config.py`, `domain/alpha.py`, `adapters/`, `persistence/`, `main.py`, `tests/` |
 
 ---
 

@@ -29,8 +29,8 @@ def test_isolate_test_database_fixture_active() -> None:
 
 
 def test_safety_guard_blocks_production_database_in_pytest() -> None:
-    """Safety guard must block connecting to .local/brain-research.db during pytest."""
-    settings = Settings(database_url="sqlite:///./.local/brain-research.db")
+    """Safety guard must block connecting to data/brain-research.db during pytest."""
+    settings = Settings(database_url="sqlite:///./data/brain-research.db")
     with pytest.raises(
         RuntimeError,
         match="Safety Guard: Pytest is attempting to connect to production/local database",

@@ -1293,7 +1293,11 @@ def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
         return _ACTIVE_CATALOG_CACHE.model_copy(deep=True)
 
     from pathlib import Path
-    snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
+    snapshot_path = Path("data/catalog_snapshot.json")
+    if not snapshot_path.exists():
+        snapshot_path = Path("data/fields/catalog_snapshot.json")
+    if not snapshot_path.exists():
+        snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
     if snapshot_path.exists():
         try:
             from brain_research.adapters.direct_api import BrainDirectApiAdapter

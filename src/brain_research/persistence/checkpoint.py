@@ -100,7 +100,7 @@ def _extract_checkpoint_timestamp(
 
 
 def prune_sqlite_checkpoints(
-    db_path: str | Path = ".local/checkpoints.sqlite",
+    db_path: str | Path = "data/checkpoints.sqlite",
     *,
     older_than_days: float | None = None,
     keep_last_n: int | None = None,

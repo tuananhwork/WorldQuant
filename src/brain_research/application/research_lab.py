@@ -959,7 +959,7 @@ class ResearchLab:
         )
         payload = report.model_dump(mode="json")
         if report_path is None:
-            report_path = Path(".local") / "research_lab_runs" / f"{run_identifier}.json"
+            report_path = Path("data") / "research_lab_runs" / f"{run_identifier}.json"
         destination = Path(report_path)
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
@@ -971,6 +971,10 @@ class ResearchLab:
 
 def _load_catalog(settings: Settings) -> BrainCatalog:
     snapshot = settings.artifact_root / "catalog_snapshot.json"
+    if not snapshot.is_file():
+        alt_snapshot = settings.artifact_root / "fields" / "catalog_snapshot.json"
+        if alt_snapshot.is_file():
+            snapshot = alt_snapshot
     if snapshot.is_file():
         try:
             return BrainCatalog.model_validate_json(snapshot.read_text(encoding="utf-8"))

@@ -1,0 +1,107 @@
+{
+  "Fundamental": {
+    "count": 1652,
+    "sample_fields": [
+      "accrued_liabilities_total",
+      "accrued_liabilities_total_2",
+      "accumulated_amortization_customer_intangibles",
+      "accumulated_amortization_customer_intangibles_2",
+      "accumulated_amortization_finite_intangibles",
+      "accumulated_depreciation_depletion_amortization_ppne",
+      "accumulated_oci_net_of_tax_value",
+      "acquired_cash_equivalents_business_combination",
+      "acquired_finite_intangible_assets",
+      "acquired_finite_intangible_assets_total"
+    ]
+  },
+  "Analyst": {
+    "count": 1324,
+    "sample_fields": [
+      "actual_cashflow_per_share_value_quarterly",
+      "actual_dividend_value_quarterly",
+      "actual_eps_value_quarterly",
+      "actual_sales_value_annual",
+      "actual_sales_value_quarterly",
+      "actuals_reporting_currency",
+      "actuals_value_currency_code",
+      "adj_net_income_avg",
+      "adj_net_income_median",
+      "adj_net_income_stddev"
+    ]
+  },
+  "News": {
+    "count": 996,
+    "sample_fields": [
+      "actual_earnings_per_share_2",
+      "actual_earnings_per_share_3",
+      "actual_earnings_per_share_4",
+      "actual_earnings_per_share_value",
+      "actual_earnings_per_share_value_2_1555",
+      "actual_earnings_per_share_value_afterhours",
+      "actual_eps_value",
+      "actual_eps_value_2",
+      "advantageous_position_flag",
+      "advantageous_position_flag_pre_filter"
+    ]
+  },
+  "Price Volume": {
+    "count": 195,
+    "sample_fields": [
+      "adjfactor",
+      "adv20",
+      "cap",
+      "close",
+      "country",
+      "currency",
+      "cusip",
+      "dividend",
+      "exchange",
+      "high"
+    ]
+  },
+  "Model": {
+    "count": 40,
+    "sample_fields": [
+      "analyst_revision_rank_derivative",
+      "beta_last_30_days_spy",
+      "beta_last_360_days_spy",
+      "beta_last_60_days_spy",
+      "beta_last_90_days_spy",
+      "cashflow_efficiency_rank_derivative",
+      "composite_factor_score_derivative",
+      "correlation_last_30_days_spy",
+      "correlation_last_360_days_spy",
+      "correlation_last_60_days_spy"
+    ]
+  },
+  "Option": {
+    "count": 138,
+    "sample_fields": [
+      "call_breakeven_10",
+      "call_breakeven_1080",
+      "call_breakeven_120",
+      "call_breakeven_150",
+      "call_breakeven_180",
+      "call_breakeven_20",
+      "call_breakeven_270",
+      "call_breakeven_30",
+      "call_breakeven_360",
+      "call_breakeven_60"
+    ]
+  },
+  "Social Media": {
+    "count": 22,
+    "sample_fields": [
+      "scl12_alltype_buzzvec",
+      "scl12_alltype_sentvec",
+      "scl12_alltype_typevec",
+      "scl12_buzz",
+      "scl12_buzz_fast_d1",
+      "scl12_buzzvec",
+      "scl12_sentiment",
+      "scl12_sentiment_fast_d1",
+      "scl12_sentvec",
+      "scl12_typevec"
+    ]
+  }
+}

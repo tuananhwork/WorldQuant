@@ -189,7 +189,9 @@ def test_catalog_operator_normalizes_standard_output_unit():
 
 def test_trace_generation_batch_expressions_validation():
     """All 4 expressions from trace 14_GENERATION should validate without unit errors."""
-    snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
+    snapshot_path = Path("data/catalog_snapshot.json")
+    if not snapshot_path.exists():
+        snapshot_path = Path("data/fields/catalog_snapshot.json")
     if not snapshot_path.exists():
         pytest.skip("catalog_snapshot.json not found")
 

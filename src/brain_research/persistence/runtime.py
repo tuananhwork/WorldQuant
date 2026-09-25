@@ -96,7 +96,7 @@ def create_runtime_engine(
         and os.environ.get("ALLOW_PROD_DB_IN_TEST", "").lower() not in ("true", "1")
     ):
         raise RuntimeError(
-            "Safety Guard: Pytest is attempting to connect to production/local database (.local/brain-research.db)! Use an in-memory or temporary database fixture instead."
+            "Safety Guard: Pytest is attempting to connect to production/local database (data/brain-research.db)! Use an in-memory or temporary database fixture instead."
         )
 
     if settings.database_url.startswith("sqlite:///"):

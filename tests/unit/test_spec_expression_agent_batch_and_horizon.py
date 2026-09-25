@@ -26,7 +26,9 @@ from brain_research.graph.state import GraphStateModel
 
 @pytest.fixture
 def sample_catalog():
-    snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
+    snapshot_path = Path("data/catalog_snapshot.json")
+    if not snapshot_path.exists():
+        snapshot_path = Path("data/fields/catalog_snapshot.json")
     if snapshot_path.exists():
         with open(snapshot_path) as f:
             cat_data = json.load(f)

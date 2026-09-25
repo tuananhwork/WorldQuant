@@ -18,7 +18,7 @@ _CLIENT_CACHE: dict[str, QdrantClient] = {}
 
 
 def get_vector_store_client(
-    path: str | Path = ".local/qdrant_datafield_catalog",
+    path: str | Path = "data/qdrant_datafield_catalog",
 ) -> QdrantClient:
     """Get or initialize a local persistent QdrantClient instance (cached by path).
 

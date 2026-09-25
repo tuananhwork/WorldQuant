@@ -918,7 +918,7 @@ class AutonomousRunService:
         return self.repository.run_report(run_id)
 
     def _checkpoint_path(self) -> Path:
-        path = Path(".local/checkpoints.sqlite")
+        path = Path(getattr(self.settings, "checkpoints_path", "data/checkpoints.sqlite"))
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 

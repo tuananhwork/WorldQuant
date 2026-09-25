@@ -8,7 +8,9 @@ from brain_research.domain.alpha import default_catalog, resolve_active_catalog
 
 
 def test_resolve_active_catalog_loads_full_snapshot_fields():
-    snapshot_path = ".local/artifacts/catalog_snapshot.json"
+    snapshot_path = "data/catalog_snapshot.json"
+    if not os.path.exists(snapshot_path):
+        snapshot_path = "data/fields/catalog_snapshot.json"
     assert os.path.exists(snapshot_path), "catalog_snapshot.json must exist"
 
     with open(snapshot_path, "r", encoding="utf-8") as f:

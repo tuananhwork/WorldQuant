@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -2130,8 +2131,16 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if self._http_client is None:
                 client_ctx.close()
 
-    def read_catalog(self) -> BrainCatalog:
+    def _resolved_catalog_cache_path(self) -> Path:
         if self.catalog_cache_path.is_file():
+            return self.catalog_cache_path
+        alt_path = self.settings.artifact_root / "fields" / "catalog_snapshot.json"
+        if alt_path.is_file():
+            return alt_path
+        return self.catalog_cache_path
+
+    def read_catalog(self) -> BrainCatalog:
+        if self._resolved_catalog_cache_path().is_file():
             try:
                 cached = self._read_catalog_cache()
                 if not _is_rich_catalog(cached):
@@ -2160,19 +2169,20 @@ class BrainDirectApiAdapter(BrowserAdapter):
             BrowserAuthenticationRequiredError,
             QuotaExceededError,
         ):
-            if self.catalog_cache_path.is_file():
+            if self._resolved_catalog_cache_path().is_file():
                 cached = self._read_catalog_cache()
                 if _is_rich_catalog(cached):
                     return cached
             raise
 
     def _read_catalog_cache(self) -> BrainCatalog:
-        if not self.catalog_cache_path.is_file():
+        target_path = self._resolved_catalog_cache_path()
+        if not target_path.is_file():
             raise BrowserContractError(
                 "live catalog unavailable and no safe cache exists"
             )
         try:
-            payload = json.loads(self.catalog_cache_path.read_text(encoding="utf-8"))
+            payload = json.loads(target_path.read_text(encoding="utf-8"))
             normalized = _normalize_catalog_snapshot_payload(payload)
             return BrainCatalog.model_validate(normalized)
         except (OSError, ValueError) as exc:

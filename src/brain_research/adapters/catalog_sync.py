@@ -99,7 +99,11 @@ def load_operators_snapshot(
         return None
     snapshot_path = settings.artifact_root / OPERATORS_SNAPSHOT_FILENAME
     if not snapshot_path.is_file():
-        return None
+        alt_path = settings.artifact_root / "operators" / OPERATORS_SNAPSHOT_FILENAME
+        if alt_path.is_file():
+            snapshot_path = alt_path
+        else:
+            return None
     try:
         data = json.loads(snapshot_path.read_text(encoding="utf-8"))
         fetched_at_str = data.get("fetched_at")
@@ -158,9 +162,16 @@ def save_operators_snapshot(
         operators=operators,
     )
 
+    payload_json = snapshot.model_dump_json(indent=2)
     tmp_path = snapshot_path.with_suffix(".json.tmp")
-    tmp_path.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
+    tmp_path.write_text(payload_json, encoding="utf-8")
     tmp_path.replace(snapshot_path)
+    sub_dir = settings.artifact_root / "operators"
+    if sub_dir.is_dir():
+        sub_snap = sub_dir / OPERATORS_SNAPSHOT_FILENAME
+        sub_tmp = sub_snap.with_suffix(".json.tmp")
+        sub_tmp.write_text(payload_json, encoding="utf-8")
+        sub_tmp.replace(sub_snap)
     logger.info(
         "Saved %d operators to local snapshot: %s (hash=%s)",
         len(operators),
@@ -274,6 +285,10 @@ def check_catalog_delta(
 ) -> CatalogDelta:
     """Inspect whether the live WorldQuant platform exposes new fields without paging."""
     catalog_path = settings.artifact_root / "catalog_snapshot.json"
+    if not catalog_path.is_file():
+        alt_cat = settings.artifact_root / "fields" / "catalog_snapshot.json"
+        if alt_cat.is_file():
+            catalog_path = alt_cat
     local_ids: set[str] = set()
     local_op_names: set[str] = set()
 
@@ -590,11 +605,18 @@ def sync_rich_catalog(
         )
 
         # Atomic write to catalog snapshot
+        cat_json = catalog.model_dump_json()
         cache_path = settings.artifact_root / "catalog_snapshot.json"
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = cache_path.with_suffix(".json.tmp")
-        tmp_path.write_text(catalog.model_dump_json(), encoding="utf-8")
+        tmp_path.write_text(cat_json, encoding="utf-8")
         tmp_path.replace(cache_path)
+        fields_dir = settings.artifact_root / "fields"
+        if fields_dir.is_dir():
+            sub_cache = fields_dir / "catalog_snapshot.json"
+            sub_tmp = sub_cache.with_suffix(".json.tmp")
+            sub_tmp.write_text(cat_json, encoding="utf-8")
+            sub_tmp.replace(sub_cache)
 
         logger.info(
             "Successfully synced rich catalog: %d fields, %d operators saved to %s",
