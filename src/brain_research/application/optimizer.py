@@ -243,6 +243,36 @@ class AlphaOptimizerEngine:
         if vol_normed != norm_expr and self.compiler.validate(vol_normed).valid:
             variants.append(vol_normed)
 
+        # 5. Fundamental Step-Function Smoothing (mitigate CONCENTRATED_WEIGHT)
+        if "ts_backfill(" in norm_expr:
+            import re
+
+            def _replace_with_zscore(match: re.Match[str]) -> str:
+                inner_field = match.group(1)
+                window = match.group(2)
+                return f"ts_zscore(ts_backfill({inner_field}, {window}), {window})"
+
+            def _replace_with_rank(match: re.Match[str]) -> str:
+                inner_field = match.group(1)
+                window = match.group(2)
+                return f"ts_rank(ts_backfill({inner_field}, {window}), {window})"
+
+            zscore_smoothed = re.sub(
+                r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
+                _replace_with_zscore,
+                norm_expr,
+            )
+            if zscore_smoothed != norm_expr and self.compiler.validate(zscore_smoothed).valid:
+                variants.append(zscore_smoothed)
+
+            rank_smoothed = re.sub(
+                r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
+                _replace_with_rank,
+                norm_expr,
+            )
+            if rank_smoothed != norm_expr and self.compiler.validate(rank_smoothed).valid:
+                variants.append(rank_smoothed)
+
         # Deduplicate while preserving order and excluding original expression
         unique_variants: list[str] = []
         seen = {norm_expr, expression}

@@ -445,6 +445,24 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = _get_dynamic_prompt_fields()
 
+ABSTRACT_MATH_PRIMITIVES: str = (
+    "ABSTRACT QUANTITATIVE MATHEMATICAL PRINCIPLES:\n"
+    "1. Scale Invariance & Dimensionless Normalization: Raw fundamental, volume, and price metrics have heterogeneous units and heavy-tailed distributions. Transform them into dimensionless representations (via scale ratios, cross-sectional rankings, or standard normalizations) before combining or outputting, ensuring uniform capital allocation across the universe and avoiding concentrated weights.\n"
+    "2. Dynamic Rate of Change vs Static Levels: Low-frequency accounting statements update quarterly, creating step-function time series if used as static levels. To construct continuous predictive signals, evaluate time-series rate of change (e.g. multi-period historical deltas, acceleration, or dispersion relative to historical variance) rather than static un-decayed levels.\n"
+    "3. Signal Persistence & Turnover Alignment: Match temporal filtering and lookback horizons to the economic holding period of the hypothesis. Smoothing high-frequency components reduces uncompensated transaction churn and elevates portfolio Fitness.\n"
+    "4. Regime & Anomaly Conditioning: Market anomalies often manifest during specific regimes (such as volume climaxes, volatility spikes, or price-volume dislocations). Conditioning signal strength or activation on market regimes increases signal-to-noise ratio and boosts risk-adjusted returns (Sharpe).\n"
+    "5. Compact Signal Focus: Construct each candidate expression around a focused, economically cohesive core signal of 2 to 3 fields rather than combining all available fields into a single monolithic expression. Compact interactions maximize signal-to-noise ratio."
+)
+
+EXPLORATION_DIVERSITY_GUIDANCE: str = (
+    "ORTHOGONAL INTRA-BATCH EXPLORATION GUIDANCE:\n"
+    "When generating candidate expressions for a hypothesis, vary the mathematical formulation across the batch to cover distinct analytical angles:\n"
+    "- Angle A: Divergence / Spread / Ratio (comparing cross-sectional dislocation between related metrics).\n"
+    "- Angle B: Time-Series Rate of Change / Trend Acceleration (capturing dynamic trajectory and momentum).\n"
+    "- Angle C: Statistical Anomaly / Historical Dispersion (identifying extreme dislocations relative to rolling baseline variance).\n"
+    "- Angle D: Interaction / Conditional Filtering (evaluating signal strength conditioned on liquidity or volatility regimes)."
+)
+
 
 def _catalog_fallback_expressions(
     catalog: BrainCatalog,
@@ -2525,16 +2543,6 @@ class AlphaGenerator:
         objective_hierarchy_section = build_objective_hierarchy()
         math_context_section = extract_academic_math_context(packet)
 
-        cross_dataset_sys = (
-            "Cross-Dataset Exploration: Consider field combinations across available catalog categories "
-            "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-            "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
-            "choices; validate field compatibility and let observed diagnostics inform selection.\n"
-            "TEMPORAL SMOOTHING & RATIO STABILITY: Assess signal stability over target holding horizons. Evaluate whether smoothing low-frequency fundamental inputs reduces turnover and whether ratio denominators are bounded to prevent division instability.\n"
-            "SCALE NORMALIZATION & DENOMINATOR HYGIENE: For absolute fundamental, earnings, or analyst revision metrics, evaluate scaling by market cap, price, volume, or volatility to prevent cross-sectional size distortion across large and small caps. Use dimensionless transformations (such as ts_zscore, group_zscore, rank, or volatility scaling) rather than un-normalized raw accounting dollar fields in denominators to maintain ratio stability and avoid unit mismatch.\n"
-            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all availableavailable, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
-        )
-
         return (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
@@ -2544,34 +2552,20 @@ class AlphaGenerator:
             f"{catalog_meta_section}\n\n"
             f"{math_context_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
+            f"{ABSTRACT_MATH_PRIMITIVES}\n\n"
+            f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
             "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
-            "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
+            "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
-            "- Never invent citations, credentials, or submit actions.\n\n"
-            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.\n"
-            "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
-            "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
-            "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
-            "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using safe bounding such as max(abs(denom), 1000) or max(abs(denom), 1) or max(abs(denom), 0.001). Never use raw unconstrained denominators like divide(x, denom) without protection.\n\n"
-            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
-            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms, ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
-            "- Scale-Invariance & Bounded Weights: All raw price, volume, and fundamental measures possess extreme cross-sectional skewness. Portfolio weights require scale-invariant cross-sectional normalization (such as cross-sectional rank, group rank, or standard z-score) at the signal boundary to maintain finite kurtosis and uniform weight distribution across assets, eliminating CONCENTRATED_WEIGHT failures.\n"
-            "- Sub-Universe & Sector/Industry Stationarity: To guarantee robust sub-universe transferability and prevent performance degradation across restricted liquidity universes (such as Top 500 or Top 1000 sub-universes, preventing LOW_SUB_UNIVERSE_SHARPE failures), cross-sectional signals should be centered and neutralized relative to sector or industry peer groups rather than raw un-neutralized market ranks.\n"
-            "- High-Frequency & Volatility Signal Smoothing: High-frequency differences, such as intraday or daily return spreads, volume deviations, or option implied volatility skew, experience excessive daily turnover. Applying temporal smoothing or moving average filters calibrated to the economic holding horizon directly to high-frequency components reduces signal churn, helping achieve target portfolio Fitness.\n\n"
-            "EXPLORATION AND DIVERSITY GUIDANCE:\n"
-            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
-            f"{cross_dataset_sys}"
-            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). Lag and lookback parameters must be strictly positive integers (>= 1), never 0 or negative.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers (e.g., max(abs(denom), 0.001) or max(abs(denom), 1)) to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
+            "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
+            "- Never invent citations, credentials, or submit actions.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -3100,14 +3094,7 @@ class AlphaGenerator:
             self.compiler.catalog, prompt_fields
         )
 
-        # Build dynamic cross-dataset guidance for system prompt based on active catalog
-        cross_dataset_sys = (
-            "Cross-Dataset Exploration: Consider field combinations across available catalog categories "
-            "when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-            "Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling "
-            "choices; validate field compatibility and let observed diagnostics inform selection.\n"
-            "Field Subset Selection: When multiple candidate fields are available, construct each candidate expression using a focused, economically complementary subset of 2 to 3 fields rather than combining all available fields into a single multi-term expression. Compact 2 to 3 field interactions maximize signal-to-noise ratio and backtest Sharpe.\n"
-        )
+
 
         active_policy = policy if policy is not None else kwargs.get("policy")
         min_sh = float(getattr(active_policy, "min_sharpe", 1.25) or 1.25)
@@ -3130,34 +3117,20 @@ class AlphaGenerator:
             f"{metric_optimization_guidance}\n"
             f"{catalog_meta_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
+            f"{ABSTRACT_MATH_PRIMITIVES}\n\n"
+            f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
             "- Each operator call must satisfy its catalog argument count bounds.\n"
             "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
             "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
-            "- Time-series operators require an integer lookback window matching signal horizon and frequency.\n"
+            "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- Do not introduce ungrounded numeric guards or shifts; rely on catalog unit validation.\n"
-            "- Never invent citations, credentials, or submit actions.\n\n"
-            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.\n"
-            "- Continuous Transformations: Prefer continuous, smooth rank and scale transformations over discrete conditional step functions like if_else() or boolean logic, which cause portfolio weight concentration (CONCENTRATED_WEIGHT) and high turnover.\n"
-            "- Avoid unsupported or unjustified operator nesting; let simulation feedback determine smoothing.\n"
-            "- Respect event-field compatibility constraints reported by the catalog and compiler.\n"
-            "- Align temporal structure with the economic horizon without prescribing an operator or parameter.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using safe bounding such as max(abs(denom), 1000) or max(abs(denom), 1) or max(abs(denom), 0.001). Never use raw unconstrained denominators like divide(x, denom) without protection.\n\n"
-            "- Weight Concentration Guard: When computing ratios, quotients, or unconstrained product interactions, use a catalog-compatible distribution-bounding or normalization transform to control extreme single-stock exposures.\n"
-            "- Multi-Factor Product Normalization: When multiplying or combining interaction terms, ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
-            "- Scale-Invariance & Bounded Weights: All raw price, volume, and fundamental measures possess extreme cross-sectional skewness. Portfolio weights require scale-invariant cross-sectional normalization (such as cross-sectional rank, group rank, or standard z-score) at the signal boundary to maintain finite kurtosis and uniform weight distribution across assets, eliminating CONCENTRATED_WEIGHT failures.\n"
-            "- Sub-Universe & Sector/Industry Stationarity: To guarantee robust sub-universe transferability and prevent performance degradation across restricted liquidity universes (such as Top 500 or Top 1000 sub-universes, preventing LOW_SUB_UNIVERSE_SHARPE failures), cross-sectional signals should be centered and neutralized relative to sector or industry peer groups rather than raw un-neutralized market ranks.\n"
-            "- High-Frequency & Volatility Signal Smoothing: High-frequency differences, such as intraday or daily return spreads, volume deviations, or option implied volatility skew, experience excessive daily turnover. Applying temporal smoothing or moving average filters calibrated to the economic holding horizon directly to high-frequency components reduces signal churn, helping achieve target portfolio Fitness.\n\n"
-            "EXPLORATION AND DIVERSITY GUIDANCE:\n"
-            "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
-            f"{cross_dataset_sys}"
-            "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures). Lag and lookback parameters must be strictly positive integers (>= 1), never 0 or negative.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers (e.g., max(abs(denom), 0.001) or max(abs(denom), 1)) to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
+            "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
+            "- Never invent citations, credentials, or submit actions.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
             + structural_guidance
             + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
@@ -3180,7 +3153,6 @@ class AlphaGenerator:
             f"Allowed Grouping Fields for group operators (group_neutralize, group_rank, group_scale): {', '.join(getattr(self.compiler.catalog, 'grouping_fields', ['subindustry', 'industry', 'sector']))}",
             dynamic_exploration_section,
             horizon_guidance,
-            "Signal Persistence & Turnover Alignment: Temporal parameters and smoothing transformations should align with the economic horizon without forcing redundant time-series operators when structural persistence or long-window metrics are present.",
         ]
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)

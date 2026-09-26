@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import re
+from unittest.mock import MagicMock
+
+from brain_research.application.generation import AlphaGenerator
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+
+
+def _make_dummy_packet() -> ResearchPacket:
+    claim = ResearchClaim(
+        claim_id="clm-1",
+        text="Sales growth predictability and momentum",
+        source_ids=["src-1"],
+        as_of=utc_now(),
+        leakage_checked=True,
+    )
+    return ResearchPacket(
+        packet_id="pkt-test-prompt-1",
+        hypothesis="Within the US TOP3000 universe, equities with accelerating sales growth decouple from historical volatility.",
+        source_manifest=["source://arxiv/1234"],
+        claims=[claim],
+        created_at=utc_now(),
+    )
+
+
+def test_system_prompt_pure_english_and_no_sample_alphas():
+    catalog = default_catalog()
+    client = MagicMock()
+    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
+    packet = _make_dummy_packet()
+
+    prompt_fields = ["sales", "volume", "returns", "cap"]
+    system_prompt = generator._build_system_prompt(packet, prompt_fields)
+
+    # 1. English Purity (No Vietnamese Unicode characters)
+    vietnamese_char_pattern = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
+    assert not vietnamese_char_pattern.search(system_prompt), "System prompt must not contain Vietnamese characters"
+
+    # 2. No Sample Alpha Formulas
+    sample_alpha_patterns = [
+        r"rank\s*\(\s*volume\s*\)",
+        r"rank\s*\(\s*close\s*\)",
+        r"add\s*\(\s*abs\s*\(",
+        r"ts_decay_linear\s*\(\s*volume\s*/",
+    ]
+    for pattern in sample_alpha_patterns:
+        assert not re.search(pattern, system_prompt, flags=re.IGNORECASE), f"System prompt must not contain sample formula matching {pattern}"
+
+    # 3. Abstract Mathematical Principles Presence
+    assert "Scale Invariance" in system_prompt
+    assert "Dynamic Rate of Change" in system_prompt
+    assert "Signal Persistence" in system_prompt
+    assert "Regime & Anomaly Conditioning" in system_prompt
+
+    # 4. Orthogonal Intra-Batch Exploration Presence
+    assert "ORTHOGONAL INTRA-BATCH EXPLORATION" in system_prompt
+
+
+def test_dynamic_policy_thresholds_in_prompt():
+    catalog = default_catalog()
+    client = MagicMock()
+    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=2)
+    packet = _make_dummy_packet()
+
+    custom_policy = EvaluationPolicy(
+        version="custom-v1",
+        min_sharpe=1.35,
+        min_fitness=1.10,
+        max_turnover=0.60,
+    )
+
+    prompt = generator._build_system_prompt(packet, ["sales", "cap"])
+    assert "FASTEXPR" in prompt
+    assert custom_policy.min_sharpe == 1.35

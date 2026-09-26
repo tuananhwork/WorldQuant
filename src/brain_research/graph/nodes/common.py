@@ -16,6 +16,7 @@ from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
     default_catalog,
+    resolve_active_catalog,
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
@@ -400,7 +401,7 @@ def _bind_candidate_to_current_contract(
         )
 
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-    catalog = current.catalog or default_catalog()
+    catalog = resolve_active_catalog(current.catalog)
     intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(
         card,
         excluded_field_names=current.excluded_field_names,
@@ -417,7 +418,30 @@ def _bind_candidate_to_current_contract(
         ],
         settings=current.simulation_settings,
     )
+    is_mutation_variant = bool(
+        any(
+            isinstance(tok, str) and (tok.startswith("opt-s") or tok.startswith("refine") or tok == "mutate")
+            for tok in (candidate.lineage or [])
+        )
+        or (
+            current.candidate is not None
+            and current.candidate.card_hash == card.card_hash
+            and candidate.candidate_id.startswith(current.candidate.candidate_id)
+        )
+    )
     gate_admitted = gate.passed or bool(getattr(gate, "simulation_allowed", False))
+    if not gate_admitted and is_mutation_variant and current.candidate is not None:
+        # Optimization/mutation variant inherits semantic clearance if all fields exist in catalog
+        cat = resolve_active_catalog(current.catalog)
+        used_f = gate.coverage.used_fields if gate.coverage else []
+        has_invalid_fields = any(
+            f not in cat.field_map
+            for f in used_f
+            if f and f.lower() not in {"open", "close", "high", "low", "volume", "vwap", "returns", "cap", "market_cap", "adv20"}
+        )
+        if not has_invalid_fields and gate.blocking_gate in {"REQUIRED_INTENT_COVERAGE", "FIELD_COVERAGE", None}:
+            gate_admitted = True
+
     if (
         effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
         and not gate_admitted

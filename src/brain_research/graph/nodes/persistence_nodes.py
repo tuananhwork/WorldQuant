@@ -352,13 +352,11 @@ def _route_after_research_decision(
         if isinstance(current.research_decision, ExperimentDecision)
         else current.research_decision
     )
-    if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        return "expression_agent"
     from brain_research.config import load_settings
 
     settings = load_settings()
 
-    # Post-IS Optimization Gate (Decision 41 & Decision 105):
+    # 1. Post-IS Optimization Gate (Decision 41 & Decision 105):
     # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
     # before final submission, unless optimization has already completed or is explicitly disabled.
     if current.evaluation is not None and current.evaluation.passed:
@@ -370,23 +368,21 @@ def _route_after_research_decision(
             return "optimize_agent"
         return "submit_preflight"
 
-    if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
-
-    eval_sharpe = (
-        float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
-        if current.evaluation and current.evaluation.scorecard
-        else 0.0
+    # 2. Near-Pass & High-Performing Optimization Route (ADR-116):
+    # Evaluated BEFORE NEW_HYPOTHESIS to prevent shadowing high-Sharpe or high-PnL candidates.
+    has_already_optimized = state.get("optimization_report") is not None or (
+        current.candidate is not None
+        and getattr(current.candidate, "is_optimized", False)
     )
-    if eval_sharpe <= 0.0 and current.simulation and current.simulation.metrics:
-        eval_sharpe = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0)
+    if current.evaluation is not None and not current.evaluation.passed and not has_already_optimized:
+        eval_sharpe = (
+            float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
+            if current.evaluation and current.evaluation.scorecard
+            else 0.0
+        )
+        if eval_sharpe <= 0.0 and current.simulation and current.simulation.metrics:
+            eval_sharpe = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0)
 
-    # Near-Pass Optimization Route: allow promising candidates (high Sharpe or high PnL)
-    # that narrowly missed full policy pass to enter optimize_agent for decay/neutralization calibration.
-    # Evaluated BEFORE next_candidate_queued so that near-pass candidates are immediately calibrated.
-    if current.evaluation is not None and not current.evaluation.passed:
         sim_metrics = current.simulation.metrics if current.simulation else {}
         cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
         cand_turnover = float(sim_metrics.get("turnover", 1.0) or 1.0)
@@ -410,6 +406,14 @@ def _route_after_research_decision(
             )
         ):
             return "optimize_agent"
+
+    if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
+        return "research_agent"
+
+    if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
 
     if current.next_candidate_queued:
         return "persist_memory"

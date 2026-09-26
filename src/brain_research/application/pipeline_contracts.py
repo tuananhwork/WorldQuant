@@ -1260,6 +1260,89 @@ class ExpressionFeasibilityGate:
         self.mode = normalize_pipeline_mode(mode)
         self.compiler = ExpressionCompiler(self.catalog)
 
+    def _is_field_matching_intent(self, field_name: str, intent: str) -> bool:
+        """Dynamically determine if a catalog field aligns with the given economic intent."""
+        intent_norm = _norm(intent)
+        field_norm = _norm(field_name)
+        if field_norm == intent_norm:
+            return True
+
+        if field_norm in FieldIntentMapper._approved_proxy_names.get(intent_norm, set()):
+            return True
+
+        f_obj = self.catalog.field_map.get(field_name)
+        if not f_obj:
+            return False
+
+        intent_tokens = _tokens(intent)
+        field_tokens = _tokens(
+            " ".join(
+                [
+                    f_obj.name,
+                    f_obj.field_name or "",
+                    f_obj.field_role or "",
+                    f_obj.description or "",
+                    f_obj.category or "",
+                ]
+            )
+        )
+
+        if intent_tokens and (intent_tokens & field_tokens):
+            return True
+
+        category_upper = str(f_obj.category or "").upper()
+        if intent_norm in (
+            "earnings",
+            "analyst_estimates",
+            "revision_velocity",
+            "consensus_migration",
+            "surprise",
+            "disagreement",
+            "dispersion",
+            "upgrade",
+        ):
+            if category_upper in (
+                "ANALYST",
+                "ANALYST_ESTIMATES",
+                "FUNDAMENTAL_BASIC",
+                "FINANCIAL_RATIOS",
+            ):
+                return True
+        elif intent_norm in (
+            "operating_profitability",
+            "capital_efficiency",
+            "cash_flow",
+            "operating_cash_flow",
+            "free_cash_flow",
+            "roe",
+            "roa",
+            "roic",
+            "gross_margin",
+            "operating_margin",
+            "net_margin",
+            "asset_turnover",
+        ):
+            if category_upper in (
+                "FUNDAMENTAL_BASIC",
+                "FINANCIAL_RATIOS",
+                "ANALYST_ESTIMATES",
+            ):
+                return True
+        elif intent_norm in (
+            "price_volume",
+            "liquidity",
+            "volatility",
+            "cross_sectional_factor",
+            "momentum",
+        ):
+            if category_upper in ("PRICE_VOLUME", "TECHNICAL", "MODEL"):
+                return True
+        elif intent_norm in ("sentiment", "sentiment_score", "social", "news"):
+            if category_upper in ("SENTIMENT", "NEWS", "SOCIAL"):
+                return True
+
+        return False
+
     def check(
         self,
         card: CanonicalHypothesisCard,
@@ -1466,11 +1549,9 @@ class ExpressionFeasibilityGate:
             for binding in intent_map.bindings
             if (
                 set(binding.selected_fields) & set(used_fields)
-                or (
-                    set(used_fields)
-                    & FieldIntentMapper._approved_proxy_names.get(
-                        _norm(binding.intent), set()
-                    )
+                or any(
+                    self._is_field_matching_intent(f, binding.intent)
+                    for f in used_fields
                 )
             )
             and binding.mapping_kind is not MappingKind.UNSUPPORTED
