@@ -2911,50 +2911,72 @@ class AlphaGenerator:
                 f"the requested hypothesis{suffix}"
             )
 
-        try:
-            response = self.client.complete_json(
-                system=system_prompt,
-                user=user_prompt,
-                response_model=GeneratedAlphaBatch,
-                temperature=effective_temperature,
-                max_tokens=2_048,
-                metadata={
-                    "packet_id": packet.packet_id,
-                    "hypothesis_id": hypothesis_id,
-                    "lineage_id": lineage_id,
-                    "context_snapshot_hash": context_snapshot_hash,
-                    "selected_prompt_fields": raw_selected_prompt_fields,
-                    "prompt_fields_count": len(prompt_fields),
-                    "mode": mode,
-                    "compatibility_score": compat_score,
-                    "is_supported": is_supported,
-                    "catalog_supported": compat_dict.get("catalog_supported", False),
-                    "catalog_support_basis": compat_dict.get("catalog_support_basis"),
-                    "field_intent_map_status": intent_map_status
-                    or compat_dict.get("field_intent_map_status"),
-                    "mandatory_status": compat_dict.get("mandatory_status", {}),
-                    "matched_proxies": compat_dict.get("matched_proxies", []),
-                    "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
-                    "required_intent_fields": list(required_intent_fields),
-                    "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
-                    "allocation_candidate_fields": list(regular_allocation_candidate_fields),
-                    "unresolved_allocation_fields": list(unresolved_allocation_fields),
-                    "allocation_diagnostics": list(allocation_diagnostics),
-                    "authoritative_scope_fields": list(
-                        dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
-                    ),
-                    "allocation_contract": {
-                        **allocation_contract_data,
-                        "candidate_fields": list(regular_allocation_candidate_fields),
+        # ADR-112: 100% Pure LLM Re-prompting loop with negative feedback when initial batch fails
+        max_reprompt_attempts = 2
+        response = None
+        current_user_prompt = user_prompt
+
+        for reprompt_iter in range(max_reprompt_attempts):
+            try:
+                raw_response = self.client.complete_json(
+                    system=system_prompt,
+                    user=current_user_prompt,
+                    response_model=GeneratedAlphaBatch,
+                    temperature=min(1.2, effective_temperature + reprompt_iter * 0.15),
+                    max_tokens=2_048,
+                    metadata={
+                        "packet_id": packet.packet_id,
+                        "hypothesis_id": hypothesis_id,
+                        "lineage_id": lineage_id,
+                        "context_snapshot_hash": context_snapshot_hash,
+                        "selected_prompt_fields": raw_selected_prompt_fields,
+                        "prompt_fields_count": len(prompt_fields),
+                        "mode": mode,
+                        "reprompt_iteration": reprompt_iter,
+                        "compatibility_score": compat_score,
+                        "is_supported": is_supported,
+                        "catalog_supported": compat_dict.get("catalog_supported", False),
+                        "catalog_support_basis": compat_dict.get("catalog_support_basis"),
+                        "field_intent_map_status": intent_map_status
+                        or compat_dict.get("field_intent_map_status"),
+                        "mandatory_status": compat_dict.get("mandatory_status", {}),
+                        "matched_proxies": compat_dict.get("matched_proxies", []),
+                        "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
+                        "required_intent_fields": list(required_intent_fields),
+                        "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+                        "allocation_candidate_fields": list(regular_allocation_candidate_fields),
+                        "unresolved_allocation_fields": list(unresolved_allocation_fields),
+                        "allocation_diagnostics": list(allocation_diagnostics),
+                        "authoritative_scope_fields": list(
+                            dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
+                        ),
+                        "allocation_contract": {
+                            **allocation_contract_data,
+                            "candidate_fields": list(regular_allocation_candidate_fields),
+                        },
                     },
-                },
-            )
-        except TypeError:
-            response = self.client.complete_json(
-                system=system_prompt,
-                user=user_prompt,
-                response_model=GeneratedAlphaBatch,
-                temperature=effective_temperature,
+                )
+            except TypeError:
+                raw_response = self.client.complete_json(
+                    system=system_prompt,
+                    user=current_user_prompt,
+                    response_model=GeneratedAlphaBatch,
+                    temperature=min(1.2, effective_temperature + reprompt_iter * 0.15),
+                )
+
+            response = raw_response
+            # Quick validation check on raw response expressions
+            raw_exprs = getattr(raw_response, "expressions", None) or []
+            valid_count = sum(1 for e in raw_exprs if self.compiler.validate(str(e)).valid)
+            if valid_count > 0 or reprompt_iter == max_reprompt_attempts - 1:
+                break
+
+            # Construct diagnostic negative prompt for re-prompting
+            current_user_prompt = (
+                f"{user_prompt}\n\n"
+                f"NEGATIVE CONSTRAINT FEEDBACK (Attempt {reprompt_iter + 2}/{max_reprompt_attempts}):\n"
+                f"The previous expressions were rejected due to invalid FASTEXPR syntax, arity mismatch, or out-of-context fields.\n"
+                f"Generate novel, mathematically valid expressions strictly matching the catalog fields and operator grammar provided above."
             )
 
         # Legacy/duck-typed clients often expose missing fields as MagicMock attributes.

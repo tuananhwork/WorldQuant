@@ -48,7 +48,6 @@ from brain_research.graph.nodes.common import (
     PersistCallback,
     _allocation_candidate_fields,
     _bind_candidate_to_current_contract,
-    _rank_candidate_variant,
     _research_memory_from_payload,
     _with_event,
     logger,
@@ -1150,14 +1149,7 @@ def _expression_agent(
             )
             return blocked
 
-        # Keep one distribution-stabilizing topology in the queue.  This is
-        # intentionally limited to the primary generated candidate so that a
-        # batch does not double its remote simulation budget.
-        ranked_variant = _rank_candidate_variant(current, candidates[0], compiler)
-        if ranked_variant is not None and ranked_variant.fingerprint not in {
-            candidate.fingerprint for candidate in candidates
-        }:
-            candidates.append(ranked_variant)
+        # ADR-112: 100% LLM Formula Sovereignty: Do not inject mechanical rank_variant wrappers.
 
         # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
         is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)

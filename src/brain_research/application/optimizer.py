@@ -118,17 +118,37 @@ class AlphaOptimizerEngine:
         if norm_ratio != norm_expr and self.compiler.validate(norm_ratio).valid:
             variants.append(norm_ratio)
 
-        ratio_core = convert_subtractions_to_financial_ratios(core_expr, catalog=self.catalog)
-        smoothed_ratio = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, subindustry), subindustry), 4)"
-        if smoothed_ratio != norm_expr and smoothed_ratio not in variants and self.compiler.validate(smoothed_ratio).valid:
-            variants.append(smoothed_ratio)
+        # ADR-112: Dynamicize grouping field and decay lookback from candidate AST rather than hardcoding subindustry/4
+        group_call = _detect_group_call(norm_expr)
+        detected_group = "subindustry"
+        if group_call is not None:
+            _, _, _, (_, curr_grp) = group_call
+            if curr_grp:
+                detected_group = str(curr_grp).strip().lower()
 
-        group_neut = f"group_neutralize(group_rank({core_expr}, subindustry), subindustry)"
-        if group_neut != norm_expr and group_neut not in variants and self.compiler.validate(group_neut).valid:
-            variants.append(group_neut)
-        smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, subindustry), subindustry), 4)"
-        if smoothed_neut != norm_expr and smoothed_neut not in variants and self.compiler.validate(smoothed_neut).valid:
-            variants.append(smoothed_neut)
+        smooth_call = _find_smoothing_call(norm_expr)
+        detected_decay = 4
+        if smooth_call is not None:
+            _, _, _, args = smooth_call
+            try:
+                detected_decay = int(args[1])
+            except (ValueError, IndexError):
+                detected_decay = 4
+
+        ratio_core = convert_subtractions_to_financial_ratios(core_expr, catalog=self.catalog)
+        target_groups = list(dict.fromkeys([detected_group, "sector", "industry", "subindustry"]))
+        for grp in target_groups:
+            smoothed_ratio = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, {grp}), {grp}), {detected_decay})"
+            if smoothed_ratio != norm_expr and smoothed_ratio not in variants and self.compiler.validate(smoothed_ratio).valid:
+                variants.append(smoothed_ratio)
+
+            group_neut = f"group_neutralize(group_rank({core_expr}, {grp}), {grp})"
+            if group_neut != norm_expr and group_neut not in variants and self.compiler.validate(group_neut).valid:
+                variants.append(group_neut)
+
+            smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {detected_decay})"
+            if smoothed_neut != norm_expr and smoothed_neut not in variants and self.compiler.validate(smoothed_neut).valid:
+                variants.append(smoothed_neut)
 
         # 1. Decay and Lookback Tuning
         smooth_call = _find_smoothing_call(norm_expr)
