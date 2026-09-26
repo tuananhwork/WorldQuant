@@ -209,7 +209,7 @@ def ensure_catalog_indexed(
     collection_name: str = "wq_datafields",
     client: QdrantClient | None = None,
     model: SentenceTransformer | None = None,
-    min_points: int = 1000,
+    min_points: int = 4000,
 ) -> int:
     """Ensure catalog collection exists and has at least min_points points.
 
@@ -265,6 +265,9 @@ def search_vector_datafields(
         client = get_vector_store_client()
     if model is None:
         model = get_embedding_model()
+
+    if collection_name == "wq_datafields":
+        ensure_catalog_indexed(collection_name=collection_name, client=client, model=model, min_points=4000)
 
     query_vector = model.encode(query, show_progress_bar=False).tolist()
 
