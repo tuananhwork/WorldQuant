@@ -244,8 +244,9 @@ def _robustness_agent(
             output["status"] = RunStatus.RUNNING.value
             return output
         consumed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
-        remaining_simulations = max(0, (current.research_budget.max_total_experiments - consumed_simulations) if current.research_budget else 0)
-        if remaining_simulations <= 0:
+        max_total_sims = current.research_budget.max_total_experiments if current.research_budget else getattr(getattr(current.policy, "limits", None), "max_simulations", 20)
+        remaining_simulations = max(0, max_total_sims - consumed_simulations)
+        if current.research_budget and remaining_simulations <= 0:
             output = _with_event(current, "robustness_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND")
             output["status"] = RunStatus.BLOCKED.value
             return output
@@ -383,7 +384,18 @@ def _robustness_agent(
             if exp.evaluation and exp.evaluation.passed
         ]
 
-        if report.passed or passing_variants:
+        current_passed = bool(current.evaluation and current.evaluation.passed)
+        if current.candidate is not None:
+            output["candidate"] = current.candidate.model_dump(mode="json")
+            output["candidate_id"] = current.candidate.candidate_id
+            if current.simulation is not None:
+                output["simulation"] = current.simulation.model_dump(mode="json")
+            if current.evaluation is not None:
+                output["evaluation"] = current.evaluation.model_dump(mode="json")
+
+        # ADR-111: If base candidate already passed, preserve it unconditionally (100% Formula Sovereignty).
+        # Only update candidate to a passing variant if base candidate did NOT pass evaluation.
+        if not current_passed and passing_variants:
             def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:
                 if not exp.simulation or not exp.simulation.checks:
                     return True
@@ -412,34 +424,13 @@ def _robustness_agent(
                 wq_ok = 1 if _all_wq_checks_passed(exp) else 0
                 return (wq_ok, comp, s, f)
 
-            if passing_variants:
-                best_variant = max(passing_variants, key=_candidate_rank_key)
-                current_passed = bool(current.evaluation and current.evaluation.passed)
-                should_update = not current_passed
-                if current_passed and current.candidate is not None:
-                    c_exp = CandidateExperiment(
-                        candidate=current.candidate,
-                        simulation=current.simulation,
-                        evaluation=current.evaluation,
-                        experiment_id=f"base-{current.candidate.candidate_id}",
-                    )
-                    if _candidate_rank_key(best_variant) >= _candidate_rank_key(c_exp):
-                        should_update = True
-
-                if should_update:
-                    output["candidate"] = best_variant.candidate.model_dump(mode="json")
-                    output["candidate_id"] = best_variant.candidate.candidate_id
-                    if best_variant.simulation is not None:
-                        output["simulation"] = best_variant.simulation.model_dump(mode="json")
-                    if best_variant.evaluation is not None:
-                        output["evaluation"] = best_variant.evaluation.model_dump(mode="json")
-            elif current.candidate is not None:
-                output["candidate"] = current.candidate.model_dump(mode="json")
-                output["candidate_id"] = current.candidate.candidate_id
-                if current.simulation is not None:
-                    output["simulation"] = current.simulation.model_dump(mode="json")
-                if current.evaluation is not None:
-                    output["evaluation"] = current.evaluation.model_dump(mode="json")
+            best_variant = max(passing_variants, key=_candidate_rank_key)
+            output["candidate"] = best_variant.candidate.model_dump(mode="json")
+            output["candidate_id"] = best_variant.candidate.candidate_id
+            if best_variant.simulation is not None:
+                output["simulation"] = best_variant.simulation.model_dump(mode="json")
+            if best_variant.evaluation is not None:
+                output["evaluation"] = best_variant.evaluation.model_dump(mode="json")
 
         output["status"] = RunStatus.RUNNING.value
         return output
@@ -680,7 +671,13 @@ def _browser_submit(
                 ast_tree = parse_ast(request.expression)
                 cand_fields = [f.name for f in extract_field_nodes(ast_tree) if f.name]
                 known_alphas = browser.get_known_submitted_alphas() if hasattr(browser, "get_known_submitted_alphas") else []
-                decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=0.75)
+                raw_jaccard = (
+                    getattr(current.evaluation_policy, "max_self_correlation", None)
+                    or getattr(current.evaluation_policy, "max_jaccard_similarity", None)
+                    or getattr(getattr(browser, "settings", None), "evaluation_max_correlation", None)
+                )
+                max_jaccard = float(raw_jaccard) if isinstance(raw_jaccard, (int, float)) else 0.70
+                decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=max_jaccard)
                 if not decorr.passed:
                     logger.warning("In-memory decorrelation pre-check rejected: %s", decorr.message)
                     output = _with_event(

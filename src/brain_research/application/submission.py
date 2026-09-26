@@ -153,11 +153,14 @@ class SubmissionService:
         store: SubmissionStore,
         browser: BrowserAdapter,
         signal_memory: Any | None = None,
+        *,
+        max_self_correlation: float = 0.70,
     ) -> None:
         self._store = store
         self._browser = browser
         self._signal_memory = signal_memory
-        self._preflight_checker = SubmissionPreflightChecker()
+        self.max_self_correlation = max_self_correlation
+        self._preflight_checker = SubmissionPreflightChecker(max_self_correlation=max_self_correlation)
 
     def submit(
         self,
@@ -185,7 +188,7 @@ class SubmissionService:
 
         if candidate_returns is not None and mem is not None:
             from brain_research.domain.portfolio import check_signal_correlation
-            corr_res = check_signal_correlation(candidate_returns, mem, threshold=0.65, candidate_id=request.candidate_id)
+            corr_res = check_signal_correlation(candidate_returns, mem, threshold=self.max_self_correlation, candidate_id=request.candidate_id)
             if not corr_res.is_decorrelated:
                 blocked_rec = SubmissionRecord(
                     operation_key=request.operation_key,
