@@ -69,23 +69,23 @@ def compute_candidate_composite_score(
     """
     try:
         sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         sharpe = 0.0
     try:
         fitness = float(metrics.get("fitness", 0.0) or 0.0)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         fitness = 0.0
     try:
         turnover = float(metrics.get("turnover", 0.5) or 0.5)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         turnover = 0.5
     try:
         margin = float(metrics.get("margin", 0.0) or 0.0)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         margin = 0.0
     try:
         pnl = float(metrics.get("pnl", 0.0) or 0.0)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         pnl = 0.0
 
     sharpe_score = max(-3.0, min(sharpe, 5.0)) * 0.40
@@ -99,12 +99,25 @@ def compute_candidate_composite_score(
     elif turnover > 0.50:
         turnover_penalty = (turnover - 0.50) * 0.50
 
-    failed_checks = [c for c in (checks or []) if isinstance(c, dict) and str(c.get("result", "")).upper() in ("FAIL", "FAILED")]
+    failed_checks = [
+        c
+        for c in (checks or [])
+        if isinstance(c, dict)
+        and str(c.get("result", "")).upper() in ("FAIL", "FAILED")
+    ]
     check_penalty = len(failed_checks) * 0.20
     pass_bonus = 10.0 if passed else 0.0
     pnl_bonus = 0.5 if pnl > 1000000.0 else (0.2 if pnl > 0 else 0.0)
 
-    return pass_bonus + sharpe_score + fitness_score + margin_score + pnl_bonus - turnover_penalty - check_penalty
+    return (
+        pass_bonus
+        + sharpe_score
+        + fitness_score
+        + margin_score
+        + pnl_bonus
+        - turnover_penalty
+        - check_penalty
+    )
 
 
 def _screening_evaluate(
@@ -180,7 +193,9 @@ def _screening_evaluate(
             output["candidate"] = rej_candidate.model_dump(mode="json")
             output["status"] = RunStatus.BLOCKED.value
 
-            fc = decision.failure_context or make_failure_context(current, "SCREENING_REJECTED")
+            fc = decision.failure_context or make_failure_context(
+                current, "SCREENING_REJECTED"
+            )
             output["failure_context"] = fc.model_dump(mode="json")
 
             directives = list(current.reflection_directives)
@@ -240,8 +255,13 @@ def build_evaluation_reflection_feedback(
         max_turnover is not None and turnover_val > max_turnover
     )
     has_concentrated = any(
-        term in r for r in reasons_upper for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
-    ) or (max_concentration is not None and metrics.get("concentration", 0.0) > max_concentration)
+        term in r
+        for r in reasons_upper
+        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+    ) or (
+        max_concentration is not None
+        and metrics.get("concentration", 0.0) > max_concentration
+    )
     has_low_sharpe = any("SHARPE" in r for r in reasons_upper) or (
         min_sharpe is not None and sharpe_val < min_sharpe
     )
@@ -252,17 +272,33 @@ def build_evaluation_reflection_feedback(
     parts: list[str] = []
 
     if has_concentrated:
-        long_cnt = metrics.get("long_count") if metrics.get("long_count") is not None else metrics.get("longCount")
-        short_cnt = metrics.get("short_count") if metrics.get("short_count") is not None else metrics.get("shortCount")
-        weight_metric = metrics.get("max_weight") or metrics.get("maxWeight") or metrics.get("weight")
+        long_cnt = (
+            metrics.get("long_count")
+            if metrics.get("long_count") is not None
+            else metrics.get("longCount")
+        )
+        short_cnt = (
+            metrics.get("short_count")
+            if metrics.get("short_count") is not None
+            else metrics.get("shortCount")
+        )
+        weight_metric = (
+            metrics.get("max_weight")
+            or metrics.get("maxWeight")
+            or metrics.get("weight")
+        )
         con_details: list[str] = []
         if long_cnt is not None and short_cnt is not None:
             active_cnt = int(long_cnt) + int(short_cnt)
-            con_details.append(f"Active stock holdings: {active_cnt} instruments (long: {int(long_cnt)}, short: {int(short_cnt)})")
+            con_details.append(
+                f"Active stock holdings: {active_cnt} instruments (long: {int(long_cnt)}, short: {int(short_cnt)})"
+            )
         if weight_metric is not None:
             try:
-                con_details.append(f"Max single asset weight: {float(weight_metric):.2%}")
-            except (ValueError, TypeError):
+                con_details.append(
+                    f"Max single asset weight: {float(weight_metric):.2%}"
+                )
+            except ValueError, TypeError:
                 pass
 
         detail_str = f" ({', '.join(con_details)})." if con_details else "."
@@ -280,7 +316,11 @@ def build_evaluation_reflection_feedback(
         )
         parts.append(con_msg)
 
-    if (has_low_sharpe or has_low_fitness) and not has_turnover and not has_concentrated:
+    if (
+        (has_low_sharpe or has_low_fitness)
+        and not has_turnover
+        and not has_concentrated
+    ):
         sharpe_str = f"Sharpe={sharpe_val:.2f}"
         if min_sharpe is not None:
             gap = min_sharpe - sharpe_val
@@ -289,7 +329,9 @@ def build_evaluation_reflection_feedback(
         fitness_str = f"Fitness={fitness_val:.2f}"
         if min_fitness is not None:
             gap_fit = min_fitness - fitness_val
-            fitness_str += f" (policy hurdle: {min_fitness:.2f}, deficit: {gap_fit:.2f})"
+            fitness_str += (
+                f" (policy hurdle: {min_fitness:.2f}, deficit: {gap_fit:.2f})"
+            )
 
         reasons_str = f" ({', '.join(rejection_reasons)})" if rejection_reasons else ""
         parts.append(
@@ -302,14 +344,10 @@ def build_evaluation_reflection_feedback(
             excess = turnover_val - max_turnover
             to_str += f" (policy max: {max_turnover:.4f}, excess: +{excess:.4f})"
 
-        parts.append(
-            f"Candidate evaluation failed with HIGH_TURNOVER ({to_str})."
-        )
+        parts.append(f"Candidate evaluation failed with HIGH_TURNOVER ({to_str}).")
 
     if any("SELF_CORRELATION" in r or "CORRELATION" in r for r in reasons_upper):
-        parts.append(
-            "Candidate evaluation failed with SELF_CORRELATION."
-        )
+        parts.append("Candidate evaluation failed with SELF_CORRELATION.")
 
     if not parts:
         parts.append(
@@ -322,7 +360,9 @@ def build_evaluation_reflection_feedback(
 def _metric_quality_issue(simulation: SimulationResult) -> str | None:
     """Flag successful results whose payload is not metric-complete."""
     numeric_metrics = [
-        value for value in simulation.metrics.values() if isinstance(value, (int, float))
+        value
+        for value in simulation.metrics.values()
+        if isinstance(value, (int, float))
     ]
     if (
         simulation.status == ExternalOperationStatus.SUCCEEDED
@@ -351,7 +391,7 @@ def _build_evaluation_failure_context(
                 key = field.replace("min_", "").replace("max_", "")
                 try:
                     pol_thresholds[key] = float(val)
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
     quality_flags = tuple(
         str(chk.get("name", ""))
@@ -361,7 +401,11 @@ def _build_evaluation_failure_context(
     return make_failure_context(
         current,
         failure_code,
-        observed_metrics={k: float(v) for k, v in sim_metrics.items() if isinstance(v, (int, float)) and v is not None},
+        observed_metrics={
+            k: float(v)
+            for k, v in sim_metrics.items()
+            if isinstance(v, (int, float)) and v is not None
+        },
         active_policy_thresholds=pol_thresholds,
         quality_flags=quality_flags,
     )
@@ -382,7 +426,11 @@ def _evaluate_impl(
             if current.current_hypothesis
             else "default-hypothesis"
         )
-        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+        matching_exps = [
+            e
+            for e in current.experiments
+            if getattr(e, "hypothesis_id", None) == hyp_id
+        ]
         parent_exp_id = (
             current.experiment_plan.parent_experiment_id
             if current.experiment_plan and current.experiment_plan.parent_experiment_id
@@ -400,18 +448,39 @@ def _evaluate_impl(
         )
 
         eval_trace_ctx = get_active_trace_context() or state.get("trace_context")
-        batch_evals: list[tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]] = []
+        batch_evals: list[
+            tuple[
+                AlphaCandidate,
+                SimulationResult,
+                EvaluationDecision,
+                CandidateExperiment,
+            ]
+        ] = []
         for sim_res in current.simulation_batch:
             cand = cand_map.get(sim_res.candidate_id) or current.candidate
-            cand_id_str = cand.candidate_id if cand else (current.candidate.candidate_id if current.candidate else sim_res.candidate_id)
-            cand_expr_str = cand.expression if cand else (current.candidate.expression if current.candidate else "")
+            cand_id_str = (
+                cand.candidate_id
+                if cand
+                else (
+                    current.candidate.candidate_id
+                    if current.candidate
+                    else sim_res.candidate_id
+                )
+            )
+            cand_expr_str = (
+                cand.expression
+                if cand
+                else (current.candidate.expression if current.candidate else "")
+            )
 
             with LangfuseTracer.trace_span(
                 name=f"evaluate_alpha:{cand_id_str}",
                 input_data={
                     "candidate_id": cand_id_str,
                     "expression": cand_expr_str,
-                    "simulation_status": sim_res.status.value if hasattr(sim_res.status, "value") else str(sim_res.status),
+                    "simulation_status": sim_res.status.value
+                    if hasattr(sim_res.status, "value")
+                    else str(sim_res.status),
                     "sim_metrics": sim_res.metrics,
                 },
                 metadata={
@@ -421,17 +490,30 @@ def _evaluate_impl(
                 trace_context=eval_trace_ctx,
             ) as eval_span_obs:
                 if sim_res.status != ExternalOperationStatus.SUCCEEDED:
-                    failure_code = sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
-                    fc = sim_res.failure_context or make_failure_context(current, failure_code)
+                    failure_code = (
+                        sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
+                    )
+                    fc = sim_res.failure_context or make_failure_context(
+                        current, failure_code
+                    )
                     active_policy = current.evaluation_policy
                     expr_str = cand.expression if cand else None
                     try:
                         diagnostics = build_simulation_diagnostics(
-                            sim_res.checks, sim_res.metrics, expr_str, policy=active_policy
+                            sim_res.checks,
+                            sim_res.metrics,
+                            expr_str,
+                            policy=active_policy,
                         )
                     except TypeError:
-                        diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, expr_str)
-                    pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+                        diagnostics = build_simulation_diagnostics(
+                            sim_res.checks, sim_res.metrics, expr_str
+                        )
+                    pol_ver = (
+                        current.policy.version
+                        if (current.policy and current.policy.version)
+                        else "v1"
+                    )
                     decision = EvaluationDecision(
                         candidate_id=cand_id_str,
                         policy_version=pol_ver,
@@ -441,9 +523,14 @@ def _evaluate_impl(
                         diagnostic_feedback=diagnostics,
                     )
                     evaluated_candidate = (
-                        cand.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+                        cand.model_copy(
+                            update={"status": CandidateStatus.REJECTED_EARLY}
+                        )
                         if cand
-                        else AlphaCandidate(candidate_id=sim_res.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+                        else AlphaCandidate(
+                            candidate_id=sim_res.candidate_id,
+                            status=CandidateStatus.REJECTED_EARLY,
+                        )
                     )
                     exp = CandidateExperiment(
                         candidate=evaluated_candidate,
@@ -471,7 +558,11 @@ def _evaluate_impl(
                         except Exception:
                             pass
 
-                    obs_id = getattr(eval_span_obs, "id", None) if eval_span_obs is not None else None
+                    obs_id = (
+                        getattr(eval_span_obs, "id", None)
+                        if eval_span_obs is not None
+                        else None
+                    )
                     target_trace_id = None
                     if isinstance(eval_trace_ctx, dict):
                         target_trace_id = eval_trace_ctx.get("trace_id")
@@ -523,10 +614,15 @@ def _evaluate_impl(
                 active_policy = current.evaluation_policy
                 try:
                     diagnostics = build_simulation_diagnostics(
-                        sim_res.checks, sim_res.metrics, cand.expression, policy=active_policy
+                        sim_res.checks,
+                        sim_res.metrics,
+                        cand.expression,
+                        policy=active_policy,
                     )
                 except TypeError:
-                    diagnostics = build_simulation_diagnostics(sim_res.checks, sim_res.metrics, cand.expression)
+                    diagnostics = build_simulation_diagnostics(
+                        sim_res.checks, sim_res.metrics, cand.expression
+                    )
                 if metric_quality_issue:
                     decision = decision.model_copy(
                         update={
@@ -538,7 +634,9 @@ def _evaluate_impl(
                         }
                     )
                 if diagnostics:
-                    decision = decision.model_copy(update={"diagnostic_feedback": diagnostics})
+                    decision = decision.model_copy(
+                        update={"diagnostic_feedback": diagnostics}
+                    )
                 evaluated_candidate = cand.model_copy(
                     update={"status": CandidateStatus.EVALUATED}
                 )
@@ -571,7 +669,11 @@ def _evaluate_impl(
                     except Exception:
                         pass
 
-                obs_id = getattr(eval_span_obs, "id", None) if eval_span_obs is not None else None
+                obs_id = (
+                    getattr(eval_span_obs, "id", None)
+                    if eval_span_obs is not None
+                    else None
+                )
                 target_trace_id = None
                 if isinstance(eval_trace_ctx, dict):
                     target_trace_id = eval_trace_ctx.get("trace_id")
@@ -585,7 +687,11 @@ def _evaluate_impl(
                 fitness_val = sim_m.get("fitness")
                 turnover_val = sim_m.get("turnover")
                 margin_val = sim_m.get("margin")
-                max_dd_val = sim_m.get("drawdown") if sim_m.get("drawdown") is not None else sim_m.get("draw_down")
+                max_dd_val = (
+                    sim_m.get("drawdown")
+                    if sim_m.get("drawdown") is not None
+                    else sim_m.get("draw_down")
+                )
                 verdict_str = "PASSED" if decision.passed else "REJECTED"
 
                 LangfuseTracer.record_score(
@@ -614,7 +720,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
                 if fitness_val is not None:
                     try:
@@ -626,7 +732,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
                 if turnover_val is not None:
                     try:
@@ -638,7 +744,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
                 if margin_val is not None:
                     try:
@@ -650,7 +756,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
                 if max_dd_val is not None:
                     try:
@@ -662,7 +768,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
 
         if not batch_evals:
@@ -689,15 +795,26 @@ def _evaluate_impl(
         ]
 
         # Pure-LLM candidate selection: pick best candidate by highest Sharpe as primary state pointer
-        def _get_item_sharpe(x: tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]) -> float:
+        def _get_item_sharpe(
+            x: tuple[
+                AlphaCandidate,
+                SimulationResult,
+                EvaluationDecision,
+                CandidateExperiment,
+            ],
+        ) -> float:
             sim_m = x[1].metrics or {}
             return float(sim_m.get("sharpe", -999.0) or -999.0)
 
         passing_evals = [item for item in batch_evals if item[2].passed]
         if passing_evals:
-            best_cand, best_sim, best_dec, best_exp = max(passing_evals, key=_get_item_sharpe)
+            best_cand, best_sim, best_dec, best_exp = max(
+                passing_evals, key=_get_item_sharpe
+            )
         else:
-            best_cand, best_sim, best_dec, best_exp = max(batch_evals, key=_get_item_sharpe)
+            best_cand, best_sim, best_dec, best_exp = max(
+                batch_evals, key=_get_item_sharpe
+            )
 
         batch_feedback = (
             build_evaluation_reflection_feedback(
@@ -737,7 +854,9 @@ def _evaluate_impl(
             for r in best_dec.rejection_reasons:
                 if r not in culprits:
                     culprits.append(r)
-            if best_dec.diagnostic_feedback and getattr(best_dec.diagnostic_feedback, "fault_culprit", None):
+            if best_dec.diagnostic_feedback and getattr(
+                best_dec.diagnostic_feedback, "fault_culprit", None
+            ):
                 fc_val = getattr(best_dec.diagnostic_feedback, "fault_culprit")
                 if fc_val and fc_val not in culprits:
                     culprits.append(fc_val)
@@ -750,13 +869,19 @@ def _evaluate_impl(
         # Clean candidate_queue: remove candidates already evaluated in this batch
         batch_evaluated_ids = {item[0].candidate_id for item in batch_evals}
         cleaned_queue = [
-            q for q in current.candidate_queue
-            if (q.candidate_id if hasattr(q, "candidate_id") else q.get("candidate_id")) not in batch_evaluated_ids
+            q
+            for q in current.candidate_queue
+            if (q.candidate_id if hasattr(q, "candidate_id") else q.get("candidate_id"))
+            not in batch_evaluated_ids
         ]
         output["candidate_queue"] = cleaned_queue
         # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
-        output["candidate_batch"] = [item[0].model_dump(mode="json") for item in batch_evals]
-        output["simulation_batch"] = [item[1].model_dump(mode="json") for item in batch_evals]
+        output["candidate_batch"] = [
+            item[0].model_dump(mode="json") for item in batch_evals
+        ]
+        output["simulation_batch"] = [
+            item[1].model_dump(mode="json") for item in batch_evals
+        ]
         output["status"] = RunStatus.RUNNING.value
         return output
 
@@ -767,8 +892,13 @@ def _evaluate_impl(
         output["status"] = RunStatus.BLOCKED.value
         return output
     if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
-        failure_code = current.simulation.error_code or f"SIMULATION_{current.simulation.status.value}"
-        fc = current.simulation.failure_context or make_failure_context(current, failure_code)
+        failure_code = (
+            current.simulation.error_code
+            or f"SIMULATION_{current.simulation.status.value}"
+        )
+        fc = current.simulation.failure_context or make_failure_context(
+            current, failure_code
+        )
         active_policy = current.evaluation_policy
         expr_str = current.candidate.expression if current.candidate else None
         try:
@@ -784,8 +914,16 @@ def _evaluate_impl(
                 current.simulation.metrics,
                 expr_str,
             )
-        cand_id = current.candidate.candidate_id if current.candidate else current.simulation.candidate_id
-        pol_ver = current.policy.version if (current.policy and current.policy.version) else "v1"
+        cand_id = (
+            current.candidate.candidate_id
+            if current.candidate
+            else current.simulation.candidate_id
+        )
+        pol_ver = (
+            current.policy.version
+            if (current.policy and current.policy.version)
+            else "v1"
+        )
         decision = EvaluationDecision(
             candidate_id=cand_id,
             policy_version=pol_ver,
@@ -801,16 +939,25 @@ def _evaluate_impl(
             policy=current.evaluation_policy,
         )
         evaluated_candidate = (
-            current.candidate.model_copy(update={"status": CandidateStatus.REJECTED_EARLY})
+            current.candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            )
             if current.candidate
-            else AlphaCandidate(candidate_id=current.simulation.candidate_id, status=CandidateStatus.REJECTED_EARLY)
+            else AlphaCandidate(
+                candidate_id=current.simulation.candidate_id,
+                status=CandidateStatus.REJECTED_EARLY,
+            )
         )
         hyp_id = (
             current.current_hypothesis.hypothesis_id
             if current.current_hypothesis
             else "default-hypothesis"
         )
-        matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+        matching_exps = [
+            e
+            for e in current.experiments
+            if getattr(e, "hypothesis_id", None) == hyp_id
+        ]
         parent_exp_id = (
             current.experiment_plan.parent_experiment_id
             if current.experiment_plan and current.experiment_plan.parent_experiment_id
@@ -916,10 +1063,15 @@ def _evaluate_impl(
             current.candidate.expression if current.candidate else None,
         )
     if single_diagnostics:
-        decision = decision.model_copy(update={"diagnostic_feedback": single_diagnostics})
+        decision = decision.model_copy(
+            update={"diagnostic_feedback": single_diagnostics}
+        )
     if not decision.passed and decision.failure_context is None:
         fc = _build_evaluation_failure_context(
-            current, decision.rejection_reasons, current.simulation.metrics if current.simulation else {}, current.simulation.checks if current.simulation else []
+            current,
+            decision.rejection_reasons,
+            current.simulation.metrics if current.simulation else {},
+            current.simulation.checks if current.simulation else [],
         )
         decision = decision.model_copy(update={"failure_context": fc})
     output = _with_event(
@@ -941,21 +1093,37 @@ def _evaluate_impl(
         for r in decision.rejection_reasons:
             if r not in culprits:
                 culprits.append(r)
-        if decision.diagnostic_feedback and getattr(decision.diagnostic_feedback, "fault_culprit", None):
+        if decision.diagnostic_feedback and getattr(
+            decision.diagnostic_feedback, "fault_culprit", None
+        ):
             fc_val = getattr(decision.diagnostic_feedback, "fault_culprit")
             if fc_val and fc_val not in culprits:
                 culprits.append(fc_val)
         output["diagnostic_culprits"] = culprits
 
         failed_chks = (
-            [str(chk.get("name", "")).upper() for chk in current.simulation.checks if chk.get("result") == "FAIL"]
+            [
+                str(chk.get("name", "")).upper()
+                for chk in current.simulation.checks
+                if chk.get("result") == "FAIL"
+            ]
             if current.simulation and current.simulation.checks
             else []
         )
         sim_metrics = current.simulation.metrics if current.simulation else {}
         cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
-        cand_sharpe = float(sim_metrics.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
-        if is_quarantine_trigger_failure(decision.rejection_reasons, failed_chks, pnl=cand_pnl, sharpe=cand_sharpe) and current.candidate:
+        cand_sharpe = (
+            float(sim_metrics.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
+        )
+        if (
+            is_quarantine_trigger_failure(
+                decision.rejection_reasons,
+                failed_chks,
+                pnl=cand_pnl,
+                sharpe=cand_sharpe,
+            )
+            and current.candidate
+        ):
             q_culprits = extract_quarantine_culprits(
                 expression=current.candidate.expression,
                 fault_culprit=(
@@ -982,7 +1150,9 @@ def _evaluate_impl(
         if current.current_hypothesis
         else "default-hypothesis"
     )
-    matching_exps = [e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id]
+    matching_exps = [
+        e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id
+    ]
     parent_exp_id = (
         current.experiment_plan.parent_experiment_id
         if current.experiment_plan and current.experiment_plan.parent_experiment_id
@@ -1029,9 +1199,7 @@ def _evaluate(
     return output
 
 
-def _analyze(
-    state: GraphState, generator: AlphaGenerator | None = None
-) -> GraphState:
+def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> GraphState:
     current = GraphStateModel.from_state(state)
     if _run_budget_expired(current):
         output = _with_event(
@@ -1057,7 +1225,8 @@ def _analyze(
         matching_exps = [
             e
             for e in current.experiments
-            if e.candidate and e.candidate.candidate_id == current.candidate.candidate_id
+            if e.candidate
+            and e.candidate.candidate_id == current.candidate.candidate_id
         ]
         if matching_exps:
             target_exp = matching_exps[-1]
@@ -1065,7 +1234,9 @@ def _analyze(
         target_exp = current.experiments[-1]
 
     latest_exp = target_exp
-    prior_exps = [e for e in current.experiments if e.experiment_id != latest_exp.experiment_id]
+    prior_exps = [
+        e for e in current.experiments if e.experiment_id != latest_exp.experiment_id
+    ]
     analyzer = ExperimentAnalyzer()
     analysis_res = analyzer.analyze(
         latest_exp,
@@ -1077,7 +1248,9 @@ def _analyze(
     synthesizer: FindingSynthesizer | None = None
     new_finding: ResearchFinding | None = None
     if current.current_hypothesis:
-        active_policy = getattr(current, "policy", None) or getattr(current, "evaluation_policy", None)
+        active_policy = getattr(current, "policy", None) or getattr(
+            current, "evaluation_policy", None
+        )
         synthesizer = FindingSynthesizer(generator=generator, policy=active_policy)
         new_finding = synthesizer.synthesize(
             hypothesis=current.current_hypothesis,
@@ -1104,7 +1277,9 @@ def _analyze(
                 findings.append(new_finding)
 
     # Extract reflection directives and diagnostic culprits to close the feedback loop
-    curr_hyp_id = current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    curr_hyp_id = (
+        current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
+    )
     exp_hyp_id = getattr(latest_exp, "hypothesis_id", None)
     if curr_hyp_id and exp_hyp_id and curr_hyp_id != exp_hyp_id:
         updated_directives = []
@@ -1125,7 +1300,9 @@ def _analyze(
             "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
             "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
         }
-        is_empty_or_fallback = (not extracted_directives) or set(extracted_directives).issubset(fallback_actions)
+        is_empty_or_fallback = (not extracted_directives) or set(
+            extracted_directives
+        ).issubset(fallback_actions)
         if is_empty_or_fallback:
             conclusion_directives: list[str] = []
             for text_source in (
@@ -1141,7 +1318,11 @@ def _analyze(
                         conclusion_directives.append(clean)
             if conclusion_directives:
                 extracted_directives = conclusion_directives
-            elif not extracted_directives and new_finding is not None and new_finding.recommended_next_actions:
+            elif (
+                not extracted_directives
+                and new_finding is not None
+                and new_finding.recommended_next_actions
+            ):
                 extracted_directives = list(new_finding.recommended_next_actions)
     elif new_finding is not None and new_finding.recommended_next_actions:
         extracted_directives = list(new_finding.recommended_next_actions)
@@ -1152,7 +1333,10 @@ def _analyze(
             updated_directives.append(d_clean)
 
     extracted_culprit: str | None = None
-    if analysis_res.diagnostic_report is not None and analysis_res.diagnostic_report.fault_culprit:
+    if (
+        analysis_res.diagnostic_report is not None
+        and analysis_res.diagnostic_report.fault_culprit
+    ):
         extracted_culprit = analysis_res.diagnostic_report.fault_culprit
     elif (
         synthesizer is not None
@@ -1186,7 +1370,9 @@ def _analyze(
         if analysis_res.diagnostic_report.stability_flag:
             failure_indicators.append(analysis_res.diagnostic_report.stability_flag)
         if analysis_res.diagnostic_report.root_cause_attribution:
-            failure_indicators.append(analysis_res.diagnostic_report.root_cause_attribution)
+            failure_indicators.append(
+                analysis_res.diagnostic_report.root_cause_attribution
+            )
 
     has_concentrated_weight = any(
         "CONCENTRATED_WEIGHT" in str(r).upper() for r in failure_indicators
@@ -1210,10 +1396,12 @@ def _analyze(
     if sharpe_metric is not None:
         try:
             has_severe_negative = float(sharpe_metric) <= -0.50
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pass
 
-    evaluation_failed = (not eval_passed) or has_concentrated_weight or has_severe_negative
+    evaluation_failed = (
+        (not eval_passed) or has_concentrated_weight or has_severe_negative
+    )
 
     updated_excluded_fields = list(getattr(current, "excluded_field_names", []) or [])
     offending_fields: list[str] = []
@@ -1278,7 +1466,9 @@ def _analyze(
             culprit_str = str(fault_culprit).strip()
             culprit_lower = culprit_str.lower()
             if culprit_lower in all_target_field_names:
-                canonical_name = catalog_field_names_lower.get(culprit_lower, culprit_lower)
+                canonical_name = catalog_field_names_lower.get(
+                    culprit_lower, culprit_lower
+                )
                 if canonical_name not in offending_fields:
                     offending_fields.append(canonical_name)
             else:
@@ -1286,7 +1476,9 @@ def _analyze(
                 for tok in culprit_tokens:
                     tok_lower = tok.lower()
                     if tok_lower in all_target_field_names:
-                        canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
+                        canonical_name = catalog_field_names_lower.get(
+                            tok_lower, tok_lower
+                        )
                         if canonical_name not in offending_fields:
                             offending_fields.append(canonical_name)
 
@@ -1304,7 +1496,8 @@ def _analyze(
                 if tok_lower in unnormalized_accounting_fields or (
                     not is_scale_normalized
                     and tok_lower in all_target_field_names
-                    and tok_lower not in {"close", "open", "high", "low", "volume", "vwap", "returns"}
+                    and tok_lower
+                    not in {"close", "open", "high", "low", "volume", "vwap", "returns"}
                 ):
                     canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
                     if canonical_name not in offending_fields:
@@ -1324,8 +1517,12 @@ def _analyze(
         experiment_id=latest_exp.experiment_id,
         analysis=analysis_res.analysis_summary,
         trend=analysis_res.trend_vs_parent,
-        fault_culprit=analysis_res.diagnostic_report.fault_culprit if analysis_res.diagnostic_report else None,
-        stability_flag=analysis_res.diagnostic_report.stability_flag if analysis_res.diagnostic_report else None,
+        fault_culprit=analysis_res.diagnostic_report.fault_culprit
+        if analysis_res.diagnostic_report
+        else None,
+        stability_flag=analysis_res.diagnostic_report.stability_flag
+        if analysis_res.diagnostic_report
+        else None,
     )
     updated_exp = latest_exp.model_copy(
         update={"analysis": analysis_res.analysis_summary}
@@ -1344,17 +1541,25 @@ def _analyze(
     output["current_experiment"] = updated_exp.model_dump(mode="json")
     output["findings"] = [f.model_dump(mode="json") for f in findings]
     if analysis_res.diagnostic_report is not None:
-        output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(mode="json")
+        output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(
+            mode="json"
+        )
     output["reflection_directives"] = updated_directives
     output["diagnostic_culprits"] = updated_culprits
     output["excluded_field_names"] = updated_excluded_fields
 
     suspect_quarantine = [
-        f for f in offending_fields
-        if any(pat in f.lower() for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse"))
+        f
+        for f in offending_fields
+        if any(
+            pat in f.lower()
+            for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse")
+        )
     ]
     if suspect_quarantine:
-        output["quarantined_fields"] = list(dict.fromkeys((current.quarantined_fields or []) + suspect_quarantine))
+        output["quarantined_fields"] = list(
+            dict.fromkeys((current.quarantined_fields or []) + suspect_quarantine)
+        )
     else:
         output["quarantined_fields"] = list(current.quarantined_fields or [])
 

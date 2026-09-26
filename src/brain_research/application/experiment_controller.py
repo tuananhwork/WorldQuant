@@ -34,7 +34,9 @@ def _raw(value: Any) -> dict[str, Any]:
     return {}
 
 
-def _failure_code(finding: ResearchFinding | dict[str, Any] | None, explicit: str | None) -> str:
+def _failure_code(
+    finding: ResearchFinding | dict[str, Any] | None, explicit: str | None
+) -> str:
     if explicit:
         return str(explicit).upper()
     if finding is None:
@@ -55,7 +57,11 @@ class ExperimentController:
         self.max_same_failure_mutations = max(1, max_same_failure_mutations)
 
     @staticmethod
-    def _count(history: Sequence[CandidateExperiment | ResearchFinding | dict[str, Any]] | None, code: str) -> int:
+    def _count(
+        history: Sequence[CandidateExperiment | ResearchFinding | dict[str, Any]]
+        | None,
+        code: str,
+    ) -> int:
         count = 0
         for item in history or []:
             raw = _raw(item)
@@ -64,7 +70,9 @@ class ExperimentController:
                 or raw.get("failure_mode")
                 or (raw.get("failure_context") or {}).get("failure_code", "")
             ).upper()
-            reasons = " ".join(str(value) for value in raw.get("rejection_reasons", [])).upper()
+            reasons = " ".join(
+                str(value) for value in raw.get("rejection_reasons", [])
+            ).upper()
             if code and (candidate_code == code or code in reasons):
                 count += 1
         return count
@@ -74,7 +82,9 @@ class ExperimentController:
         if finding is None:
             return []
         raw = _raw(finding)
-        actions = raw.get("recommended_next_actions") or raw.get("branch_directives") or []
+        actions = (
+            raw.get("recommended_next_actions") or raw.get("branch_directives") or []
+        )
         return [str(action) for action in actions if str(action).strip()][:8]
 
     def decide(
@@ -82,7 +92,8 @@ class ExperimentController:
         *,
         root_cause_code: str | None = None,
         finding: ResearchFinding | dict[str, Any] | None = None,
-        history: Sequence[CandidateExperiment | ResearchFinding | dict[str, Any]] | None = None,
+        history: Sequence[CandidateExperiment | ResearchFinding | dict[str, Any]]
+        | None = None,
         prior_experiment_ids: Sequence[str] | None = None,
         current_expression: str | None = None,
         metrics: dict[str, Any] | None = None,
@@ -93,9 +104,13 @@ class ExperimentController:
         history_count = self._count(history, code)
         if finding is not None:
             raw_finding = _raw(finding)
-            history_count = max(history_count, int(raw_finding.get("history_count") or 0))
+            history_count = max(
+                history_count, int(raw_finding.get("history_count") or 0)
+            )
         actions = list(branch_directives or self._finding_actions(finding))
-        if not metrics_complete or any(value in {None, "pending"} for value in (metrics or {}).values()):
+        if not metrics_complete or any(
+            value in {None, "pending"} for value in (metrics or {}).values()
+        ):
             return ExperimentDirective(
                 decision="NEEDS_REVIEW",
                 root_cause_code=code or "METRICS_INCOMPLETE",
@@ -103,9 +118,16 @@ class ExperimentController:
                 simulate=False,
                 stop=True,
                 history_count=history_count,
-                recommended_next_actions=actions or ["Collect complete holdout and correlation evidence before promotion."],
+                recommended_next_actions=actions
+                or [
+                    "Collect complete holdout and correlation evidence before promotion."
+                ],
             )
-        if code in {"LINEAGE_MISMATCH", "UNSUPPORTED_INTENT", "REQUIRED_INTENT_COVERAGE"}:
+        if code in {
+            "LINEAGE_MISMATCH",
+            "UNSUPPORTED_INTENT",
+            "REQUIRED_INTENT_COVERAGE",
+        }:
             return ExperimentDirective(
                 decision=ExperimentDecision.MODIFY_HYPOTHESIS.value,
                 root_cause_code=code,
@@ -114,7 +136,10 @@ class ExperimentController:
                 stop=False,
                 pivot=True,
                 history_count=history_count,
-                recommended_next_actions=actions or ["Reformulate required intents and resolve them against the authoritative catalog."],
+                recommended_next_actions=actions
+                or [
+                    "Reformulate required intents and resolve them against the authoritative catalog."
+                ],
             )
 
         if code in {"CATALOG_METADATA_UNKNOWN", "UNSUPPORTED_METADATA"}:
@@ -125,10 +150,17 @@ class ExperimentController:
                 simulate=False,
                 stop=True,
                 history_count=history_count,
-                recommended_next_actions=actions or ["Enrich field and operator metadata, then replay the candidate."],
+                recommended_next_actions=actions
+                or ["Enrich field and operator metadata, then replay the candidate."],
             )
 
-        if code in {"EVENT_TYPE_INCOMPATIBLE", "OPERATOR_CONTRACT", "OPERATOR_SIGNATURE", "LOOKBACK_INVALID", "UNIT_MISMATCH"}:
+        if code in {
+            "EVENT_TYPE_INCOMPATIBLE",
+            "OPERATOR_CONTRACT",
+            "OPERATOR_SIGNATURE",
+            "LOOKBACK_INVALID",
+            "UNIT_MISMATCH",
+        }:
             retry = history_count < 1
             return ExperimentDirective(
                 decision="RETRY_CONTRACT_FIX" if retry else "BLOCK_CANDIDATE",
@@ -138,10 +170,17 @@ class ExperimentController:
                 stop=not retry,
                 retry_count=min(history_count, 1),
                 history_count=history_count,
-                recommended_next_actions=actions or ["Replace the incompatible field/operator with a catalog-valid contract."],
+                recommended_next_actions=actions
+                or [
+                    "Replace the incompatible field/operator with a catalog-valid contract."
+                ],
             )
 
-        if code in {"DENOMINATOR_INSTABILITY", "UNPROTECTED_DIVISION", "SEMANTIC_DENOMINATOR_UNSAFE"}:
+        if code in {
+            "DENOMINATOR_INSTABILITY",
+            "UNPROTECTED_DIVISION",
+            "SEMANTIC_DENOMINATOR_UNSAFE",
+        }:
             base = current_expression or "signal"
             branches = [
                 ExperimentBranch(
@@ -149,14 +188,20 @@ class ExperimentController:
                     strategy="floor_or_regularize_denominator",
                     rationale="Bound the denominator with an authoritative, unit-compatible floor.",
                     proposed_expression=base,
-                    parameters={"independent_branch": True, "regularization": "catalog_approved"},
+                    parameters={
+                        "independent_branch": True,
+                        "regularization": "catalog_approved",
+                    },
                 ),
                 ExperimentBranch(
                     branch_id="volatility-proxy",
                     strategy="replace_volatility_proxy",
                     rationale="Use a different authoritative volatility/liquidity family.",
                     proposed_expression=base,
-                    parameters={"independent_branch": True, "field_family_change": True},
+                    parameters={
+                        "independent_branch": True,
+                        "field_family_change": True,
+                    },
                 ),
                 ExperimentBranch(
                     branch_id="no-denominator",
@@ -176,11 +221,19 @@ class ExperimentController:
                 recommended_next_actions=actions,
             )
 
-        if code in {"DUPLICATE", "EXACT_DUPLICATE", "SEMANTIC_DUPLICATE", "SEMANTIC_SATURATION", "FACTOR_THEME_SATURATED"}:
+        if code in {
+            "DUPLICATE",
+            "EXACT_DUPLICATE",
+            "SEMANTIC_DUPLICATE",
+            "SEMANTIC_SATURATION",
+            "FACTOR_THEME_SATURATED",
+        }:
             saturation_count = history_count + 1
             should_stop = saturation_count >= 2
             return ExperimentDirective(
-                decision=ExperimentDecision.EXPLORATION_JUMP.value if not should_stop else ExperimentDecision.ABANDON.value,
+                decision=ExperimentDecision.EXPLORATION_JUMP.value
+                if not should_stop
+                else ExperimentDecision.ABANDON.value,
                 root_cause_code=code,
                 reason="exclude exact/semantic duplicate before simulation and move to a novel field/mechanism basin",
                 simulate=False,
@@ -188,10 +241,18 @@ class ExperimentController:
                 pivot=not should_stop,
                 history_count=history_count,
                 saturation_count=saturation_count,
-                recommended_next_actions=actions or ["Change field family or economic mechanism; do not resubmit the duplicate."],
+                recommended_next_actions=actions
+                or [
+                    "Change field family or economic mechanism; do not resubmit the duplicate."
+                ],
             )
 
-        if code in {"LOW_SHARPE", "LOW_FITNESS", "THRESHOLD_FAILED:SHARPE", "THRESHOLD_FAILED:FITNESS"}:
+        if code in {
+            "LOW_SHARPE",
+            "LOW_FITNESS",
+            "THRESHOLD_FAILED:SHARPE",
+            "THRESHOLD_FAILED:FITNESS",
+        }:
             if history_count >= self.max_same_failure_mutations:
                 return ExperimentDirective(
                     decision=ExperimentDecision.EXPLORATION_JUMP.value,
@@ -201,7 +262,10 @@ class ExperimentController:
                     pivot=True,
                     stop=False,
                     history_count=history_count,
-                    recommended_next_actions=actions or ["Switch field family and signal topology; adding only ts_zscore is prohibited."],
+                    recommended_next_actions=actions
+                    or [
+                        "Switch field family and signal topology; adding only ts_zscore is prohibited."
+                    ],
                 )
             return ExperimentDirective(
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -209,7 +273,10 @@ class ExperimentController:
                 reason="change field family or topology before another simulation",
                 simulate=False,
                 history_count=history_count,
-                recommended_next_actions=actions or ["Use a different authoritative field family and topology; do not only wrap the expression in ts_zscore."],
+                recommended_next_actions=actions
+                or [
+                    "Use a different authoritative field family and topology; do not only wrap the expression in ts_zscore."
+                ],
             )
 
         return ExperimentDirective(

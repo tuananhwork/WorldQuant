@@ -92,8 +92,13 @@ class SourceCollector:
         self.max_retries = max_retries
         self.backoff_factor = backoff_factor
         self._last_arxiv_fetch_timestamp = SourceCollector._last_arxiv_fetch_timestamp
-        self.cache_db_path = Path(cache_db_path) if cache_db_path else (
-            Path(getattr(settings, "artifact_root", "data")) / "research_cache.sqlite"
+        self.cache_db_path = (
+            Path(cache_db_path)
+            if cache_db_path
+            else (
+                Path(getattr(settings, "artifact_root", "data"))
+                / "research_cache.sqlite"
+            )
         )
         if self.enable_cache:
             self._init_cache_db()
@@ -117,7 +122,11 @@ class SourceCollector:
                 )
                 conn.commit()
         except Exception as exc:
-            logger.warning("Failed to initialize SQLite source cache at %s: %s", self.cache_db_path, exc)
+            logger.warning(
+                "Failed to initialize SQLite source cache at %s: %s",
+                self.cache_db_path,
+                exc,
+            )
 
     def _get_from_cache(self, uri: str) -> tuple[bytes, str] | None:
         if not self.enable_cache:
@@ -165,7 +174,11 @@ class SourceCollector:
         cache_hit = False
         with LangfuseTracer.trace_span(
             "research:fetch_source",
-            input_data={"source_id": source.source_id, "uri": source.uri, "tier": source.tier},
+            input_data={
+                "source_id": source.source_id,
+                "uri": source.uri,
+                "tier": source.tier,
+            },
             error_output=lambda exc: {
                 "source_id": source.source_id,
                 "uri": source.uri,
@@ -177,10 +190,14 @@ class SourceCollector:
             },
         ) as obs:
             if not source.allowlisted:
-                raise SourcePolicyError(f"source is not allowlisted: {source.source_id}")
+                raise SourcePolicyError(
+                    f"source is not allowlisted: {source.source_id}"
+                )
             parsed = urlparse(source.uri)
             if parsed.path.lower().endswith(".pdf"):
-                raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
+                raise SourcePolicyError(
+                    "Binary PDF sources are rejected; use lean metadata APIs."
+                )
             host = (parsed.hostname or "").lower().rstrip(".")
             if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
                 raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
@@ -197,11 +214,15 @@ class SourceCollector:
                 content_type_str = "application/octet-stream"
                 for attempt in range(max(1, self.max_retries)):
                     if "arxiv.org" in host:
-                        elapsed = time.time() - SourceCollector._last_arxiv_fetch_timestamp
+                        elapsed = (
+                            time.time() - SourceCollector._last_arxiv_fetch_timestamp
+                        )
                         if elapsed < 3.0:
                             time.sleep(3.0 - elapsed)
                         SourceCollector._last_arxiv_fetch_timestamp = time.time()
-                        self._last_arxiv_fetch_timestamp = SourceCollector._last_arxiv_fetch_timestamp
+                        self._last_arxiv_fetch_timestamp = (
+                            SourceCollector._last_arxiv_fetch_timestamp
+                        )
 
                     try:
                         with httpx.Client(
@@ -215,9 +236,16 @@ class SourceCollector:
                         ) as client:
                             response = client.get(source.uri)
                             response.raise_for_status()
-                            content_type_header = response.headers.get("content-type", "").lower()
-                            if "application/pdf" in content_type_header or "application/octet-stream" in content_type_header:
-                                raise SourcePolicyError("Binary PDF sources are rejected; use lean metadata APIs.")
+                            content_type_header = response.headers.get(
+                                "content-type", ""
+                            ).lower()
+                            if (
+                                "application/pdf" in content_type_header
+                                or "application/octet-stream" in content_type_header
+                            ):
+                                raise SourcePolicyError(
+                                    "Binary PDF sources are rejected; use lean metadata APIs."
+                                )
                             content = response.content
                             content_type_str = response.headers.get(
                                 "content-type", "application/octet-stream"
@@ -229,8 +257,12 @@ class SourceCollector:
                     except Exception as exc:
                         last_exc = exc
                         if attempt < self.max_retries - 1:
-                            jitter = random.uniform(0.1, 0.5) if self.backoff_factor < 0.5 else random.uniform(0.5, 1.5)
-                            time.sleep(self.backoff_factor * (2 ** attempt) + jitter)
+                            jitter = (
+                                random.uniform(0.1, 0.5)
+                                if self.backoff_factor < 0.5
+                                else random.uniform(0.5, 1.5)
+                            )
+                            time.sleep(self.backoff_factor * (2**attempt) + jitter)
                 if content is None:
                     raise SourcePolicyError(
                         f"failed to fetch source {source.uri} after {self.max_retries} attempts: {last_exc}"
@@ -258,21 +290,33 @@ class SourceCollector:
                 publication_date=source.publication_date,
                 snapshot_ref=snapshot_ref,
                 text=content.decode("utf-8", errors="replace"),
-                evidence_quality=(EvidenceQuality.AUTHORITATIVE if source.tier.startswith(("worldquant-", "official-")) else EvidenceQuality.CITED),
+                evidence_quality=(
+                    EvidenceQuality.AUTHORITATIVE
+                    if source.tier.startswith(("worldquant-", "official-"))
+                    else EvidenceQuality.CITED
+                ),
             )
             if obs is not None and hasattr(obs, "update"):
                 try:
-                    obs.update(output={
-                        "source_id": artifact.source_id,
-                        "uri": artifact.uri,
-                        "status": "SUCCEEDED",
-                        "cache_hit": cache_hit,
-                        "latency_ms": round((time.perf_counter() - started_at) * 1000, 3),
-                        "content_type": artifact.content_type,
-                        "byte_size": artifact.byte_size,
-                        "sha256": artifact.sha256,
-                        "evidence_quality": getattr(artifact.evidence_quality, "value", str(artifact.evidence_quality)),
-                    })
+                    obs.update(
+                        output={
+                            "source_id": artifact.source_id,
+                            "uri": artifact.uri,
+                            "status": "SUCCEEDED",
+                            "cache_hit": cache_hit,
+                            "latency_ms": round(
+                                (time.perf_counter() - started_at) * 1000, 3
+                            ),
+                            "content_type": artifact.content_type,
+                            "byte_size": artifact.byte_size,
+                            "sha256": artifact.sha256,
+                            "evidence_quality": getattr(
+                                artifact.evidence_quality,
+                                "value",
+                                str(artifact.evidence_quality),
+                            ),
+                        }
+                    )
                 except Exception:
                     pass
             return artifact
@@ -285,17 +329,31 @@ _ARXIV_CATEGORY_TARGETS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _research_target_metadata(artifacts: list[SourceArtifact]) -> tuple[list[str], list[str]]:
+def _research_target_metadata(
+    artifacts: list[SourceArtifact],
+) -> tuple[list[str], list[str]]:
     """Derive bounded routing metadata from cited arXiv content only."""
     categories: list[str] = []
     keywords: list[str] = []
     keyword_candidates = (
-        "momentum", "reversal", "trend", "liquidity", "volume", "volatility",
-        "risk", "valuation", "earnings", "profitability", "sentiment", "microstructure",
+        "momentum",
+        "reversal",
+        "trend",
+        "liquidity",
+        "volume",
+        "volatility",
+        "risk",
+        "valuation",
+        "earnings",
+        "profitability",
+        "sentiment",
+        "microstructure",
     )
     for artifact in artifacts:
         if artifact.tier == "academic-paper" and "<feed" in artifact.text:
-            for category in re.findall(r'<category[^>]+term=["\']([^"\']+)', artifact.text):
+            for category in re.findall(
+                r'<category[^>]+term=["\']([^"\']+)', artifact.text
+            ):
                 for target in _ARXIV_CATEGORY_TARGETS.get(category, ()):
                     if target not in categories:
                         categories.append(target)
@@ -336,7 +394,16 @@ def canonical_source_url(uri: str) -> str:
     """Normalize a source URL for stable citation identity."""
     parsed = urlparse(uri)
     query = urlencode(sorted(parse_qsl(parsed.query, keep_blank_values=True)))
-    return urlunparse((parsed.scheme.lower(), (parsed.hostname or "").lower(), parsed.path or "/", parsed.params, query, ""))
+    return urlunparse(
+        (
+            parsed.scheme.lower(),
+            (parsed.hostname or "").lower(),
+            parsed.path or "/",
+            parsed.params,
+            query,
+            "",
+        )
+    )
 
 
 def topic_objective_alignment(topic: str, objective: str) -> bool:
@@ -368,7 +435,9 @@ def _clean_paper_abstract_to_mechanism(text: str) -> str:
         "",
         cleaned,
     )
-    raw_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) > 8]
+    raw_sentences = [
+        s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) > 8
+    ]
     if not raw_sentences:
         cleaned_fallback = re.sub(r"\s+", " ", cleaned).strip()
         return cleaned_fallback[:250] if cleaned_fallback else text[:250]
@@ -460,18 +529,42 @@ class ResearchPacketBuilder:
 
         raw_eff_hyp = (
             hypothesis_payload.anomaly_name
-            if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
-            else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
+            if hypothesis_payload
+            and hypothesis_payload.anomaly_name
+            and not any(
+                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+                for a in artifacts
+            )
+            else (
+                hypothesis
+                or (
+                    hypothesis_payload.anomaly_name
+                    if hypothesis_payload and hypothesis_payload.anomaly_name
+                    else None
+                )
+            )
         )
-        eff_hypothesis = _clean_paper_abstract_to_mechanism(raw_eff_hyp) if raw_eff_hyp else raw_eff_hyp
-        if objective and not (_topic_objective_alignment(hypothesis, objective) or (eff_hypothesis and _topic_objective_alignment(eff_hypothesis, objective))):
+        eff_hypothesis = (
+            _clean_paper_abstract_to_mechanism(raw_eff_hyp)
+            if raw_eff_hyp
+            else raw_eff_hyp
+        )
+        if objective and not (
+            _topic_objective_alignment(hypothesis, objective)
+            or (
+                eff_hypothesis and _topic_objective_alignment(eff_hypothesis, objective)
+            )
+        ):
             raise ValueError("research hypothesis alignment failed for objective")
 
         if contract is None and auto_contract:
             default_mech = (
                 hypothesis_payload.economic_mechanism
                 if hypothesis_payload and hypothesis_payload.economic_mechanism
-                else (hypothesis or "Cross-sectional alpha signal exploiting market anomaly with risk-adjusted hurdle")
+                else (
+                    hypothesis
+                    or "Cross-sectional alpha signal exploiting market anomaly with risk-adjusted hurdle"
+                )
             )
             default_exp_dir = (
                 hypothesis_payload.expected_direction
@@ -528,20 +621,31 @@ class ResearchPacketBuilder:
         from brain_research.application.hypothesis_planning import (
             _UNSUPPORTED_INTENT_MARKERS,
         )
+
         cond = [
-            c for c in (list(contract.conditioning) if contract else [])
-            if not any(marker in str(c).lower() for marker in _UNSUPPORTED_INTENT_MARKERS)
+            c
+            for c in (list(contract.conditioning) if contract else [])
+            if not any(
+                marker in str(c).lower() for marker in _UNSUPPORTED_INTENT_MARKERS
+            )
         ]
         falsif = list(contract.falsification_criteria) if contract else []
         prov = list(contract.provenance_refs) if contract else []
 
-        if any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts):
+        if any(
+            a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts
+        ):
             eq = EvidenceQuality.SYNTHETIC_FALLBACK
-            fb_reason = "no authoritative source artifact was fetched; synthetic fallback used"
+            fb_reason = (
+                "no authoritative source artifact was fetched; synthetic fallback used"
+            )
         elif has_academic_source and not academic_success:
             eq = EvidenceQuality.DEGRADED
             fb_reason = "primary academic research source failed to fetch; research packet is degraded"
-        elif requested_sources_count is not None and len(artifacts) < requested_sources_count:
+        elif (
+            requested_sources_count is not None
+            and len(artifacts) < requested_sources_count
+        ):
             eq = EvidenceQuality.PARTIAL_CITED
             fb_reason = f"partial retrieval ({len(artifacts)}/{requested_sources_count} sources succeeded)"
         elif all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts):
@@ -553,14 +657,42 @@ class ResearchPacketBuilder:
 
         raw_eff_hyp = (
             hypothesis_payload.anomaly_name
-            if hypothesis_payload and hypothesis_payload.anomaly_name and not any(a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts)
-            else (hypothesis or (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else None))
+            if hypothesis_payload
+            and hypothesis_payload.anomaly_name
+            and not any(
+                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+                for a in artifacts
+            )
+            else (
+                hypothesis
+                or (
+                    hypothesis_payload.anomaly_name
+                    if hypothesis_payload and hypothesis_payload.anomaly_name
+                    else None
+                )
+            )
         )
-        eff_hypothesis = _clean_paper_abstract_to_mechanism(raw_eff_hyp) if raw_eff_hyp else raw_eff_hyp
-        eff_hypothesis_str = eff_hypothesis or hypothesis or "Cross-sectional alpha signal exploiting market anomaly"
+        eff_hypothesis = (
+            _clean_paper_abstract_to_mechanism(raw_eff_hyp)
+            if raw_eff_hyp
+            else raw_eff_hyp
+        )
+        eff_hypothesis_str = (
+            eff_hypothesis
+            or hypothesis
+            or "Cross-sectional alpha signal exploiting market anomaly"
+        )
         target_descs = [mech[:256]] if mech else ([eff_hypothesis_str[:256]])
-        pkt_title = (hypothesis_payload.anomaly_name if hypothesis_payload and hypothesis_payload.anomaly_name else hypothesis)[:256]
-        pkt_abstract = (hypothesis_payload.economic_mechanism if hypothesis_payload and hypothesis_payload.economic_mechanism else (claims[0].text if claims else hypothesis))[:4096]
+        pkt_title = (
+            hypothesis_payload.anomaly_name
+            if hypothesis_payload and hypothesis_payload.anomaly_name
+            else hypothesis
+        )[:256]
+        pkt_abstract = (
+            hypothesis_payload.economic_mechanism
+            if hypothesis_payload and hypothesis_payload.economic_mechanism
+            else (claims[0].text if claims else hypothesis)
+        )[:4096]
         clean_mech = _clean_paper_abstract_to_mechanism(mech) if mech else None
 
         return ResearchPacket(
@@ -591,7 +723,9 @@ class ResearchPacketBuilder:
             target_data_descriptions=target_descs,
             requested_sources_count=requested_sources_count or len(artifacts),
             successful_sources_count=len(artifacts),
-            theme=str(theme.value if hasattr(theme, "value") else theme) if theme else None,
+            theme=str(theme.value if hasattr(theme, "value") else theme)
+            if theme
+            else None,
             source_urls={a.source_id: canonical_source_url(a.uri) for a in artifacts},
             claim_source_map={c.claim_id: list(c.source_ids) for c in claims},
             hypothesis_id=hypothesis_id,
@@ -771,9 +905,8 @@ def _is_valid_formula_pattern(expr: str) -> bool:
         return False
 
     # Criterion 1: BrainCatalog or standard quant operator
-    is_quant_op = (
-        fn_lower in QUANT_MATH_OPERATORS
-        or fn_lower.startswith(("ts_", "group_", "vec_", "inst_"))
+    is_quant_op = fn_lower in QUANT_MATH_OPERATORS or fn_lower.startswith(
+        ("ts_", "group_", "vec_", "inst_")
     )
 
     # Criterion 2: Contains calculation operators (+, -, *, /, ^, %, ==, <=, >=)
@@ -828,7 +961,9 @@ def _research_excerpt(
     )
     if thematic_text != text:
         formula_context = (
-            " Formula patterns: " + "; ".join(sorted(thematic_patterns)) if thematic_patterns else ""
+            " Formula patterns: " + "; ".join(sorted(thematic_patterns))
+            if thematic_patterns
+            else ""
         )
         return (thematic_text[:6_000] + formula_context)[:8_192], thematic_patterns
 
@@ -850,9 +985,15 @@ def _leakage_reasons(artifact: SourceArtifact) -> list[str]:
             pub_date = pub_date.replace(tzinfo=timezone.utc)
         if pub_date > artifact.retrieved_at:
             reasons.append("publication_date_after_retrieval")
-    if artifact.evidence_quality != EvidenceQuality.SYNTHETIC_FALLBACK and not artifact.uri.startswith(("https://", "http://")):
+    if (
+        artifact.evidence_quality != EvidenceQuality.SYNTHETIC_FALLBACK
+        and not artifact.uri.startswith(("https://", "http://"))
+    ):
         reasons.append("unsupported_source_scheme")
-    if artifact.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK and not artifact.uri.startswith("synthetic://"):
+    if (
+        artifact.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+        and not artifact.uri.startswith("synthetic://")
+    ):
         reasons.append("synthetic_source_uri_must_be_explicit")
     if not artifact.sha256 or len(artifact.sha256) != 64:
         reasons.append("missing_source_hash")

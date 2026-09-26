@@ -128,26 +128,42 @@ def compact_research_memory_summary(
     recent_hyps: list[dict[str, Any]] = []
     for h in hypotheses[-max_hypotheses:]:
         if isinstance(h, dict):
-            recent_hyps.append({
-                "hypothesis_id": str(h.get("hypothesis_id", "")),
-                "statement": str(h.get("statement", ""))[:200],
-            })
+            recent_hyps.append(
+                {
+                    "hypothesis_id": str(h.get("hypothesis_id", "")),
+                    "statement": str(h.get("statement", ""))[:200],
+                }
+            )
         else:
-            recent_hyps.append({
-                "hypothesis_id": str(getattr(h, "hypothesis_id", "")),
-                "statement": str(getattr(h, "statement", ""))[:200],
-            })
+            recent_hyps.append(
+                {
+                    "hypothesis_id": str(getattr(h, "hypothesis_id", "")),
+                    "statement": str(getattr(h, "statement", ""))[:200],
+                }
+            )
 
     recent_findings: list[str] = []
     for f in findings[-max_findings:]:
         if isinstance(f, str):
             recent_findings.append(f[:200])
         elif isinstance(f, dict):
-            summary_text = str(f.get("conclusion") or f.get("summary") or f.get("evidence_summary") or f.get("text") or "")
+            summary_text = str(
+                f.get("conclusion")
+                or f.get("summary")
+                or f.get("evidence_summary")
+                or f.get("text")
+                or ""
+            )
             if summary_text:
                 recent_findings.append(summary_text[:200])
         else:
-            summary_text = str(getattr(f, "conclusion", None) or getattr(f, "summary", None) or getattr(f, "evidence_summary", None) or getattr(f, "text", "") or "")
+            summary_text = str(
+                getattr(f, "conclusion", None)
+                or getattr(f, "summary", None)
+                or getattr(f, "evidence_summary", None)
+                or getattr(f, "text", "")
+                or ""
+            )
             if summary_text:
                 recent_findings.append(summary_text[:200])
 
@@ -187,7 +203,8 @@ class PureLLMResearchGenerator:
             {
                 f.category.upper()
                 for f in self.catalog.fields
-                if f.category and str(f.category).lower() not in ("unknown", "other", "")
+                if f.category
+                and str(f.category).lower() not in ("unknown", "other", "")
             }
         )
         catalog_section = (
@@ -214,8 +231,16 @@ class PureLLMResearchGenerator:
 
         feedback_section = ""
         if feedback is not None:
-            rejected_str = ", ".join(f"'{m}'" for m in feedback.rejected_mechanisms) if feedback.rejected_mechanisms else "'Similar factor mechanisms'"
-            alt_str = ", ".join(feedback.suggested_alternative_themes) if feedback.suggested_alternative_themes else "Alternative market anomalies"
+            rejected_str = (
+                ", ".join(f"'{m}'" for m in feedback.rejected_mechanisms)
+                if feedback.rejected_mechanisms
+                else "'Similar factor mechanisms'"
+            )
+            alt_str = (
+                ", ".join(feedback.suggested_alternative_themes)
+                if feedback.suggested_alternative_themes
+                else "Alternative market anomalies"
+            )
             feedback_section = (
                 f"\n\nORTHOGONAL QUANTITATIVE RESEARCH DIRECTIVE (Attempt {feedback.attempt}/{feedback.max_retries}):\n"
                 f"The previously proposed thesis collided semantically (cosine similarity: {feedback.max_similarity:.2f} > threshold) "
@@ -229,13 +254,19 @@ class PureLLMResearchGenerator:
 
         memory_section = ""
         if memory is not None:
-            mem_summary = compact_research_memory_summary(memory, max_hypotheses=3, max_findings=3)
+            mem_summary = compact_research_memory_summary(
+                memory, max_hypotheses=3, max_findings=3
+            )
             if mem_summary.get("recent_hypotheses") or mem_summary.get("key_findings"):
                 mem_lines = ["\nPRIOR RESEARCH EXECUTIVE SUMMARY:"]
                 if mem_summary.get("recent_hypotheses"):
-                    mem_lines.append(f"- Prior Hypotheses Count: {mem_summary.get('hypotheses_count', 0)}")
+                    mem_lines.append(
+                        f"- Prior Hypotheses Count: {mem_summary.get('hypotheses_count', 0)}"
+                    )
                     for rh in mem_summary.get("recent_hypotheses", []):
-                        mem_lines.append(f"  * [{rh.get('hypothesis_id')}]: {rh.get('statement')}")
+                        mem_lines.append(
+                            f"  * [{rh.get('hypothesis_id')}]: {rh.get('statement')}"
+                        )
                 if mem_summary.get("key_findings"):
                     for kf in mem_summary.get("key_findings", []):
                         mem_lines.append(f"  * Finding: {kf}")
@@ -243,15 +274,23 @@ class PureLLMResearchGenerator:
 
         experiments_section = ""
         if experiments:
-            compacted_exps = compact_historical_experiments(experiments, top_k_sharpe=3, top_k_failures=2)
+            compacted_exps = compact_historical_experiments(
+                experiments, top_k_sharpe=3, top_k_failures=2
+            )
             if compacted_exps:
                 exp_lines = ["\nPRIOR PERFORMANCE SIGNALS (TOP PERFORMERS & FAILURES):"]
                 for ce in compacted_exps:
                     sh = ce.get("metrics", {}).get("sharpe", 0.0)
                     fit = ce.get("metrics", {}).get("fitness", 0.0)
                     reasons = ce.get("rejection_reasons", [])
-                    status = "PASSED" if ce.get("passed") else ("FAILED: " + (reasons[0] if reasons else "Suboptimal"))
-                    exp_lines.append(f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}")
+                    status = (
+                        "PASSED"
+                        if ce.get("passed")
+                        else ("FAILED: " + (reasons[0] if reasons else "Suboptimal"))
+                    )
+                    exp_lines.append(
+                        f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}"
+                    )
                 experiments_section = "\n".join(exp_lines)
 
         user_prompt = (
@@ -319,7 +358,9 @@ class SemanticResearchDeduplicator:
 
     def compute_idea_embedding(self, idea: LLMResearchIdea) -> np.ndarray:
         """Construct signature text and compute dense normalized embedding vector."""
-        sig = f"{idea.anomaly_name}: {idea.economic_rationale} | {idea.market_mechanism}"
+        sig = (
+            f"{idea.anomaly_name}: {idea.economic_rationale} | {idea.market_mechanism}"
+        )
         return compute_dense_embedding(sig, dim=128)
 
     def check_similarity(
@@ -333,7 +374,8 @@ class SemanticResearchDeduplicator:
             return DeduplicationResult(is_unique=True, max_similarity=0.0)
 
         cand_tokens = {
-            t.lower() for t in idea.anomaly_name.split() + idea.economic_rationale.split()
+            t.lower()
+            for t in idea.anomaly_name.split() + idea.economic_rationale.split()
             if len(t) > 2
         }
 
@@ -341,7 +383,9 @@ class SemanticResearchDeduplicator:
 
         # 1. Hypotheses in Memory
         for h in getattr(self.memory, "hypotheses", []) or []:
-            h_id = getattr(h, "hypothesis_id", "") or (h.get("hypothesis_id", "") if isinstance(h, dict) else "")
+            h_id = getattr(h, "hypothesis_id", "") or (
+                h.get("hypothesis_id", "") if isinstance(h, dict) else ""
+            )
             h_title = (
                 getattr(h, "anomaly_name", None)
                 or getattr(h, "title", None)
@@ -358,33 +402,65 @@ class SemanticResearchDeduplicator:
                 or (h.get("statement") if isinstance(h, dict) else "")
                 or ""
             )
-            h_mech = getattr(h, "mechanism", "") or (h.get("mechanism", "") if isinstance(h, dict) else "")
+            h_mech = getattr(h, "mechanism", "") or (
+                h.get("mechanism", "") if isinstance(h, dict) else ""
+            )
             sig = f"{h_title}: {h_text} | {h_mech}"
             vec = compute_dense_embedding(sig, dim=128)
-            h_toks = {t.lower() for t in str(h_title).split() + str(h_text).split() if len(t) > 2}
-            items_to_check.append((str(h_id), str(h_title), str(h_text), str(h_mech), vec, h_toks))
+            h_toks = {
+                t.lower()
+                for t in str(h_title).split() + str(h_text).split()
+                if len(t) > 2
+            }
+            items_to_check.append(
+                (str(h_id), str(h_title), str(h_text), str(h_mech), vec, h_toks)
+            )
 
         # 2. Findings in Memory
         for f in getattr(self.memory, "findings", []) or []:
-            f_id = getattr(f, "finding_id", "") or (f.get("finding_id", "") if isinstance(f, dict) else "")
-            f_title = getattr(f, "anomaly_name", "") or (f.get("anomaly_name", "") if isinstance(f, dict) else "")
-            f_text = getattr(f, "evidence_summary", "") or (f.get("evidence_summary", "") if isinstance(f, dict) else "")
-            f_mech = getattr(f, "mechanism", "") or (f.get("mechanism", "") if isinstance(f, dict) else "")
+            f_id = getattr(f, "finding_id", "") or (
+                f.get("finding_id", "") if isinstance(f, dict) else ""
+            )
+            f_title = getattr(f, "anomaly_name", "") or (
+                f.get("anomaly_name", "") if isinstance(f, dict) else ""
+            )
+            f_text = getattr(f, "evidence_summary", "") or (
+                f.get("evidence_summary", "") if isinstance(f, dict) else ""
+            )
+            f_mech = getattr(f, "mechanism", "") or (
+                f.get("mechanism", "") if isinstance(f, dict) else ""
+            )
             sig = f"{f_title}: {f_text} | {f_mech}"
             vec = compute_dense_embedding(sig, dim=128)
-            f_toks = {t.lower() for t in str(f_title).split() + str(f_text).split() if len(t) > 2}
-            items_to_check.append((str(f_id), str(f_title), str(f_text), str(f_mech), vec, f_toks))
+            f_toks = {
+                t.lower()
+                for t in str(f_title).split() + str(f_text).split()
+                if len(t) > 2
+            }
+            items_to_check.append(
+                (str(f_id), str(f_title), str(f_text), str(f_mech), vec, f_toks)
+            )
 
         # 3. Explicit existing items
         if existing_items:
             for item in existing_items:
-                i_title = str(getattr(item, "anomaly_name", getattr(item, "title", str(item))))
-                i_text = str(getattr(item, "economic_rationale", getattr(item, "statement", "")))
-                i_mech = str(getattr(item, "mechanism", getattr(item, "market_mechanism", "")))
+                i_title = str(
+                    getattr(item, "anomaly_name", getattr(item, "title", str(item)))
+                )
+                i_text = str(
+                    getattr(item, "economic_rationale", getattr(item, "statement", ""))
+                )
+                i_mech = str(
+                    getattr(item, "mechanism", getattr(item, "market_mechanism", ""))
+                )
                 sig = f"{i_title}: {i_text} | {i_mech}"
                 vec = compute_dense_embedding(sig, dim=128)
-                i_toks = {t.lower() for t in i_title.split() + i_text.split() if len(t) > 2}
-                items_to_check.append(("ext-item", i_title, i_text, i_mech, vec, i_toks))
+                i_toks = {
+                    t.lower() for t in i_title.split() + i_text.split() if len(t) > 2
+                }
+                items_to_check.append(
+                    ("ext-item", i_title, i_text, i_mech, vec, i_toks)
+                )
 
         if not items_to_check:
             return DeduplicationResult(is_unique=True, max_similarity=0.0)
@@ -406,11 +482,17 @@ class SemanticResearchDeduplicator:
             jaccard = (intersection / union) if union > 0 else 0.0
 
             # Mechanism exact match bonus
-            mech_match = bool(mech and idea.market_mechanism and mech.strip().lower() == idea.market_mechanism.strip().lower())
+            mech_match = bool(
+                mech
+                and idea.market_mechanism
+                and mech.strip().lower() == idea.market_mechanism.strip().lower()
+            )
             mech_bonus = 0.15 if mech_match else 0.0
 
             # Combined hybrid similarity score
-            effective_sim = min(1.0, max(cos_sim, 0.5 * cos_sim + 0.5 * jaccard) + mech_bonus)
+            effective_sim = min(
+                1.0, max(cos_sim, 0.5 * cos_sim + 0.5 * jaccard) + mech_bonus
+            )
 
             if effective_sim > max_sim:
                 max_sim = effective_sim
@@ -536,7 +618,8 @@ def assemble_research_packet_from_llm_idea(
     if len(matched_fields) < 3 and not idea.target_field_keywords:
         for cat_name in idea.target_categories:
             matching_cat_fields = [
-                f.name for f in cat.fields
+                f.name
+                for f in cat.fields
                 if f.category and f.category.lower() == cat_name.lower()
             ]
             for f_name in matching_cat_fields[:6]:
@@ -599,7 +682,15 @@ def assemble_research_packet_from_llm_idea(
         horizon=Horizon(value=horizon_days, unit=HorizonUnit.DAYS),
         falsification_criteria=falsifications,
         target_categories=idea.target_categories[:16],
-        target_field_keywords=(target_kws[:16] if target_kws else (matched_fields[:16] if matched_fields else idea.target_field_keywords[:16])),
+        target_field_keywords=(
+            target_kws[:16]
+            if target_kws
+            else (
+                matched_fields[:16]
+                if matched_fields
+                else idea.target_field_keywords[:16]
+            )
+        ),
         target_data_descriptions=idea.target_data_descriptions[:16],
         evidence_quality=EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED,
         supporting_claim_ids=[c.claim_id for c in claims],

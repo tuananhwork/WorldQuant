@@ -101,22 +101,35 @@ def _expression_agent(
         fallback_telemetry: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             if current.excluded_field_names:
-                card_intents = list(dict.fromkeys(current.hypothesis_card.required_intents))
-                temp_mapper = FieldIntentMapper(current.catalog or default_catalog(), mode=effective_mode.value)
+                card_intents = list(
+                    dict.fromkeys(current.hypothesis_card.required_intents)
+                )
+                temp_mapper = FieldIntentMapper(
+                    current.catalog or default_catalog(), mode=effective_mode.value
+                )
                 req_fields_set = set()
                 for intent in card_intents:
                     raw_cands = temp_mapper._candidates(intent)
-                    auth_cands = temp_mapper._authoritative_regular_candidates(current.hypothesis_card, raw_cands)
+                    auth_cands = temp_mapper._authoritative_regular_candidates(
+                        current.hypothesis_card, raw_cands
+                    )
                     for f in auth_cands:
                         field_obj = f[0] if isinstance(f, tuple) and len(f) > 0 else f
-                        fname = getattr(field_obj, "name", None) or getattr(field_obj, "field_name", None) or str(field_obj)
+                        fname = (
+                            getattr(field_obj, "name", None)
+                            or getattr(field_obj, "field_name", None)
+                            or str(field_obj)
+                        )
                         req_fields_set.add(str(fname).lower())
                 if req_fields_set:
                     cleaned_excluded = [
-                        f for f in current.excluded_field_names
+                        f
+                        for f in current.excluded_field_names
                         if str(f).lower() not in req_fields_set
                     ]
-                    current = current.model_copy(update={"excluded_field_names": cleaned_excluded})
+                    current = current.model_copy(
+                        update={"excluded_field_names": cleaned_excluded}
+                    )
                     excluded_field_names = cleaned_excluded
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
@@ -129,37 +142,78 @@ def _expression_agent(
         ) and current.research_packet is not None:
             packet_to_use = current.research_packet
             if current.current_hypothesis is not None:
-                hyp_cats = list(getattr(current.current_hypothesis, "target_categories", []) or getattr(current.research_packet, "target_categories", []))[:16]
-                hyp_kws = list(getattr(current.current_hypothesis, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []))[:32]
-                hyp_descs = list(getattr(current.current_hypothesis, "target_data_descriptions", []) or getattr(current.research_packet, "target_data_descriptions", []))[:16]
+                hyp_cats = list(
+                    getattr(current.current_hypothesis, "target_categories", [])
+                    or getattr(current.research_packet, "target_categories", [])
+                )[:16]
+                hyp_kws = list(
+                    getattr(current.current_hypothesis, "target_field_keywords", [])
+                    or getattr(current.research_packet, "target_field_keywords", [])
+                )[:32]
+                hyp_descs = list(
+                    getattr(current.current_hypothesis, "target_data_descriptions", [])
+                    or getattr(current.research_packet, "target_data_descriptions", [])
+                )[:16]
                 packet_to_use = packet_to_use.model_copy(
                     update={
                         "hypothesis": current.current_hypothesis.statement[:8192],
-                        "mechanism": current.current_hypothesis.mechanism or getattr(current.research_packet, "mechanism", None),
+                        "mechanism": current.current_hypothesis.mechanism
+                        or getattr(current.research_packet, "mechanism", None),
                         "claims": current.research_packet.claims,
                         "source_manifest": current.research_packet.source_manifest,
-                        "provenance_refs": getattr(current.research_packet, "provenance_refs", []),
-                        "conditioning": list(current.current_hypothesis.conditioning)[:64],
-                        "formula_patterns": list(getattr(current.research_packet, "formula_patterns", [])),
+                        "provenance_refs": getattr(
+                            current.research_packet, "provenance_refs", []
+                        ),
+                        "conditioning": list(current.current_hypothesis.conditioning)[
+                            :64
+                        ],
+                        "formula_patterns": list(
+                            getattr(current.research_packet, "formula_patterns", [])
+                        ),
                         "target_categories": hyp_cats,
                         "target_field_keywords": hyp_kws,
                         "target_data_descriptions": hyp_descs,
                     }
                 )
             target_reg = (
-                (current.experiment_plan.target_region if current.experiment_plan else None)
-                or (current.simulation_settings.get("region") if current.simulation_settings else None)
-                or (current.research_goal.target_region if current.research_goal else "USA")
+                (
+                    current.experiment_plan.target_region
+                    if current.experiment_plan
+                    else None
+                )
+                or (
+                    current.simulation_settings.get("region")
+                    if current.simulation_settings
+                    else None
+                )
+                or (
+                    current.research_goal.target_region
+                    if current.research_goal
+                    else "USA"
+                )
             )
             target_univ = (
-                (current.experiment_plan.target_universe if current.experiment_plan else None)
-                or (current.simulation_settings.get("universe") if current.simulation_settings else None)
-                or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+                (
+                    current.experiment_plan.target_universe
+                    if current.experiment_plan
+                    else None
+                )
+                or (
+                    current.simulation_settings.get("universe")
+                    if current.simulation_settings
+                    else None
+                )
+                or (
+                    current.research_goal.target_universe
+                    if current.research_goal
+                    else "TOP3000"
+                )
             )
             raw_del = (
-                (current.simulation_settings.get("delay") if current.simulation_settings else None)
-                or (current.research_goal.target_delay if current.research_goal else "1")
-            )
+                current.simulation_settings.get("delay")
+                if current.simulation_settings
+                else None
+            ) or (current.research_goal.target_delay if current.research_goal else "1")
             target_del = int(raw_del) if str(raw_del).isdigit() else 1
             target_kws = list(packet_to_use.target_field_keywords)
             target_cats = list(packet_to_use.target_categories)
@@ -171,7 +225,11 @@ def _expression_agent(
                 )
                 cartography_obj = memory_obj.cartography if memory_obj else None
                 force_subspace = current.dedup_consecutive_failures >= 2
-                dynamic_temp = current.dynamic_temperature if current.dynamic_temperature > 0 else 0.6
+                dynamic_temp = (
+                    current.dynamic_temperature
+                    if current.dynamic_temperature > 0
+                    else 0.6
+                )
                 if (
                     (
                         current.experiment_plan
@@ -198,20 +256,34 @@ def _expression_agent(
                     mode == "exploration"
                     and current.candidate_queue
                     and not force_subspace
-                    and (current.experiment_plan is None or current.experiment_plan.experiment_type == ExperimentType.INITIAL_ALPHA)
+                    and (
+                        current.experiment_plan is None
+                        or current.experiment_plan.experiment_type
+                        == ExperimentType.INITIAL_ALPHA
+                    )
                 ):
                     compiler = ExpressionCompiler(current.catalog or default_catalog())
                     valid_queue: list[AlphaCandidate] = []
                     for qc in current.candidate_queue:
-                        cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
-                        if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
+                        cand_obj = (
+                            AlphaCandidate.model_validate(qc)
+                            if isinstance(qc, dict)
+                            else qc
+                        )
+                        if (
+                            current.current_hypothesis
+                            and cand_obj.hypothesis_id
+                            and cand_obj.hypothesis_id
+                            != current.current_hypothesis.hypothesis_id
+                        ):
                             continue
                         v = compiler.validate(cand_obj.expression)
                         if not v.valid:
                             continue
-                        bound_candidate = _bind_candidate_to_current_contract(
-                            current, cand_obj
-                        ) or cand_obj
+                        bound_candidate = (
+                            _bind_candidate_to_current_contract(current, cand_obj)
+                            or cand_obj
+                        )
                         valid_queue.append(bound_candidate)
                     if valid_queue:
                         cand_obj = valid_queue[0]
@@ -228,8 +300,7 @@ def _expression_agent(
                                 "candidate": cand_obj.model_dump(mode="json"),
                                 "candidate_id": cand_obj.candidate_id,
                                 "candidate_queue": [
-                                    c.model_dump(mode="json")
-                                    for c in remaining_queue
+                                    c.model_dump(mode="json") for c in remaining_queue
                                 ],
                                 "candidate_batch": [],
                                 "next_candidate_queued": False,
@@ -244,12 +315,18 @@ def _expression_agent(
                     and active_intent_map.status is not IntentMapStatus.SUPPORTED
                 ):
                     current_hyp_obj = current.current_hypothesis
-                    curr_hyp_id = current_hyp_obj.hypothesis_id if current_hyp_obj else None
+                    curr_hyp_id = (
+                        current_hyp_obj.hypothesis_id if current_hyp_obj else None
+                    )
                     updated_hyps_list: list[ResearchHypothesis] = []
                     for h in current.hypotheses:
                         if curr_hyp_id and h.hypothesis_id == curr_hyp_id:
                             updated_hyps_list.append(
-                                h.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+                                h.model_copy(
+                                    update={
+                                        "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
+                                    }
+                                )
                             )
                         else:
                             updated_hyps_list.append(h)
@@ -258,19 +335,28 @@ def _expression_agent(
                     new_card: CanonicalHypothesisCard | None = None
                     new_intent_map: Any | None = None
                     new_packet: ResearchPacket | None = None
-                    unsupp_remaining_queue: list[Any] = list(current.hypothesis_queue or [])
+                    unsupp_remaining_queue: list[Any] = list(
+                        current.hypothesis_queue or []
+                    )
 
                     while unsupp_remaining_queue:
                         q_item = unsupp_remaining_queue.pop(0)
                         try:
                             if isinstance(q_item, dict):
-                                candidate_hyp = ResearchHypothesis.model_validate(q_item)
+                                candidate_hyp = ResearchHypothesis.model_validate(
+                                    q_item
+                                )
                             elif isinstance(q_item, ResearchHypothesis):
                                 candidate_hyp = q_item
                             else:
-                                candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
+                                candidate_hyp = ResearchHypothesis.model_validate(
+                                    dict(q_item)
+                                )
                         except Exception as exc:
-                            logger.warning("Failed to validate hypothesis from hypothesis_queue during unsupported recovery: %s", exc)
+                            logger.warning(
+                                "Failed to validate hypothesis from hypothesis_queue during unsupported recovery: %s",
+                                exc,
+                            )
                             continue
 
                         scoped_hyp = _scope_hypothesis_to_run(
@@ -278,9 +364,25 @@ def _expression_agent(
                             run_id=current.run_id,
                             iteration_id=current.iteration_id,
                         )
-                        target_cats = list(getattr(scoped_hyp, "target_categories", []) or getattr(current.research_packet, "target_categories", []) or [])
-                        target_kws = list(getattr(scoped_hyp, "target_field_keywords", []) or getattr(current.research_packet, "target_field_keywords", []) or [])
-                        target_descs = list(getattr(scoped_hyp, "target_data_descriptions", []) or getattr(current.research_packet, "target_data_descriptions", []) or [])
+                        target_cats = list(
+                            getattr(scoped_hyp, "target_categories", [])
+                            or getattr(current.research_packet, "target_categories", [])
+                            or []
+                        )
+                        target_kws = list(
+                            getattr(scoped_hyp, "target_field_keywords", [])
+                            or getattr(
+                                current.research_packet, "target_field_keywords", []
+                            )
+                            or []
+                        )
+                        target_descs = list(
+                            getattr(scoped_hyp, "target_data_descriptions", [])
+                            or getattr(
+                                current.research_packet, "target_data_descriptions", []
+                            )
+                            or []
+                        )
                         cand_packet = current.research_packet.model_copy(
                             update={
                                 "hypothesis": scoped_hyp.statement[:8192],
@@ -288,25 +390,46 @@ def _expression_agent(
                                 "expected_direction": scoped_hyp.expected_direction,
                                 "horizon": scoped_hyp.horizon,
                                 "conditioning": list(scoped_hyp.conditioning)[:64],
-                                "falsification_criteria": list(scoped_hyp.falsification_criteria),
+                                "falsification_criteria": list(
+                                    scoped_hyp.falsification_criteria
+                                ),
                                 "hypothesis_id": scoped_hyp.hypothesis_id,
-                                "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
+                                "lineage_id": scoped_hyp.lineage_id
+                                or scoped_hyp.hypothesis_id,
                                 "target_categories": target_cats[:16],
                                 "target_field_keywords": target_kws[:32],
                                 "target_data_descriptions": target_descs[:16],
-                                "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
+                                "supporting_claim_ids": list(
+                                    scoped_hyp.supporting_claim_ids
+                                ),
                                 "target_intents": list(scoped_hyp.target_intents)[:8],
                                 "card_hash": None,
                             }
                         )
                         target_univ = (
-                            (current.simulation_settings.get("universe") if current.simulation_settings else None)
-                            or (current.research_goal.target_universe if current.research_goal else "TOP3000")
+                            (
+                                current.simulation_settings.get("universe")
+                                if current.simulation_settings
+                                else None
+                            )
+                            or (
+                                current.research_goal.target_universe
+                                if current.research_goal
+                                else "TOP3000"
+                            )
                             or "TOP3000"
                         )
                         target_reg = (
-                            (current.simulation_settings.get("region") if current.simulation_settings else None)
-                            or (current.research_goal.target_region if current.research_goal else "USA")
+                            (
+                                current.simulation_settings.get("region")
+                                if current.simulation_settings
+                                else None
+                            )
+                            or (
+                                current.research_goal.target_region
+                                if current.research_goal
+                                else "USA"
+                            )
                             or "USA"
                         )
                         cand_goal = current.research_goal or ResearchGoal(
@@ -324,25 +447,44 @@ def _expression_agent(
                             target_delay=current.simulation_settings.get("delay", "1"),
                         )
                         cand_intent_map = FieldIntentMapper(
-                            current.catalog or default_catalog(), mode=effective_mode.value
+                            current.catalog or default_catalog(),
+                            mode=effective_mode.value,
                         ).map(
                             cand_card,
                             excluded_field_names=current.excluded_field_names,
                         )
                         if cand_intent_map.status is IntentMapStatus.SUPPORTED:
-                            popped_hyp = scoped_hyp.model_copy(update={"card_hash": cand_card.card_hash, "status": HypothesisStatus.ACTIVE})
-                            cand_card = cand_card.model_copy(update={"card_hash": popped_hyp.card_hash})
-                            cand_packet = cand_packet.model_copy(update={"card_hash": popped_hyp.card_hash})
+                            popped_hyp = scoped_hyp.model_copy(
+                                update={
+                                    "card_hash": cand_card.card_hash,
+                                    "status": HypothesisStatus.ACTIVE,
+                                }
+                            )
+                            cand_card = cand_card.model_copy(
+                                update={"card_hash": popped_hyp.card_hash}
+                            )
+                            cand_packet = cand_packet.model_copy(
+                                update={"card_hash": popped_hyp.card_hash}
+                            )
                             new_card = cand_card
                             new_intent_map = cand_intent_map
                             new_packet = cand_packet
                             updated_hyps_list.append(popped_hyp)
                             break
                         else:
-                            unsupp_hyp = scoped_hyp.model_copy(update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE})
+                            unsupp_hyp = scoped_hyp.model_copy(
+                                update={
+                                    "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
+                                }
+                            )
                             updated_hyps_list.append(unsupp_hyp)
 
-                    if popped_hyp is not None and new_card is not None and new_intent_map is not None and new_packet is not None:
+                    if (
+                        popped_hyp is not None
+                        and new_card is not None
+                        and new_intent_map is not None
+                        and new_packet is not None
+                    ):
                         output = _with_event(
                             current,
                             "expression_agent",
@@ -364,22 +506,36 @@ def _expression_agent(
                         active_intent_map = new_intent_map
                         packet_to_use = new_packet
                         if current.experiment_plan is not None:
-                            current.experiment_plan = current.experiment_plan.model_copy(
-                                update={
-                                    "plan_id": f"plan-{popped_hyp.hypothesis_id}",
-                                    "hypothesis_id": popped_hyp.hypothesis_id,
-                                }
+                            current.experiment_plan = (
+                                current.experiment_plan.model_copy(
+                                    update={
+                                        "plan_id": f"plan-{popped_hyp.hypothesis_id}",
+                                        "hypothesis_id": popped_hyp.hypothesis_id,
+                                    }
+                                )
                             )
-                        output.update({
-                            "current_hypothesis": popped_hyp.model_dump(mode="json"),
-                            "hypothesis_card": new_card.model_dump(mode="json"),
-                            "field_intent_map": new_intent_map.model_dump(mode="json"),
-                            "allocation_contract": updated_contract,
-                            "research_packet": new_packet.model_dump(mode="json"),
-                            "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
-                            "hypothesis_queue": unsupp_remaining_queue,
-                            "experiment_plan": current.experiment_plan.model_dump(mode="json") if current.experiment_plan else None,
-                        })
+                        output.update(
+                            {
+                                "current_hypothesis": popped_hyp.model_dump(
+                                    mode="json"
+                                ),
+                                "hypothesis_card": new_card.model_dump(mode="json"),
+                                "field_intent_map": new_intent_map.model_dump(
+                                    mode="json"
+                                ),
+                                "allocation_contract": updated_contract,
+                                "research_packet": new_packet.model_dump(mode="json"),
+                                "hypotheses": [
+                                    h.model_dump(mode="json") for h in updated_hyps_list
+                                ],
+                                "hypothesis_queue": unsupp_remaining_queue,
+                                "experiment_plan": current.experiment_plan.model_dump(
+                                    mode="json"
+                                )
+                                if current.experiment_plan
+                                else None,
+                            }
+                        )
                     else:
                         unsupp_output = _with_event(
                             current,
@@ -394,20 +550,28 @@ def _expression_agent(
                             {
                                 "current_hypothesis": (
                                     current.current_hypothesis.model_copy(
-                                        update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                                        update={
+                                            "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
+                                        }
                                     ).model_dump(mode="json")
-                                    if current.current_hypothesis else None
+                                    if current.current_hypothesis
+                                    else None
                                 ),
-                                "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
+                                "hypotheses": [
+                                    h.model_dump(mode="json") for h in updated_hyps_list
+                                ],
                                 "candidate": (
                                     current.candidate.model_copy(
                                         update={"status": CandidateStatus.BLOCKED}
                                     ).model_dump(mode="json")
-                                    if current.candidate else None
+                                    if current.candidate
+                                    else None
                                 ),
                                 "candidate_batch": [],
                                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                                "field_intent_map": active_intent_map.model_dump(mode="json"),
+                                "field_intent_map": active_intent_map.model_dump(
+                                    mode="json"
+                                ),
                                 "hypothesis_queue": [],
                                 "excluded_field_names": [],
                                 "reflection_directives": [],
@@ -417,9 +581,8 @@ def _expression_agent(
                         )
                         return unsupp_output
 
-                parent_candidate = (
-                    current.parent_candidate
-                    or (current.current_experiment if mode == "exploitation" else None)
+                parent_candidate = current.parent_candidate or (
+                    current.current_experiment if mode == "exploitation" else None
                 )
 
                 refl_directives = list(current.reflection_directives)
@@ -428,9 +591,15 @@ def _expression_agent(
                 if current.reflection_feedback:
                     generation_constraints.append(current.reflection_feedback)
 
-                eval_metrics_map = current.simulation.metrics if current.simulation else {}
+                eval_metrics_map = (
+                    current.simulation.metrics if current.simulation else {}
+                )
                 cand_pnl_val = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
-                cand_sharpe_val = float(eval_metrics_map.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
+                cand_sharpe_val = (
+                    float(eval_metrics_map.get("sharpe", 0.0) or 0.0)
+                    if current.simulation
+                    else 0.0
+                )
                 if cand_pnl_val < 0.0 or cand_sharpe_val < 0.0:
                     forbid_triv_msg = (
                         "TRIVIAL PARAMETER MUTATION FORBIDDEN: Candidate has negative PnL or Sharpe. "
@@ -451,7 +620,10 @@ def _expression_agent(
                     if latest_finding.recommended_next_actions:
                         refl_directives = list(latest_finding.recommended_next_actions)
                 if not diag_culprits:
-                    if current.diagnostic_report and current.diagnostic_report.fault_culprit:
+                    if (
+                        current.diagnostic_report
+                        and current.diagnostic_report.fault_culprit
+                    ):
                         diag_culprits = [current.diagnostic_report.fault_culprit]
                     elif current.findings:
                         for f in reversed(current.findings):
@@ -461,8 +633,17 @@ def _expression_agent(
                     compiler = ExpressionCompiler(current.catalog or default_catalog())
                     valid_queue: list[AlphaCandidate] = []
                     for qc in current.candidate_queue:
-                        cand_obj = AlphaCandidate.model_validate(qc) if isinstance(qc, dict) else qc
-                        if current.current_hypothesis and cand_obj.hypothesis_id and cand_obj.hypothesis_id != current.current_hypothesis.hypothesis_id:
+                        cand_obj = (
+                            AlphaCandidate.model_validate(qc)
+                            if isinstance(qc, dict)
+                            else qc
+                        )
+                        if (
+                            current.current_hypothesis
+                            and cand_obj.hypothesis_id
+                            and cand_obj.hypothesis_id
+                            != current.current_hypothesis.hypothesis_id
+                        ):
                             continue
                         v = compiler.validate(cand_obj.expression)
                         if not v.valid:
@@ -487,8 +668,7 @@ def _expression_agent(
                                 "candidate": cand_obj.model_dump(mode="json"),
                                 "candidate_id": cand_obj.candidate_id,
                                 "candidate_queue": [
-                                    c.model_dump(mode="json")
-                                    for c in remaining_queue
+                                    c.model_dump(mode="json") for c in remaining_queue
                                 ],
                                 "candidate_batch": [],
                                 "next_candidate_queued": False,
@@ -500,7 +680,9 @@ def _expression_agent(
                     bounded_excluded = bound_excluded_expressions(
                         current.excluded_expressions,
                         limit=50,
-                        hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                        hypothesis_id=current.current_hypothesis.hypothesis_id
+                        if current.current_hypothesis
+                        else None,
                         experiments=current.experiments,
                     )
                     if alpha_agent is not None:
@@ -526,10 +708,13 @@ def _expression_agent(
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
-                            excluded_field_names=list(current.excluded_field_names or []),
+                            excluded_field_names=list(
+                                current.excluded_field_names or []
+                            ),
                             quarantined_fields=list(current.quarantined_fields or []),
                             negative_constraints=generation_constraints,
-                            failure_context=current.failure_context or state.get("failure_context"),
+                            failure_context=current.failure_context
+                            or state.get("failure_context"),
                         )
                     else:
                         assert generator is not None
@@ -554,10 +739,13 @@ def _expression_agent(
                             canonical_hypothesis_card=current.hypothesis_card,
                             field_intent_map=active_intent_map,
                             pipeline_v2_mode=effective_mode.value,
-                            excluded_field_names=list(current.excluded_field_names or []),
+                            excluded_field_names=list(
+                                current.excluded_field_names or []
+                            ),
                             quarantined_fields=list(current.quarantined_fields or []),
                             negative_constraints=generation_constraints,
-                            failure_context=current.failure_context or state.get("failure_context"),
+                            failure_context=current.failure_context
+                            or state.get("failure_context"),
                         )
                 except TypeError:
                     try:
@@ -572,7 +760,9 @@ def _expression_agent(
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
-                                excluded_field_names=list(current.excluded_field_names or []),
+                                excluded_field_names=list(
+                                    current.excluded_field_names or []
+                                ),
                                 negative_constraints=generation_constraints,
                             )
                         else:
@@ -587,7 +777,9 @@ def _expression_agent(
                                 reflection_directives=refl_directives,
                                 diagnostic_culprits=diag_culprits,
                                 policy=active_evaluation_policy,
-                                excluded_field_names=list(current.excluded_field_names or []),
+                                excluded_field_names=list(
+                                    current.excluded_field_names or []
+                                ),
                                 negative_constraints=generation_constraints,
                             )
                     except TypeError:
@@ -621,7 +813,16 @@ def _expression_agent(
                 is_infra_error = (
                     any(
                         code in error_message
-                        for code in ("302", "429", "502", "503", "504", "RATE_LIMITED", "PROVIDER_UNAVAILABLE", "SERVICE_UNAVAILABLE")
+                        for code in (
+                            "302",
+                            "429",
+                            "502",
+                            "503",
+                            "504",
+                            "RATE_LIMITED",
+                            "PROVIDER_UNAVAILABLE",
+                            "SERVICE_UNAVAILABLE",
+                        )
                     )
                     or "rate limit" in error_message.lower()
                     or "service unavailable" in error_message.lower()
@@ -635,7 +836,10 @@ def _expression_agent(
                     if "429" in error_message or "rate" in error_message.lower():
                         event_type = "GENERATION_RATE_LIMITED"
                         status_val = RunStatus.RATE_LIMITED.value
-                    elif "auth_required" in error_message.lower() or "authentication required" in error_message.lower():
+                    elif (
+                        "auth_required" in error_message.lower()
+                        or "authentication required" in error_message.lower()
+                    ):
                         event_type = "GENERATION_PAUSED"
                         status_val = RunStatus.PAUSED.value
                     else:
@@ -648,7 +852,9 @@ def _expression_agent(
                         current,
                         "expression_agent",
                         event_type,
-                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR" if is_infra_error else "LLM_CONTRACT_ERROR",
+                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                        if is_infra_error
+                        else "LLM_CONTRACT_ERROR",
                         error_code=error_code or type(exc).__name__,
                         error_type=type(exc).__name__,
                         error_message=error_message[:2048],
@@ -659,7 +865,9 @@ def _expression_agent(
                             h if isinstance(h, dict) else h.model_dump(mode="json")
                             for h in current.hypothesis_queue
                         ]
-                    output["errors"] = bound_errors([*current.errors, error_message[:200]])
+                    output["errors"] = bound_errors(
+                        [*current.errors, error_message[:200]]
+                    )
                     return output
 
                 if isinstance(exc, GenerationScopeUnsupportedError):
@@ -746,7 +954,9 @@ def _expression_agent(
             selected_prompt_fields = list(
                 dict.fromkeys(
                     str(value).strip()
-                    for value in (getattr(generated, "selected_prompt_fields", []) or [])
+                    for value in (
+                        getattr(generated, "selected_prompt_fields", []) or []
+                    )
                     if str(value).strip()
                 )
             )
@@ -763,14 +973,18 @@ def _expression_agent(
             required_intent_fields = list(
                 dict.fromkeys(
                     str(value).strip()
-                    for value in (getattr(generated, "required_intent_fields", []) or [])
+                    for value in (
+                        getattr(generated, "required_intent_fields", []) or []
+                    )
                     if str(value).strip()
                 )
             )
             unresolved_allocation_fields = list(
                 dict.fromkeys(
                     str(value).strip()
-                    for value in (getattr(generated, "unresolved_allocation_fields", []) or [])
+                    for value in (
+                        getattr(generated, "unresolved_allocation_fields", []) or []
+                    )
                     if str(value).strip()
                 )
             )
@@ -779,9 +993,7 @@ def _expression_agent(
                 for item in (getattr(generated, "allocation_diagnostics", []) or [])[:8]
                 if isinstance(item, dict)
             ]
-            regular_inputs_only = bool(
-                getattr(generated, "regular_inputs_only", True)
-            )
+            regular_inputs_only = bool(getattr(generated, "regular_inputs_only", True))
             excluded_field_names = list(
                 dict.fromkeys(
                     str(value).strip()
@@ -806,7 +1018,9 @@ def _expression_agent(
             authoritative_scope_fields = list(
                 dict.fromkeys(
                     str(value).strip()
-                    for value in (getattr(generated, "authoritative_scope_fields", []) or [])
+                    for value in (
+                        getattr(generated, "authoritative_scope_fields", []) or []
+                    )
                     if str(value).strip()
                 )
             )
@@ -918,7 +1132,9 @@ def _expression_agent(
             rejected = []
 
         if not candidates:
-            candidates = _recover_fallback_candidates(current, effective_mode, active_intent_map, fallback_telemetry)
+            candidates = _recover_fallback_candidates(
+                current, effective_mode, active_intent_map, fallback_telemetry
+            )
 
         if not candidates:
             pop_res = _handle_hypothesis_queue_fallback(
@@ -960,7 +1176,9 @@ def _expression_agent(
             )
             output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
             if current.candidate:
-                blocked_cand = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED})
+                blocked_cand = current.candidate.model_copy(
+                    update={"status": CandidateStatus.BLOCKED}
+                )
                 output["candidate"] = blocked_cand.model_dump(mode="json")
                 output["candidate_id"] = blocked_cand.candidate_id
             output["errors"] = bound_errors(
@@ -975,13 +1193,19 @@ def _expression_agent(
             candidate_count=len(candidates),
             rejected_count=len(rejected),
             candidate_ids=[candidate.candidate_id for candidate in candidates[:8]],
-            candidate_expressions=[candidate.expression[:600] for candidate in candidates[:8]],
+            candidate_expressions=[
+                candidate.expression[:600] for candidate in candidates[:8]
+            ],
             rejected_expressions=[str(expression)[:600] for expression in rejected[:8]],
             rejection_reasons=rejection_reasons,
             rejection_diagnostics=rejection_diagnostics,
             historical_exclusion_count=historical_exclusion_count,
-            packet_id=current.research_packet.packet_id if current.research_packet else None,
-            plan_id=current.experiment_plan.plan_id if current.experiment_plan else None,
+            packet_id=current.research_packet.packet_id
+            if current.research_packet
+            else None,
+            plan_id=current.experiment_plan.plan_id
+            if current.experiment_plan
+            else None,
             required_intents=(
                 list(current.hypothesis_card.required_intents)
                 if current.hypothesis_card
@@ -989,8 +1213,12 @@ def _expression_agent(
             ),
             prompt_hash=prompt_hash,
             prompt_model_version=prompt_model,
-            card_hash=current.hypothesis_card.card_hash if current.hypothesis_card else None,
-            field_gate_status=active_intent_map.status.value if active_intent_map else None,
+            card_hash=current.hypothesis_card.card_hash
+            if current.hypothesis_card
+            else None,
+            field_gate_status=active_intent_map.status.value
+            if active_intent_map
+            else None,
             selected_prompt_fields=selected_prompt_fields,
             allocation_candidate_fields=allocation_candidate_fields,
             required_intent_fields=required_intent_fields,
@@ -1018,7 +1246,10 @@ def _expression_agent(
                     structured_hypothesis=current.current_hypothesis,
                     packet=current.research_packet,
                     prior_experiments=current.experiments,
-                    prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                    prior_fingerprints=[
+                        experiment.candidate.fingerprint
+                        for experiment in current.experiments
+                    ],
                 )
                 last_coverage_result = cov_result
                 if cov_result.simulation_allowed:
@@ -1038,9 +1269,13 @@ def _expression_agent(
                         "field_intents": passed_coverage_result.coverage.covered_intents,
                     }
                 )
-                output["expression_coverage"] = passed_coverage_result.coverage.model_dump(mode="json")
+                output["expression_coverage"] = (
+                    passed_coverage_result.coverage.model_dump(mode="json")
+                )
             else:
-                recovered = _recover_fallback_candidates(current, effective_mode, active_intent_map)
+                recovered = _recover_fallback_candidates(
+                    current, effective_mode, active_intent_map
+                )
                 if recovered:
                     candidates = recovered
                     passed_cov = gate.check(
@@ -1058,15 +1293,21 @@ def _expression_agent(
                             "field_intents": passed_cov.coverage.covered_intents,
                         }
                     )
-                    output["expression_coverage"] = passed_cov.coverage.model_dump(mode="json")
+                    output["expression_coverage"] = passed_cov.coverage.model_dump(
+                        mode="json"
+                    )
                 else:
                     pop_res = _handle_hypothesis_queue_fallback(
                         current,
                         effective_mode,
                         blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
                         event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                        gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
-                        reasons=last_coverage_result.reasons if last_coverage_result else [],
+                        gate=last_coverage_result.blocking_gate
+                        if last_coverage_result
+                        else "FEASIBILITY",
+                        reasons=last_coverage_result.reasons
+                        if last_coverage_result
+                        else [],
                     )
                     if pop_res is not None:
                         return pop_res
@@ -1075,23 +1316,46 @@ def _expression_agent(
                     current,
                     "expression_agent",
                     "EXPRESSION_GATE_BLOCKED",
-                    gate=last_coverage_result.blocking_gate if last_coverage_result else "FEASIBILITY",
-                    reasons=last_coverage_result.reasons if last_coverage_result else [],
+                    gate=last_coverage_result.blocking_gate
+                    if last_coverage_result
+                    else "FEASIBILITY",
+                    reasons=last_coverage_result.reasons
+                    if last_coverage_result
+                    else [],
                     card_hash=current.hypothesis_card.card_hash,
                     fallback_telemetry=fallback_telemetry,
                 )
                 blocked.update(
                     {
-                        "expression_coverage": last_coverage_result.coverage.model_dump(mode="json") if last_coverage_result else {},
+                        "expression_coverage": last_coverage_result.coverage.model_dump(
+                            mode="json"
+                        )
+                        if last_coverage_result
+                        else {},
                         "status": RunStatus.BLOCKED.value,
-                        "candidate": candidates[0].model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json") if candidates else None,
+                        "candidate": candidates[0]
+                        .model_copy(update={"status": CandidateStatus.BLOCKED})
+                        .model_dump(mode="json")
+                        if candidates
+                        else None,
                         "candidate_batch": [],
                         "fallback_telemetry": fallback_telemetry,
-                        "errors": bound_errors([*current.errors, *(last_coverage_result.reasons if last_coverage_result else ["EXPRESSION_GATE_BLOCKED"])]),
+                        "errors": bound_errors(
+                            [
+                                *current.errors,
+                                *(
+                                    last_coverage_result.reasons
+                                    if last_coverage_result
+                                    else ["EXPRESSION_GATE_BLOCKED"]
+                                ),
+                            ]
+                        ),
                     }
                 )
                 if active_intent_map is not None:
-                    blocked["field_intent_map"] = active_intent_map.model_dump(mode="json")
+                    blocked["field_intent_map"] = active_intent_map.model_dump(
+                        mode="json"
+                    )
                 return blocked
         # Rebind every generated candidate, not only the primary candidate.
         # Otherwise a later queue-consumption step can dispatch an otherwise
@@ -1109,7 +1373,9 @@ def _expression_agent(
                 rebound_candidates.append(bound_candidate)
         candidates = rebound_candidates
         if not candidates:
-            candidates = _recover_fallback_candidates(current, effective_mode, active_intent_map)
+            candidates = _recover_fallback_candidates(
+                current, effective_mode, active_intent_map
+            )
 
         if not candidates:
             pop_res = _handle_hypothesis_queue_fallback(
@@ -1152,7 +1418,9 @@ def _expression_agent(
         # ADR-112: 100% LLM Formula Sovereignty: Do not inject mechanical rank_variant wrappers.
 
         # Never populate candidate_queue with static fallback expressions to prevent duplicate queue loops
-        is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in candidates)
+        is_fallback_batch = any(
+            "-fb-" in getattr(c, "candidate_id", "") for c in candidates
+        )
         queue_payload = (
             []
             if is_fallback_batch
@@ -1251,7 +1519,9 @@ def _static_validate(state: GraphState) -> GraphState:
     preflight_validator = StrictAstPreflightValidator(catalog)
 
     def validate_candidate(candidate: AlphaCandidate) -> Any:
-        is_strict_valid, strict_errors = preflight_validator.validate_expression(candidate.expression)
+        is_strict_valid, strict_errors = preflight_validator.validate_expression(
+            candidate.expression
+        )
         validation = compiler.validate(candidate.expression)
         if not is_strict_valid:
             validation.valid = False
@@ -1263,31 +1533,53 @@ def _static_validate(state: GraphState) -> GraphState:
     cand_st = current.candidate.status if current.candidate else None
     sim_st = current.simulation.status if current.simulation else None
     if (
-        (
-            cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.REJECTED_EARLY, CandidateStatus.DUPLICATE, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}
-            or sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
-        )
-        and current.candidate_queue
-    ):
+        cand_st
+        in {
+            CandidateStatus.REJECTED_PREFLIGHT,
+            CandidateStatus.REJECTED_EARLY,
+            CandidateStatus.DUPLICATE,
+            CandidateStatus.BLOCKED,
+            CandidateStatus.BLOCKED.value,
+        }
+        or sim_st
+        in {
+            ExternalOperationStatus.FAILED,
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+            "FAILED",
+            "UNKNOWN_EXTERNAL_RESULT",
+        }
+    ) and current.candidate_queue:
         q_items = list(current.candidate_queue)
         discarded_errors: list[str] = []
         while q_items:
             next_cand_raw = q_items.pop(0)
-            next_cand_obj = AlphaCandidate.model_validate(next_cand_raw) if isinstance(next_cand_raw, dict) else next_cand_raw
+            next_cand_obj = (
+                AlphaCandidate.model_validate(next_cand_raw)
+                if isinstance(next_cand_raw, dict)
+                else next_cand_raw
+            )
             val = validate_candidate(next_cand_obj)
             if val.valid:
                 valid_dump = next_cand_obj.model_copy(
-                    update={"expression": val.normalized_expression, "status": CandidateStatus.STATIC_VALID}
+                    update={
+                        "expression": val.normalized_expression,
+                        "status": CandidateStatus.STATIC_VALID,
+                    }
                 ).model_dump(mode="json")
                 output = _with_event(
                     current,
                     "static_validate",
                     "CANDIDATE_POPPED_FROM_QUEUE",
-                    previous_candidate_id=current.candidate.candidate_id if current.candidate else None,
+                    previous_candidate_id=current.candidate.candidate_id
+                    if current.candidate
+                    else None,
                 )
                 output["candidate"] = valid_dump
                 output["candidate_id"] = next_cand_obj.candidate_id
-                output["candidate_queue"] = [c if isinstance(c, dict) else c.model_dump(mode="json") for c in q_items]
+                output["candidate_queue"] = [
+                    c if isinstance(c, dict) else c.model_dump(mode="json")
+                    for c in q_items
+                ]
                 output["next_candidate_queued"] = bool(q_items)
                 output["simulation"] = cast(Any, None)
                 output["simulation_batch"] = []
@@ -1302,7 +1594,13 @@ def _static_validate(state: GraphState) -> GraphState:
             "STATIC_VALIDATION_FAILED",
             errors=discarded_errors or ["QUEUE_EXHAUSTED_OF_VALID_CANDIDATES"],
         )
-        output["candidate"] = current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json") if current.candidate else None
+        output["candidate"] = (
+            current.candidate.model_copy(
+                update={"status": CandidateStatus.BLOCKED}
+            ).model_dump(mode="json")
+            if current.candidate
+            else None
+        )
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["simulation"] = cast(Any, None)
@@ -1312,9 +1610,9 @@ def _static_validate(state: GraphState) -> GraphState:
         output["static_validation_failed"] = True
         return output
 
-    has_active_batch = (
-        bool(current.candidate_batch)
-        and any(c.candidate_id == current.candidate.candidate_id for c in current.candidate_batch)
+    has_active_batch = bool(current.candidate_batch) and any(
+        c.candidate_id == current.candidate.candidate_id
+        for c in current.candidate_batch
     )
     if has_active_batch:
         valid_batch: list[AlphaCandidate] = []
@@ -1346,7 +1644,11 @@ def _static_validate(state: GraphState) -> GraphState:
             output["errors"] = bound_errors([*current.errors, *all_errors])
             output["next_candidate_queued"] = False
             output["static_validation_failed"] = True
-            err_msg = "; ".join(all_errors) if all_errors else "AST validation failed for candidate batch"
+            err_msg = (
+                "; ".join(all_errors)
+                if all_errors
+                else "AST validation failed for candidate batch"
+            )
             ref_dir = f"AST Validation Failed: {err_msg}. Generate valid FASTEXPR expressions matching catalog operator signatures."
             refl_dirs = list(current.reflection_directives or [])
             if ref_dir not in refl_dirs:
@@ -1379,7 +1681,11 @@ def _static_validate(state: GraphState) -> GraphState:
                 errors=validation.errors,
             )
             output["candidate"] = next_cand_dict
-            output["candidate_id"] = next_cand_dict.get("candidate_id") if isinstance(next_cand_dict, dict) else getattr(next_cand_dict, "candidate_id", None)
+            output["candidate_id"] = (
+                next_cand_dict.get("candidate_id")
+                if isinstance(next_cand_dict, dict)
+                else getattr(next_cand_dict, "candidate_id", None)
+            )
             output["candidate_queue"] = current.candidate_queue[1:]
             output["next_candidate_queued"] = True
             return output
@@ -1396,7 +1702,11 @@ def _static_validate(state: GraphState) -> GraphState:
         output["errors"] = bound_errors([*current.errors, *validation.errors])
         output["next_candidate_queued"] = False
         output["static_validation_failed"] = True
-        err_msg = "; ".join(validation.errors) if validation.errors else "AST validation failed"
+        err_msg = (
+            "; ".join(validation.errors)
+            if validation.errors
+            else "AST validation failed"
+        )
         ref_dir = f"AST Validation Failed: {err_msg}. Generate valid FASTEXPR expressions matching catalog operator signatures."
         refl_dirs = list(current.reflection_directives or [])
         if ref_dir not in refl_dirs:
@@ -1441,9 +1751,17 @@ def _dedupe(
 
         def _is_in_audit(fp: str) -> bool:
             for e in current.audit_events:
-                ev_type = e.event_type if isinstance(e, AuditEvent) else (e.get("event_type") if isinstance(e, dict) else None)
+                ev_type = (
+                    e.event_type
+                    if isinstance(e, AuditEvent)
+                    else (e.get("event_type") if isinstance(e, dict) else None)
+                )
                 if ev_type in ("CANDIDATE_UNIQUE", "CANDIDATE_DUPLICATE"):
-                    payload = e.payload if isinstance(e, AuditEvent) else (e.get("payload") if isinstance(e, dict) else None)
+                    payload = (
+                        e.payload
+                        if isinstance(e, AuditEvent)
+                        else (e.get("payload") if isinstance(e, dict) else None)
+                    )
                     if isinstance(payload, dict) and payload.get("fingerprint") == fp:
                         return True
             return False
@@ -1454,23 +1772,41 @@ def _dedupe(
             try:
                 sig = inspect.signature(duplicate_check)
                 params = list(sig.parameters.values())
-                has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+                has_varargs = any(
+                    p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
+                )
                 pos_params = [
-                    p for p in params
-                    if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+                    p
+                    for p in params
+                    if p.kind
+                    in (
+                        inspect.Parameter.POSITIONAL_ONLY,
+                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    )
                 ]
                 kw: dict[str, Any] = {}
-                if "exclude_candidate_id" in sig.parameters or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params):
+                if "exclude_candidate_id" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in params
+                ):
                     kw["exclude_candidate_id"] = cand.candidate_id
                 if has_varargs or len(pos_params) >= 3:
-                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression, **kw)
+                    return duplicate_check(
+                        current.run_id, cand.fingerprint, cand.expression, **kw
+                    )
                 return duplicate_check(current.run_id, cand.fingerprint, **kw)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 try:
-                    return duplicate_check(current.run_id, cand.fingerprint, cand.expression, exclude_candidate_id=cand.candidate_id)
+                    return duplicate_check(
+                        current.run_id,
+                        cand.fingerprint,
+                        cand.expression,
+                        exclude_candidate_id=cand.candidate_id,
+                    )
                 except TypeError:
                     try:
-                        return duplicate_check(current.run_id, cand.fingerprint, cand.expression)
+                        return duplicate_check(
+                            current.run_id, cand.fingerprint, cand.expression
+                        )
                     except TypeError:
                         return duplicate_check(current.run_id, cand.fingerprint)
 
@@ -1507,23 +1843,42 @@ def _dedupe(
             if "smut" in cand_id or "settings_mutation" in cand_id:
                 return True
             lineage = getattr(cand, "lineage", []) or []
-            if any(isinstance(x, str) and ("smut" in x or "settings_mutation" in x) for x in lineage):
+            if any(
+                isinstance(x, str) and ("smut" in x or "settings_mutation" in x)
+                for x in lineage
+            ):
                 return True
             set_hash = compute_settings_hash(current.simulation_settings)
-            parent_fp = getattr(current.parent_candidate, "fingerprint", None) if current.parent_candidate is not None else None
+            parent_fp = (
+                getattr(current.parent_candidate, "fingerprint", None)
+                if current.parent_candidate is not None
+                else None
+            )
             if parent_fp is None and isinstance(current.parent_candidate, dict):
                 parent_fp = current.parent_candidate.get("fingerprint")
             if parent_fp is not None and cand.fingerprint == parent_fp:
-                parent_settings = getattr(current.parent_candidate, "simulation_settings", None) if current.parent_candidate is not None else None
-                if parent_settings is None and isinstance(current.parent_candidate, dict):
-                    parent_settings = current.parent_candidate.get("simulation_settings")
-                if parent_settings and compute_settings_hash(parent_settings) != set_hash:
+                parent_settings = (
+                    getattr(current.parent_candidate, "simulation_settings", None)
+                    if current.parent_candidate is not None
+                    else None
+                )
+                if parent_settings is None and isinstance(
+                    current.parent_candidate, dict
+                ):
+                    parent_settings = current.parent_candidate.get(
+                        "simulation_settings"
+                    )
+                if (
+                    parent_settings
+                    and compute_settings_hash(parent_settings) != set_hash
+                ):
                     return True
             for exp in current.experiments:
                 if exp.candidate.fingerprint == cand.fingerprint:
-                    exp_settings = (
-                        getattr(exp, "simulation_settings", None)
-                        or (exp.simulation.settings if hasattr(exp, "simulation") and exp.simulation else None)
+                    exp_settings = getattr(exp, "simulation_settings", None) or (
+                        exp.simulation.settings
+                        if hasattr(exp, "simulation") and exp.simulation
+                        else None
                     )
                     if exp_settings and compute_settings_hash(exp_settings) != set_hash:
                         return True
@@ -1536,21 +1891,19 @@ def _dedupe(
             return cand.fingerprint
 
         def _is_duplicate(cand: AlphaCandidate) -> bool:
-            if (
-                current.research_decision in {
-                    ExperimentDecision.ROBUSTNESS_TEST,
-                    ExperimentDecision.ROBUSTNESS_TEST.value,
+            if current.research_decision in {
+                ExperimentDecision.ROBUSTNESS_TEST,
+                ExperimentDecision.ROBUSTNESS_TEST.value,
+            } or (
+                current.experiment_plan
+                and current.experiment_plan.experiment_type
+                in {
+                    ExperimentType.ROBUSTNESS_TEST,
+                    ExperimentType.PARAMETER_TUNING,
+                    ExperimentType.PARAMETER_OPTIMIZATION,
+                    ExperimentType.DECAY_TEST,
+                    ExperimentType.SMOOTHING,
                 }
-                or (
-                    current.experiment_plan
-                    and current.experiment_plan.experiment_type in {
-                        ExperimentType.ROBUSTNESS_TEST,
-                        ExperimentType.PARAMETER_TUNING,
-                        ExperimentType.PARAMETER_OPTIMIZATION,
-                        ExperimentType.DECAY_TEST,
-                        ExperimentType.SMOOTHING,
-                    }
-                )
             ):
                 return False
 
@@ -1564,9 +1917,10 @@ def _dedupe(
             for exp in current.experiments:
                 if exp.candidate.fingerprint == cand.fingerprint:
                     if is_smut:
-                        exp_settings = (
-                            getattr(exp, "simulation_settings", None)
-                            or (exp.simulation.settings if hasattr(exp, "simulation") and exp.simulation else None)
+                        exp_settings = getattr(exp, "simulation_settings", None) or (
+                            exp.simulation.settings
+                            if hasattr(exp, "simulation") and exp.simulation
+                            else None
                         )
                         exp_set_hash = compute_settings_hash(exp_settings)
                         if exp_set_hash == set_hash:
@@ -1590,9 +1944,9 @@ def _dedupe(
         ) -> bool:
             return duplicate_in_batch or _is_duplicate(cand)
 
-        has_active_batch = (
-            bool(current.candidate_batch)
-            and any(c.candidate_id == current.candidate.candidate_id for c in current.candidate_batch)
+        has_active_batch = bool(current.candidate_batch) and any(
+            c.candidate_id == current.candidate.candidate_id
+            for c in current.candidate_batch
         )
         if has_active_batch:
             unique_batch: list[AlphaCandidate] = []
@@ -1614,12 +1968,17 @@ def _dedupe(
                 for cand in current.candidate_batch:
                     if cand.expression and cand.expression not in new_excluded:
                         new_excluded.append(cand.expression)
-                if current.candidate.expression and current.candidate.expression not in new_excluded:
+                if (
+                    current.candidate.expression
+                    and current.candidate.expression not in new_excluded
+                ):
                     new_excluded.append(current.candidate.expression)
                 new_excluded = bound_excluded_expressions(
                     new_excluded,
                     limit=50,
-                    hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                    hypothesis_id=current.current_hypothesis.hypothesis_id
+                    if current.current_hypothesis
+                    else None,
                     experiments=current.experiments,
                 )
                 new_failures = current.dedup_consecutive_failures + 1
@@ -1645,7 +2004,9 @@ def _dedupe(
             seen.add((current.run_id, _get_effective_fingerprint(unique_batch[0])))
             if persist is not None:
                 for cand in unique_batch:
-                    cand_valid = cand.model_copy(update={"status": CandidateStatus.STATIC_VALID})
+                    cand_valid = cand.model_copy(
+                        update={"status": CandidateStatus.STATIC_VALID}
+                    )
                     p_state = current.to_state()
                     p_state["candidate"] = cand_valid.model_dump(mode="json")
                     try:
@@ -1662,7 +2023,9 @@ def _dedupe(
             )
             output["candidate"] = unique_batch[0].model_dump(mode="json")
             output["candidate_id"] = unique_batch[0].candidate_id
-            output["candidate_batch"] = [c.model_dump(mode="json") for c in unique_batch]
+            output["candidate_batch"] = [
+                c.model_dump(mode="json") for c in unique_batch
+            ]
             output["next_candidate_queued"] = False
             output["consecutive_duplicates"] = 0
             output["dedup_consecutive_failures"] = 0
@@ -1674,12 +2037,17 @@ def _dedupe(
         duplicate = _traced_duplicate_check(current.candidate)
         if duplicate:
             new_excluded = list(current.excluded_expressions)
-            if current.candidate.expression and current.candidate.expression not in new_excluded:
+            if (
+                current.candidate.expression
+                and current.candidate.expression not in new_excluded
+            ):
                 new_excluded.append(current.candidate.expression)
             new_excluded = bound_excluded_expressions(
                 new_excluded,
                 limit=50,
-                hypothesis_id=current.current_hypothesis.hypothesis_id if current.current_hypothesis else None,
+                hypothesis_id=current.current_hypothesis.hypothesis_id
+                if current.current_hypothesis
+                else None,
                 experiments=current.experiments,
             )
             new_failures = current.dedup_consecutive_failures + 1

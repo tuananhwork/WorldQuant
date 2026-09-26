@@ -686,7 +686,12 @@ def build_autonomous_workflow(
     )
     builder.add_node(
         "dedupe",
-        cast(Any, traced_graph_node("dedupe", "span")(_dedupe(duplicate_check, persist=persist))),
+        cast(
+            Any,
+            traced_graph_node("dedupe", "span")(
+                _dedupe(duplicate_check, persist=persist)
+            ),
+        ),
     )
     builder.add_node(
         "screening_simulate",

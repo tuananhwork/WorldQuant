@@ -672,11 +672,13 @@ def derive_compatible_group_fields(
     catalog_groups = sorted(
         field.name
         for field in catalog.fields
-        if (field.data_type or '').lower() in {'group', 'classification'}
+        if (field.data_type or "").lower() in {"group", "classification"}
     )
     if catalog_groups:
         if prioritized_neut and prioritized_neut in catalog_groups:
-            return [prioritized_neut] + [g for g in catalog_groups if g != prioritized_neut]
+            return [prioritized_neut] + [
+                g for g in catalog_groups if g != prioritized_neut
+            ]
         return catalog_groups
 
     if prioritized_neut:
@@ -823,7 +825,9 @@ class RobustnessSuite:
                 expr = f"{op}({candidate.expression}, {window})"
                 val = self.compiler.validate(expr)
                 if val.valid:
-                    op_tag = "decay" if op == "ts_decay_linear" else op.removeprefix("ts_")
+                    op_tag = (
+                        "decay" if op == "ts_decay_linear" else op.removeprefix("ts_")
+                    )
                     cid = (
                         f"{candidate.candidate_id}-decay-{window}"
                         if op == "ts_decay_linear"
@@ -855,7 +859,10 @@ class RobustnessSuite:
     ) -> list[AlphaCandidate]:
         """Generate time-series decay variations for decay robustness testing."""
         eff_context = {**self.context, **(context or {})}
-        if "decay_operator" not in eff_context and "smoothing_operator" not in eff_context:
+        if (
+            "decay_operator" not in eff_context
+            and "smoothing_operator" not in eff_context
+        ):
             eff_context["decay_operator"] = "ts_decay_linear"
         return self.generate_smoothing_variants(
             candidate=candidate,
@@ -889,7 +896,8 @@ class RobustnessSuite:
             for group in eff_groups:
                 if (
                     op == "group_neutralize"
-                    and group.upper() == str(eff_context.get("neutralization", "SUBINDUSTRY")).upper()
+                    and group.upper()
+                    == str(eff_context.get("neutralization", "SUBINDUSTRY")).upper()
                 ):
                     continue
                 expr = f"{op}({candidate.expression}, {group})"

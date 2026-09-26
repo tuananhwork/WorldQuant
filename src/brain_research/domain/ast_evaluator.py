@@ -98,7 +98,9 @@ def from_python_ast(py_node: ast.AST) -> Node:
     if isinstance(py_node, ast.Expression):
         return from_python_ast(py_node.body)
     elif isinstance(py_node, ast.Call):
-        func_name = py_node.func.id if isinstance(py_node.func, ast.Name) else str(py_node.func)
+        func_name = (
+            py_node.func.id if isinstance(py_node.func, ast.Name) else str(py_node.func)
+        )
         children = [from_python_ast(arg) for arg in py_node.args]
         return OperatorNode(name=func_name, children=children)
     elif isinstance(py_node, ast.BinOp):
@@ -171,7 +173,9 @@ def check_field_coverage(
     elif isinstance(ast_input, Node):
         root_node = ast_input
     else:
-        raise TypeError(f"Expected Node, ast.AST, or str, got {type(ast_input).__name__}")
+        raise TypeError(
+            f"Expected Node, ast.AST, or str, got {type(ast_input).__name__}"
+        )
 
     field_nodes = extract_field_nodes(root_node)
 
@@ -198,7 +202,10 @@ def check_field_coverage(
         # Skip classification/group unit identifiers
         field_type = str(field_meta.data_type or "").strip().lower()
         field_cat = str(field_meta.category or "").strip().upper()
-        if field_type in {"group", "classification"} or field_cat in {"GROUP", "CLASSIFICATION"}:
+        if field_type in {"group", "classification"} or field_cat in {
+            "GROUP",
+            "CLASSIFICATION",
+        }:
             continue
 
         # Event fields are exempt from standard coverage threshold
@@ -255,7 +262,11 @@ def evaluate_pre_simulation_coverage(
 
 def _is_positive_constant(node: ast.AST) -> bool:
     """Check if an AST node is a strictly positive constant number."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and node.value > 0:
+    if (
+        isinstance(node, ast.Constant)
+        and isinstance(node.value, (int, float))
+        and node.value > 0
+    ):
         return True
     return False
 
@@ -315,7 +326,11 @@ class _DivisionShieldTransformer(ast.NodeTransformer):
         if is_if_else:
             self._if_else_stack.pop()
 
-        if isinstance(node.func, ast.Name) and node.func.id == "divide" and len(node.args) >= 2:
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "divide"
+            and len(node.args) >= 2
+        ):
             denom = node.args[1]
             parent_if_else = len(self._if_else_stack) > 0
             if not _is_denominator_protected(
@@ -332,13 +347,19 @@ class _DivisionShieldTransformer(ast.NodeTransformer):
                 )
 
                 # Shield denominator: add(abs(denom), epsilon)
-                shield_call = ast.parse(f"add(abs(dummy), {self.epsilon})", mode="eval").body
+                shield_call = ast.parse(
+                    f"add(abs(dummy), {self.epsilon})", mode="eval"
+                ).body
                 assert isinstance(shield_call, ast.Call)
                 inner_abs = shield_call.args[0]
                 assert isinstance(inner_abs, ast.Call)
 
                 # If denom is already abs(x), avoid double abs: add(abs(x), eps)
-                if isinstance(denom, ast.Call) and isinstance(denom.func, ast.Name) and denom.func.id == "abs":
+                if (
+                    isinstance(denom, ast.Call)
+                    and isinstance(denom.func, ast.Name)
+                    and denom.func.id == "abs"
+                ):
                     inner_abs.args[0] = denom.args[0]
                 else:
                     inner_abs.args[0] = denom
@@ -365,12 +386,18 @@ class _DivisionShieldTransformer(ast.NodeTransformer):
                     f"is not protected with a positive offset. Potential zero-division anomaly."
                 )
 
-                shield_call = ast.parse(f"add(abs(dummy), {self.epsilon})", mode="eval").body
+                shield_call = ast.parse(
+                    f"add(abs(dummy), {self.epsilon})", mode="eval"
+                ).body
                 assert isinstance(shield_call, ast.Call)
                 inner_abs = shield_call.args[0]
                 assert isinstance(inner_abs, ast.Call)
 
-                if isinstance(denom, ast.Call) and isinstance(denom.func, ast.Name) and denom.func.id == "abs":
+                if (
+                    isinstance(denom, ast.Call)
+                    and isinstance(denom.func, ast.Name)
+                    and denom.func.id == "abs"
+                ):
                     inner_abs.args[0] = denom.args[0]
                 else:
                     inner_abs.args[0] = denom

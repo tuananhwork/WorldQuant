@@ -163,7 +163,9 @@ class OpenAICompatibleClient:
         effective_name = name or f"llm:{response_model.__name__}"
         generation_metadata["operation_name"] = effective_name
 
-        attempts = (max_retries if max_retries is not None else self.settings.llm_max_retries) + 1
+        attempts = (
+            max_retries if max_retries is not None else self.settings.llm_max_retries
+        ) + 1
         last_failure = "unknown transient provider failure"
         current_body = dict(body)
         fallback_used = False
@@ -171,9 +173,17 @@ class OpenAICompatibleClient:
         response_id: str | None = None
 
         from brain_research.application.run_logging import active_run_log
+
         run_log = active_run_log()
         if run_log is not None:
-            run_log.write("llm_request", name=effective_name, model=self.model_name, messages=body["messages"], request_body=body, metadata=generation_metadata)
+            run_log.write(
+                "llm_request",
+                name=effective_name,
+                model=self.model_name,
+                messages=body["messages"],
+                request_body=body,
+                metadata=generation_metadata,
+            )
 
         with LangfuseTracer.trace_generation(
             name=effective_name,
@@ -195,7 +205,11 @@ class OpenAICompatibleClient:
                     continue
 
                 response_status = response.status_code
-                if strict_schema and response.status_code in {400, 422} and not fallback_used:
+                if (
+                    strict_schema
+                    and response.status_code in {400, 422}
+                    and not fallback_used
+                ):
                     fallback_body = {
                         **body,
                         "response_format": {"type": "json_object"},
@@ -203,7 +217,9 @@ class OpenAICompatibleClient:
                     fallback_used = True
                     current_body = fallback_body
                     try:
-                        response = self._client.post("/chat/completions", json=current_body)
+                        response = self._client.post(
+                            "/chat/completions", json=current_body
+                        )
                     except httpx.HTTPError as exc:
                         last_failure = f"{type(exc).__name__}: {exc}"
                         if attempt == attempts - 1:
@@ -235,20 +251,40 @@ class OpenAICompatibleClient:
 
                 payload = response.json()
                 if run_log is not None:
-                    run_log.write("llm_response_raw", name=effective_name, attempt=attempt, status_code=response.status_code, response=payload)
-                raw_response_id = payload.get("id") if isinstance(payload, dict) else None
-                response_id = str(raw_response_id) if raw_response_id is not None else None
+                    run_log.write(
+                        "llm_response_raw",
+                        name=effective_name,
+                        attempt=attempt,
+                        status_code=response.status_code,
+                        response=payload,
+                    )
+                raw_response_id = (
+                    payload.get("id") if isinstance(payload, dict) else None
+                )
+                response_id = (
+                    str(raw_response_id) if raw_response_id is not None else None
+                )
                 self._record_usage(payload)
                 try:
                     content = payload["choices"][0]["message"]["content"]
                     parsed = _parse_json_content(content)
                     result = response_model.model_validate(parsed)
                     if run_log is not None:
-                        run_log.write("llm_output_parsed", name=effective_name, output=result.model_dump(mode="json"), response_id=response_id, response_status=response_status, usage=self._last_usage, attempt=attempt)
+                        run_log.write(
+                            "llm_output_parsed",
+                            name=effective_name,
+                            output=result.model_dump(mode="json"),
+                            response_id=response_id,
+                            response_status=response_status,
+                            usage=self._last_usage,
+                            attempt=attempt,
+                        )
                     if generation_obs is not None and hasattr(generation_obs, "update"):
                         try:
                             prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
-                            completion_tok = int(self._last_usage.get("completion_tokens", 0))
+                            completion_tok = int(
+                                self._last_usage.get("completion_tokens", 0)
+                            )
                             usage_details = {
                                 "input": prompt_tok,
                                 "output": completion_tok,
@@ -259,13 +295,17 @@ class OpenAICompatibleClient:
                                 for key in ("cost", "total_cost", "cost_usd")
                                 if key in self._last_usage
                             }
-                            if not cost_details and (prompt_tok > 0 or completion_tok > 0):
+                            if not cost_details and (
+                                prompt_tok > 0 or completion_tok > 0
+                            ):
                                 cost_details = compute_model_cost(
                                     self.model_name or self.settings.llm_model_name,
                                     prompt_tokens=prompt_tok,
                                     completion_tokens=completion_tok,
                                 )
-                            total_cost = cost_details.get("total", 0.0) if cost_details else 0.0
+                            total_cost = (
+                                cost_details.get("total", 0.0) if cost_details else 0.0
+                            )
                             update_kwargs: dict[str, Any] = {
                                 "output": result.model_dump(mode="json"),
                                 "usage_details": usage_details,
@@ -319,10 +359,14 @@ class OpenAICompatibleClient:
         )
         time.sleep(delay)
 
-    def _post_with_retries(self, body: dict[str, Any], max_retries: int | None = None) -> httpx.Response:
+    def _post_with_retries(
+        self, body: dict[str, Any], max_retries: int | None = None
+    ) -> httpx.Response:
         """Retry only transient provider failures with a bounded exponential backoff."""
 
-        attempts = (max_retries if max_retries is not None else self.settings.llm_max_retries) + 1
+        attempts = (
+            max_retries if max_retries is not None else self.settings.llm_max_retries
+        ) + 1
         last_failure = "unknown transient provider failure"
         for attempt in range(attempts):
             try:

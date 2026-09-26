@@ -35,6 +35,7 @@ def _load_catalog(
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         import brain_research.graph.autonomous as auto
+
         mem_dict = auto._ensure_research_memory_loaded(current)
         output = _with_event(
             current,
@@ -60,9 +61,12 @@ def _research_agent(
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         import brain_research.graph.autonomous as auto
+
         mem_dict = auto._ensure_research_memory_loaded(current)
         if research_agent is not None:
-            eval_reasons = current.evaluation.rejection_reasons if current.evaluation else None
+            eval_reasons = (
+                current.evaluation.rejection_reasons if current.evaluation else None
+            )
             packet = research_agent.resolve_packet(
                 existing=current.research_packet,
                 seed=seed_packet,
@@ -126,18 +130,28 @@ def _research_agent(
             }
         )
         if current.current_hypothesis and packet:
-            packet_claim_ids = [c.claim_id for c in packet.claims] if packet.claims else list(packet.supporting_claim_ids)
+            packet_claim_ids = (
+                [c.claim_id for c in packet.claims]
+                if packet.claims
+                else list(packet.supporting_claim_ids)
+            )
             valid_claim_ids = set(packet_claim_ids)
             curr_hyp = current.current_hypothesis
             if packet_claim_ids and (
                 not curr_hyp.supporting_claim_ids
-                or not any(cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids)
+                or not any(
+                    cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids
+                )
             ):
                 updated_hyp = curr_hyp.model_copy(
                     update={
                         "supporting_claim_ids": packet_claim_ids[:8],
-                        "target_categories": list(packet.target_categories[:16]) if packet.target_categories else curr_hyp.target_categories,
-                        "target_field_keywords": list(packet.target_field_keywords[:32]) if packet.target_field_keywords else curr_hyp.target_field_keywords,
+                        "target_categories": list(packet.target_categories[:16])
+                        if packet.target_categories
+                        else curr_hyp.target_categories,
+                        "target_field_keywords": list(packet.target_field_keywords[:32])
+                        if packet.target_field_keywords
+                        else curr_hyp.target_field_keywords,
                     }
                 )
                 output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
@@ -188,8 +202,16 @@ def _research_manager(
                 other_run_matches = [
                     e
                     for e in raw_exps
-                    if (isinstance(e, dict) and e.get("run_id") and e.get("run_id") != current.run_id)
-                    or (hasattr(e, "run_id") and getattr(e, "run_id") and getattr(e, "run_id") != current.run_id)
+                    if (
+                        isinstance(e, dict)
+                        and e.get("run_id")
+                        and e.get("run_id") != current.run_id
+                    )
+                    or (
+                        hasattr(e, "run_id")
+                        and getattr(e, "run_id")
+                        and getattr(e, "run_id") != current.run_id
+                    )
                 ]
                 if current_run_matches:
                     memory_exps_count = len(current_run_matches)
@@ -241,13 +263,17 @@ def _research_manager(
         # re-materialize allocation_contract to prevent stale candidate fields from leaking.
         is_fresh_allocation = (
             alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-            or current.research_decision in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
+            or current.research_decision
+            in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
             or not current.allocation_contract
         )
         allocation_contract = (
             _materialize_allocation_contract(alloc, current.catalog)
             if is_fresh_allocation
-            else (current.allocation_contract or _materialize_allocation_contract(alloc, current.catalog))
+            else (
+                current.allocation_contract
+                or _materialize_allocation_contract(alloc, current.catalog)
+            )
         )
         output = _with_event(
             current,
@@ -276,7 +302,10 @@ def _research_manager(
                 "research_memory": preserved_memory,
             }
         )
-        if alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS and alloc.selected_theme:
+        if (
+            alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+            and alloc.selected_theme
+        ):
             output["research_topic"] = alloc.selected_theme
         if current.candidate:
             processed_statuses = {
@@ -288,15 +317,23 @@ def _research_manager(
                 "CONTRACT_GATE_BLOCKED",
             }
             cand_status = current.candidate.status
-            cand_status_str = cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+            cand_status_str = (
+                cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+            )
             is_processed = (
                 cand_status_str in processed_statuses
                 or any(
-                    getattr(e.candidate, "candidate_id", None) == current.candidate.candidate_id
+                    getattr(e.candidate, "candidate_id", None)
+                    == current.candidate.candidate_id
                     for e in current.experiments
                     if getattr(e, "candidate", None)
                 )
-                or (getattr(current.evaluation, "candidate_id", None) == current.candidate.candidate_id if current.evaluation else False)
+                or (
+                    getattr(current.evaluation, "candidate_id", None)
+                    == current.candidate.candidate_id
+                    if current.evaluation
+                    else False
+                )
             )
             if is_processed:
                 output["candidate"] = None

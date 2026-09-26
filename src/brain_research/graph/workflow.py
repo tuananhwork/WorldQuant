@@ -60,7 +60,10 @@ def next_iteration_id(current_iteration_id: str | None) -> str:
     """Increment iteration ID safely (e.g. 'iteration-1' -> 'iteration-2')."""
     if not current_iteration_id:
         return "iteration-1"
-    if "-" in current_iteration_id and current_iteration_id.rsplit("-", 1)[-1].isdigit():
+    if (
+        "-" in current_iteration_id
+        and current_iteration_id.rsplit("-", 1)[-1].isdigit()
+    ):
         prefix, num_str = current_iteration_id.rsplit("-", 1)
         return f"{prefix}-{int(num_str) + 1}"
     if current_iteration_id.isdigit():
@@ -147,7 +150,14 @@ def _with_event(
     if state.hypothesis_card is not None:
         bounded_pl.setdefault("card_hash", state.hypothesis_card.card_hash)
     if state.pipeline_v2_mode is not None:
-        bounded_pl.setdefault("pipeline_v2_mode", str(state.pipeline_v2_mode.value if hasattr(state.pipeline_v2_mode, "value") else state.pipeline_v2_mode))
+        bounded_pl.setdefault(
+            "pipeline_v2_mode",
+            str(
+                state.pipeline_v2_mode.value
+                if hasattr(state.pipeline_v2_mode, "value")
+                else state.pipeline_v2_mode
+            ),
+        )
     event = _event(state, node, event_type, **bounded_pl)
     hash_input = {
         "event_id": event["event_id"],
@@ -169,12 +179,18 @@ def _with_event(
     if event_type == "DECISION_MADE":
         evidence_ids = bounded_pl.get("evidence_ids")
         if not isinstance(evidence_ids, list) or not evidence_ids:
-            evidence_ids = [str(value) for value in (
-                getattr(state.current_experiment, "experiment_id", None),
-                getattr(state.current_hypothesis, "hypothesis_id", None),
-                getattr(state.candidate, "candidate_id", None),
-            ) if value]
-        event["payload"]["evidence_source"] = str(bounded_pl.get("evidence_source") or "graph_state")
+            evidence_ids = [
+                str(value)
+                for value in (
+                    getattr(state.current_experiment, "experiment_id", None),
+                    getattr(state.current_hypothesis, "hypothesis_id", None),
+                    getattr(state.candidate, "candidate_id", None),
+                )
+                if value
+            ]
+        event["payload"]["evidence_source"] = str(
+            bounded_pl.get("evidence_source") or "graph_state"
+        )
         event["payload"]["evidence_ids"] = evidence_ids
         event["payload"]["evidence_complete"] = bool(evidence_ids)
         decision_audit = make_decision_audit(
@@ -186,12 +202,18 @@ def _with_event(
         event["payload"]["decision_audit_id"] = decision_audit.decision_id
         # Rehash after provenance enrichment so the durable hash covers the
         # complete decision/evidence payload, not only the legacy fields.
-        event_hash = hashlib.sha256(json.dumps({
-            "event_id": event["event_id"],
-            "event_type": event_type,
-            "payload": event["payload"],
-            "previous_hash": previous_hash,
-        }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        event_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "event_id": event["event_id"],
+                    "event_type": event_type,
+                    "payload": event["payload"],
+                    "previous_hash": previous_hash,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
         event["payload"]["event_hash"] = event_hash
     events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
     # Every partial node update must carry forward the persisted run-wide counter.
@@ -201,12 +223,15 @@ def _with_event(
         "current_node": node,
         "audit_events": events,
         "simulation_count": state.simulation_count,
-        "candidate_id": state.candidate.candidate_id if state.candidate is not None else getattr(state, "candidate_id", None),
+        "candidate_id": state.candidate.candidate_id
+        if state.candidate is not None
+        else getattr(state, "candidate_id", None),
     }
     trace_context = dict(state.trace_context or {})
     if not trace_context or "trace_id" not in trace_context:
         try:
             from brain_research.application.tracing import get_active_trace_context
+
             act_ctx = get_active_trace_context()
             if act_ctx:
                 trace_context.update(act_ctx)
@@ -220,7 +245,8 @@ def _with_event(
     terminal_event = (
         event_type.endswith("_BLOCKED")
         or event_type.endswith("_FAILED")
-        or event_type in {
+        or event_type
+        in {
             "FAIL_FAST",
             "BUDGET_EXCEEDED",
             "EXTERNAL_RESULT_UNKNOWN",
@@ -232,7 +258,8 @@ def _with_event(
     if terminal_event:
         candidate_gate_without_simulation = (
             node == "expression_agent"
-            and event_type in {
+            and event_type
+            in {
                 "GENERATION_BLOCKED",
                 "EXPRESSION_GATE_BLOCKED",
                 "CARD_PARITY_BLOCKED",
@@ -251,7 +278,9 @@ def _with_event(
                 if previous_event.get("event_type") != "DECISION_MADE":
                     continue
                 previous_payload = previous_event.get("payload", {})
-                if isinstance(previous_payload, dict) and previous_payload.get("decision"):
+                if isinstance(previous_payload, dict) and previous_payload.get(
+                    "decision"
+                ):
                     terminal_decision = previous_payload["decision"]
                     break
         result["terminal_summary"] = make_terminal_summary(
@@ -264,7 +293,9 @@ def _with_event(
             ),
             decision=terminal_decision,
             simulation_attempted=(
-                False if candidate_gate_without_simulation else bounded_pl.get("simulation_attempted")
+                False
+                if candidate_gate_without_simulation
+                else bounded_pl.get("simulation_attempted")
             ),
             field_gate_status=bounded_pl.get("field_gate_status"),
             simulation_status=bounded_pl.get("simulation_status"),
@@ -366,7 +397,10 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 structured_hypothesis=current.current_hypothesis,
                 packet=current.research_packet,
                 prior_experiments=current.experiments,
-                prior_fingerprints=[experiment.candidate.fingerprint for experiment in current.experiments],
+                prior_fingerprints=[
+                    experiment.candidate.fingerprint
+                    for experiment in current.experiments
+                ],
                 settings=current.simulation_settings,
             )
             if not gate.simulation_allowed:
@@ -383,8 +417,12 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                         "status": RunStatus.BLOCKED.value,
                         "field_intent_map": intent_map.model_dump(mode="json"),
                         "expression_coverage": gate.coverage.model_dump(mode="json"),
-                        "candidate": current.candidate.model_copy(update={"status": CandidateStatus.BLOCKED}).model_dump(mode="json"),
-                        "errors": bound_list([*current.errors, *gate.reasons], MAX_STATE_ERRORS),
+                        "candidate": current.candidate.model_copy(
+                            update={"status": CandidateStatus.BLOCKED}
+                        ).model_dump(mode="json"),
+                        "errors": bound_list(
+                            [*current.errors, *gate.reasons], MAX_STATE_ERRORS
+                        ),
                     }
                 )
                 return output
@@ -443,7 +481,9 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                     "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "extraction_status": "UNKNOWN",
                     "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
+                    "failure_context": make_failure_context(
+                        current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -466,25 +506,39 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
         )
         failure_context = result.failure_context
         extraction_status = (
-            "COMPLETED" if result.status == ExternalOperationStatus.SUCCEEDED and (result.metrics or result.metric_sets)
-            else "FAILED" if result.status == ExternalOperationStatus.FAILED
+            "COMPLETED"
+            if result.status == ExternalOperationStatus.SUCCEEDED
+            and (result.metrics or result.metric_sets)
+            else "FAILED"
+            if result.status == ExternalOperationStatus.FAILED
             else "UNKNOWN"
         )
         output.update(
             {
                 "simulation": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "graph_status": RunStatus.RUNNING.value if result.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
+                "graph_status": RunStatus.RUNNING.value
+                if result.status == ExternalOperationStatus.SUCCEEDED
+                else RunStatus.FAILED.value,
                 "simulation_status": result.status.value,
                 "extraction_status": extraction_status,
-                "evaluation_status": "PENDING" if result.status == ExternalOperationStatus.SUCCEEDED else "SKIPPED",
-                "status": RunStatus.RUNNING.value if result.status == ExternalOperationStatus.SUCCEEDED else RunStatus.FAILED.value,
+                "evaluation_status": "PENDING"
+                if result.status == ExternalOperationStatus.SUCCEEDED
+                else "SKIPPED",
+                "status": RunStatus.RUNNING.value
+                if result.status == ExternalOperationStatus.SUCCEEDED
+                else RunStatus.FAILED.value,
             }
         )
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
         if result.status == ExternalOperationStatus.FAILED:
-            output["failure_context"] = (failure_context or make_failure_context(current, result.error_code or "SIMULATION_FAILED")).model_dump(mode="json")
+            output["failure_context"] = (
+                failure_context
+                or make_failure_context(
+                    current, result.error_code or "SIMULATION_FAILED"
+                )
+            ).model_dump(mode="json")
         return output
 
     return node
@@ -513,14 +567,10 @@ def _reconcile(state: GraphState) -> GraphState:
         current.submission
         and current.submission.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
     )
-    if (
-        unknown_simulation
-    ):
+    if unknown_simulation:
         status = RunStatus.NEEDS_REVIEW
         terminal_reason = "SIMULATION_EXTERNAL_RESULT_UNKNOWN"
-    elif (
-        unknown_submission
-    ):
+    elif unknown_submission:
         status = RunStatus.NEEDS_REVIEW
         terminal_reason = "SUBMISSION_EXTERNAL_RESULT_UNKNOWN"
     elif current.submission and current.submission.status == SubmissionStatus.SUCCEEDED:
@@ -544,7 +594,8 @@ def _reconcile(state: GraphState) -> GraphState:
         {
             "status": status.value,
             "candidate_queue": [
-                candidate.model_dump(mode="json") for candidate in current.candidate_queue
+                candidate.model_dump(mode="json")
+                for candidate in current.candidate_queue
             ],
             "next_candidate_queued": current.next_candidate_queued,
         }
@@ -557,7 +608,9 @@ def _reconcile(state: GraphState) -> GraphState:
             terminal_reason=terminal_reason or "EXTERNAL_RESULT_UNKNOWN",
             simulation_attempted=current.simulation is not None,
             simulation_status=(
-                current.simulation.status.value if current.simulation is not None else None
+                current.simulation.status.value
+                if current.simulation is not None
+                else None
             ),
             evaluation_status=current.evaluation_status or "SKIPPED",
             submission_attempted=current.submission is not None,
@@ -692,9 +745,19 @@ def _browser_submit(
         except BrowserOperationTimeoutError:
             raise
         except Exception as exc:
-            context = make_failure_context(current, f"SUBMISSION_FAILED:{type(exc).__name__}")
-            output = _with_event(current, "browser_submit", "SUBMISSION_FAILED", reason=str(exc))
-            output.update({"failure_context": context.model_dump(mode="json"), "evaluation_status": current.evaluation_status or "COMPLETED", "status": RunStatus.FAILED.value})
+            context = make_failure_context(
+                current, f"SUBMISSION_FAILED:{type(exc).__name__}"
+            )
+            output = _with_event(
+                current, "browser_submit", "SUBMISSION_FAILED", reason=str(exc)
+            )
+            output.update(
+                {
+                    "failure_context": context.model_dump(mode="json"),
+                    "evaluation_status": current.evaluation_status or "COMPLETED",
+                    "status": RunStatus.FAILED.value,
+                }
+            )
             return output
         operation_status = (
             ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
@@ -732,7 +795,10 @@ def _browser_submit(
             }
         )
         if submission_result.status == SubmissionStatus.FAILED:
-            output["failure_context"] = (submission_result.failure_context or make_failure_context(current, "SUBMISSION_FAILED")).model_dump(mode="json")
+            output["failure_context"] = (
+                submission_result.failure_context
+                or make_failure_context(current, "SUBMISSION_FAILED")
+            ).model_dump(mode="json")
         return output
 
     return node
@@ -760,7 +826,10 @@ def build_workflow(
     # factory, although the runtime contract is the same as the direct nodes.
     builder.add_node(
         "browser_simulate",
-        cast(Any, traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser))),
+        cast(
+            Any,
+            traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser)),
+        ),
     )
     builder.add_node(
         "reconcile",
@@ -774,7 +843,9 @@ def build_workflow(
         "browser_submit",
         cast(
             Any,
-            traced_graph_node("browser_submit", "agent")(_browser_submit(browser, store)),
+            traced_graph_node("browser_submit", "agent")(
+                _browser_submit(browser, store)
+            ),
         ),
     )
     builder.add_edge(START, "load_policy")

@@ -207,7 +207,8 @@ class InMemorySubmissionStore(SubmissionStore):
     def list_submitted(self) -> list[SubmissionRecord]:
         with self._lock:
             return [
-                rec for rec in self._records.values()
+                rec
+                for rec in self._records.values()
                 if rec.status == SubmissionStatus.SUCCEEDED
                 or rec.stage == "OS"
                 or rec.date_submitted is not None
@@ -222,7 +223,9 @@ class InMemorySubmissionStore(SubmissionStore):
         memory = SignalCorrelationMemory()
         records = self.list_submitted()
         for rec in records:
-            aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
+            aid = (
+                rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
+            )
             expr = rec.expression or ""
             rets: list[float] = []
             if hasattr(rec, "pnl_series") and rec.pnl_series:
@@ -239,6 +242,8 @@ class InMemorySubmissionStore(SubmissionStore):
                 expression=expr,
                 returns=rets,
                 submitted_at=rec.date_submitted or rec.created_at,
-                status=rec.status.value if hasattr(rec.status, "value") else str(rec.status),
+                status=rec.status.value
+                if hasattr(rec.status, "value")
+                else str(rec.status),
             )
         return memory

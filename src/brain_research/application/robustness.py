@@ -110,7 +110,9 @@ class RobustnessService:
         # 1. Decay variations
         variants.extend(self.generate_decay_suite(candidate, windows=windows)[:2])
         # 2. Neutralization variations
-        variants.extend(self.generate_neutralization_suite(candidate, groups=groups)[:2])
+        variants.extend(
+            self.generate_neutralization_suite(candidate, groups=groups)[:2]
+        )
         # 3. Parameter perturbations
         variants.extend(self.generate_perturbation_suite(candidate)[:2])
         return variants
@@ -176,7 +178,12 @@ class RobustnessService:
 
         # Stage 1: Universe Sensitivity Test
         if max_simulations is not None and max_simulations <= 0:
-            return self.evaluate_results(candidate_id=candidate.candidate_id, base_expression=candidate.expression, experiments=[], total_trials=0), []
+            return self.evaluate_results(
+                candidate_id=candidate.candidate_id,
+                base_expression=candidate.expression,
+                experiments=[],
+                total_trials=0,
+            ), []
         remaining = max_simulations
         univ_settings = dict(settings)
         univ_settings["universe"] = universe_target
@@ -286,7 +293,9 @@ class RobustnessService:
                 clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
                     var.expression, settings
                 )
-                variant_errors = expression_validation_errors(clean_var_expr, self.catalog)
+                variant_errors = expression_validation_errors(
+                    clean_var_expr, self.catalog
+                )
                 if variant_errors:
                     evidence = RobustnessEvidence(
                         configuration_name=var.candidate_id,

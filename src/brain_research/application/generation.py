@@ -177,7 +177,11 @@ def generate_technical_drivers(
     Validates explicit signals with catalog when provided.
     """
     if isinstance(n, (list, tuple, set)):
-        if catalog is not None and isinstance(catalog, BrainCatalog) and signals is None:
+        if (
+            catalog is not None
+            and isinstance(catalog, BrainCatalog)
+            and signals is None
+        ):
             signals = list(n)
         elif signals is None:
             signals = list(n)
@@ -239,6 +243,7 @@ def generate_taxonomy_expressions(
         return candidates
     compiler = ExpressionCompiler(catalog)
     return [expr for expr in candidates if compiler.validate(expr).valid]
+
 
 def estimate_turnover_risk(expression: str) -> str:
     """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
@@ -306,7 +311,13 @@ def estimate_turnover_risk(expression: str) -> str:
     # High-frequency signals without smoothing
     raw_price_signals = any(
         p in low
-        for p in ["close-open", "close - open", "open-close", "subtract(close,open)", "subtract(close, open)"]
+        for p in [
+            "close-open",
+            "close - open",
+            "open-close",
+            "subtract(close,open)",
+            "subtract(close, open)",
+        ]
     )
     uses_ts_delay = "ts_delay" in low
 
@@ -383,6 +394,7 @@ FIELD_MAPPINGS: dict[str, str] = {
     "turnover_ratio": "turnover",
 }
 
+
 class CrossDatasetPairingEngine:
     """Combines alternative, analyst estimates, financial ratios, ESG, news sentiment,
     and microstructure fields with technical signals across multiple mathematical archetypes.
@@ -417,6 +429,7 @@ class CrossDatasetPairingEngine:
 def _get_dynamic_prompt_fields() -> tuple[str, ...]:
     try:
         from brain_research.domain.alpha import default_catalog
+
         fields = tuple(f.name for f in default_catalog().fields)
         if fields:
             return fields
@@ -424,9 +437,11 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
         pass
     try:
         from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
+
         return tuple(f["name"] for f in BRAIN_FIELDS_CATALOG if "name" in f)
     except Exception:
         return ()
+
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = _get_dynamic_prompt_fields()
 
@@ -445,9 +460,7 @@ def _catalog_fallback_expressions(
     compiler = ExpressionCompiler(catalog)
     catalog_fields = {field.name: field for field in catalog.fields}
     required_field_names = {
-        str(name)
-        for name in (required_fields or [])
-        if str(name) in catalog_fields
+        str(name) for name in (required_fields or []) if str(name) in catalog_fields
     }
     scope_is_active = allowed_field_scope is not None
     scope_names = {str(name) for name in (allowed_field_scope or [])}
@@ -471,7 +484,9 @@ def _catalog_fallback_expressions(
         for name in fields
         if name in catalog_fields
     }
-    matrix_fields = [name for name in fields if field_types.get(name, "unknown") == "matrix"]
+    matrix_fields = [
+        name for name in fields if field_types.get(name, "unknown") == "matrix"
+    ]
     # Prefer semantically safe smoothed candidates, while keeping the helper
     # usable with small/custom catalogs that expose only scalar fields.
     required_matrix_fields = list(
@@ -490,37 +505,96 @@ def _catalog_fallback_expressions(
         candidate_capacity = min(256, max(limit * 8, 128))
     else:
         candidate_capacity = (
-            max(limit, 128)
-            if len(required_matrix_fields) > 1
-            else limit
+            max(limit, 128) if len(required_matrix_fields) > 1 else limit
         )
-    preferred_fields = list(dict.fromkeys(required_matrix_fields + (matrix_fields or fields)))
-    fundamental_markers = ("pb", "pe", "roic", "roe", "ebitda", "eps", "sales", "assets")
+    preferred_fields = list(
+        dict.fromkeys(required_matrix_fields + (matrix_fields or fields))
+    )
+    fundamental_markers = (
+        "pb",
+        "pe",
+        "roic",
+        "roe",
+        "ebitda",
+        "eps",
+        "sales",
+        "assets",
+    )
     preferred_fields = sorted(
         preferred_fields,
-        key=lambda name: (not any(marker in name.lower() for marker in fundamental_markers), name),
+        key=lambda name: (
+            not any(marker in name.lower() for marker in fundamental_markers),
+            name,
+        ),
     )
     # Keep the deterministic fallback batch economically diverse rather than
     # consuming the limit with only valuation fields.
     diversity_markers = ("adv", "volume", "returns", "volatility", "vwap", "std")
     preferred_fields = sorted(
         preferred_fields,
-        key=lambda name: (not any(marker in name.lower() for marker in diversity_markers), name),
+        key=lambda name: (
+            not any(marker in name.lower() for marker in diversity_markers),
+            name,
+        ),
     )
     generation_capacity = candidate_capacity if selection_seed is not None else limit
     # Round-robin category hints ensures small fallback batches still cover
     # fundamental, earnings, market-dynamics, microstructure, and horizon dimensions.
-    all_candidates_pool = list(dict.fromkeys(preferred_fields + fields + sorted(catalog.field_names)))
-    g0 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("pb", "pe", "roic", "fnd_pb", "fnd_pe"))]))
-    g0.sort(key=lambda x: (0 if any(k in x.lower() for k in ("pb", "pe", "roic")) else 1, x))
+    all_candidates_pool = list(
+        dict.fromkeys(preferred_fields + fields + sorted(catalog.field_names))
+    )
+    g0 = list(
+        dict.fromkeys(
+            [
+                n
+                for n in all_candidates_pool
+                if any(m in n.lower() for m in ("pb", "pe", "roic", "fnd_pb", "fnd_pe"))
+            ]
+        )
+    )
+    g0.sort(
+        key=lambda x: (0 if any(k in x.lower() for k in ("pb", "pe", "roic")) else 1, x)
+    )
 
-    g1 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("roe", "ebitda", "eps", "est_"))]))
+    g1 = list(
+        dict.fromkeys(
+            [
+                n
+                for n in all_candidates_pool
+                if any(m in n.lower() for m in ("roe", "ebitda", "eps", "est_"))
+            ]
+        )
+    )
 
-    g2 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("adv20", "volume", "returns"))]))
+    g2 = list(
+        dict.fromkeys(
+            [
+                n
+                for n in all_candidates_pool
+                if any(m in n.lower() for m in ("adv20", "volume", "returns"))
+            ]
+        )
+    )
 
-    g3 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("vwap", "turnover"))]))
+    g3 = list(
+        dict.fromkeys(
+            [
+                n
+                for n in all_candidates_pool
+                if any(m in n.lower() for m in ("vwap", "turnover"))
+            ]
+        )
+    )
 
-    g4 = list(dict.fromkeys([n for n in all_candidates_pool if any(m in n.lower() for m in ("close", "open", "high", "low"))]))
+    g4 = list(
+        dict.fromkeys(
+            [
+                n
+                for n in all_candidates_pool
+                if any(m in n.lower() for m in ("close", "open", "high", "low"))
+            ]
+        )
+    )
 
     groups = [g0, g1, g2, g3, g4]
     max_group_len = max((len(g) for g in groups), default=0)
@@ -538,9 +612,14 @@ def _catalog_fallback_expressions(
         if len(candidates) >= candidate_capacity or expression in candidates:
             return
         validation = compiler.validate(expression)
-        if validation.valid and validation.normalized_expression not in excluded_normalized:
+        if (
+            validation.valid
+            and validation.normalized_expression not in excluded_normalized
+        ):
             is_trap, _ = check_add_accumulation(validation.normalized_expression)
-            if not is_trap and not has_unconstrained_divide(validation.normalized_expression):
+            if not is_trap and not has_unconstrained_divide(
+                validation.normalized_expression
+            ):
                 candidates.append(validation.normalized_expression)
 
     seed_fingerprint: str | None = None
@@ -557,7 +636,9 @@ def _catalog_fallback_expressions(
             separators=(",", ":"),
         )
         seed_digest = hashlib.sha256(seed_payload.encode("utf-8")).hexdigest()
-        seed_fingerprint = hashlib.sha256(str(selection_seed).encode("utf-8")).hexdigest()[:16]
+        seed_fingerprint = hashlib.sha256(
+            str(selection_seed).encode("utf-8")
+        ).hexdigest()[:16]
         selection_rng = random.Random(int(seed_digest, 16))
     else:
         selection_rng = None
@@ -575,7 +656,9 @@ def _catalog_fallback_expressions(
                         for field in compiler.validate(expression).referenced_fields
                     }
                 ]
-                selected = (complete + [c for c in candidates if c not in complete])[:limit]
+                selected = (complete + [c for c in candidates if c not in complete])[
+                    :limit
+                ]
             else:
                 selected = candidates[:limit]
             required_preserved = not required_lower or all(
@@ -604,13 +687,17 @@ def _catalog_fallback_expressions(
                 selected = complete[:limit]
             else:
                 selected = shuffled[:limit]
-            required_preserved = not required_lower or bool(selected) and all(
-                required_lower
-                <= {
-                    str(field).lower()
-                    for field in compiler.validate(expression).referenced_fields
-                }
-                for expression in selected
+            required_preserved = (
+                not required_lower
+                or bool(selected)
+                and all(
+                    required_lower
+                    <= {
+                        str(field).lower()
+                        for field in compiler.validate(expression).referenced_fields
+                    }
+                    for expression in selected
+                )
             )
         if telemetry is not None:
             telemetry.update(
@@ -629,9 +716,12 @@ def _catalog_fallback_expressions(
         for field in catalog.fields
         if field.name in fields
         and (
-            str(getattr(field, "data_type", "")).strip().lower() in {"group", "classification"}
-            or str(getattr(field, "field_role", "")).strip().lower() in {"group", "classification"}
-            or str(getattr(field, "category", "")).strip().lower() in {"group", "classification"}
+            str(getattr(field, "data_type", "")).strip().lower()
+            in {"group", "classification"}
+            or str(getattr(field, "field_role", "")).strip().lower()
+            in {"group", "classification"}
+            or str(getattr(field, "category", "")).strip().lower()
+            in {"group", "classification"}
         )
     ]
     group_field = group_candidates[0] if group_candidates else None
@@ -642,6 +732,7 @@ def _catalog_fallback_expressions(
     # economic drivers. Build several catalog-derived topologies so that a
     # failed first simulation can advance to a genuinely new formulation.
     if required_matrix_fields and len(required_matrix_fields) > 1:
+
         def _fold(operator_name: str, terms: list[str]) -> str | None:
             operator = operators.get(operator_name)
             if operator is None or not (operator.min_args <= 2 <= operator.max_args):
@@ -663,8 +754,16 @@ def _catalog_fallback_expressions(
                     result = f"{operator_name}({result},{term})"
             return result
 
-        ranked = [f"rank({name})" for name in required_matrix_fields] if "rank" in operators else []
-        zscored = [f"zscore({name})" for name in required_matrix_fields] if "zscore" in operators else []
+        ranked = (
+            [f"rank({name})" for name in required_matrix_fields]
+            if "rank" in operators
+            else []
+        )
+        zscored = (
+            [f"zscore({name})" for name in required_matrix_fields]
+            if "zscore" in operators
+            else []
+        )
         if "reverse" in operators and len(required_matrix_fields) >= 2:
             # The intent mapper orders these fields by the card contract. The
             # second mapped driver is inverted only as a bounded diversity
@@ -733,13 +832,19 @@ def _catalog_fallback_expressions(
                 if field.name in fields
                 if (
                     str(field.data_type).strip().lower() in {"group", "classification"}
-                    or str(field.category).strip().upper() in {"GROUP", "CLASSIFICATION"}
+                    or str(field.category).strip().upper()
+                    in {"GROUP", "CLASSIFICATION"}
                 )
             )
         )[:4]
         multifield_group_operators = [
             name
-            for name in ("group_neutralize", "group_zscore", "group_rank", "group_scale")
+            for name in (
+                "group_neutralize",
+                "group_zscore",
+                "group_rank",
+                "group_scale",
+            )
             if name in operators
             and operators[name].min_args <= 2 <= operators[name].max_args
         ]
@@ -754,7 +859,9 @@ def _catalog_fallback_expressions(
                 return [f"{operator_name}({field})" for field in required_matrix_fields]
             if not (operator.min_args <= 2 <= operator.max_args):
                 return None
-            return [f"{operator_name}({field},{window})" for field in required_matrix_fields]
+            return [
+                f"{operator_name}({field},{window})" for field in required_matrix_fields
+            ]
 
         def _add_multifield_family(terms: list[str]) -> None:
             for combiner in multifield_combiners:
@@ -778,12 +885,16 @@ def _catalog_fallback_expressions(
             zscore_terms = _terms("zscore")
             if rank_terms and zscore_terms:
                 _add_multifield_family(
-                    [rank_terms[index] if index % 2 == 0 else zscore_terms[index]
-                     for index in range(len(required_matrix_fields))]
+                    [
+                        rank_terms[index] if index % 2 == 0 else zscore_terms[index]
+                        for index in range(len(required_matrix_fields))
+                    ]
                 )
                 _add_multifield_family(
-                    [zscore_terms[index] if index % 2 == 0 else rank_terms[index]
-                     for index in range(len(required_matrix_fields))]
+                    [
+                        zscore_terms[index] if index % 2 == 0 else rank_terms[index]
+                        for index in range(len(required_matrix_fields))
+                    ]
                 )
 
         # Lookback windows are intentionally a small fixed policy surface;
@@ -800,10 +911,14 @@ def _catalog_fallback_expressions(
     # Interleave generator families to guarantee broad category coverage in small fallback batches:
     # 1. Primary smoothing
     if "ts_decay_linear" in operators:
-        generators.append(lambda f, idx: f"ts_decay_linear({f}, {windows[idx % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_decay_linear({f}, {windows[idx % len(windows)]})"
+        )
     # 2. Primary time series
     if "ts_zscore" in operators:
-        generators.append(lambda f, idx: f"ts_zscore({f}, {windows[(idx + 2) % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_zscore({f}, {windows[(idx + 2) % len(windows)]})"
+        )
     # 3. Primary group
     if group_field and "group_zscore" in operators:
         generators.append(lambda f, idx: f"group_zscore({f}, {group_field})")
@@ -815,15 +930,23 @@ def _catalog_fallback_expressions(
         generators.append(lambda f, idx: f"winsorize({f}, 3)")
     # 6. Secondary smoothing
     if "ts_mean" in operators:
-        generators.append(lambda f, idx: f"ts_mean({f}, {windows[(idx + 1) % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_mean({f}, {windows[(idx + 1) % len(windows)]})"
+        )
     # Extended smoothing
     if "ts_decay_exp_window" in operators:
-        generators.append(lambda f, idx: f"ts_decay_exp_window({f}, {windows[(idx + 2) % len(windows)]}, 0.5)")
+        generators.append(
+            lambda f, idx: (
+                f"ts_decay_exp_window({f}, {windows[(idx + 2) % len(windows)]}, 0.5)"
+            )
+        )
     # Extended time-series
     if "ts_rank" in operators:
         generators.append(lambda f, idx: f"ts_rank({f}, {windows[idx % len(windows)]})")
     if "ts_std_dev" in operators:
-        generators.append(lambda f, idx: f"ts_std_dev({f}, {windows[(idx + 1) % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_std_dev({f}, {windows[(idx + 1) % len(windows)]})"
+        )
     # Extended group
     if group_field:
         if "group_rank" in operators:
@@ -842,9 +965,13 @@ def _catalog_fallback_expressions(
         generators.append(lambda f, idx: f"clip({f}, -2.5, 2.5)")
     # Extended statistical moments & dynamic changes
     if "ts_delta" in operators:
-        generators.append(lambda f, idx: f"ts_delta({f}, {windows[idx % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_delta({f}, {windows[idx % len(windows)]})"
+        )
     if "ts_skewness" in operators:
-        generators.append(lambda f, idx: f"ts_skewness({f}, {windows[(idx + 1) % len(windows)]})")
+        generators.append(
+            lambda f, idx: f"ts_skewness({f}, {windows[(idx + 1) % len(windows)]})"
+        )
     # Extended non-linear transforms
     if "signed_power" in operators:
         generators.append(lambda f, idx: f"signed_power({f}, 2)")
@@ -964,9 +1091,14 @@ def _legacy_select_prompt_fields(
             ]
         ):
             candidate_topic = "analyst_estimates"
-        elif any(k in text for k in ["esg", "sustainability", "governance", "social", "environmental"]):
+        elif any(
+            k in text
+            for k in ["esg", "sustainability", "governance", "social", "environmental"]
+        ):
             candidate_topic = "esg_sustainability"
-        elif any(k in text for k in ["short", "borrow", "turnover", "illiquidity", "flow"]):
+        elif any(
+            k in text for k in ["short", "borrow", "turnover", "illiquidity", "flow"]
+        ):
             candidate_topic = "microstructure_short"
         elif any(k in text for k in ["news", "buzz"]):
             candidate_topic = "news_sentiment"
@@ -1028,7 +1160,11 @@ def _legacy_select_prompt_fields(
         for cat in category_sample_order:
             c_list = list(dict.fromkeys(fields_by_category.get(cat, [])))
             if c_list:
-                sampled = rng.sample(c_list, min(6, len(c_list))) if len(c_list) > 6 else c_list
+                sampled = (
+                    rng.sample(c_list, min(6, len(c_list)))
+                    if len(c_list) > 6
+                    else c_list
+                )
                 for fname in sampled:
                     if len(selected_set) >= 60:
                         break
@@ -1082,10 +1218,16 @@ class CompatibleFieldList(list[str]):
     ) -> None:
         super().__init__(iterable)
         self.compatibility: dict[str, Any] = compatibility or {}
-        self.compatibility_score: float = float(self.compatibility.get("compatibility_score", 1.0))
+        self.compatibility_score: float = float(
+            self.compatibility.get("compatibility_score", 1.0)
+        )
         self.is_supported: bool = bool(self.compatibility.get("is_supported", True))
-        self.matched_proxies: list[str] = list(self.compatibility.get("matched_proxies", []))
-        self.unmatched_proxies: list[str] = list(self.compatibility.get("unmatched_proxies", []))
+        self.matched_proxies: list[str] = list(
+            self.compatibility.get("matched_proxies", [])
+        )
+        self.unmatched_proxies: list[str] = list(
+            self.compatibility.get("unmatched_proxies", [])
+        )
         self.telemetry: dict[str, Any] = dict(self.compatibility)
 
 
@@ -1149,7 +1291,9 @@ def _resolve_catalog_fields(
         # Skip cross-category false positives (e.g. trading volume 'turnover' matching accounting 'Sales/Turnover').
         matched_field_names: list[str] = []
         clean_name = re.sub(r"[^a-z0-9]", "", name_lower)
-        word_boundary_pattern = re.compile(rf"\b{re.escape(name_lower)}\b", re.IGNORECASE)
+        word_boundary_pattern = re.compile(
+            rf"\b{re.escape(name_lower)}\b", re.IGNORECASE
+        )
         for f in catalog_fields:
             fname = str(getattr(f, "name", "") or "")
             fdesc = str(getattr(f, "description", "") or "")
@@ -1157,16 +1301,22 @@ def _resolve_catalog_fields(
             clean_fname = re.sub(r"[^a-z0-9]", "", fname.lower())
 
             # Guard against accounting sales matching trading turnover
-            if name_lower == "turnover" and ("sale" in fname.lower() or fcat == "FUNDAMENTAL"):
+            if name_lower == "turnover" and (
+                "sale" in fname.lower() or fcat == "FUNDAMENTAL"
+            ):
                 continue
             # Guard against debt basis spread matching bid-ask spread
-            if name_lower == "spread" and ("debt" in fname.lower() or fcat == "FUNDAMENTAL"):
+            if name_lower == "spread" and (
+                "debt" in fname.lower() or fcat == "FUNDAMENTAL"
+            ):
                 continue
 
             if fname in available and clean_name:
                 if clean_name == clean_fname or name_lower in fname.lower().split("_"):
                     matched_field_names.append(fname)
-                elif word_boundary_pattern.search(fdesc) and len(matched_field_names) < 2:
+                elif (
+                    word_boundary_pattern.search(fdesc) and len(matched_field_names) < 2
+                ):
                     matched_field_names.append(fname)
 
         if matched_field_names:
@@ -1233,7 +1383,8 @@ def _select_prompt_fields(
     if quarantined_fields:
         quarantine_lower = {str(q).strip().lower() for q in quarantined_fields}
         fields = [
-            f for f in fields
+            f
+            for f in fields
             if getattr(f, "name", str(f)).lower() not in quarantine_lower
         ]
     # retrieve_semantic_fields is the single source of truth for compatibility
@@ -1251,8 +1402,15 @@ def _select_prompt_fields(
 def _format_arity_signature(name: str, arity: int) -> str:
     if arity == 0:
         return name + "()"
-    placeholders = ["x"] if arity == 1 else (["x", "y"] if arity == 2 else ["arg1", "arg2", "arg3", "arg4"])
-    args = ", ".join(placeholders[i] if i < len(placeholders) else "arg" + str(i + 1) for i in range(arity))
+    placeholders = (
+        ["x"]
+        if arity == 1
+        else (["x", "y"] if arity == 2 else ["arg1", "arg2", "arg3", "arg4"])
+    )
+    args = ", ".join(
+        placeholders[i] if i < len(placeholders) else "arg" + str(i + 1)
+        for i in range(arity)
+    )
     return name + "(" + args + ")"
 
 
@@ -1263,7 +1421,9 @@ def _format_arity_range(name: str, min_args: int | None, max_args: int | None) -
     return f"{name}: arity {min_args or 0}-{max_args if max_args is not None else 'unbounded'}"
 
 
-def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[str]) -> str:
+def _format_prompt_operators(
+    catalog: BrainCatalog | Any, operator_names: list[str]
+) -> str:
     """Format catalog operators grouped by category with compact signatures."""
     if not operator_names:
         return "Allowed operators by Category:\n- None: none"
@@ -1287,15 +1447,27 @@ def _format_prompt_operators(catalog: BrainCatalog | Any, operator_names: list[s
             raw_cat = op.get("category")
         category = str(raw_cat).strip() if raw_cat else "Other"
 
-        definition = getattr(op, "signature", None) or getattr(op, "definition", None) if op is not None else None
+        definition = (
+            getattr(op, "signature", None) or getattr(op, "definition", None)
+            if op is not None
+            else None
+        )
         if isinstance(op, dict):
             definition = op.get("signature") or op.get("definition")
 
         if definition and str(definition).strip():
             rendered = str(definition).strip()
         else:
-            min_args = getattr(op, "min_args", None) if not isinstance(op, dict) else op.get("min_args")
-            max_args = getattr(op, "max_args", None) if not isinstance(op, dict) else op.get("max_args")
+            min_args = (
+                getattr(op, "min_args", None)
+                if not isinstance(op, dict)
+                else op.get("min_args")
+            )
+            max_args = (
+                getattr(op, "max_args", None)
+                if not isinstance(op, dict)
+                else op.get("max_args")
+            )
             if min_args is not None and max_args is not None and min_args == max_args:
                 rendered = _format_arity_signature(name, min_args)
             elif min_args is not None or max_args is not None:
@@ -1335,7 +1507,9 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         if isinstance(field_item, dict):
             field_name = field_item.get("name") or field_item.get("field_name")
         else:
-            field_name = getattr(field_item, "name", None) or getattr(field_item, "field_name", None)
+            field_name = getattr(field_item, "name", None) or getattr(
+                field_item, "field_name", None
+            )
         if field_name:
             by_name[str(field_name)] = field_item
 
@@ -1351,6 +1525,7 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             infer_field_metadata,
             infer_field_nature,
         )
+
         if field is None:
             inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
             freq = infer_field_frequency(name)
@@ -1361,7 +1536,9 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
                 f"update_frequency={freq}, handling_hint={hint}, description={inf_desc}]"
             )
         raw_category = field_value(field, "category", "")
-        category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
+        category = (
+            str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
+        )
         raw_type = field_value(field, "data_type", "")
         data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
 
@@ -1375,12 +1552,19 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
         parts = [f"category={category}", f"type={data_type}"]
 
         raw_nature = field_value(field, "nature")
-        nature = str(raw_nature).strip() if raw_nature else infer_field_nature(name, category, data_type)
+        nature = (
+            str(raw_nature).strip()
+            if raw_nature
+            else infer_field_nature(name, category, data_type)
+        )
         if nature:
             parts.append(f"nature={nature}")
 
         raw_freq = field_value(field, "update_frequency")
-        if raw_freq and (not hasattr(field, "__fields_set__") or "update_frequency" in getattr(field, "__fields_set__", set())):
+        if raw_freq and (
+            not hasattr(field, "__fields_set__")
+            or "update_frequency" in getattr(field, "__fields_set__", set())
+        ):
             parts.append(f"update_frequency={raw_freq}")
         else:
             freq = infer_field_frequency(name)
@@ -1388,7 +1572,11 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
                 parts.append(f"update_frequency={freq}")
 
         raw_hint = field_value(field, "handling_hint")
-        handling_hint = str(raw_hint).strip() if raw_hint else infer_field_handling_hint(name, category, nature)
+        handling_hint = (
+            str(raw_hint).strip()
+            if raw_hint
+            else infer_field_handling_hint(name, category, nature)
+        )
         if handling_hint:
             parts.append(f"handling_hint={handling_hint}")
 
@@ -1410,7 +1598,9 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
                 parts.append(f"{label}={value}")
         operators = field_value(field, "recommended_operators", []) or []
         if operators:
-            parts.append("operators=" + "|".join(str(op) for op in operators if str(op)))
+            parts.append(
+                "operators=" + "|".join(str(op) for op in operators if str(op))
+            )
         raw_desc = field_value(field, "description", "")
         description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
         if description == "unknown":
@@ -1421,17 +1611,25 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
     # Support legacy flat format for isolated test catalogs
     if getattr(catalog, "catalog_version", "") == "test":
+
         def format_legacy_test_field(name: str, field: Any) -> str:
             if field is None:
                 return f"{name} [category=unknown, type=unknown, description=unknown]"
             raw_category = field_value(field, "category", "")
-            category = str(getattr(raw_category, "value", raw_category) or "").strip() or "unknown"
+            category = (
+                str(getattr(raw_category, "value", raw_category) or "").strip()
+                or "unknown"
+            )
             raw_type = field_value(field, "data_type", "")
-            data_type = str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
+            data_type = (
+                str(getattr(raw_type, "value", raw_type) or "").strip() or "unknown"
+            )
             parts = [f"category={category}", f"type={data_type}"]
             operators = field_value(field, "recommended_operators", []) or []
             if operators:
-                parts.append("operators=" + "|".join(str(op) for op in operators if str(op)))
+                parts.append(
+                    "operators=" + "|".join(str(op) for op in operators if str(op))
+                )
             raw_desc = field_value(field, "description", "")
             description = str(raw_desc).strip()[:256] if raw_desc else "unknown"
             parts.append(f"description={description}")
@@ -1458,8 +1656,13 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             data_type = str(raw_type).strip()[:128] if raw_type else ""
 
             # Eliminate UNKNOWN / [unknown] by heuristic fallback
-            if category in ("UNKNOWN", "") or data_type.lower() in ("unknown", "") or not description:
+            if (
+                category in ("UNKNOWN", "")
+                or data_type.lower() in ("unknown", "")
+                or not description
+            ):
                 from brain_research.domain.catalog_data import infer_field_metadata
+
                 inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
                 if category in ("UNKNOWN", ""):
                     category = inf_cat
@@ -1471,6 +1674,7 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             field_entry = format_field(name, field)
         else:
             from brain_research.domain.catalog_data import infer_field_metadata
+
             inf_cat, _, _ = infer_field_metadata(name)
             category = inf_cat if inf_cat else "OTHER"
             field_entry = format_field(name, None)
@@ -1565,7 +1769,11 @@ def _build_cartography_feedback(
                         else 0.0
                     )
                     ratio = (count / total_exp) if total_exp > 0 else 0.0
-                    if count >= 20 and (ratio >= 0.30 or count >= 20) and fail_rate >= 0.85:
+                    if (
+                        count >= 20
+                        and (ratio >= 0.30 or count >= 20)
+                        and fail_rate >= 0.85
+                    ):
                         high_fail_themes.append(str(theme))
         if high_fail_themes:
             lines.append(
@@ -1595,21 +1803,23 @@ def _build_cartography_feedback(
     return "\n".join(lines)
 
 
-LOOKBACK_POSITIVE_DIRECTIVE = (
-    "Observed temporal lookback or lag constraint failure; review the active catalog signature and research-horizon contract before generating the next candidate."
-)
+LOOKBACK_POSITIVE_DIRECTIVE = "Observed temporal lookback or lag constraint failure; review the active catalog signature and research-horizon contract before generating the next candidate."
 
-EVENT_TYPE_BACKFILL_DIRECTIVE = (
-    "Observed event-type compatibility failure; review the active catalog field type and downstream operator contract before generating the next candidate."
-)
+EVENT_TYPE_BACKFILL_DIRECTIVE = "Observed event-type compatibility failure; review the active catalog field type and downstream operator contract before generating the next candidate."
 
 
 def lint_prompt_compliance(prompt: str) -> list[str]:
     """Return policy violations found in an LLM prompt string."""
     violations: list[str] = []
-    if any(0x00C0 <= ord(char) <= 0x024F or 0x1E00 <= ord(char) <= 0x1EFF for char in prompt):
+    if any(
+        0x00C0 <= ord(char) <= 0x024F or 0x1E00 <= ord(char) <= 0x1EFF
+        for char in prompt
+    ):
         violations.append("non-English diacritic")
-    if "HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY" in prompt or "Historical High-Sharpe / High-PnL Exemplars" in prompt:
+    if (
+        "HIGH-PERFORMING SIGNAL LINEAGE TOPOLOGY" in prompt
+        or "Historical High-Sharpe / High-PnL Exemplars" in prompt
+    ):
         violations.append("hardcoded formula exemplars or topology block")
     forbidden_patterns = (
         r"\bformula_patterns\b",
@@ -1657,7 +1867,10 @@ def synthesize_remediation_directives(
         if (
             'attribute "lookback"' in text
             or "attribute 'lookback'" in text
-            or ("lookback" in text_lower and ("positive integer" in text_lower or "invalid value" in text_lower))
+            or (
+                "lookback" in text_lower
+                and ("positive integer" in text_lower or "invalid value" in text_lower)
+            )
             or "semantic_lookback_positive_required" in text_lower
         ):
             _add(LOOKBACK_POSITIVE_DIRECTIVE)
@@ -1692,7 +1905,9 @@ def synthesize_remediation_directives(
                 _add(
                     "Observed turnover is high (> 0.70); high-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
                 )
-            elif any(token in text_lower for token in ("concentration", "weight", "exposure")):
+            elif any(
+                token in text_lower for token in ("concentration", "weight", "exposure")
+            ):
                 _add(
                     "Observed portfolio concentration or exposure imbalance conflicts with the active policy; review field coverage and cross-sectional dispersion."
                 )
@@ -1804,7 +2019,9 @@ def _format_compact_experiment_feedback(
     # failures so policy comparisons are not discarded.
     has_metric_signal = any(value != 0.0 for value in (sharpe, turnover, fitness))
     if (sim_status == "FAILED" or error_code) and not has_metric_signal:
-        reason = error_code or (reasons[0] if reasons else "Simulation error on backend")
+        reason = error_code or (
+            reasons[0] if reasons else "Simulation error on backend"
+        )
         reason_str = str(reason)
         reason_lower = reason_str.lower()
         if (
@@ -1816,7 +2033,10 @@ def _format_compact_experiment_feedback(
                 f"- [FAILED - Lookback Constraint (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
                 f"Diagnostic: {LOOKBACK_POSITIVE_DIRECTIVE}"
             )
-        if "does not support event inputs" in reason_lower or "event inputs" in reason_lower:
+        if (
+            "does not support event inputs" in reason_lower
+            or "event inputs" in reason_lower
+        ):
             return (
                 f"- [FAILED - Event Type Mismatch (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
                 f"Diagnostic: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
@@ -1829,7 +2049,9 @@ def _format_compact_experiment_feedback(
     if (
         turnover > max_turnover
         or "HIGH_TURNOVER" in reasons_combined
-        or any("TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r)
+        or any(
+            "TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r
+        )
     ):
         to_bound = max_turnover if math.isinf(max_turnover) is False else 0.70
         delta = turnover - to_bound if turnover > to_bound else 0.0
@@ -1842,7 +2064,9 @@ def _format_compact_experiment_feedback(
     if (
         (0.0 < turnover <= min_turnover)
         or "LOW_TURNOVER" in reasons_combined
-        or ("THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover)
+        or (
+            "THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover
+        )
     ):
         return (
             f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
@@ -1929,7 +2153,7 @@ def _build_prior_feedback(
             if value is not None:
                 try:
                     threshold_values[attr] = float(value)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
         max_turnover = threshold_values["max_turnover"]
         min_turnover = threshold_values["min_turnover"]
@@ -2085,7 +2309,9 @@ class GeneratedAlphaBatch(StrictModel):
     rationale: list[str] = Field(default_factory=list, max_length=32)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    context_snapshot_hash: str | None = Field(
+        default=None, min_length=64, max_length=64
+    )
 
 
 class GenerationResult(StrictModel):
@@ -2103,13 +2329,17 @@ class GenerationResult(StrictModel):
     required_intent_fields: list[str] = Field(default_factory=list)
     allocation_candidate_fields: list[str] = Field(default_factory=list)
     unresolved_allocation_fields: list[str] = Field(default_factory=list)
-    allocation_diagnostics: list[dict[str, str]] = Field(default_factory=list, max_length=8)
+    allocation_diagnostics: list[dict[str, str]] = Field(
+        default_factory=list, max_length=8
+    )
     authoritative_scope_fields: list[str] = Field(default_factory=list)
     regular_inputs_only: bool = True
     excluded_field_names: list[str] = Field(default_factory=list)
     incompatible_required_intent_fields: list[str] = Field(default_factory=list)
     rejection_reasons: dict[str, int] = Field(default_factory=dict)
-    rejection_diagnostics: list[dict[str, str]] = Field(default_factory=list, max_length=8)
+    rejection_diagnostics: list[dict[str, str]] = Field(
+        default_factory=list, max_length=8
+    )
     historical_exclusion_count: int = Field(default=0, ge=0)
     compatibility_score: float | None = None
     is_supported: bool | None = None
@@ -2145,15 +2375,25 @@ def _select_diverse_expressions(expressions: list[str], limit: int) -> list[str]
         return []
     remaining = list(dict.fromkeys(expressions))
     selected: list[str] = []
-    token_sets = {expr: set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expr.lower())) for expr in remaining}
+    token_sets = {
+        expr: set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expr.lower()))
+        for expr in remaining
+    }
     while remaining and len(selected) < limit:
         if not selected:
             chosen = remaining[0]
         else:
-            chosen = max(remaining, key=lambda expr: min(
-                1.0 - (len(token_sets[expr] & token_sets[other]) / max(1, len(token_sets[expr] | token_sets[other])))
-                for other in selected
-            ))
+            chosen = max(
+                remaining,
+                key=lambda expr: min(
+                    1.0
+                    - (
+                        len(token_sets[expr] & token_sets[other])
+                        / max(1, len(token_sets[expr] | token_sets[other]))
+                    )
+                    for other in selected
+                ),
+            )
         selected.append(chosen)
         remaining.remove(chosen)
     return selected
@@ -2187,8 +2427,16 @@ class AlphaGenerator:
         if not parent_candidate:
             return ""
         if isinstance(parent_candidate, dict):
-            parent_id = str(parent_candidate.get("candidate_id") or parent_candidate.get("experiment_id") or "unknown")
-            parent_expr = str(parent_candidate.get("expression") or parent_candidate.get("alpha") or "")
+            parent_id = str(
+                parent_candidate.get("candidate_id")
+                or parent_candidate.get("experiment_id")
+                or "unknown"
+            )
+            parent_expr = str(
+                parent_candidate.get("expression")
+                or parent_candidate.get("alpha")
+                or ""
+            )
             metrics = parent_candidate.get("metrics") or {}
             parent_sharpe = float(metrics.get("sharpe", 0.0))
             parent_turnover = float(metrics.get("turnover", 0.0))
@@ -2196,23 +2444,41 @@ class AlphaGenerator:
         else:
             cand = getattr(parent_candidate, "candidate", None) or parent_candidate
             parent_expr = str(getattr(cand, "expression", str(cand)))
-            parent_id = str(getattr(cand, "candidate_id", getattr(parent_candidate, "experiment_id", "unknown")))
+            parent_id = str(
+                getattr(
+                    cand,
+                    "candidate_id",
+                    getattr(parent_candidate, "experiment_id", "unknown"),
+                )
+            )
             sim = getattr(parent_candidate, "simulation", None)
-            metrics = (getattr(sim, "metrics", {}) if sim else None) or getattr(parent_candidate, "metrics", {}) or {}
+            metrics = (
+                (getattr(sim, "metrics", {}) if sim else None)
+                or getattr(parent_candidate, "metrics", {})
+                or {}
+            )
             parent_sharpe = float(metrics.get("sharpe", 0.0))
             parent_turnover = float(metrics.get("turnover", 0.0))
             parent_fitness = float(metrics.get("fitness", 0.0))
 
         targets = list(mutation_targets) if mutation_targets else []
         if not targets:
-            max_to_thresh = float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
+            max_to_thresh = (
+                float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
+            )
             if parent_turnover > max_to_thresh:
                 targets.append("REDUCE_TURNOVER")
-            targets.extend(["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"])
+            targets.extend(
+                ["OPTIMIZE_DECAY", "DEEPEN_NEUTRALIZATION", "OUTLIER_HANDLING"]
+            )
 
-        parent_fingerprint = hashlib.sha256(
-            re.sub(r"\s+", "", parent_expr.lower()).encode("utf-8")
-        ).hexdigest()[:16] if parent_expr else "unknown"
+        parent_fingerprint = (
+            hashlib.sha256(
+                re.sub(r"\s+", "", parent_expr.lower()).encode("utf-8")
+            ).hexdigest()[:16]
+            if parent_expr
+            else "unknown"
+        )
         parent_token_count = len(re.findall(r"[a-z_][a-z0-9_]*", parent_expr.lower()))
         parent_telemetry_lines = [
             "BAND 2 EXPLOITATION TELEMETRY (PARENT CANDIDATE LINEAGE):",
@@ -2229,7 +2495,9 @@ class AlphaGenerator:
             )
         return "\n".join(parent_telemetry_lines)
 
-    def _build_system_prompt(self, packet: ResearchPacket, prompt_fields: list[str]) -> str:
+    def _build_system_prompt(
+        self, packet: ResearchPacket, prompt_fields: list[str]
+    ) -> str:
         cat_op_categories = sorted(
             {op.category for op in self.compiler.catalog.operators if op.category}
         )
@@ -2237,7 +2505,8 @@ class AlphaGenerator:
             {
                 f.category.upper()
                 for f in self.compiler.catalog.fields
-                if f.category and str(f.category).lower() not in ("unknown", "other", "")
+                if f.category
+                and str(f.category).lower() not in ("unknown", "other", "")
             }
         )
         catalog_meta_parts: list[str] = []
@@ -2306,13 +2575,15 @@ class AlphaGenerator:
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
-
     def generate(
         self,
         packet: ResearchPacket,
         *,
         mode: Literal["exploration", "exploitation"] | str = "exploration",
-        parent_candidate: AlphaCandidate | CandidateExperiment | dict[str, Any] | None = None,
+        parent_candidate: AlphaCandidate
+        | CandidateExperiment
+        | dict[str, Any]
+        | None = None,
         mutation_targets: list[str] | None = None,
         ast_distance_constraints: tuple[float, float] | None = None,
         prior_experiments: list[CandidateExperiment] | None = None,
@@ -2338,18 +2609,34 @@ class AlphaGenerator:
         context_snapshot_hash = getattr(packet, "context_snapshot_hash", None)
         if context_snapshot_hash is None:
             context_snapshot_hash = hashlib.sha256(
-                json.dumps(packet.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()
+                json.dumps(
+                    packet.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
             ).hexdigest()
-        sim_region = kwargs.get("region") or (getattr(policy, "target_region", None) if policy else None) or "USA"
+        sim_region = (
+            kwargs.get("region")
+            or (getattr(policy, "target_region", None) if policy else None)
+            or "USA"
+        )
         sim_delay = kwargs.get("delay")
         if sim_delay is None and policy is not None:
             raw_d = getattr(policy, "target_delay", None)
             sim_delay = int(raw_d) if raw_d is not None and str(raw_d).isdigit() else 1
         elif sim_delay is None:
             sim_delay = 1
-        sim_universe = kwargs.get("universe") or (getattr(policy, "target_universe", None) if policy else None) or "TOP3000"
-        sim_keywords = kwargs.get("target_keywords") or getattr(packet, "target_field_keywords", None)
-        sim_categories = kwargs.get("target_categories") or getattr(packet, "target_categories", None)
+        sim_universe = (
+            kwargs.get("universe")
+            or (getattr(policy, "target_universe", None) if policy else None)
+            or "TOP3000"
+        )
+        sim_keywords = kwargs.get("target_keywords") or getattr(
+            packet, "target_field_keywords", None
+        )
+        sim_categories = kwargs.get("target_categories") or getattr(
+            packet, "target_categories", None
+        )
         allocation_contract = kwargs.get("allocation_contract") or {}
         if isinstance(allocation_contract, dict):
             allocation_contract_data = dict(allocation_contract)
@@ -2357,26 +2644,37 @@ class AlphaGenerator:
             allocation_contract_data = allocation_contract.model_dump(mode="json")
         else:
             allocation_contract_data = {}
-        allocation_candidate_fields, unresolved_allocation_fields = _resolve_catalog_fields(
-            self.compiler.catalog,
-            allocation_contract_data.get("candidate_fields", []),
+        allocation_candidate_fields, unresolved_allocation_fields = (
+            _resolve_catalog_fields(
+                self.compiler.catalog,
+                allocation_contract_data.get("candidate_fields", []),
+            )
         )
         allocation_diagnostics: list[dict[str, str]] = [
             {"field": name, "reason": "unresolved_catalog_field"}
             for name in unresolved_allocation_fields
         ]
+
         def _is_regular_catalog_field(field_name: str) -> bool:
             field = next(
-                (item for item in self.compiler.catalog.fields if item.name == field_name),
+                (
+                    item
+                    for item in self.compiler.catalog.fields
+                    if item.name == field_name
+                ),
                 None,
             )
             return field is None or getattr(field, "is_event", False) is not True
 
         regular_allocation_candidate_fields = [
-            name for name in allocation_candidate_fields if _is_regular_catalog_field(name)
+            name
+            for name in allocation_candidate_fields
+            if _is_regular_catalog_field(name)
         ]
         event_allocation_fields = [
-            name for name in allocation_candidate_fields if not _is_regular_catalog_field(name)
+            name
+            for name in allocation_candidate_fields
+            if not _is_regular_catalog_field(name)
         ]
         for name in event_allocation_fields:
             if name not in unresolved_allocation_fields:
@@ -2385,7 +2683,11 @@ class AlphaGenerator:
                 {"field": name, "reason": "event_field_excluded"}
             )
         sim_min_cov = kwargs.get("min_coverage", 0.30)
-        sim_excluded_fields = excluded_field_names if excluded_field_names is not None else kwargs.get("excluded_field_names")
+        sim_excluded_fields = (
+            excluded_field_names
+            if excluded_field_names is not None
+            else kwargs.get("excluded_field_names")
+        )
         quarantined_fields = kwargs.get("quarantined_fields")
         if negative_constraints is None:
             negative_constraints = kwargs.get("negative_constraints")
@@ -2396,18 +2698,28 @@ class AlphaGenerator:
             bindings = getattr(pre_field_intent_map, "bindings", None)
             if bindings is None and isinstance(pre_field_intent_map, dict):
                 bindings = pre_field_intent_map.get("bindings", [])
-            for b in (bindings or []):
-                selected = getattr(b, "selected_fields", None) if not isinstance(b, dict) else b.get("selected_fields")
-                for f in (selected or []):
+            for b in bindings or []:
+                selected = (
+                    getattr(b, "selected_fields", None)
+                    if not isinstance(b, dict)
+                    else b.get("selected_fields")
+                )
+                for f in selected or []:
                     pre_req_fields.append(str(f))
 
         if sim_excluded_fields and pre_req_fields:
-            sim_excluded_fields = [f for f in sim_excluded_fields if str(f).lower() not in {p.lower() for p in pre_req_fields}]
+            sim_excluded_fields = [
+                f
+                for f in sim_excluded_fields
+                if str(f).lower() not in {p.lower() for p in pre_req_fields}
+            ]
 
-        effective_excluded = list(set(
-            (list(sim_excluded_fields) if sim_excluded_fields else []) +
-            (list(quarantined_fields) if quarantined_fields else [])
-        ))
+        effective_excluded = list(
+            set(
+                (list(sim_excluded_fields) if sim_excluded_fields else [])
+                + (list(quarantined_fields) if quarantined_fields else [])
+            )
+        )
 
         prompt_fields = _select_prompt_fields(
             self.compiler.catalog,
@@ -2423,7 +2735,9 @@ class AlphaGenerator:
             excluded_field_names=effective_excluded,
             quarantined_fields=quarantined_fields,
             expected_lineage_id=getattr(packet, "lineage_id", None),
-            expected_context_snapshot_hash=getattr(packet, "context_snapshot_hash", None),
+            expected_context_snapshot_hash=getattr(
+                packet, "context_snapshot_hash", None
+            ),
             regular_inputs_only=True,
         )
         field_intent_map = kwargs.get("field_intent_map")
@@ -2437,7 +2751,9 @@ class AlphaGenerator:
             raw_status = getattr(field_intent_map, "status", None)
             if isinstance(field_intent_map, dict):
                 raw_status = field_intent_map.get("status", raw_status)
-            intent_map_status = str(getattr(raw_status, "value", raw_status) or "").upper()
+            intent_map_status = str(
+                getattr(raw_status, "value", raw_status) or ""
+            ).upper()
 
         # A SUPPORTED map is the only authoritative intent binding.  Partial or
         # unsupported mappings may still be rendered when their names resolve,
@@ -2453,9 +2769,10 @@ class AlphaGenerator:
                 selected = binding.get("selected_fields", [])
                 intent = binding.get("intent")
                 mapping_kind = binding.get("mapping_kind")
-            binding_is_supported = str(
-                getattr(mapping_kind, "value", mapping_kind) or ""
-            ).upper() != "UNSUPPORTED"
+            binding_is_supported = (
+                str(getattr(mapping_kind, "value", mapping_kind) or "").upper()
+                != "UNSUPPORTED"
+            )
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
             if binding_is_supported:
                 for name in resolved:
@@ -2465,14 +2782,20 @@ class AlphaGenerator:
                         continue
                     if name not in prompt_contract_fields:
                         prompt_contract_fields.append(name)
-                    if intent_map_status == "SUPPORTED" and name not in required_intent_fields:
+                    if (
+                        intent_map_status == "SUPPORTED"
+                        and name not in required_intent_fields
+                    ):
                         required_intent_fields.append(name)
 
         compatibility = dict(getattr(prompt_fields, "compatibility", {}) or {})
         intent_map_is_authoritative = (
             intent_map_status == "SUPPORTED"
             and bool(required_intent_fields)
-            and all(name in self.compiler.catalog.field_names for name in required_intent_fields)
+            and all(
+                name in self.compiler.catalog.field_names
+                for name in required_intent_fields
+            )
         )
         if intent_map_is_authoritative:
             # The raw research keywords are discovery hints, not the
@@ -2488,10 +2811,7 @@ class AlphaGenerator:
                     "field_intent_map_status": intent_map_status,
                 }
             )
-        if (
-            intent_map_status == "SUPPORTED"
-            and incompatible_required_intent_fields
-        ):
+        if intent_map_status == "SUPPORTED" and incompatible_required_intent_fields:
             incompatible_names = ", ".join(incompatible_required_intent_fields)
             raise GenerationScopeUnsupportedError(
                 "REGULAR_INPUT_SCOPE_UNSUPPORTED: SUPPORTED field intent map resolves "
@@ -2504,7 +2824,9 @@ class AlphaGenerator:
         compatibility.update(
             {
                 "regular_inputs_only": True,
-                "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+                "incompatible_required_intent_fields": list(
+                    incompatible_required_intent_fields
+                ),
                 "event_fields_excluded": list(
                     compatibility.get("event_fields_excluded", []) or []
                 ),
@@ -2517,10 +2839,16 @@ class AlphaGenerator:
             for f in prompt_fields:
                 if str(f).lower() not in contract_set and len(combined_fields) < 20:
                     combined_fields.append(f)
-            prompt_fields = CompatibleFieldList(combined_fields, compatibility=compatibility)
+            prompt_fields = CompatibleFieldList(
+                combined_fields, compatibility=compatibility
+            )
         else:
-            prompt_fields = CompatibleFieldList(prompt_fields, compatibility=compatibility)
-        raw_prompt_field_set = {str(field).lower() for field in raw_selected_prompt_fields}
+            prompt_fields = CompatibleFieldList(
+                prompt_fields, compatibility=compatibility
+            )
+        raw_prompt_field_set = {
+            str(field).lower() for field in raw_selected_prompt_fields
+        }
         regular_prompt_contract_fields = {
             str(field).lower() for field in prompt_contract_fields
         }
@@ -2530,7 +2858,14 @@ class AlphaGenerator:
         regular_allocation_fields = {
             str(field).lower() for field in regular_allocation_candidate_fields
         }
-        canonical_group_fields = {"subindustry", "industry", "sector", "exchange", "market", "country"}
+        canonical_group_fields = {
+            "subindustry",
+            "industry",
+            "sector",
+            "exchange",
+            "market",
+            "country",
+        }
         allowed_context_fields = (
             raw_prompt_field_set
             | regular_prompt_contract_fields
@@ -2539,8 +2874,18 @@ class AlphaGenerator:
             | (canonical_group_fields & set(self.compiler.catalog.field_names))
         )
         if not field_intent_map and not allocation_contract_data and not sim_keywords:
-            canonical_market_fields = {"close", "open", "volume", "returns", "vwap", "high", "low"}
-            allowed_context_fields |= (canonical_market_fields & set(self.compiler.catalog.field_names))
+            canonical_market_fields = {
+                "close",
+                "open",
+                "volume",
+                "returns",
+                "vwap",
+                "high",
+                "low",
+            }
+            allowed_context_fields |= canonical_market_fields & set(
+                self.compiler.catalog.field_names
+            )
         intent_contract_lines: list[str] = []
         for binding in intent_bindings:
             intent = getattr(binding, "intent", None)
@@ -2550,21 +2895,26 @@ class AlphaGenerator:
                 intent = binding.get("intent")
                 selected = binding.get("selected_fields", [])
                 mapping_kind = binding.get("mapping_kind")
-            if str(getattr(mapping_kind, "value", mapping_kind) or "").upper() == "UNSUPPORTED":
+            if (
+                str(getattr(mapping_kind, "value", mapping_kind) or "").upper()
+                == "UNSUPPORTED"
+            ):
                 continue
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
-            resolved_regular = [name for name in resolved if _is_regular_catalog_field(name)]
+            resolved_regular = [
+                name for name in resolved if _is_regular_catalog_field(name)
+            ]
             if intent and resolved_regular:
-                intent_contract_lines.append(f"- {intent}: {', '.join(resolved_regular)}")
+                intent_contract_lines.append(
+                    f"- {intent}: {', '.join(resolved_regular)}"
+                )
         if incompatible_required_intent_fields:
             compatibility["incompatible_required_intent_fields"] = list(
                 incompatible_required_intent_fields
             )
         intent_contract_section = ""
         if intent_contract_lines:
-            intent_contract_instruction = (
-                "Construct FASTEXPR candidate expressions incorporating the target economic intents listed below using catalog-supported fields. Combine complementary factors where appropriate. Keep AST depth <= 8.\n"
-            )
+            intent_contract_instruction = "Construct FASTEXPR candidate expressions incorporating the target economic intents listed below using catalog-supported fields. Combine complementary factors where appropriate. Keep AST depth <= 8.\n"
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
                 + intent_contract_instruction
@@ -2592,7 +2942,11 @@ class AlphaGenerator:
                 "Use the smallest structure that covers the mapped intents."
             )
         theme_inferred = topic
-        if not theme_inferred and cartography is not None and hasattr(cartography, "infer_theme"):
+        if (
+            not theme_inferred
+            and cartography is not None
+            and hasattr(cartography, "infer_theme")
+        ):
             theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
 
         parent_telemetry_section = ""
@@ -2651,7 +3005,11 @@ class AlphaGenerator:
         abstract_grammar_section = build_abstract_operator_grammar_and_intuition()
 
         failure_context_section = ""
-        fc = failure_context if failure_context is not None else kwargs.get("failure_context")
+        fc = (
+            failure_context
+            if failure_context is not None
+            else kwargs.get("failure_context")
+        )
         if fc:
             if isinstance(fc, dict):
                 fc_code = fc.get("failure_code")
@@ -2676,11 +3034,19 @@ class AlphaGenerator:
                     f"- Metric Diagnostic: Observed={fc_obs:.4f}, Threshold={fc_thresh:.4f}, Signed Delta={fc_delta if fc_delta is not None else 0.0:.4f}"
                 )
             if fc_deltas_dict:
-                delta_items = [f"{k}: delta={v:.4f}" for k, v in fc_deltas_dict.items() if isinstance(v, (int, float))]
+                delta_items = [
+                    f"{k}: delta={v:.4f}"
+                    for k, v in fc_deltas_dict.items()
+                    if isinstance(v, (int, float))
+                ]
                 if delta_items:
                     fc_lines.append(f"- Metric Deltas: {', '.join(delta_items)}")
             if fc_obs_dict and not (fc_obs is not None and fc_thresh is not None):
-                obs_items = [f"{k}={v:.4f}" for k, v in fc_obs_dict.items() if isinstance(v, (int, float))]
+                obs_items = [
+                    f"{k}={v:.4f}"
+                    for k, v in fc_obs_dict.items()
+                    if isinstance(v, (int, float))
+                ]
                 if obs_items:
                     fc_lines.append(f"- Observed Metrics: {', '.join(obs_items)}")
 
@@ -2695,7 +3061,8 @@ class AlphaGenerator:
             {
                 f.category.upper()
                 for f in self.compiler.catalog.fields
-                if f.category and str(f.category).lower() not in ("unknown", "other", "")
+                if f.category
+                and str(f.category).lower() not in ("unknown", "other", "")
             }
         )
         catalog_meta_parts: list[str] = []
@@ -2843,11 +3210,15 @@ class AlphaGenerator:
         neg_directives: list[str] = []
         if negative_constraints:
             if isinstance(negative_constraints, list):
-                neg_directives.extend(str(c).strip() for c in negative_constraints if str(c).strip())
+                neg_directives.extend(
+                    str(c).strip() for c in negative_constraints if str(c).strip()
+                )
             else:
                 neg_directives.append(str(negative_constraints).strip())
         elif excluded_expressions:
-            clean_excluded = [str(e).strip() for e in excluded_expressions if str(e).strip()]
+            clean_excluded = [
+                str(e).strip() for e in excluded_expressions if str(e).strip()
+            ]
             if clean_excluded:
                 neg_directives.append(
                     "CREATIVE FACTOR SYNTHESIS DIRECTIVE:\n"
@@ -2879,9 +3250,13 @@ class AlphaGenerator:
         if temperature is not None:
             effective_temperature = max(0.0, min(float(temperature), 2.0))
         elif is_exploitation:
-            effective_temperature = max(0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50))
+            effective_temperature = max(
+                0.30, min(self.temperature if self.temperature <= 0.50 else 0.35, 0.50)
+            )
         else:
-            effective_temperature = max(0.70, min(self.temperature if self.temperature >= 0.70 else 0.75, 0.80))
+            effective_temperature = max(
+                0.70, min(self.temperature if self.temperature >= 0.70 else 0.75, 0.80)
+            )
         # The selector/compiler is the sole compatibility authority. Never
         # recompute from selected fields here: doing so can erase mandatory
         # driver failures (for example an unsupported SHORT_INTEREST theme).
@@ -2903,7 +3278,9 @@ class AlphaGenerator:
 
         mandatory = compat_dict.get("mandatory_status", {})
         has_missing_mandatory = bool(mandatory) and not all(mandatory.values())
-        if has_missing_mandatory or (allocation_contract_data and not compat_dict.get("catalog_supported", False)):
+        if has_missing_mandatory or (
+            allocation_contract_data and not compat_dict.get("catalog_supported", False)
+        ):
             missing = ", ".join(name for name, ok in mandatory.items() if not ok)
             suffix = f"; missing mandatory drivers: {missing}" if missing else ""
             raise CatalogContextUnsupportedError(
@@ -2935,24 +3312,41 @@ class AlphaGenerator:
                         "reprompt_iteration": reprompt_iter,
                         "compatibility_score": compat_score,
                         "is_supported": is_supported,
-                        "catalog_supported": compat_dict.get("catalog_supported", False),
-                        "catalog_support_basis": compat_dict.get("catalog_support_basis"),
+                        "catalog_supported": compat_dict.get(
+                            "catalog_supported", False
+                        ),
+                        "catalog_support_basis": compat_dict.get(
+                            "catalog_support_basis"
+                        ),
                         "field_intent_map_status": intent_map_status
                         or compat_dict.get("field_intent_map_status"),
                         "mandatory_status": compat_dict.get("mandatory_status", {}),
                         "matched_proxies": compat_dict.get("matched_proxies", []),
                         "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
                         "required_intent_fields": list(required_intent_fields),
-                        "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
-                        "allocation_candidate_fields": list(regular_allocation_candidate_fields),
-                        "unresolved_allocation_fields": list(unresolved_allocation_fields),
+                        "incompatible_required_intent_fields": list(
+                            incompatible_required_intent_fields
+                        ),
+                        "allocation_candidate_fields": list(
+                            regular_allocation_candidate_fields
+                        ),
+                        "unresolved_allocation_fields": list(
+                            unresolved_allocation_fields
+                        ),
                         "allocation_diagnostics": list(allocation_diagnostics),
                         "authoritative_scope_fields": list(
-                            dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
+                            dict.fromkeys(
+                                [
+                                    *required_intent_fields,
+                                    *regular_allocation_candidate_fields,
+                                ]
+                            )
                         ),
                         "allocation_contract": {
                             **allocation_contract_data,
-                            "candidate_fields": list(regular_allocation_candidate_fields),
+                            "candidate_fields": list(
+                                regular_allocation_candidate_fields
+                            ),
                         },
                     },
                 )
@@ -2967,7 +3361,9 @@ class AlphaGenerator:
             response = raw_response
             # Quick validation check on raw response expressions
             raw_exprs = getattr(raw_response, "expressions", None) or []
-            valid_count = sum(1 for e in raw_exprs if self.compiler.validate(str(e)).valid)
+            valid_count = sum(
+                1 for e in raw_exprs if self.compiler.validate(str(e)).valid
+            )
             if valid_count > 0 or reprompt_iter == max_reprompt_attempts - 1:
                 break
 
@@ -2982,11 +3378,23 @@ class AlphaGenerator:
         # Legacy/duck-typed clients often expose missing fields as MagicMock attributes.
         # Enforce lineage only for explicit structured string identifiers.
         response_lineage = getattr(response, "lineage_id", None)
-        if isinstance(response_lineage, str) and response_lineage and response_lineage != lineage_id:
-            raise ValueError("LINEAGE_MISMATCH: generated batch lineage does not match research context")
+        if (
+            isinstance(response_lineage, str)
+            and response_lineage
+            and response_lineage != lineage_id
+        ):
+            raise ValueError(
+                "LINEAGE_MISMATCH: generated batch lineage does not match research context"
+            )
         response_hypothesis_id = getattr(response, "hypothesis_id", None)
-        if isinstance(response_hypothesis_id, str) and response_hypothesis_id and response_hypothesis_id != hypothesis_id:
-            raise ValueError("LINEAGE_MISMATCH: generated batch hypothesis does not match research context")
+        if (
+            isinstance(response_hypothesis_id, str)
+            and response_hypothesis_id
+            and response_hypothesis_id != hypothesis_id
+        ):
+            raise ValueError(
+                "LINEAGE_MISMATCH: generated batch hypothesis does not match research context"
+            )
         candidates: list[AlphaCandidate] = []
         rejected: list[str] = []
         rejection_reasons: dict[str, int] = {}
@@ -3014,10 +3422,7 @@ class AlphaGenerator:
             _record_rejection(None, reason, detail)
 
         seen: set[str] = set()
-        raw_expressions = [
-            str(expr)
-            for expr in response.expressions
-        ]
+        raw_expressions = [str(expr) for expr in response.expressions]
 
         # Deterministic topology priors must obey the same historical
         # exclusions as provider-generated expressions. Otherwise every new
@@ -3033,7 +3438,9 @@ class AlphaGenerator:
         for prior in prior_experiments or []:
             if isinstance(prior, dict):
                 prior_candidate = prior.get("candidate") or {}
-                prior_expression = prior_candidate.get("expression") or prior.get("expression")
+                prior_expression = prior_candidate.get("expression") or prior.get(
+                    "expression"
+                )
             else:
                 prior_candidate = getattr(prior, "candidate", None)
                 prior_expression = getattr(prior, "expression", None) or getattr(
@@ -3041,7 +3448,10 @@ class AlphaGenerator:
                 )
             if prior_expression:
                 prior_expression = str(prior_expression)
-                if prior_expression.strip() and prior_expression not in historical_expressions:
+                if (
+                    prior_expression.strip()
+                    and prior_expression not in historical_expressions
+                ):
                     historical_expressions.append(prior_expression)
         historical_fingerprints: set[str] = set()
         historical_structural_fingerprints: set[str] = set()
@@ -3070,8 +3480,6 @@ class AlphaGenerator:
 
         # The live model can satisfy the semantic contract with an unstable
 
-
-
         # Derive catalog operator families/categories
         catalog_op_families: dict[str, set[str]] = {}
         for op in self.compiler.catalog.operators:
@@ -3084,7 +3492,9 @@ class AlphaGenerator:
         catalog_field_categories: dict[str, set[str]] = {}
         for f in self.compiler.catalog.fields:
             if f.category:
-                catalog_field_categories.setdefault(f.category, set()).add(f.name.lower())
+                catalog_field_categories.setdefault(f.category, set()).add(
+                    f.name.lower()
+                )
 
         def _expression_priority(expr: str) -> int:
             score = 0
@@ -3117,7 +3527,9 @@ class AlphaGenerator:
             score += min(20, int(distinct_subtrees * 0.8))
             if prior_experiments:
                 prior_exprs = [
-                    p.expression for p in prior_experiments if getattr(p, "expression", None)
+                    p.expression
+                    for p in prior_experiments
+                    if getattr(p, "expression", None)
                 ]
                 if prior_exprs:
                     min_dist = min(
@@ -3183,7 +3595,9 @@ class AlphaGenerator:
             validation = self.compiler.validate(expression)
             if not validation.valid:
                 return False
-            referenced_fields = {str(field).lower() for field in validation.referenced_fields} - catalog_group_fields
+            referenced_fields = {
+                str(field).lower() for field in validation.referenced_fields
+            } - catalog_group_fields
             return not enforce_context_fields or not (
                 referenced_fields - allowed_context_fields
             )
@@ -3243,13 +3657,17 @@ class AlphaGenerator:
                 continue
             hygienic_valid_exprs.append(norm_expr)
 
-        selected_exprs = _select_diverse_expressions(hygienic_valid_exprs, self.max_candidates)
+        selected_exprs = _select_diverse_expressions(
+            hygienic_valid_exprs, self.max_candidates
+        )
 
         fallback_exclusions = list(excluded_expressions or [])
         for prior in prior_experiments or []:
             if isinstance(prior, dict):
                 prior_candidate = prior.get("candidate") or {}
-                prior_expression = prior_candidate.get("expression") or prior.get("expression")
+                prior_expression = prior_candidate.get("expression") or prior.get(
+                    "expression"
+                )
             else:
                 prior_expression = getattr(prior, "expression", None)
                 if not prior_expression:
@@ -3289,16 +3707,20 @@ class AlphaGenerator:
                         str(getattr(canonical_card, "card_hash", "") or ""),
                         str(hypothesis_id or ""),
                         str(context_snapshot_hash or ""),
-                        str(getattr(self.compiler.catalog, "catalog_version", "") or ""),
+                        str(
+                            getattr(self.compiler.catalog, "catalog_version", "") or ""
+                        ),
                     ]
                 )
         intent_map = kwargs.get("field_intent_map")
         semantic_gate: ExpressionFeasibilityGate | None = None
-        if (
-            isinstance(canonical_card, CanonicalHypothesisCard)
-            and gate_mode in {"canary", "enforced"}
-        ):
-            semantic_gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode)
+        if isinstance(canonical_card, CanonicalHypothesisCard) and gate_mode in {
+            "canary",
+            "enforced",
+        }:
+            semantic_gate = ExpressionFeasibilityGate(
+                self.compiler.catalog, mode=gate_mode
+            )
             semantically_admitted: list[str] = []
             for expression in selected_exprs:
                 result = semantic_gate.check(
@@ -3308,7 +3730,11 @@ class AlphaGenerator:
                     packet=packet,
                     prior_experiments=prior_experiments,
                 )
-                if result.passed or (getattr(result, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE" and getattr(result, "coverage", None) and getattr(result.coverage, "covered_intents", None)):
+                if result.passed or (
+                    getattr(result, "blocking_gate", None) == "REQUIRED_INTENT_COVERAGE"
+                    and getattr(result, "coverage", None)
+                    and getattr(result.coverage, "covered_intents", None)
+                ):
                     semantically_admitted.append(expression)
                 else:
                     _record_rejection(
@@ -3461,7 +3887,9 @@ class AlphaGenerator:
                         "catalog fallback referenced a field outside the active scope",
                     )
             fallbacks = context_fallbacks
-            if semantic_gate is not None and isinstance(canonical_card, CanonicalHypothesisCard):
+            if semantic_gate is not None and isinstance(
+                canonical_card, CanonicalHypothesisCard
+            ):
                 admitted_fallbacks: list[str] = []
                 for expression in fallbacks:
                     fallback_result = semantic_gate.check(
@@ -3519,7 +3947,9 @@ class AlphaGenerator:
         if is_supported is not None:
             usage_data["is_supported"] = 1.0 if is_supported else 0.0
         if fallback_telemetry:
-            usage_data["fallback_pool_size"] = float(fallback_telemetry.get("pool_size", 0))
+            usage_data["fallback_pool_size"] = float(
+                fallback_telemetry.get("pool_size", 0)
+            )
             usage_data["fallback_selected_count"] = float(
                 fallback_telemetry.get("selected_count", 0)
             )
@@ -3532,7 +3962,9 @@ class AlphaGenerator:
         expression_coverage: ExpressionCoverage | None = None
         card = kwargs.get("canonical_hypothesis_card")
         if isinstance(card, CanonicalHypothesisCard) and candidates:
-            gate = ExpressionFeasibilityGate(self.compiler.catalog, mode=gate_mode).check(
+            gate = ExpressionFeasibilityGate(
+                self.compiler.catalog, mode=gate_mode
+            ).check(
                 card,
                 candidates[0].expression,
                 field_intent_map=kwargs.get("field_intent_map"),
@@ -3544,7 +3976,11 @@ class AlphaGenerator:
         return GenerationResult(
             prompt_version=self.prompt_version,
             prompt_hash=prompt_hash,
-            model_name=str(getattr(self.client, "current_model_name", "openai-compatible-model")) if isinstance(getattr(self.client, "current_model_name", None), str) else "openai-compatible-model",
+            model_name=str(
+                getattr(self.client, "current_model_name", "openai-compatible-model")
+            )
+            if isinstance(getattr(self.client, "current_model_name", None), str)
+            else "openai-compatible-model",
             generated_at=datetime.now(timezone.utc),
             candidates=candidates,
             rejected_expressions=rejected,
@@ -3556,11 +3992,15 @@ class AlphaGenerator:
             unresolved_allocation_fields=list(unresolved_allocation_fields),
             allocation_diagnostics=list(allocation_diagnostics[:8]),
             authoritative_scope_fields=list(
-                dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
+                dict.fromkeys(
+                    [*required_intent_fields, *regular_allocation_candidate_fields]
+                )
             ),
             regular_inputs_only=True,
             excluded_field_names=list(sim_excluded_fields or []),
-            incompatible_required_intent_fields=list(incompatible_required_intent_fields),
+            incompatible_required_intent_fields=list(
+                incompatible_required_intent_fields
+            ),
             rejection_reasons=dict(rejection_reasons),
             rejection_diagnostics=list(rejection_diagnostics),
             historical_exclusion_count=len(historical_expressions),
@@ -3680,14 +4120,25 @@ class MCTSMutationEngine:
 
         # Step 3: Add smoothing filter, robust transform, or statistical operator
         if step == 3 or step == 0:
-            if not any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+            if not any(
+                s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+            ):
                 for d in [5, 10, 15]:
-                    for smooth_op in ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]:
+                    for smooth_op in [
+                        "ts_decay_linear",
+                        "ts_mean",
+                        "ts_decay_exp_window",
+                    ]:
                         c1 = f"{smooth_op}({expr}, {d})"
                         c_val = self.compiler.validate(c1)
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)
-            for robust_cand in [f"winsorize({expr}, 3)", f"clip({expr}, -2.5, 2.5)", f"scale({expr})", f"signed_power({expr}, 2)"]:
+            for robust_cand in [
+                f"winsorize({expr}, 3)",
+                f"clip({expr}, -2.5, 2.5)",
+                f"scale({expr})",
+                f"signed_power({expr}, 2)",
+            ]:
                 c_val = self.compiler.validate(robust_cand)
                 if c_val.valid and c_val.normalized_expression != expr:
                     candidates.append(c_val.normalized_expression)
@@ -3699,9 +4150,24 @@ class MCTSMutationEngine:
 
         # Step 4: Sector neutralization or group transforms
         if step == 4 or step == 0:
-            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore", "group_mean")):
+            if not any(
+                g in expr
+                for g in (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_scale",
+                    "group_zscore",
+                    "group_mean",
+                )
+            ):
                 for grp in ["subindustry", "industry", "sector"]:
-                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale", "group_mean"]:
+                    for grp_op in [
+                        "group_neutralize",
+                        "group_rank",
+                        "group_zscore",
+                        "group_scale",
+                        "group_mean",
+                    ]:
                         c = f"{grp_op}({expr}, {grp})"
                         c_val = self.compiler.validate(c)
                         if c_val.valid:
@@ -3722,7 +4188,12 @@ class MCTSMutationEngine:
         return self.generate_step_mutations(expr, step=effective_step)
 
     def mutate(
-        self, expression: str, depth: int = 3, iterations: int = 30, *, random_seed: int = 0
+        self,
+        expression: str,
+        depth: int = 3,
+        iterations: int = 30,
+        *,
+        random_seed: int = 0,
     ) -> str:
         """Perform MCTS search for a 3-5 step deep sequential mutation."""
         root_val = self.compiler.validate(expression)
@@ -3741,14 +4212,18 @@ class MCTSMutationEngine:
             # 2. Expansion
             if node.step < depth:
                 next_step = node.step + 1
-                mutations = self.generate_step_mutations(node.expression, step=next_step)
+                mutations = self.generate_step_mutations(
+                    node.expression, step=next_step
+                )
                 for mut in mutations:
                     if not any(c.expression == mut for c in node.children):
                         child = MCTSNode(expression=mut, parent=node, step=next_step)
                         node.children.append(child)
 
                 if node.children:
-                    ranked = sorted(node.children, key=lambda c: (-c.ucb1(), c.expression))
+                    ranked = sorted(
+                        node.children, key=lambda c: (-c.ucb1(), c.expression)
+                    )
                     node = ranked[rng.randrange(len(ranked))]
 
             # 3. Rollout / Simulation
@@ -3793,7 +4268,9 @@ def run_multi_generation_evolution_cycle(
     genetic_engine = ASTGeneticEngine(cat)
     mcts_engine = MCTSMutationEngine(cat)
 
-    pop = population or AlphaPopulation(random_seed=random_seed, run_id=run_id, iteration_id=iteration_id)
+    pop = population or AlphaPopulation(
+        random_seed=random_seed, run_id=run_id, iteration_id=iteration_id
+    )
     if population is not None:
         pop.random_seed = random_seed
         pop.run_id = run_id
@@ -3815,15 +4292,19 @@ def run_multi_generation_evolution_cycle(
         best_ind = pop.get_best_individual()
         raw_best_sharpe = best_ind.metrics.get("sharpe") if best_ind else None
         best_sharpe = (
-            float(raw_best_sharpe)
-            if isinstance(raw_best_sharpe, (int, float))
-            else 0.0
+            float(raw_best_sharpe) if isinstance(raw_best_sharpe, (int, float)) else 0.0
         )
         if best_ind and best_sharpe >= target_sharpe:
             break
 
         # Select parents (prefer parents with Sharpe >= 1.20)
-        parents = pop.select_parents_tournament(k=2, tournament_size=3, random_seed=random_seed, run_id=run_id, iteration_id=iteration_id)
+        parents = pop.select_parents_tournament(
+            k=2,
+            tournament_size=3,
+            random_seed=random_seed,
+            run_id=run_id,
+            iteration_id=iteration_id,
+        )
         if len(parents) < 2:
             parent1_expr = clean_init
             parent2_expr = clean_init
@@ -3835,10 +4316,16 @@ def run_multi_generation_evolution_cycle(
         crossover_f1 = genetic_engine.crossover(parent1_expr, parent2_expr)
 
         # 2. MCTS Mutation on parent1 and parent2
-        mutated_p1 = mcts_engine.mutate(parent1_expr, depth=3, iterations=20, random_seed=random_seed)
-        mutated_p2 = mcts_engine.mutate(parent2_expr, depth=3, iterations=20, random_seed=random_seed + 1)
+        mutated_p1 = mcts_engine.mutate(
+            parent1_expr, depth=3, iterations=20, random_seed=random_seed
+        )
+        mutated_p2 = mcts_engine.mutate(
+            parent2_expr, depth=3, iterations=20, random_seed=random_seed + 1
+        )
 
-        generation_candidates = list(dict.fromkeys(crossover_f1 + [mutated_p1, mutated_p2]))
+        generation_candidates = list(
+            dict.fromkeys(crossover_f1 + [mutated_p1, mutated_p2])
+        )
 
         for expr in generation_candidates:
             c_val = compiler.validate(expr)
@@ -3863,6 +4350,7 @@ def run_multi_generation_evolution_cycle(
     best_result = pop.get_best_individual()
     best_expr = best_result.expression if best_result else clean_init
     return pop, best_expr
+
 
 def generate_genetic_variants(
     expression: str,

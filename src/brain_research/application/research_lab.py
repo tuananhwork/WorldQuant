@@ -168,7 +168,9 @@ class ThesisProposal(StrictModel):
             return "null"
         if "positive" in normalized:
             return "positive"
-        if normalized.startswith("go long") or ("long" in normalized and "short" in normalized):
+        if normalized.startswith("go long") or (
+            "long" in normalized and "short" in normalized
+        ):
             return "positive"
         if normalized.startswith("go short"):
             return "negative"
@@ -239,7 +241,9 @@ class ResearchTurn(StrictModel):
     field_map: dict[str, Any] = Field(default_factory=dict)
     expressions: list[str] = Field(default_factory=list, max_length=8)
     expression_signatures: list[str] = Field(default_factory=list, max_length=8)
-    expression_coverage: list[ExpressionCoverage] = Field(default_factory=list, max_length=8)
+    expression_coverage: list[ExpressionCoverage] = Field(
+        default_factory=list, max_length=8
+    )
     expression_status: str = "NOT_REQUESTED"
     generation_usage: dict[str, float] = Field(default_factory=dict)
     citation_repaired: bool = False
@@ -347,7 +351,9 @@ def _source_tier(uri: str) -> str:
 
 
 def _proposal_concepts(proposal: ThesisProposal) -> set[str]:
-    return _tokens(proposal.title, proposal.statement, proposal.mechanism, proposal.novelty_axis)
+    return _tokens(
+        proposal.title, proposal.statement, proposal.mechanism, proposal.novelty_axis
+    )
 
 
 def _proposal_signature(proposal: ThesisProposal) -> str:
@@ -368,7 +374,9 @@ def _proposal_conflicts(
     proposal_intents = _tokens(*proposal.required_intents)
     conflicts: list[NoveltyConflict] = []
     for prior in admitted:
-        prior_concepts = _tokens(prior.title, prior.statement, prior.mechanism, prior.novelty_axis)
+        prior_concepts = _tokens(
+            prior.title, prior.statement, prior.mechanism, prior.novelty_axis
+        )
         prior_intents = _tokens(*prior.required_intents)
         concept_overlap = _jaccard(proposal_concepts, prior_concepts)
         intent_overlap = _jaccard(proposal_intents, prior_intents)
@@ -399,7 +407,9 @@ def _independence_score(
     intents = _tokens(*proposal.required_intents)
     distances: list[float] = []
     for prior in admitted:
-        prior_concepts = _tokens(prior.title, prior.statement, prior.mechanism, prior.novelty_axis)
+        prior_concepts = _tokens(
+            prior.title, prior.statement, prior.mechanism, prior.novelty_axis
+        )
         prior_intents = _tokens(*prior.required_intents)
         distances.append(
             0.6 * (1.0 - _jaccard(concepts, prior_concepts))
@@ -429,7 +439,9 @@ class ResearchLab:
         self.settings = settings
         self.catalog = catalog or _load_catalog(settings)
         self.client = client
-        self.artifact_store = artifact_store or FileArtifactStore(settings.artifact_root)
+        self.artifact_store = artifact_store or FileArtifactStore(
+            settings.artifact_root
+        )
         self.collector = collector or SourceCollector(
             settings,
             set(settings.research_allowed_hosts),
@@ -454,7 +466,11 @@ class ResearchLab:
     @property
     def model_name(self) -> str:
         client = self._get_client()
-        return str(getattr(client, "current_model_name", getattr(client, "model_name", "unknown")))
+        return str(
+            getattr(
+                client, "current_model_name", getattr(client, "model_name", "unknown")
+            )
+        )
 
     def close(self) -> None:
         if self.client is not None and hasattr(self.client, "close"):
@@ -474,7 +490,11 @@ class ResearchLab:
             tier=_source_tier(uri),
             allowlisted=True,
         )
-        artifact = self.source_fetcher(source) if self.source_fetcher else self.collector.fetch(source)
+        artifact = (
+            self.source_fetcher(source)
+            if self.source_fetcher
+            else self.collector.fetch(source)
+        )
         packet = self.packet_builder.build(
             [artifact],
             hypothesis=f"Discovery evidence for {topic}",
@@ -499,11 +519,16 @@ class ResearchLab:
         admitted: Sequence[ResearchTurn],
         retry_feedback: str = "",
     ) -> tuple[str, str]:
-        prior = "\n".join(
-            f"- {turn.title}; mechanism={turn.mechanism[:500]}; intents={', '.join(turn.required_intents)}"
-            for turn in admitted[-8:]
-        ) or "- none"
-        available_claim_ids = ", ".join(claim.claim_id for claim in dossier.claims) or "none"
+        prior = (
+            "\n".join(
+                f"- {turn.title}; mechanism={turn.mechanism[:500]}; intents={', '.join(turn.required_intents)}"
+                for turn in admitted[-8:]
+            )
+            or "- none"
+        )
+        available_claim_ids = (
+            ", ".join(claim.claim_id for claim in dossier.claims) or "none"
+        )
         catalog_intent_guide = "\n".join(
             f"- {field.description.strip()}"
             for field in self.catalog.fields
@@ -580,8 +605,12 @@ class ResearchLab:
                     else raw_proposal
                 )
                 citation_repaired = False
-                provider_claim_ids = raw_data.get("supporting_claim_ids", raw_data.get("claim_ids"))
-                if len(dossier.claims) == 1 and provider_claim_ids != [dossier.claims[0].claim_id]:
+                provider_claim_ids = raw_data.get(
+                    "supporting_claim_ids", raw_data.get("claim_ids")
+                )
+                if len(dossier.claims) == 1 and provider_claim_ids != [
+                    dossier.claims[0].claim_id
+                ]:
                     # The lab fetches exactly one artifact per turn.  Bind the
                     # provider's prose to that sole dossier claim deterministically;
                     # the source gate still checks whether the claim supports the card.
@@ -591,7 +620,9 @@ class ResearchLab:
                 if len(dossier.claims) == 1:
                     sole_claim_id = dossier.claims[0].claim_id
                     if proposal.supporting_claim_ids != [sole_claim_id]:
-                        proposal = proposal.model_copy(update={"supporting_claim_ids": [sole_claim_id]})
+                        proposal = proposal.model_copy(
+                            update={"supporting_claim_ids": [sole_claim_id]}
+                        )
                         citation_repaired = True
                 direction = _normalize_direction(proposal.expected_direction)
                 intents = _clean_intents(proposal.required_intents)
@@ -600,9 +631,13 @@ class ResearchLab:
                 claim_ids = set(proposal.supporting_claim_ids)
                 dossier_claim_ids = {claim.claim_id for claim in dossier.claims}
                 if not claim_ids or not claim_ids.issubset(dossier_claim_ids):
-                    raise ValueError("proposal cites claim IDs outside the evidence dossier")
+                    raise ValueError(
+                        "proposal cites claim IDs outside the evidence dossier"
+                    )
                 if direction.value != proposal.expected_direction:
-                    proposal = proposal.model_copy(update={"expected_direction": direction.value})
+                    proposal = proposal.model_copy(
+                        update={"expected_direction": direction.value}
+                    )
                 proposal = proposal.model_copy(update={"required_intents": intents})
                 conflicts = _proposal_conflicts(proposal, admitted)
                 if conflicts:
@@ -621,7 +656,9 @@ class ResearchLab:
                     "REJECTED CONTRACT. Return all required fields, cite only dossier claim IDs, "
                     f"and fix this issue: {last_error}\n"
                 )
-        raise RuntimeError(f"could not admit an independent thesis after {self.max_proposal_attempts} attempts: {last_error}")
+        raise RuntimeError(
+            f"could not admit an independent thesis after {self.max_proposal_attempts} attempts: {last_error}"
+        )
 
     def _build_dossier(self, packet: Any) -> EvidenceDossier:
         """Build a prompt-safe dossier, retaining cited ASCII projections when needed."""
@@ -631,7 +668,11 @@ class ResearchLab:
             return dossier
         fallback_claims: list[EvidenceDossierClaim] = []
         for claim in packet.claims:
-            ascii_text = unicodedata.normalize("NFKD", claim.text).encode("ascii", "ignore").decode()
+            ascii_text = (
+                unicodedata.normalize("NFKD", claim.text)
+                .encode("ascii", "ignore")
+                .decode()
+            )
             evidence = _safe_evidence_text(ascii_text, packet.formula_patterns)
             if not evidence:
                 continue
@@ -668,10 +709,14 @@ class ResearchLab:
                 continue
             match = re.fullmatch(r"claim-(\d+)", dossier_claim_id)
             if match is None:
-                raise ValueError(f"unsupported dossier claim reference: {dossier_claim_id}")
+                raise ValueError(
+                    f"unsupported dossier claim reference: {dossier_claim_id}"
+                )
             claim_index = int(match.group(1)) - 1
             if claim_index < 0 or claim_index >= len(packet_claim_ids):
-                raise ValueError(f"dossier claim reference is outside packet: {dossier_claim_id}")
+                raise ValueError(
+                    f"dossier claim reference is outside packet: {dossier_claim_id}"
+                )
             resolved_claim_ids.append(packet_claim_ids[claim_index])
         goal = ResearchGoal(
             goal_id=f"{run_id}-goal",
@@ -774,8 +819,7 @@ class ResearchLab:
         coverages: list[ExpressionCoverage] = []
         seen_signatures: set[str] = set()
         prior_signatures = {
-            semantic_signature(expr, catalog=self.catalog)
-            for expr in prior_expressions
+            semantic_signature(expr, catalog=self.catalog) for expr in prior_expressions
         }
         for candidate in result.candidates:
             signature = semantic_signature(candidate.expression, catalog=self.catalog)
@@ -803,7 +847,9 @@ class ResearchLab:
         if turns < 1 or turns > 20:
             raise ValueError("turns must be between 1 and 20")
         run_identifier = run_id or f"lab-{uuid4().hex[:12]}"
-        uris = list(source_uris or build_lab_source_uris(turns, start_index=start_index))
+        uris = list(
+            source_uris or build_lab_source_uris(turns, start_index=start_index)
+        )
         if len(uris) < turns:
             raise ValueError(f"at least {turns} source URIs are required")
         canonical_uris = [
@@ -841,7 +887,9 @@ class ResearchLab:
             )
             conflicts = _proposal_conflicts(proposal, admitted)
             if conflicts:
-                raise RuntimeError("novelty admission race: proposal conflicts after generation")
+                raise RuntimeError(
+                    "novelty admission race: proposal conflicts after generation"
+                )
             hypothesis, card, source_result, intent_map = self._build_card(
                 run_id=run_identifier,
                 turn_index=turn_index,
@@ -849,17 +897,21 @@ class ResearchLab:
                 proposal=proposal,
                 packet=packet,
             )
-            candidates, coverages, expression_status, generation_usage = self._generate_expression_probes(
-                packet=packet,
-                hypothesis=hypothesis,
-                card=card,
-                intent_map=intent_map,
-                prior_expressions=prior_expressions,
+            candidates, coverages, expression_status, generation_usage = (
+                self._generate_expression_probes(
+                    packet=packet,
+                    hypothesis=hypothesis,
+                    card=card,
+                    intent_map=intent_map,
+                    prior_expressions=prior_expressions,
+                )
             )
             current_exprs: list[str] = []
             current_expr_sigs: list[str] = []
             for candidate in candidates:
-                signature = semantic_signature(candidate.expression, catalog=self.catalog)
+                signature = semantic_signature(
+                    candidate.expression, catalog=self.catalog
+                )
                 if signature not in expression_signatures:
                     expression_signatures.add(signature)
                     current_exprs.append(candidate.expression)
@@ -867,7 +919,9 @@ class ResearchLab:
             prior_expressions.extend(current_exprs)
             independence_score = _independence_score(proposal, admitted)
             mechanism_signature = _proposal_signature(proposal)
-            intent_signature = _hash_payload(sorted(_tokens(*proposal.required_intents)))
+            intent_signature = _hash_payload(
+                sorted(_tokens(*proposal.required_intents))
+            )
             selected_fields = [
                 field
                 for binding in intent_map.bindings
@@ -930,7 +984,10 @@ class ResearchLab:
                             prior_turn_id=prior.turn_id,
                             prior_title=prior.title,
                             concept_overlap=1.0,
-                            intent_overlap=_jaccard(_tokens(*turn.required_intents), _tokens(*prior.required_intents)),
+                            intent_overlap=_jaccard(
+                                _tokens(*turn.required_intents),
+                                _tokens(*prior.required_intents),
+                            ),
                             reason="identical admitted mechanism signature",
                         )
                     )
@@ -962,10 +1019,17 @@ class ResearchLab:
             report_path = Path("data") / "research_lab_runs" / f"{run_identifier}.json"
         destination = Path(report_path)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        destination.write_text(
+            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
+        )
         artifact_ref = self.artifact_store.put_json(payload)
-        report = report.model_copy(update={"report_path": str(destination), "artifact_ref": artifact_ref})
-        destination.write_text(json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True), encoding="utf-8")
+        report = report.model_copy(
+            update={"report_path": str(destination), "artifact_ref": artifact_ref}
+        )
+        destination.write_text(
+            json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         return report
 
 
@@ -977,7 +1041,9 @@ def _load_catalog(settings: Settings) -> BrainCatalog:
             snapshot = alt_snapshot
     if snapshot.is_file():
         try:
-            return BrainCatalog.model_validate_json(snapshot.read_text(encoding="utf-8"))
+            return BrainCatalog.model_validate_json(
+                snapshot.read_text(encoding="utf-8")
+            )
         except Exception:
             pass
     return default_catalog()

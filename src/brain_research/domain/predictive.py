@@ -54,7 +54,7 @@ def _to_utc(value: Any) -> datetime | None:
     if isinstance(value, str):
         try:
             value = datetime.fromisoformat(value)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             return None
     if isinstance(value, datetime):
         if value.tzinfo is None:
@@ -96,7 +96,9 @@ def score_candidate(
     excluded_ids: list[str] = []
     as_of_utc = _to_utc(as_of)
     for item in history:
-        item_id = str(_value(item, "experiment_id", _value(item, "candidate_id", "unknown")))
+        item_id = str(
+            _value(item, "experiment_id", _value(item, "candidate_id", "unknown"))
+        )
         if current_experiment_id and item_id == current_experiment_id:
             excluded_ids.append(item_id)
             continue
@@ -107,7 +109,9 @@ def score_candidate(
         outcome = _outcome(item)
         if outcome is None:
             continue
-        similarity = _feature_weight(feature_set, set(expression_features(str(_value(item, "expression", "")))))
+        similarity = _feature_weight(
+            feature_set, set(expression_features(str(_value(item, "expression", ""))))
+        )
         weight = max(0.05, similarity) * max(0.0, float(prior_strength))
         source_ids.append(item_id)
         if outcome:

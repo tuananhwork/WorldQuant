@@ -6,7 +6,10 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-for _ca_path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"):
+for _ca_path in (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+):
     if Path(_ca_path).exists():
         os.environ.setdefault("SSL_CERT_FILE", _ca_path)
         os.environ.setdefault("REQUESTS_CA_BUNDLE", _ca_path)
@@ -201,8 +204,12 @@ class Settings(BaseSettings):
     evaluation_optimal_correlation: float = Field(default=0.50, ge=0.0, le=1.0)
     evaluation_max_drawdown: float | None = Field(default=0.25, ge=0.0, le=1.0)
     evaluation_min_margin: float | None = Field(default=0.0001, ge=0.0, le=1.0)
-    evaluation_min_sub_universe_sharpe: float | None = Field(default=0.74, ge=0.0, le=10.0)
-    evaluation_screening_sub_universe_sharpe: float | None = Field(default=0.37, ge=0.0, le=10.0)
+    evaluation_min_sub_universe_sharpe: float | None = Field(
+        default=0.74, ge=0.0, le=10.0
+    )
+    evaluation_screening_sub_universe_sharpe: float | None = Field(
+        default=0.37, ge=0.0, le=10.0
+    )
     evaluation_min_stock_count: int = Field(default=300, ge=10, le=5000)
     evaluation_max_concentration: float = Field(default=0.08, ge=0.0, le=1.0)
     evaluation_max_train_test_sharpe_gap: float | None = Field(
@@ -383,32 +390,72 @@ class Settings(BaseSettings):
     @classmethod
     def sync_concurrency_aliases(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if "max_concurrent_simulations" in data and "wqb_max_concurrent_simulations" not in data:
-                data["wqb_max_concurrent_simulations"] = data["max_concurrent_simulations"]
-            elif "wqb_max_concurrent_simulations" in data and "max_concurrent_simulations" not in data:
-                data["max_concurrent_simulations"] = data["wqb_max_concurrent_simulations"]
+            if (
+                "max_concurrent_simulations" in data
+                and "wqb_max_concurrent_simulations" not in data
+            ):
+                data["wqb_max_concurrent_simulations"] = data[
+                    "max_concurrent_simulations"
+                ]
+            elif (
+                "wqb_max_concurrent_simulations" in data
+                and "max_concurrent_simulations" not in data
+            ):
+                data["max_concurrent_simulations"] = data[
+                    "wqb_max_concurrent_simulations"
+                ]
 
-            if "simulation_batch_size" in data and "wqb_simulation_batch_size" not in data:
+            if (
+                "simulation_batch_size" in data
+                and "wqb_simulation_batch_size" not in data
+            ):
                 data["wqb_simulation_batch_size"] = data["simulation_batch_size"]
-            elif "wqb_simulation_batch_size" in data and "simulation_batch_size" not in data:
+            elif (
+                "wqb_simulation_batch_size" in data
+                and "simulation_batch_size" not in data
+            ):
                 data["simulation_batch_size"] = data["wqb_simulation_batch_size"]
         return data
 
     @model_validator(mode="after")
     def safe_submission_defaults(self) -> "Settings":
-        if "max_concurrent_simulations" in self.model_fields_set and "wqb_max_concurrent_simulations" not in self.model_fields_set:
-            object.__setattr__(self, "wqb_max_concurrent_simulations", self.max_concurrent_simulations)
-        elif "wqb_max_concurrent_simulations" in self.model_fields_set and "max_concurrent_simulations" not in self.model_fields_set:
-            object.__setattr__(self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations)
+        if (
+            "max_concurrent_simulations" in self.model_fields_set
+            and "wqb_max_concurrent_simulations" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self, "wqb_max_concurrent_simulations", self.max_concurrent_simulations
+            )
+        elif (
+            "wqb_max_concurrent_simulations" in self.model_fields_set
+            and "max_concurrent_simulations" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations
+            )
         elif self.max_concurrent_simulations != self.wqb_max_concurrent_simulations:
-            object.__setattr__(self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations)
+            object.__setattr__(
+                self, "max_concurrent_simulations", self.wqb_max_concurrent_simulations
+            )
 
-        if "simulation_batch_size" in self.model_fields_set and "wqb_simulation_batch_size" not in self.model_fields_set:
-            object.__setattr__(self, "wqb_simulation_batch_size", self.simulation_batch_size)
-        elif "wqb_simulation_batch_size" in self.model_fields_set and "simulation_batch_size" not in self.model_fields_set:
-            object.__setattr__(self, "simulation_batch_size", self.wqb_simulation_batch_size)
+        if (
+            "simulation_batch_size" in self.model_fields_set
+            and "wqb_simulation_batch_size" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self, "wqb_simulation_batch_size", self.simulation_batch_size
+            )
+        elif (
+            "wqb_simulation_batch_size" in self.model_fields_set
+            and "simulation_batch_size" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self, "simulation_batch_size", self.wqb_simulation_batch_size
+            )
         elif self.simulation_batch_size != self.wqb_simulation_batch_size:
-            object.__setattr__(self, "simulation_batch_size", self.wqb_simulation_batch_size)
+            object.__setattr__(
+                self, "simulation_batch_size", self.wqb_simulation_batch_size
+            )
         if (
             self.wqb_autonomous_submit_enabled
             and not self.wqb_browser_automation_enabled
@@ -465,7 +512,10 @@ def load_settings() -> Settings:
     """Load settings without printing or persisting credentials."""
     import os
 
-    if "SSL_CERT_FILE" not in os.environ and Path("/etc/ssl/certs/ca-certificates.crt").is_file():
+    if (
+        "SSL_CERT_FILE" not in os.environ
+        and Path("/etc/ssl/certs/ca-certificates.crt").is_file()
+    ):
         os.environ["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
 
     settings = Settings()

@@ -10,10 +10,14 @@ def expression_validation_errors(expression: str, catalog: BrainCatalog) -> list
     validation = ExpressionCompiler(catalog).validate(expression)
     if validation.valid:
         return []
-    return [detail.message for detail in validation.error_details] or list(validation.errors)
+    return [detail.message for detail in validation.error_details] or list(
+        validation.errors
+    )
 
 
-def candidate_validation_errors(expression: str, catalog: BrainCatalog | None) -> list[str]:
+def candidate_validation_errors(
+    expression: str, catalog: BrainCatalog | None
+) -> list[str]:
     """Validate using the supplied catalog; absent metadata fails closed."""
     if catalog is None:
         return ["unit/catalog metadata unavailable before external simulation"]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 from typing import Any
 
@@ -16,6 +18,8 @@ from brain_research.domain.models import (
     EvaluationDecision,
 )
 from brain_research.domain.transformations import SubUniverseStabilizer
+
+logger = logging.getLogger(__name__)
 
 
 class CorrelationFeedbackParser:
@@ -49,7 +53,11 @@ class CorrelationFeedbackParser:
                     has_self_corr_failure = True
                     break
 
-        if status_code != 403 and not has_self_corr_failure and "selfCorrelated" not in response_json:
+        if (
+            status_code != 403
+            and not has_self_corr_failure
+            and "selfCorrelated" not in response_json
+        ):
             return None
 
         correlated_records: list[CorrelationRecord] = []
@@ -70,7 +78,11 @@ class CorrelationFeedbackParser:
                     or rec.get("alphaId")
                     or "UNKNOWN"
                 )
-                c_val = rec.get("correlation") if "correlation" in rec else rec.get("value", 0.0)
+                c_val = (
+                    rec.get("correlation")
+                    if "correlation" in rec
+                    else rec.get("value", 0.0)
+                )
                 corr_val = float(c_val) if c_val is not None else 0.0
                 sharpe = (
                     float(rec["sharpe"])
@@ -136,14 +148,20 @@ class CorrelationFeedbackParser:
                 if parsed is not None:
                     correlated_records.append(parsed)
 
-        if not correlated_records and "records" in response_json and isinstance(response_json["records"], list):
+        if (
+            not correlated_records
+            and "records" in response_json
+            and isinstance(response_json["records"], list)
+        ):
             for rec in response_json["records"]:
                 parsed = _parse_record(rec)
                 if parsed is not None:
                     correlated_records.append(parsed)
 
         max_corr = max((rec.correlation for rec in correlated_records), default=0.0)
-        if "max_correlation" in response_json and isinstance(response_json["max_correlation"], (int, float)):
+        if "max_correlation" in response_json and isinstance(
+            response_json["max_correlation"], (int, float)
+        ):
             max_corr = max(max_corr, float(response_json["max_correlation"]))
 
         toxic_denominators: list[str] = []
@@ -213,8 +231,14 @@ class CorrelationFeedbackParser:
         curr_decay = int((settings or {}).get("decay", 5))
         curr_neut = str((settings or {}).get("neutralization", "SUBINDUSTRY")).upper()
 
-        next_decays = [15, 35] if curr_decay <= 5 else ([35] if curr_decay <= 15 else [curr_decay + 10])
-        next_neuts = ["INDUSTRY", "MARKET"] if curr_neut == "SUBINDUSTRY" else ["SUBINDUSTRY"]
+        next_decays = (
+            [15, 35]
+            if curr_decay <= 5
+            else ([35] if curr_decay <= 15 else [curr_decay + 10])
+        )
+        next_neuts = (
+            ["INDUSTRY", "MARKET"] if curr_neut == "SUBINDUSTRY" else ["SUBINDUSTRY"]
+        )
 
         configs: list[dict[str, Any]] = []
         for decay in next_decays:
@@ -225,8 +249,15 @@ class CorrelationFeedbackParser:
 
 
 class LocalCorrelationProxy:
-    def __init__(self, os_alpha_pnl_history: dict[str, list[float]] | None = None) -> None:
+    def __init__(
+        self,
+        os_alpha_pnl_history: dict[str, list[float]] | None = None,
+        os_alpha_daily_pnl_history: dict[str, dict[str, float]] | None = None,
+    ) -> None:
         self.os_pnl: dict[str, list[float]] = os_alpha_pnl_history or {}
+        self.os_daily_pnl: dict[str, dict[str, float]] = (
+            os_alpha_daily_pnl_history or {}
+        )
 
     @staticmethod
     def _pearson_correlation(x: list[float], y: list[float]) -> float:
@@ -244,10 +275,39 @@ class LocalCorrelationProxy:
         cov = sum((x_slice[i] - mean_x) * (y_slice[i] - mean_y) for i in range(n))
         return float(cov / ((var_x * var_y) ** 0.5))
 
+    @staticmethod
+    def _date_aligned_pearson(
+        dict_a: dict[str, float], dict_b: dict[str, float]
+    ) -> float:
+        """Calculate Pearson correlation on intersecting trading dates."""
+        common_dates = sorted(set(dict_a.keys()) & set(dict_b.keys()))
+        n = len(common_dates)
+        if n < 2:
+            return 0.0
+        x = [float(dict_a[d]) for d in common_dates]
+        y = [float(dict_b[d]) for d in common_dates]
+        mean_x = sum(x) / n
+        mean_y = sum(y) / n
+        var_x = sum((val - mean_x) ** 2 for val in x)
+        var_y = sum((val - mean_y) ** 2 for val in y)
+        if var_x == 0.0 or var_y == 0.0:
+            return 0.0
+        cov = sum((x[i] - mean_x) * (y[i] - mean_y) for i in range(n))
+        return float(cov / ((var_x * var_y) ** 0.5))
+
     def register_os_pnl(self, alpha_id: str, pnl_series: list[float]) -> None:
         """Register or update an OS Alpha PnL series."""
         if alpha_id and pnl_series:
             self.os_pnl[alpha_id] = [float(v) for v in pnl_series]
+
+    def register_os_daily_pnl(
+        self, alpha_id: str, daily_pnl_map: dict[str, float]
+    ) -> None:
+        """Register or update an OS Alpha daily date-mapped PnL series."""
+        if alpha_id and daily_pnl_map:
+            self.os_daily_pnl[alpha_id] = {
+                str(k): float(v) for k, v in daily_pnl_map.items() if v is not None
+            }
 
     def load_os_pnl_from_records(
         self, records: list[dict[str, Any]] | list[Any] | Any
@@ -264,6 +324,15 @@ class LocalCorrelationProxy:
                     or item.get("external_id")
                     or item.get("candidate_id", "")
                 )
+                daily_pnl = item.get("daily_pnl_json") or item.get("daily_pnl")
+                if isinstance(daily_pnl, str):
+                    try:
+                        daily_pnl = json.loads(daily_pnl)
+                    except Exception:
+                        daily_pnl = None
+                if alpha_id and isinstance(daily_pnl, dict):
+                    self.register_os_daily_pnl(str(alpha_id), daily_pnl)
+
                 pnl = (
                     item.get("pnl")
                     or item.get("pnl_series")
@@ -274,9 +343,22 @@ class LocalCorrelationProxy:
                 if alpha_id and pnl and isinstance(pnl, list):
                     self.register_os_pnl(str(alpha_id), pnl)
             else:
-                alpha_id = getattr(item, "alpha_id", None) or getattr(
-                    item, "external_id", None
-                ) or getattr(item, "candidate_id", None)
+                alpha_id = (
+                    getattr(item, "alpha_id", None)
+                    or getattr(item, "external_id", None)
+                    or getattr(item, "candidate_id", None)
+                )
+                daily_pnl = getattr(item, "daily_pnl_json", None) or getattr(
+                    item, "daily_pnl", None
+                )
+                if isinstance(daily_pnl, str):
+                    try:
+                        daily_pnl = json.loads(daily_pnl)
+                    except Exception:
+                        daily_pnl = None
+                if alpha_id and isinstance(daily_pnl, dict):
+                    self.register_os_daily_pnl(str(alpha_id), daily_pnl)
+
                 metrics = getattr(item, "metrics", None)
                 pnl = (
                     getattr(item, "pnl", None)
@@ -305,8 +387,42 @@ class LocalCorrelationProxy:
             recs = direct_api_adapter.fetch_submitted_alphas()
             self.load_os_pnl_from_records(recs)
 
+    def load_os_daily_pnl_from_db(self, engine_or_session: Any) -> int:
+        """Load all OS daily PnL series from known_os_daily_pnl table."""
+        loaded_count = 0
+        try:
+            from sqlalchemy import select, text
+            from sqlalchemy.orm import Session
+
+            from brain_research.persistence.models import KnownOsDailyPnlRecord
+
+            if isinstance(engine_or_session, Session):
+                records = engine_or_session.scalars(select(KnownOsDailyPnlRecord)).all()
+                for rec in records:
+                    if rec.alpha_id and rec.daily_pnl_json:
+                        self.register_os_daily_pnl(rec.alpha_id, rec.daily_pnl_json)
+                        loaded_count += 1
+            elif hasattr(engine_or_session, "connect"):
+                with engine_or_session.connect() as conn:
+                    result = conn.execute(
+                        text("SELECT alpha_id, daily_pnl_json FROM known_os_daily_pnl")
+                    )
+                    for row in result:
+                        aid, pnl_raw = row[0], row[1]
+                        pnl_map = (
+                            json.loads(pnl_raw) if isinstance(pnl_raw, str) else pnl_raw
+                        )
+                        if aid and isinstance(pnl_map, dict):
+                            self.register_os_daily_pnl(aid, pnl_map)
+                            loaded_count += 1
+        except Exception as exc:
+            logger.debug("load_os_daily_pnl_from_db skipped or failed: %s", exc)
+        return loaded_count
+
     @classmethod
-    def from_persistence(cls, records: list[dict[str, Any]] | list[Any] | Any) -> LocalCorrelationProxy:
+    def from_persistence(
+        cls, records: list[dict[str, Any]] | list[Any] | Any
+    ) -> LocalCorrelationProxy:
         """Factory method to instantiate proxy pre-populated with OS PnL history."""
         proxy = cls()
         proxy.load_os_pnl_from_records(records)
@@ -321,31 +437,33 @@ class LocalCorrelationProxy:
 
     def verify_pnl_correlation(
         self,
-        candidate_pnl: list[float],
-        os_pnl_matrix: dict[str, list[float]] | None = None,
+        candidate_pnl: dict[str, float] | list[float],
+        os_pnl_matrix: dict[str, list[float]]
+        | dict[str, dict[str, float]]
+        | None = None,
         max_correlation_threshold: float = 0.68,
     ) -> tuple[bool, float, str | None]:
         """Return (passed, max correlation, matching OS alpha id)."""
-        proxy = self if os_pnl_matrix is None else LocalCorrelationProxy(os_pnl_matrix)
-        return proxy.check_candidate_correlation(candidate_pnl, threshold=max_correlation_threshold)
+        if os_pnl_matrix is None:
+            proxy = self
+        elif all(isinstance(v, dict) for v in os_pnl_matrix.values()):
+            proxy = LocalCorrelationProxy(os_alpha_daily_pnl_history=os_pnl_matrix)  # type: ignore[arg-type]
+        else:
+            proxy = LocalCorrelationProxy(os_alpha_pnl_history=os_pnl_matrix)  # type: ignore[arg-type]
+        return proxy.check_candidate_correlation(
+            candidate_pnl, threshold=max_correlation_threshold
+        )
 
-    def compute_max_correlation(self, candidate_pnl: list[float]) -> float:
-        """Calculate maximum Pearson correlation between candidate_pnl and all OS PnL series.
-        Threshold (>0.70) indicates local SELF_CORRELATION failure against submitted alphas.
-        """
-        if not candidate_pnl or not self.os_pnl:
-            return 0.0
-
-        max_corr = 0.0
-        for _os_id, os_series in self.os_pnl.items():
-            corr = self._pearson_correlation(candidate_pnl, os_series)
-            if corr > max_corr:
-                max_corr = corr
+    def compute_max_correlation(
+        self, candidate_pnl: dict[str, float] | list[float]
+    ) -> float:
+        """Calculate maximum Pearson correlation between candidate_pnl and all OS PnL series."""
+        _, max_corr, _ = self.check_candidate_correlation(candidate_pnl, threshold=1.0)
         return max_corr
 
     def check_candidate_correlation(
         self,
-        candidate_pnl: list[float],
+        candidate_pnl: dict[str, float] | list[float],
         threshold: float | None = None,
         settings: Settings | None = None,
     ) -> tuple[bool, float, str | None]:
@@ -357,23 +475,46 @@ class LocalCorrelationProxy:
             if threshold is not None
             else (settings.evaluation_max_correlation if settings is not None else 0.68)
         )
-        if not candidate_pnl or not self.os_pnl:
+        if not candidate_pnl or (not self.os_pnl and not self.os_daily_pnl):
             return True, 0.0, None
 
         max_corr = 0.0
         correlated_id: str | None = None
-        for os_id, os_series in self.os_pnl.items():
-            corr = self._pearson_correlation(candidate_pnl, os_series)
-            if corr > max_corr:
-                max_corr = corr
-                correlated_id = os_id
+
+        if isinstance(candidate_pnl, dict):
+            for os_id, os_map in self.os_daily_pnl.items():
+                corr = self._date_aligned_pearson(candidate_pnl, os_map)
+                if corr > max_corr:
+                    max_corr = corr
+                    correlated_id = os_id
+
+            if not self.os_daily_pnl and self.os_pnl:
+                cand_list = [candidate_pnl[d] for d in sorted(candidate_pnl.keys())]
+                for os_id, os_series in self.os_pnl.items():
+                    corr = self._pearson_correlation(cand_list, os_series)
+                    if corr > max_corr:
+                        max_corr = corr
+                        correlated_id = os_id
+        else:
+            for os_id, os_series in self.os_pnl.items():
+                corr = self._pearson_correlation(candidate_pnl, os_series)
+                if corr > max_corr:
+                    max_corr = corr
+                    correlated_id = os_id
+
+            for os_id, os_map in self.os_daily_pnl.items():
+                os_series = [os_map[d] for d in sorted(os_map.keys())]
+                corr = self._pearson_correlation(candidate_pnl, os_series)
+                if corr > max_corr:
+                    max_corr = corr
+                    correlated_id = os_id
 
         is_passed = max_corr <= eff_threshold
         return is_passed, max_corr, (correlated_id if not is_passed else None)
 
     def is_decorrelated(
         self,
-        candidate_pnl: list[float],
+        candidate_pnl: dict[str, float] | list[float],
         threshold: float | None = None,
         settings: Settings | None = None,
     ) -> bool:
@@ -398,7 +539,10 @@ def evaluate_cross_correlation_guard(
     elif os_alpha_pnl_history is not None:
         proxy.load_os_pnl_from_records(os_alpha_pnl_history)
 
-    return proxy.check_candidate_correlation(candidate_pnl, threshold=threshold, settings=settings)
+    return proxy.check_candidate_correlation(
+        candidate_pnl, threshold=threshold, settings=settings
+    )
+
 
 class Evaluator:
     """Evaluator service for Alpha candidates, integrating Sub-Universe Stabilization Engine.

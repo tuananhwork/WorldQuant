@@ -92,13 +92,21 @@ class NotificationManager:
         sh = sharpe if sharpe is not None else metrics.get("sharpe")
         to = turnover if turnover is not None else metrics.get("turnover")
         fit = fitness if fitness is not None else metrics.get("fitness")
-        ret = returns if returns is not None else (pnl if pnl is not None else metrics.get("returns", metrics.get("pnl")))
+        ret = (
+            returns
+            if returns is not None
+            else (
+                pnl if pnl is not None else metrics.get("returns", metrics.get("pnl"))
+            )
+        )
 
         if autonomous_submit_enabled:
             title = "Alpha Submitted Automatically"
             status = "SUBMITTED"
             event_type = "ALPHA_SUBMITTED_AUTOMATICALLY"
-            message = f"Alpha {alpha_id} passed preflight and was submitted automatically."
+            message = (
+                f"Alpha {alpha_id} passed preflight and was submitted automatically."
+            )
         else:
             title = "Alpha Ready for Submit"
             status = "PENDING_APPROVAL"

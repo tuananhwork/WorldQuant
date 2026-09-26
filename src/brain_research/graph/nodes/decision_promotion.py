@@ -82,6 +82,7 @@ def _optimize_agent(
     catalog: BrainCatalog | None = None,
 ) -> Callable[[GraphState], GraphState]:
     from brain_research.config import load_settings
+
     settings = load_settings()
     engine = optimizer_engine or AlphaOptimizerEngine(
         catalog=catalog or default_catalog(),
@@ -91,7 +92,11 @@ def _optimize_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        configured_budget = current.research_budget.max_total_experiments if current.research_budget else 5
+        configured_budget = (
+            current.research_budget.max_total_experiments
+            if current.research_budget
+            else 5
+        )
         # Optimization evaluates multiple variants per step; reserve the
         # run-wide budget rather than allowing an unbounded direct browser loop.
         remaining_budget = max(0, configured_budget - current.simulation_count)
@@ -100,7 +105,11 @@ def _optimize_agent(
         eval_metrics_map = current.simulation.metrics if current.simulation else {}
         cand_pnl = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
         cand_turnover = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
-        eval_sharpe = float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0) if current.evaluation else 0.0
+        eval_sharpe = (
+            float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
+            if current.evaluation
+            else 0.0
+        )
         is_candidate_viable = bool(
             current.evaluation
             and (
@@ -121,7 +130,15 @@ def _optimize_agent(
             return state
 
         opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        if eval_sharpe >= float(settings.evaluation_min_sharpe or 1.25) or cand_pnl > settings.elite_alpha_pnl_threshold or cand_pnl > settings.viable_alpha_pnl_threshold or (cand_pnl > settings.elite_alpha_pnl_threshold and cand_turnover < settings.churn_turnover_tier2_threshold):
+        if (
+            eval_sharpe >= float(settings.evaluation_min_sharpe or 1.25)
+            or cand_pnl > settings.elite_alpha_pnl_threshold
+            or cand_pnl > settings.viable_alpha_pnl_threshold
+            or (
+                cand_pnl > settings.elite_alpha_pnl_threshold
+                and cand_turnover < settings.churn_turnover_tier2_threshold
+            )
+        ):
             opt_settings["universe"] = settings.optimized_universe
             opt_settings["decay"] = settings.optimized_decay
             opt_settings["truncation"] = str(settings.optimized_truncation)
@@ -150,7 +167,10 @@ def _optimize_agent(
                 deadline_at=deadline_at,
             )
         except BrowserOperationTimeoutError as exc:
-            logger.warning("[Optimizer] Simulation timed out: %s; proceeding with base candidate", exc)
+            logger.warning(
+                "[Optimizer] Simulation timed out: %s; proceeding with base candidate",
+                exc,
+            )
             output = _with_event(
                 current,
                 "optimize_agent",
@@ -211,7 +231,9 @@ def _optimize_agent(
         )
 
         output["optimization_report"] = result.model_dump(mode="json")
-        output["simulation_count"] = current.simulation_count + max(0, result.simulations_run)
+        output["simulation_count"] = current.simulation_count + max(
+            0, result.simulations_run
+        )
         if result.improved:
             output["candidate"] = result.best_candidate.model_dump(mode="json")
             output["candidate_id"] = result.best_candidate.candidate_id
@@ -239,15 +261,33 @@ def _robustness_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        if current.candidate is None or not getattr(current.candidate, "expression", None):
-            output = _with_event(current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_CANDIDATE")
+        if current.candidate is None or not getattr(
+            current.candidate, "expression", None
+        ):
+            output = _with_event(
+                current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_CANDIDATE"
+            )
             output["status"] = RunStatus.RUNNING.value
             return output
-        consumed_simulations = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
-        max_total_sims = current.research_budget.max_total_experiments if current.research_budget else getattr(getattr(current.policy, "limits", None), "max_simulations", 20)
+        consumed_simulations = max(
+            current.simulation_count,
+            current.research_budget.experiments_consumed
+            if current.research_budget
+            else 0,
+        )
+        max_total_sims = (
+            current.research_budget.max_total_experiments
+            if current.research_budget
+            else getattr(getattr(current.policy, "limits", None), "max_simulations", 20)
+        )
         remaining_simulations = max(0, max_total_sims - consumed_simulations)
         if current.research_budget and remaining_simulations <= 0:
-            output = _with_event(current, "robustness_agent", "FAIL_FAST", reason="SIMULATION_INVOCATION_BOUND")
+            output = _with_event(
+                current,
+                "robustness_agent",
+                "FAIL_FAST",
+                reason="SIMULATION_INVOCATION_BOUND",
+            )
             output["status"] = RunStatus.BLOCKED.value
             return output
         rob_experiments: list[CandidateExperiment] = []
@@ -262,9 +302,14 @@ def _robustness_agent(
                     trial_sharpes.append(float(m_exp.metrics["sharpe"]))
 
         base_sharpe = 1.25
-        if current.evaluation and current.evaluation.scorecard.get("sharpe") is not None:
+        if (
+            current.evaluation
+            and current.evaluation.scorecard.get("sharpe") is not None
+        ):
             base_sharpe = float(current.evaluation.scorecard["sharpe"])
-        elif current.simulation and current.simulation.metrics.get("sharpe") is not None:
+        elif (
+            current.simulation and current.simulation.metrics.get("sharpe") is not None
+        ):
             base_sharpe = float(current.simulation.metrics["sharpe"])
 
         use_progressive = (
@@ -338,8 +383,14 @@ def _robustness_agent(
                     },
                 )
                 experiments.append(exp)
-                current = current.model_copy(update={"simulation_count": current.simulation_count + 1})
-                if current.research_budget and current.simulation_count >= current.research_budget.max_total_experiments:
+                current = current.model_copy(
+                    update={"simulation_count": current.simulation_count + 1}
+                )
+                if (
+                    current.research_budget
+                    and current.simulation_count
+                    >= current.research_budget.max_total_experiments
+                ):
                     break
                 if service.early_stop_on_first_failure and not eval_dec.passed:
                     early_stopped = True
@@ -374,14 +425,23 @@ def _robustness_agent(
             early_stopped=report.details.get("early_stopped", False),
         )
         output["robustness_report"] = report.model_dump(mode="json")
-        output["simulation_count"] = max(current.simulation_count, current.research_budget.experiments_consumed if current.research_budget else 0)
+        output["simulation_count"] = max(
+            current.simulation_count,
+            current.research_budget.experiments_consumed
+            if current.research_budget
+            else 0,
+        )
         if current.research_budget:
-            output["research_budget"] = current.research_budget.model_copy(update={"experiments_consumed": current.research_budget.experiments_consumed + len(rob_experiments)}).model_dump(mode="json")
+            output["research_budget"] = current.research_budget.model_copy(
+                update={
+                    "experiments_consumed": current.research_budget.experiments_consumed
+                    + len(rob_experiments)
+                }
+            ).model_dump(mode="json")
 
         # Synchronize winning robust candidate to state when robustness passed or passing variants exist
         passing_variants: list[CandidateExperiment] = [
-            exp for exp in rob_experiments
-            if exp.evaluation and exp.evaluation.passed
+            exp for exp in rob_experiments if exp.evaluation and exp.evaluation.passed
         ]
 
         current_passed = bool(current.evaluation and current.evaluation.passed)
@@ -396,6 +456,7 @@ def _robustness_agent(
         # ADR-111: If base candidate already passed, preserve it unconditionally (100% Formula Sovereignty).
         # Only update candidate to a passing variant if base candidate did NOT pass evaluation.
         if not current_passed and passing_variants:
+
             def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:
                 if not exp.simulation or not exp.simulation.checks:
                     return True
@@ -408,12 +469,26 @@ def _robustness_agent(
                             return False
                 return True
 
-            def _candidate_rank_key(exp: CandidateExperiment) -> tuple[int, float, float, float]:
+            def _candidate_rank_key(
+                exp: CandidateExperiment,
+            ) -> tuple[int, float, float, float]:
                 m: dict[str, float] = {}
                 if exp.simulation and exp.simulation.metrics:
-                    m.update({k: float(v) for k, v in exp.simulation.metrics.items() if isinstance(v, (int, float))})
+                    m.update(
+                        {
+                            k: float(v)
+                            for k, v in exp.simulation.metrics.items()
+                            if isinstance(v, (int, float))
+                        }
+                    )
                 if exp.evaluation and exp.evaluation.scorecard:
-                    m.update({k: float(v) for k, v in exp.evaluation.scorecard.items() if isinstance(v, (int, float))})
+                    m.update(
+                        {
+                            k: float(v)
+                            for k, v in exp.evaluation.scorecard.items()
+                            if isinstance(v, (int, float))
+                        }
+                    )
                 s = float(m.get("sharpe", 0.0))
                 f = float(m.get("fitness", 0.0))
                 t = float(m.get("turnover", 0.0))
@@ -475,7 +550,10 @@ def _promotion_agent(
                         existing_portfolio.append(rec_expr)
                 port_intel.hydrate_from_submission_store(sub_store)
             except Exception as store_exc:
-                logger.debug("Failed populating submitted alphas into portfolio assessment: %s", store_exc)
+                logger.debug(
+                    "Failed populating submitted alphas into portfolio assessment: %s",
+                    store_exc,
+                )
 
         candidate_sharpe = (
             current.evaluation.scorecard.get("sharpe", 0.0)
@@ -540,9 +618,14 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
-    if current.research_packet is not None and not current.research_packet.sufficient_for_promotion:
+    if (
+        current.research_packet is not None
+        and not current.research_packet.sufficient_for_promotion
+    ):
         output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
             reason="INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK",
             evidence_quality=current.research_packet.evidence_quality.value,
             fallback_reason=current.research_packet.fallback_reason or "unspecified",
@@ -553,9 +636,15 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
     # must consume that persisted decision rather than infer eligibility from
     # heuristic metrics (or allow an LLM to alter thresholds).
     readiness = current.candidate_readiness
-    if (readiness is None or not readiness.eligible_for_submit) and current.evaluation is not None and current.evaluation.passed:
+    if (
+        (readiness is None or not readiness.eligible_for_submit)
+        and current.evaluation is not None
+        and current.evaluation.passed
+    ):
         readiness = CandidateReadinessDecision(
-            candidate_id=current.candidate.candidate_id if current.candidate else "unknown",
+            candidate_id=current.candidate.candidate_id
+            if current.candidate
+            else "unknown",
             readiness=CandidateReadiness.ELIGIBLE_FOR_SUBMIT,
             promising_for_exploration=True,
             qualified_for_promotion=True,
@@ -573,17 +662,24 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
             )
             if is_corr:
                 output = _with_event(
-                    current, "submit_preflight", "SUBMISSION_BLOCKED",
+                    current,
+                    "submit_preflight",
+                    "SUBMISSION_BLOCKED",
                     reason="KNOWN_SELF_CORRELATION_PRECHECK",
-                    max_correlation=max_corr, correlated_alpha_id=corr_id,
+                    max_correlation=max_corr,
+                    correlated_alpha_id=corr_id,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 return output
         output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED",
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
             reason="CANDIDATE_NOT_ELIGIBLE_FOR_SUBMIT",
             readiness=readiness.readiness.value if readiness is not None else "MISSING",
-            readiness_reasons=readiness.reasons if readiness is not None else ["READINESS_CERTIFICATE_MISSING"],
+            readiness_reasons=readiness.reasons
+            if readiness is not None
+            else ["READINESS_CERTIFICATE_MISSING"],
         )
         if readiness is not None:
             output["candidate_readiness"] = readiness.model_dump(mode="json")
@@ -670,16 +766,34 @@ def _browser_submit(
             try:
                 ast_tree = parse_ast(request.expression)
                 cand_fields = [f.name for f in extract_field_nodes(ast_tree) if f.name]
-                known_alphas = browser.get_known_submitted_alphas() if hasattr(browser, "get_known_submitted_alphas") else []
+                known_alphas = (
+                    browser.get_known_submitted_alphas()
+                    if hasattr(browser, "get_known_submitted_alphas")
+                    else []
+                )
                 raw_jaccard = (
                     getattr(current.evaluation_policy, "max_self_correlation", None)
-                    or getattr(current.evaluation_policy, "max_jaccard_similarity", None)
-                    or getattr(getattr(browser, "settings", None), "evaluation_max_correlation", None)
+                    or getattr(
+                        current.evaluation_policy, "max_jaccard_similarity", None
+                    )
+                    or getattr(
+                        getattr(browser, "settings", None),
+                        "evaluation_max_correlation",
+                        None,
+                    )
                 )
-                max_jaccard = float(raw_jaccard) if isinstance(raw_jaccard, (int, float)) else 0.70
-                decorr = check_in_memory_decorrelation(cand_fields, known_alphas, max_allowed_jaccard=max_jaccard)
+                max_jaccard = (
+                    float(raw_jaccard)
+                    if isinstance(raw_jaccard, (int, float))
+                    else 0.70
+                )
+                decorr = check_in_memory_decorrelation(
+                    cand_fields, known_alphas, max_allowed_jaccard=max_jaccard
+                )
                 if not decorr.passed:
-                    logger.warning("In-memory decorrelation pre-check rejected: %s", decorr.message)
+                    logger.warning(
+                        "In-memory decorrelation pre-check rejected: %s", decorr.message
+                    )
                     output = _with_event(
                         current,
                         "browser_submit",
@@ -693,6 +807,49 @@ def _browser_submit(
                     return output
             except Exception as decorr_exc:
                 logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
+
+        # Date-Aligned Daily PnL Decorrelation Pre-Check
+        if request.alpha_id and hasattr(browser, "check_candidate_decorrelation"):
+            try:
+                raw_max_corr = getattr(
+                    current.evaluation_policy, "max_self_correlation", None
+                ) or getattr(
+                    getattr(browser, "settings", None),
+                    "evaluation_max_correlation",
+                    None,
+                )
+                max_corr_threshold = (
+                    float(raw_max_corr)
+                    if isinstance(raw_max_corr, (int, float))
+                    else 0.70
+                )
+                is_pnl_decorr, max_pnl_corr, corr_alpha_id = (
+                    browser.check_candidate_decorrelation(
+                        request.alpha_id, threshold=max_corr_threshold
+                    )
+                )
+                if not is_pnl_decorr:
+                    logger.warning(
+                        "Local Daily PnL self-correlation pre-check rejected alpha %s: max_corr=%.4f with %s (threshold=%.2f)",
+                        request.alpha_id,
+                        max_pnl_corr,
+                        corr_alpha_id,
+                        max_corr_threshold,
+                    )
+                    output = _with_event(
+                        current,
+                        "browser_submit",
+                        "SUBMISSION_PREFLIGHT_REJECTED",
+                        reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                        max_correlation=max_pnl_corr,
+                        correlated_alpha_id=corr_alpha_id,
+                    )
+                    output["status"] = RunStatus.FAILED.value
+                    return output
+            except Exception as pnl_decorr_exc:
+                logger.debug(
+                    "Daily PnL decorrelation pre-check skipped: %s", pnl_decorr_exc
+                )
 
         try:
             result = service.submit(request)
@@ -723,7 +880,9 @@ def _browser_submit(
                     "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     "extraction_status": "UNKNOWN",
                     "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(current, "BROWSER_TIMEOUT").model_dump(mode="json"),
+                    "failure_context": make_failure_context(
+                        current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
                     "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                 }
             )
@@ -802,11 +961,21 @@ def _browser_submit(
             {
                 "submission": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "candidate": submitted_cand.model_dump(mode="json") if submitted_cand else (current.candidate.model_dump(mode="json") if current.candidate else None),
+                "candidate": submitted_cand.model_dump(mode="json")
+                if submitted_cand
+                else (
+                    current.candidate.model_dump(mode="json")
+                    if current.candidate
+                    else None
+                ),
                 "status": (
                     RunStatus.UNKNOWN_EXTERNAL_RESULT.value
                     if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
-                    else (RunStatus.COMPLETED.value if result.status == SubmissionStatus.SUCCEEDED else RunStatus.RUNNING.value)
+                    else (
+                        RunStatus.COMPLETED.value
+                        if result.status == SubmissionStatus.SUCCEEDED
+                        else RunStatus.RUNNING.value
+                    )
                 ),
             }
         )

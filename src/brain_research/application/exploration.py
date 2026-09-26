@@ -40,11 +40,16 @@ class PortfolioOrthogonalityFilter:
         """Return one minus the closest portfolio structural similarity."""
         if not os_expressions:
             return 1.0
-        similarity = calculate_hierarchical_similarity(expression, os_expressions, catalog=self.catalog)
+        similarity = calculate_hierarchical_similarity(
+            expression, os_expressions, catalog=self.catalog
+        )
         return max(0.0, min(1.0, 1.0 - similarity))
 
     def filter_structural_duplicates(
-        self, candidates: list[Any], os_expressions: list[str], max_similarity_threshold: float = 0.80
+        self,
+        candidates: list[Any],
+        os_expressions: list[str],
+        max_similarity_threshold: float = 0.80,
     ) -> list[Any]:
         """Drop candidates structurally too close to any known OS expression."""
         if not os_expressions:
@@ -57,15 +62,24 @@ class PortfolioOrthogonalityFilter:
                 expression = str(candidate.get("expression", ""))
             else:
                 expression = str(candidate)
-            similarity = calculate_hierarchical_similarity(expression, os_expressions, catalog=self.catalog)
+            similarity = calculate_hierarchical_similarity(
+                expression, os_expressions, catalog=self.catalog
+            )
             if similarity < max_similarity_threshold:
                 result.append(candidate)
         return result
 
-    def distance_scores(self, candidates: list[dict[str, Any]], os_expressions: list[str]) -> list[dict[str, Any]]:
+    def distance_scores(
+        self, candidates: list[dict[str, Any]], os_expressions: list[str]
+    ) -> list[dict[str, Any]]:
         """Return copies annotated with portfolio distance."""
         return [
-            {**candidate, "portfolio_distance": self.portfolio_distance(str(candidate.get("expression", "")), os_expressions)}
+            {
+                **candidate,
+                "portfolio_distance": self.portfolio_distance(
+                    str(candidate.get("expression", "")), os_expressions
+                ),
+            }
             for candidate in candidates
         ]
 
@@ -114,14 +128,18 @@ def calculate_hierarchical_similarity(
         for item in expr2:
             s_expr = (
                 item["cand"].expression
-                if isinstance(item, dict) and "cand" in item and hasattr(item["cand"], "expression")
+                if isinstance(item, dict)
+                and "cand" in item
+                and hasattr(item["cand"], "expression")
                 else (
                     item["expression"]
                     if isinstance(item, dict) and "expression" in item
                     else getattr(item, "expression", str(item))
                 )
             )
-            scores.append(calculate_hierarchical_similarity(expr1, str(s_expr), catalog=catalog))
+            scores.append(
+                calculate_hierarchical_similarity(expr1, str(s_expr), catalog=catalog)
+            )
         return max(scores, default=0.0)
 
     low1, low2 = expr1.lower(), str(expr2).lower()
@@ -387,22 +405,29 @@ class AdaptiveExplorationPolicy:
         search_pool = untested if untested else candidate_pool
 
         if not search_pool:
-            raise ValueError("candidate pool is empty; exploration requires an explicit hypothesis")
+            raise ValueError(
+                "candidate pool is empty; exploration requires an explicit hypothesis"
+            )
 
         scored: list[dict[str, Any]] = []
         for expr in search_pool:
             novelty = self.calculate_structural_novelty(expr)
             uncertainty = self.calculate_uncertainty(expr)
             cov_bonus, sat_penalty = self.calculate_coverage_and_saturation(expr)
-            eig = max(0.0, 0.40 * uncertainty + 0.40 * novelty + 0.20 * cov_bonus - sat_penalty)
-            scored.append({
-                "candidate_id": expr,
-                "expression": expr,
-                "expected_information_gain": eig,
-                "uncertainty_score": uncertainty,
-                "cost": (candidate_costs or {}).get(expr, 1.0),
-                "regime": (candidate_regimes or {}).get(expr),
-            })
+            eig = max(
+                0.0,
+                0.40 * uncertainty + 0.40 * novelty + 0.20 * cov_bonus - sat_penalty,
+            )
+            scored.append(
+                {
+                    "candidate_id": expr,
+                    "expression": expr,
+                    "expected_information_gain": eig,
+                    "uncertainty_score": uncertainty,
+                    "cost": (candidate_costs or {}).get(expr, 1.0),
+                    "regime": (candidate_regimes or {}).get(expr),
+                }
+            )
         selected = select_cost_aware_candidates(scored, limit=1)
         if not selected:
             raise ValueError("candidate selection produced no valid candidate")
@@ -419,12 +444,20 @@ def score_expected_information_gain_per_cost(
     Cost is an exploration budget signal only; missing/non-positive costs use a
     documented neutral unit cost and are never treated as evidence.
     """
-    eig = item.get("expected_information_gain", item.get("information_gain", item.get("eig", item.get("marginal_information_gain", 0.0))))
-    raw_cost = item.get("cost", item.get("evaluation_cost", item.get("simulation_cost", default_cost)))
+    eig = item.get(
+        "expected_information_gain",
+        item.get(
+            "information_gain",
+            item.get("eig", item.get("marginal_information_gain", 0.0)),
+        ),
+    )
+    raw_cost = item.get(
+        "cost", item.get("evaluation_cost", item.get("simulation_cost", default_cost))
+    )
     try:
         eig_value = float(eig)
         cost = float(raw_cost)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         eig_value, cost = 0.0, default_cost
     if not math.isfinite(eig_value):
         eig_value = 0.0
@@ -448,27 +481,56 @@ def select_cost_aware_candidates(
     """
     pool = list(candidates)
     if regime is not None:
+
         def in_regime_scope(item: dict[str, Any]) -> bool:
             label = item.get("regime", item.get("regime_scope"))
             return label is None or str(label) == str(regime)
+
         pool = [x for x in pool if in_regime_scope(x)]
     refs = list(existing_expressions or [])
     # Structural duplicates are removed before any expensive downstream evaluation.
     if refs:
         pool = [
-            item for item in pool
-            if calculate_hierarchical_similarity(str(item.get("expression", "")), refs, catalog=catalog) < 0.80
+            item
+            for item in pool
+            if calculate_hierarchical_similarity(
+                str(item.get("expression", "")), refs, catalog=catalog
+            )
+            < 0.80
         ]
     selected: list[dict[str, Any]] = []
     remaining = list(enumerate(pool))
     while remaining and (limit is None or len(selected) < limit):
-        def key(pair: tuple[int, dict[str, Any]]) -> tuple[float, float, float, str, int]:
+
+        def key(
+            pair: tuple[int, dict[str, Any]],
+        ) -> tuple[float, float, float, str, int]:
             index, item = pair
             expr = str(item.get("expression", ""))
-            novelty = 1.0 - calculate_hierarchical_similarity(expr, refs + [str(x.get("expression", "")) for x in selected], catalog=catalog) if refs or selected else 1.0
+            novelty = (
+                1.0
+                - calculate_hierarchical_similarity(
+                    expr,
+                    refs + [str(x.get("expression", "")) for x in selected],
+                    catalog=catalog,
+                )
+                if refs or selected
+                else 1.0
+            )
             portfolio_distance = max(0.0, min(1.0, novelty))
-            uncertainty = float(item.get("uncertainty", item.get("uncertainty_score", 0.0)) or 0.0)
-            return (score_expected_information_gain_per_cost(item) + 0.20 * portfolio_distance + 0.05 * uncertainty, portfolio_distance, uncertainty, str(item.get("candidate_id", expr)), -index)
+            uncertainty = float(
+                item.get("uncertainty", item.get("uncertainty_score", 0.0)) or 0.0
+            )
+            return (
+                score_expected_information_gain_per_cost(item)
+                + 0.20 * portfolio_distance
+                + 0.05 * uncertainty,
+                portfolio_distance,
+                uncertainty,
+                str(item.get("candidate_id", expr)),
+                -index,
+            )
+
         chosen_index, chosen = max(remaining, key=key)
         selected.append(chosen)
         remaining = [(i, x) for i, x in remaining if i != chosen_index]

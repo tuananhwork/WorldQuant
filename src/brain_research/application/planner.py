@@ -73,7 +73,7 @@ def detect_stagnation(
             if sharpe_val is not None:
                 try:
                     completed.append(float(sharpe_val))
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     continue
 
     if len(completed) < min_generations:
@@ -106,7 +106,10 @@ def _select_decay_window(
     """Select dynamic decay window d based on signal horizon and failure feedback."""
     curr_w: int | None = None
     if target_expr:
-        match = re.search(r"(?:ts_decay_linear|ts_mean|ts_decay_exp_window)\((.+?),\s*(\d+)", target_expr)
+        match = re.search(
+            r"(?:ts_decay_linear|ts_mean|ts_decay_exp_window)\((.+?),\s*(\d+)",
+            target_expr,
+        )
         if match:
             curr_w = int(match.group(2))
 
@@ -142,9 +145,7 @@ def _select_decay_window(
 class PlannerConfig(StrictModel):
     """Configuration for dynamic target region and universe selection."""
 
-    target_regions: list[str] = Field(
-        default_factory=lambda: ["USA", "EUR", "ASI"]
-    )
+    target_regions: list[str] = Field(default_factory=lambda: ["USA", "EUR", "ASI"])
     target_universes: list[str] = Field(
         default_factory=lambda: ["TOP3000", "TOP500", "TOP1200", "TOP1000"]
     )
@@ -338,13 +339,19 @@ class ResearchPlanner:
             goal_id=goal.goal_id,
             title=title or statement[:60],
             statement=statement,
-            status=(HypothesisStatus.ACTIVE if contract and contract.falsification_criteria else HypothesisStatus.EXPLORATION_ONLY),
+            status=(
+                HypothesisStatus.ACTIVE
+                if contract and contract.falsification_criteria
+                else HypothesisStatus.EXPLORATION_ONLY
+            ),
             rationale=rationale,
             mechanism=contract.mechanism if contract else None,
             expected_direction=contract.expected_direction if contract else None,
             horizon=contract.horizon if contract else None,
             conditioning=list(contract.conditioning) if contract else [],
-            falsification_criteria=list(contract.falsification_criteria) if contract else [],
+            falsification_criteria=list(contract.falsification_criteria)
+            if contract
+            else [],
             provenance_refs=list(contract.provenance_refs) if contract else [],
             tags=tags or [],
             parent_hypothesis_id=parent_hypothesis_id,
@@ -388,9 +395,17 @@ class ResearchPlanner:
             "VOLATILITY_RISK": ["OPTIONS", "PRICE_VOLUME"],
             "MACRO_CROSS_ASSET": ["MACRO_MARKET", "PRICE_VOLUME"],
         }
-        opp_cats = getattr(opportunity, "target_categories", None) or target_cats_map.get(theme_val, ["PRICE_VOLUME"])
-        opp_kws = getattr(opportunity, "target_keywords", None) or list(opportunity.candidate_fields[:10])
-        opp_descs = getattr(opportunity, "target_data_descriptions", None) or ([opportunity.economic_rationale[:256]] if opportunity.economic_rationale else [opportunity.title[:256]])
+        opp_cats = getattr(
+            opportunity, "target_categories", None
+        ) or target_cats_map.get(theme_val, ["PRICE_VOLUME"])
+        opp_kws = getattr(opportunity, "target_keywords", None) or list(
+            opportunity.candidate_fields[:10]
+        )
+        opp_descs = getattr(opportunity, "target_data_descriptions", None) or (
+            [opportunity.economic_rationale[:256]]
+            if opportunity.economic_rationale
+            else [opportunity.title[:256]]
+        )
 
         hyp = ResearchHypothesis(
             hypothesis_id=hyp_id,
@@ -468,17 +483,21 @@ class ExperimentPlanner:
             fitness = e.metrics.get("fitness", 0.0)
             penalty = 1.0 if turnover > 0.70 else 0.0
             base = float(sharpe) + 0.5 * float(fitness) - 0.8 * penalty
-            config = e.experiment_config if isinstance(e.experiment_config, dict) else {}
+            config = (
+                e.experiment_config if isinstance(e.experiment_config, dict) else {}
+            )
             eig = config.get("expected_information_gain", max(base, 0.0))
             cost = config.get("expected_cost", 1.0)
             regime = config.get("regime", config.get("regime_scope"))
-            selection_records.append({
-                "candidate_id": e.experiment_id,
-                "expression": e.expression,
-                "expected_information_gain": eig,
-                "cost": cost,
-                **({"regime": regime} if regime is not None else {}),
-            })
+            selection_records.append(
+                {
+                    "candidate_id": e.experiment_id,
+                    "expression": e.expression,
+                    "expected_information_gain": eig,
+                    "cost": cost,
+                    **({"regime": regime} if regime is not None else {}),
+                }
+            )
             evidence = self.memory.score_candidate(
                 e.expression,
                 as_of=e.created_at,
@@ -491,7 +510,9 @@ class ExperimentPlanner:
         for experiment, _base, _evidence in scored:
             if experiment.experiment_id == selected_id:
                 return experiment
-        return max(scored, key=lambda item: (item[1], item[2], item[0].experiment_id))[0]
+        return max(scored, key=lambda item: (item[1], item[2], item[0].experiment_id))[
+            0
+        ]
 
     def plan_next_experiment(
         self,
@@ -522,11 +543,22 @@ class ExperimentPlanner:
         """Plan the next concrete experiment for the active hypothesis."""
         if canonical_hypothesis_card is not None:
             if canonical_hypothesis_card.hypothesis_id != hypothesis.hypothesis_id:
-                raise ValueError("canonical hypothesis card does not match planner hypothesis")
-            if canonical_hypothesis_card.statement.strip() != hypothesis.statement.strip():
-                raise ValueError("planner hypothesis statement diverges from canonical card")
-        prior_experiment_ids = prior_experiment_ids or [e.experiment_id for e in prior_experiments]
-        prior_fingerprints = prior_fingerprints or [e.candidate.fingerprint for e in prior_experiments]
+                raise ValueError(
+                    "canonical hypothesis card does not match planner hypothesis"
+                )
+            if (
+                canonical_hypothesis_card.statement.strip()
+                != hypothesis.statement.strip()
+            ):
+                raise ValueError(
+                    "planner hypothesis statement diverges from canonical card"
+                )
+        prior_experiment_ids = prior_experiment_ids or [
+            e.experiment_id for e in prior_experiments
+        ]
+        prior_fingerprints = prior_fingerprints or [
+            e.candidate.fingerprint for e in prior_experiments
+        ]
         prior_findings = prior_findings or findings or []
         cfg = planner_config or self.config
         if target_region is None or target_universe is None:
@@ -564,7 +596,11 @@ class ExperimentPlanner:
             object.__setattr__(p, "settings", merged)
             if canonical_hypothesis_card is not None:
                 object.__setattr__(p, "card_hash", canonical_hypothesis_card.card_hash)
-                object.__setattr__(p, "required_intents", list(canonical_hypothesis_card.required_intents))
+                object.__setattr__(
+                    p,
+                    "required_intents",
+                    list(canonical_hypothesis_card.required_intents),
+                )
             if isinstance(p.parameters, dict):
                 p.parameters["target_region"] = reg
                 p.parameters["target_universe"] = univ
@@ -574,15 +610,23 @@ class ExperimentPlanner:
                         {
                             "hypothesis_id": canonical_hypothesis_card.hypothesis_id,
                             "card_hash": canonical_hypothesis_card.card_hash,
-                            "required_intents": list(canonical_hypothesis_card.required_intents),
-                            "field_intent_map_status": field_intent_map.status.value if field_intent_map else None,
+                            "required_intents": list(
+                                canonical_hypothesis_card.required_intents
+                            ),
+                            "field_intent_map_status": field_intent_map.status.value
+                            if field_intent_map
+                            else None,
                             "prior_experiment_ids": list(prior_experiment_ids),
                             "prior_fingerprints": list(prior_fingerprints),
                             "prior_findings": [
-                                item.finding_id if isinstance(item, ResearchFinding) else str(item)
+                                item.finding_id
+                                if isinstance(item, ResearchFinding)
+                                else str(item)
                                 for item in prior_findings
                             ],
-                            "active_failure_code": active_failure_context.failure_code if active_failure_context else None,
+                            "active_failure_code": active_failure_context.failure_code
+                            if active_failure_context
+                            else None,
                             "branch_directives": list(branch_directives or []),
                         }
                     )
@@ -598,10 +642,18 @@ class ExperimentPlanner:
             hyp_exps, hypothesis_id=hypothesis.hypothesis_id
         )
         latest_exp = best_leaf or (hyp_exps[-1] if hyp_exps else None)
-        if base_expression in ("PENDING_GENERATION", "", None) or (isinstance(base_expression, str) and base_expression.startswith("PENDING_")):
+        if base_expression in ("PENDING_GENERATION", "", None) or (
+            isinstance(base_expression, str) and base_expression.startswith("PENDING_")
+        ):
             base_expression = None
-        target_expr = base_expression if base_expression is not None else (latest_exp.expression if latest_exp else None)
-        if target_expr in ("PENDING_GENERATION", "", None) or (isinstance(target_expr, str) and target_expr.startswith("PENDING_")):
+        target_expr = (
+            base_expression
+            if base_expression is not None
+            else (latest_exp.expression if latest_exp else None)
+        )
+        if target_expr in ("PENDING_GENERATION", "", None) or (
+            isinstance(target_expr, str) and target_expr.startswith("PENDING_")
+        ):
             target_expr = None
 
         # Explicit remediation candidates are the only permitted source when supplied.
@@ -609,20 +661,26 @@ class ExperimentPlanner:
             for candidate in remediation_candidates:
                 validation = self.compiler.validate(candidate)
                 if validation.valid and validation.normalized_expression != target_expr:
-                    return _finalize(ExperimentPlan(
-                        plan_id=plan_id,
-                        hypothesis_id=hypothesis.hypothesis_id,
-                        objective="Evaluate explicit remediation candidate",
-                        experiment_type=ExperimentType.MUTATION,
-                        proposed_expression=validation.normalized_expression,
-                        parameters={"source": "explicit_remediation"},
-                        rationale="Candidate supplied explicitly and accepted by the active catalog.",
-                        expected_information_gain=0.65,
-                        expected_cost=1.0,
-                        priority=1,
-                        parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
-                    ))
-            raise ValueError("no catalog-valid explicit remediation candidate is available")
+                    return _finalize(
+                        ExperimentPlan(
+                            plan_id=plan_id,
+                            hypothesis_id=hypothesis.hypothesis_id,
+                            objective="Evaluate explicit remediation candidate",
+                            experiment_type=ExperimentType.MUTATION,
+                            proposed_expression=validation.normalized_expression,
+                            parameters={"source": "explicit_remediation"},
+                            rationale="Candidate supplied explicitly and accepted by the active catalog.",
+                            expected_information_gain=0.65,
+                            expected_cost=1.0,
+                            priority=1,
+                            parent_experiment_id=latest_exp.experiment_id
+                            if latest_exp
+                            else None,
+                        )
+                    )
+            raise ValueError(
+                "no catalog-valid explicit remediation candidate is available"
+            )
 
         # 1. Initial experiment if none exist
         if not hyp_exps and decision not in (
@@ -680,7 +738,9 @@ class ExperimentPlanner:
                 if has_turnover_failure and not has_smoothing:
                     smooth_ops = self._get_catalog_smoothing_operators()
                     h_seed = int(
-                        hashlib.md5(f"{target_expr}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                        hashlib.md5(
+                            f"{target_expr}_{hypothesis.hypothesis_id}".encode()
+                        ).hexdigest(),
                         16,
                     )
                     start_idx = h_seed % len(smooth_ops)
@@ -780,12 +840,16 @@ class ExperimentPlanner:
                 )
             if decision == ExperimentDecision.ROBUSTNESS_TEST:
                 return _finalize(
-                    self._plan_robustness_test(plan_id, hypothesis, latest_exp, target_expr)
+                    self._plan_robustness_test(
+                        plan_id, hypothesis, latest_exp, target_expr
+                    )
                 )
 
             if decision == ExperimentDecision.PORTFOLIO_TEST:
                 return _finalize(
-                    self._plan_portfolio_test(plan_id, hypothesis, latest_exp, target_expr)
+                    self._plan_portfolio_test(
+                        plan_id, hypothesis, latest_exp, target_expr
+                    )
                 )
 
             if decision == ExperimentDecision.CROSSOVER:
@@ -809,7 +873,9 @@ class ExperimentPlanner:
                         target_expr,
                         required_fields=[
                             field_name
-                            for binding in (field_intent_map.bindings if field_intent_map else [])
+                            for binding in (
+                                field_intent_map.bindings if field_intent_map else []
+                            )
                             for field_name in binding.selected_fields
                         ],
                         excluded_expressions=[e.expression for e in prior_experiments],
@@ -819,18 +885,49 @@ class ExperimentPlanner:
         # Trigger evolutionary refinement when latest experiment passed evaluation or showed positive signal without blocking failures
         if latest_exp is not None and target_expr is not None:
             latest_passed = bool(latest_exp.passed)
-            latest_sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if latest_exp.metrics else 0.0
-            latest_fitness = float(latest_exp.metrics.get("fitness", 0.0) or 0.0) if latest_exp.metrics else 0.0
-            latest_pnl = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if latest_exp.metrics else 0.0
-            if (latest_passed and not failures) or (not failures and (latest_sharpe >= 0.40 or latest_pnl > 0.0 or (latest_sharpe >= 1.0 and latest_fitness >= 0.5))):
+            latest_sharpe = (
+                float(latest_exp.metrics.get("sharpe", 0.0) or 0.0)
+                if latest_exp.metrics
+                else 0.0
+            )
+            latest_fitness = (
+                float(latest_exp.metrics.get("fitness", 0.0) or 0.0)
+                if latest_exp.metrics
+                else 0.0
+            )
+            latest_pnl = (
+                float(latest_exp.metrics.get("pnl", 0.0) or 0.0)
+                if latest_exp.metrics
+                else 0.0
+            )
+            if (latest_passed and not failures) or (
+                not failures
+                and (
+                    latest_sharpe >= 0.40
+                    or latest_pnl > 0.0
+                    or (latest_sharpe >= 1.0 and latest_fitness >= 0.5)
+                )
+            ):
                 prior_passed = [
-                    e for e in prior_experiments
-                    if e.experiment_id != latest_exp.experiment_id and (e.passed or (e.metrics and float(e.metrics.get("sharpe", 0.0) or 0.0) >= 1.0))
+                    e
+                    for e in prior_experiments
+                    if e.experiment_id != latest_exp.experiment_id
+                    and (
+                        e.passed
+                        or (
+                            e.metrics
+                            and float(e.metrics.get("sharpe", 0.0) or 0.0) >= 1.0
+                        )
+                    )
                 ]
                 if prior_passed:
                     return _finalize(
                         self._plan_crossover(
-                            plan_id, hypothesis, latest_exp, target_expr, prior_experiments
+                            plan_id,
+                            hypothesis,
+                            latest_exp,
+                            target_expr,
+                            prior_experiments,
                         )
                     )
                 return _finalize(
@@ -859,12 +956,12 @@ class ExperimentPlanner:
                 )
             base_exp = target_expr
             supported_ortho = self._get_catalog_orthogonal_candidates(base_exp)
-            fresh_ortho = [
-                cand for cand in supported_ortho if cand[0] not in base_exp
-            ]
+            fresh_ortho = [cand for cand in supported_ortho if cand[0] not in base_exp]
             pool = fresh_ortho or supported_ortho
             h_seed = int(
-                hashlib.md5(f"{base_exp}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                hashlib.md5(
+                    f"{base_exp}_{hypothesis.hypothesis_id}".encode()
+                ).hexdigest(),
                 16,
             )
             start_idx = h_seed % len(pool)
@@ -874,7 +971,11 @@ class ExperimentPlanner:
             for op, cand_expr, params in ordered_pool:
                 val = self.compiler.validate(cand_expr)
                 if val.valid:
-                    chosen_op, prop_expr, extra_params = op, val.normalized_expression, params
+                    chosen_op, prop_expr, extra_params = (
+                        op,
+                        val.normalized_expression,
+                        params,
+                    )
                     break
 
             return _finalize(
@@ -899,12 +1000,18 @@ class ExperimentPlanner:
                     expected_information_gain=0.85,
                     expected_cost=1.0,
                     priority=1,
-                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                    parent_experiment_id=latest_exp.experiment_id
+                    if latest_exp
+                    else None,
                 )
             )
 
         # 3. Targeted adjustments for specific failure modes
-        actual_turnover = float(latest_exp.metrics.get("turnover", 0.0)) if latest_exp and latest_exp.metrics else 0.0
+        actual_turnover = (
+            float(latest_exp.metrics.get("turnover", 0.0))
+            if latest_exp and latest_exp.metrics
+            else 0.0
+        )
         has_high_turnover_failure = (
             any("HIGH_TURNOVER" in r or "TURNOVER_EXCEEDS" in r for r in failures)
             or actual_turnover > self.max_turnover
@@ -922,7 +1029,9 @@ class ExperimentPlanner:
             ]
             smooth_pool = fresh_smooth or available_smooth
             h_seed = int(
-                hashlib.md5(f"{target_expr}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                hashlib.md5(
+                    f"{target_expr}_{hypothesis.hypothesis_id}".encode()
+                ).hexdigest(),
                 16,
             )
             start_idx = h_seed % len(smooth_pool)
@@ -978,17 +1087,35 @@ class ExperimentPlanner:
                     expected_information_gain=0.75,
                     expected_cost=1.0,
                     priority=2,
-                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                    parent_experiment_id=latest_exp.experiment_id
+                    if latest_exp
+                    else None,
                 )
             )
 
-        latest_pnl_val = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
-        latest_sharpe_val = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
-        latest_turnover_val = float(latest_exp.metrics.get("turnover", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
+        latest_pnl_val = (
+            float(latest_exp.metrics.get("pnl", 0.0) or 0.0)
+            if (latest_exp and latest_exp.metrics)
+            else 0.0
+        )
+        latest_sharpe_val = (
+            float(latest_exp.metrics.get("sharpe", 0.0) or 0.0)
+            if (latest_exp and latest_exp.metrics)
+            else 0.0
+        )
+        latest_turnover_val = (
+            float(latest_exp.metrics.get("turnover", 0.0) or 0.0)
+            if (latest_exp and latest_exp.metrics)
+            else 0.0
+        )
         is_high_pnl_or_promising_low_turnover = (
             latest_pnl_val >= 200_000.0
             or (latest_turnover_val < 0.10 and latest_turnover_val > 0.0)
-            or (latest_sharpe_val >= 0.40 and latest_turnover_val < 0.15 and latest_turnover_val > 0.0)
+            or (
+                latest_sharpe_val >= 0.40
+                and latest_turnover_val < 0.15
+                and latest_turnover_val > 0.0
+            )
         )
         has_conc_weight_or_high_pnl = (
             "CONCENTRATED_WEIGHT" in combined_failure_str
@@ -999,7 +1126,10 @@ class ExperimentPlanner:
             or (
                 target_expr is not None
                 and (latest_pnl_val > 200000.0 or latest_sharpe_val >= 1.0)
-                and not any(g_op in target_expr for g_op in ("group_neutralize", "group_rank", "group_zscore"))
+                and not any(
+                    g_op in target_expr
+                    for g_op in ("group_neutralize", "group_rank", "group_zscore")
+                )
             )
         )
         if has_conc_weight_or_high_pnl:
@@ -1014,14 +1144,16 @@ class ExperimentPlanner:
                 if r_expr != clean_target:
                     subind_cands.append(f"group_neutralize({r_expr}, subindustry)")
                     subind_cands.append(f"group_rank({r_expr}, subindustry)")
-            subind_cands.extend([
-                f"group_neutralize({clean_target}, subindustry)",
-                f"group_rank({clean_target}, subindustry)",
-                f"group_zscore({clean_target}, subindustry)",
-                f"group_neutralize(ts_decay_linear({clean_target}, 2), subindustry)",
-                f"group_neutralize(ts_decay_linear({clean_target}, 4), subindustry)",
-                f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
-            ])
+            subind_cands.extend(
+                [
+                    f"group_neutralize({clean_target}, subindustry)",
+                    f"group_rank({clean_target}, subindustry)",
+                    f"group_zscore({clean_target}, subindustry)",
+                    f"group_neutralize(ts_decay_linear({clean_target}, 2), subindustry)",
+                    f"group_neutralize(ts_decay_linear({clean_target}, 4), subindustry)",
+                    f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
+                ]
+            )
             prop = None
             chosen_op = "group_neutralize"
             chosen_params = {"operator": "group_neutralize", "group": "subindustry"}
@@ -1054,7 +1186,9 @@ class ExperimentPlanner:
                     expected_information_gain=0.70,
                     expected_cost=1.0,
                     priority=2,
-                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                    parent_experiment_id=latest_exp.experiment_id
+                    if latest_exp
+                    else None,
                 )
             )
 
@@ -1066,19 +1200,30 @@ class ExperimentPlanner:
         ):
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
             if target_expr and _is_overly_nested(target_expr):
-                flatten_candidates = self._get_catalog_orthogonal_candidates(target_expr)
+                flatten_candidates = self._get_catalog_orthogonal_candidates(
+                    target_expr
+                )
                 if not flatten_candidates:
-                    raise ValueError("no catalog-valid flattening intervention is available")
+                    raise ValueError(
+                        "no catalog-valid flattening intervention is available"
+                    )
                 chosen_op, chosen_expr, chosen_meta = flatten_candidates[0]
                 prop = chosen_expr
-                prop_params = {"interaction": "catalog_structural_flattening", **chosen_meta}
+                prop_params = {
+                    "interaction": "catalog_structural_flattening",
+                    **chosen_meta,
+                }
                 obj = "Enhance signal-to-noise ratio by simplifying overly nested alpha"
                 rat = f"Prior Sharpe {p_sharpe:.2f} was weak with excessive nesting. Testing catalog-derived structural variation."
             else:
                 clean_t = (target_expr or "close").strip()
-                ranked_t = clean_t if clean_t.startswith("rank(") else f"rank({clean_t})"
+                ranked_t = (
+                    clean_t if clean_t.startswith("rank(") else f"rank({clean_t})"
+                )
 
-                interaction_candidates: list[tuple[str, str, dict[str, Any], str, str]] = []
+                interaction_candidates: list[
+                    tuple[str, str, dict[str, Any], str, str]
+                ] = []
 
                 # 1. Volatility normalization
                 if (
@@ -1086,33 +1231,39 @@ class ExperimentPlanner:
                     and "ts_std_dev" in self.catalog.operator_map
                     and "divide" in self.catalog.operator_map
                 ):
-                    interaction_candidates.append((
-                        "vol_normalization",
-                        f"divide({ranked_t}, add(ts_std_dev(returns, 20), 0.001))",
-                        {"interaction": "volatility_normalization"},
-                        "Enhance signal-to-noise ratio and Sharpe ratio via volatility normalization",
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. Volatility normalization scales down high-volatility positions.",
-                    ))
+                    interaction_candidates.append(
+                        (
+                            "vol_normalization",
+                            f"divide({ranked_t}, add(ts_std_dev(returns, 20), 0.001))",
+                            {"interaction": "volatility_normalization"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via volatility normalization",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volatility normalization scales down high-volatility positions.",
+                        )
+                    )
 
                 # 2. Time-series z-score scaling
                 if "ts_zscore" in self.catalog.operator_map:
-                    interaction_candidates.append((
-                        "ts_zscore",
-                        f"ts_zscore({clean_t}, 20)",
-                        {"interaction": "ts_zscore"},
-                        "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
-                    ))
+                    interaction_candidates.append(
+                        (
+                            "ts_zscore",
+                            f"ts_zscore({clean_t}, 20)",
+                            {"interaction": "ts_zscore"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
+                        )
+                    )
 
                 # 3. Time-series rank persistence
                 if "ts_rank" in self.catalog.operator_map:
-                    interaction_candidates.append((
-                        "ts_rank",
-                        f"ts_rank({clean_t}, 20)",
-                        {"interaction": "ts_rank"},
-                        "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
-                        f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
-                    ))
+                    interaction_candidates.append(
+                        (
+                            "ts_rank",
+                            f"ts_rank({clean_t}, 20)",
+                            {"interaction": "ts_rank"},
+                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
+                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
+                        )
+                    )
 
                 if not interaction_candidates:
                     raise ValueError(
@@ -1120,11 +1271,16 @@ class ExperimentPlanner:
                     )
 
                 h_seed = int(
-                    hashlib.md5(f"{clean_t}_{hypothesis.hypothesis_id}".encode()).hexdigest(),
+                    hashlib.md5(
+                        f"{clean_t}_{hypothesis.hypothesis_id}".encode()
+                    ).hexdigest(),
                     16,
                 )
                 start_idx = h_seed % len(interaction_candidates)
-                ordered_interactions = interaction_candidates[start_idx:] + interaction_candidates[:start_idx]
+                ordered_interactions = (
+                    interaction_candidates[start_idx:]
+                    + interaction_candidates[:start_idx]
+                )
 
                 prop = None
                 prop_params = ordered_interactions[0][2]
@@ -1141,7 +1297,9 @@ class ExperimentPlanner:
                         break
 
                 if prop is None:
-                    raise ValueError("no catalog-valid low-performance intervention is available")
+                    raise ValueError(
+                        "no catalog-valid low-performance intervention is available"
+                    )
 
             return _finalize(
                 ExperimentPlan(
@@ -1155,7 +1313,9 @@ class ExperimentPlanner:
                     expected_information_gain=0.65,
                     expected_cost=1.0,
                     priority=3,
-                    parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
+                    parent_experiment_id=latest_exp.experiment_id
+                    if latest_exp
+                    else None,
                 )
             )
 
@@ -1166,7 +1326,11 @@ class ExperimentPlanner:
             fallback = (
                 fallbacks[0]
                 if fallbacks
-                else (next(iter(self.catalog.field_names)) if self.catalog.field_names else "close")
+                else (
+                    next(iter(self.catalog.field_names))
+                    if self.catalog.field_names
+                    else "close"
+                )
             )
         else:
             fallback = clean_target
@@ -1200,7 +1364,9 @@ class ExperimentPlanner:
                 continue
             cat_clean = str(op.category or "").lower().replace("_", " ")
             text = f"{op_name} {cat_clean} {op.description or ''}".lower()
-            if ("time series" in cat_clean or op_name.lower().startswith("ts_")) and op.min_args <= 2 <= op.max_args:
+            if (
+                "time series" in cat_clean or op_name.lower().startswith("ts_")
+            ) and op.min_args <= 2 <= op.max_args:
                 if any(
                     term in text
                     for term in (
@@ -1216,7 +1382,9 @@ class ExperimentPlanner:
                     candidates.append(op_name)
         if not candidates:
             for op_name, op in sorted(self.catalog.operator_map.items()):
-                if op.min_args <= 2 <= op.max_args and op_name.lower().startswith("ts_"):
+                if op.min_args <= 2 <= op.max_args and op_name.lower().startswith(
+                    "ts_"
+                ):
                     candidates.append(op_name)
         return candidates or ["ts_decay_linear", "ts_mean"]
 
@@ -1229,19 +1397,31 @@ class ExperimentPlanner:
             op_name
             for op_name, op in sorted(self.catalog.operator_map.items())
             if op.min_args <= 2 <= op.max_args
-            and "group" in f"{op_name} {op.category or ''} {op.description or ''}".lower()
+            and "group"
+            in f"{op_name} {op.category or ''} {op.description or ''}".lower()
         ]
         group_fields = sorted(
-            list(dict.fromkeys([
-                "subindustry", "industry", "sector",
-                *[
-                    field.name
-                    for field in self.catalog.fields
-                    if (field.data_type or '').lower() in {'group', 'classification'}
-                    or (field.category or '').lower() in {'group', 'classification'}
-                ]
-            ])),
-            key=lambda g: (0 if g == "subindustry" else (1 if g == "industry" else 2), g),
+            list(
+                dict.fromkeys(
+                    [
+                        "subindustry",
+                        "industry",
+                        "sector",
+                        *[
+                            field.name
+                            for field in self.catalog.fields
+                            if (field.data_type or "").lower()
+                            in {"group", "classification"}
+                            or (field.category or "").lower()
+                            in {"group", "classification"}
+                        ],
+                    ]
+                )
+            ),
+            key=lambda g: (
+                0 if g == "subindustry" else (1 if g == "industry" else 2),
+                g,
+            ),
         )
         if not group_fields:
             return candidates
@@ -1252,7 +1432,11 @@ class ExperimentPlanner:
                     candidates.append((op, candidate, {"operator": op, "group": group}))
         if "winsorize" in self.catalog.operator_map:
             candidates.append(
-                ("winsorize", f"winsorize({base_exp}, 3)", {"operator": "winsorize", "std_dev_limit": 3})
+                (
+                    "winsorize",
+                    f"winsorize({base_exp}, 3)",
+                    {"operator": "winsorize", "std_dev_limit": 3},
+                )
             )
         return candidates
 
@@ -1262,26 +1446,40 @@ class ExperimentPlanner:
         """Derive compatible cross-sectional weight/distribution candidates from catalog."""
         candidates: list[tuple[str, str, str, dict[str, Any]]] = []
         group_fields = sorted(
-            list(dict.fromkeys([
-                "subindustry", "industry", "sector",
-                *[
-                    field.name
-                    for field in self.catalog.fields
-                    if (field.data_type or '').lower() in {'group', 'classification'}
-                    or (field.category or '').lower() in {'group', 'classification'}
-                ]
-            ])),
-            key=lambda g: (0 if g == "subindustry" else (1 if g == "industry" else 2), g),
+            list(
+                dict.fromkeys(
+                    [
+                        "subindustry",
+                        "industry",
+                        "sector",
+                        *[
+                            field.name
+                            for field in self.catalog.fields
+                            if (field.data_type or "").lower()
+                            in {"group", "classification"}
+                            or (field.category or "").lower()
+                            in {"group", "classification"}
+                        ],
+                    ]
+                )
+            ),
+            key=lambda g: (
+                0 if g == "subindustry" else (1 if g == "industry" else 2),
+                g,
+            ),
         )
         group_ops = [
             name
             for name, op in sorted(self.catalog.operator_map.items())
             if op.min_args <= 2 <= op.max_args
-            and 'group' in f"{name} {op.category or ''} {op.description or ''}".lower()
+            and "group" in f"{name} {op.category or ''} {op.description or ''}".lower()
         ]
         group_ops.sort(
             key=lambda op: (
-                0 if op in ('group_neutralize', 'group_rank', 'group_zscore', 'group_scale') else 1,
+                0
+                if op
+                in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
+                else 1,
                 op,
             )
         )
@@ -1290,13 +1488,21 @@ class ExperimentPlanner:
                 raw = f"{g_op}({clean_target}, {group})"
                 ranked = f"{g_op}(rank({clean_target}), {group})"
                 if self.compiler.validate(raw).valid:
-                    candidates.append((g_op, raw, ranked, {"operator": g_op, "group": group}))
+                    candidates.append(
+                        (g_op, raw, ranked, {"operator": g_op, "group": group})
+                    )
         for name, op_obj in sorted(self.catalog.operator_map.items()):
-            if op_obj.min_args <= 2 <= op_obj.max_args and any(term in f"{name} {op_obj.category or ''} {op_obj.description or ''}".lower() for term in ('bound', 'winsor', 'clip')):
+            if op_obj.min_args <= 2 <= op_obj.max_args and any(
+                term
+                in f"{name} {op_obj.category or ''} {op_obj.description or ''}".lower()
+                for term in ("bound", "winsor", "clip")
+            ):
                 raw = f"{name}({clean_target}, 3)"
                 ranked = f"{name}(rank({clean_target}), 3)"
                 if self.compiler.validate(raw).valid:
-                    candidates.append((name, raw, ranked, {"operator": name, "limit": 3}))
+                    candidates.append(
+                        (name, raw, ranked, {"operator": name, "limit": 3})
+                    )
         return candidates
 
     def _plan_robustness_test(
@@ -1306,8 +1512,19 @@ class ExperimentPlanner:
         latest_exp: Experiment | None,
         target_expr: str,
     ) -> ExperimentPlan:
-        decay_op = next((op for op in ("ts_decay_linear", "ts_decay_exp_window") if op in self.catalog.operator_map), None)
-        proposed = f"{decay_op}({target_expr}, 8)" if decay_op and "decay" not in target_expr else target_expr
+        decay_op = next(
+            (
+                op
+                for op in ("ts_decay_linear", "ts_decay_exp_window")
+                if op in self.catalog.operator_map
+            ),
+            None,
+        )
+        proposed = (
+            f"{decay_op}({target_expr}, 8)"
+            if decay_op and "decay" not in target_expr
+            else target_expr
+        )
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
@@ -1352,20 +1569,43 @@ class ExperimentPlanner:
         latest_exp: Experiment | None,
         target_expr: str,
     ) -> ExperimentPlan:
-        pnl = float(latest_exp.metrics.get("pnl", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
-        sharpe = float(latest_exp.metrics.get("sharpe", 0.0) or 0.0) if (latest_exp and latest_exp.metrics) else 0.0
-        turnover = float(latest_exp.metrics.get("turnover", 1.0) or 1.0) if (latest_exp and latest_exp.metrics) else 1.0
+        pnl = (
+            float(latest_exp.metrics.get("pnl", 0.0) or 0.0)
+            if (latest_exp and latest_exp.metrics)
+            else 0.0
+        )
+        sharpe = (
+            float(latest_exp.metrics.get("sharpe", 0.0) or 0.0)
+            if (latest_exp and latest_exp.metrics)
+            else 0.0
+        )
+        turnover = (
+            float(latest_exp.metrics.get("turnover", 1.0) or 1.0)
+            if (latest_exp and latest_exp.metrics)
+            else 1.0
+        )
 
-        reasons = list(latest_exp.rejection_reasons) if (latest_exp and latest_exp.rejection_reasons) else []
+        reasons = (
+            list(latest_exp.rejection_reasons)
+            if (latest_exp and latest_exp.rejection_reasons)
+            else []
+        )
         has_concentrated = any("CONCENTRATED_WEIGHT" in str(r).upper() for r in reasons)
-        is_high_pnl_or_promising = (pnl > 200000.0) or (turnover < 0.10 and turnover > 0.0) or (sharpe >= 0.20 and turnover < 0.15) or has_concentrated
+        is_high_pnl_or_promising = (
+            (pnl > 200000.0)
+            or (turnover < 0.10 and turnover > 0.0)
+            or (sharpe >= 0.20 and turnover < 0.15)
+            or has_concentrated
+        )
 
         proposed = None
         if is_high_pnl_or_promising and target_expr:
             pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
             for w in (2, 4, 5, 10):
                 if re.search(pattern, target_expr):
-                    reduced_expr = re.sub(pattern, r"\g<1>(\g<2>, " + str(w) + ")", target_expr)
+                    reduced_expr = re.sub(
+                        pattern, r"\g<1>(\g<2>, " + str(w) + ")", target_expr
+                    )
                 else:
                     reduced_expr = f"ts_decay_linear({target_expr}, {w})"
 
@@ -1397,7 +1637,11 @@ class ExperimentPlanner:
             "parent_expression": target_expr,
         }
         if pnl > 200000.0 or turnover < 0.10 or has_concentrated:
-            plan_params["settings"] = {"universe": "TOP3000", "region": "USA", "decay": "4" if turnover < 0.10 or pnl > 200000.0 else "10"}
+            plan_params["settings"] = {
+                "universe": "TOP3000",
+                "region": "USA",
+                "decay": "4" if turnover < 0.10 or pnl > 200000.0 else "10",
+            }
         if hypothesis and getattr(hypothesis, "required_intents", None):
             plan_params["required_intents"] = list(hypothesis.required_intents)
 
@@ -1475,9 +1719,13 @@ class ExperimentPlanner:
         excluded_expressions: list[str] | None = None,
     ) -> ExperimentPlan:
         allowed = list(required_fields) if required_fields else None
-        jump_expr = exploration_jump(target_expr, catalog=self.catalog, allowed_fields=allowed)
+        jump_expr = exploration_jump(
+            target_expr, catalog=self.catalog, allowed_fields=allowed
+        )
         if (not jump_expr or jump_expr == target_expr) and required_fields:
-            all_excluded = list(dict.fromkeys([*(excluded_expressions or []), target_expr]))
+            all_excluded = list(
+                dict.fromkeys([*(excluded_expressions or []), target_expr])
+            )
             semantic_fallbacks = _catalog_fallback_expressions(
                 self.catalog,
                 limit=1,
@@ -1569,9 +1817,7 @@ class ExperimentPlanner:
                     "target_universe": univ,
                     "settings": sim_settings,
                 },
-                rationale=(
-                    f"Evaluating alpha stability across decay window d={w}."
-                ),
+                rationale=(f"Evaluating alpha stability across decay window d={w}."),
                 expected_information_gain=0.80,
                 expected_cost=1.0,
                 priority=1,

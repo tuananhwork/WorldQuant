@@ -44,7 +44,13 @@ def _route_after_policy(
     return (
         "load_catalog"
         if state.get("workflow_mode")
-        in {"autonomous", "robustness_test", "portfolio_test", "multi_fidelity", "screening"}
+        in {
+            "autonomous",
+            "robustness_test",
+            "portfolio_test",
+            "multi_fidelity",
+            "screening",
+        }
         else "browser_simulate"
     )
 
@@ -71,8 +77,7 @@ def _route_after_manager(
     current = GraphStateModel.from_state(state)
     has_concrete_candidate = (
         current.candidate is not None
-        and current.candidate.expression.strip()
-        not in {"", "PENDING_GENERATION"}
+        and current.candidate.expression.strip() not in {"", "PENDING_GENERATION"}
         and current.candidate.candidate_id != "candidate-fixture"
     )
     is_processed_candidate = False
@@ -86,7 +91,9 @@ def _route_after_manager(
             "CONTRACT_GATE_BLOCKED",
         }
         cand_status = current.candidate.status
-        cand_status_str = cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+        cand_status_str = (
+            cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+        )
         if cand_status_str in processed_statuses:
             is_processed_candidate = True
         elif any(
@@ -95,7 +102,12 @@ def _route_after_manager(
             if getattr(e, "candidate", None)
         ):
             is_processed_candidate = True
-        elif getattr(current.evaluation, "candidate_id", None) == current.candidate.candidate_id if current.evaluation else False:
+        elif (
+            getattr(current.evaluation, "candidate_id", None)
+            == current.candidate.candidate_id
+            if current.evaluation
+            else False
+        ):
             is_processed_candidate = True
 
     decision_val = (
@@ -124,11 +136,15 @@ def _route_after_manager(
     ):
         return "persist_memory"
     if action == ResearchAction.RUN_ROBUSTNESS.value:
-        if current.candidate is not None and getattr(current.candidate, "expression", None):
+        if current.candidate is not None and getattr(
+            current.candidate, "expression", None
+        ):
             return "robustness_agent"
         return "hypothesis_agent"
     if action == ResearchAction.PROMOTE_ALPHA.value:
-        if current.candidate is not None and getattr(current.candidate, "expression", None):
+        if current.candidate is not None and getattr(
+            current.candidate, "expression", None
+        ):
             return "submit_preflight"
         return "hypothesis_agent"
     return "hypothesis_agent"
@@ -139,7 +155,8 @@ def _route_after_expression(
 ) -> Literal["static_validate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
     if (
-        state.get("status") in {RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
+        state.get("status")
+        in {RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
         or current.candidate is None
     ):
         return "persist_memory"
@@ -150,7 +167,10 @@ def _route_after_static_validate(
     state: GraphState,
 ) -> Literal["dedupe", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.candidate and current.candidate.status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+    if current.candidate and current.candidate.status in {
+        CandidateStatus.BLOCKED,
+        CandidateStatus.BLOCKED.value,
+    }:
         return "persist_memory"
     terminal_statuses = {
         RunStatus.PAUSED.value,
@@ -175,7 +195,10 @@ def _route_after_dedupe(
     current = GraphStateModel.from_state(state)
     if current.candidate is None:
         return "persist_memory"
-    if current.candidate.status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY}:
+    if current.candidate.status in {
+        CandidateStatus.DUPLICATE,
+        CandidateStatus.REJECTED_EARLY,
+    }:
         return "persist_memory"
     terminal_statuses = {
         RunStatus.PAUSED.value,
@@ -208,7 +231,10 @@ def _route_after_screening_evaluate(
     state: GraphState,
 ) -> Literal["browser_simulate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    if current.candidate is None or current.candidate.status == CandidateStatus.REJECTED_EARLY:
+    if (
+        current.candidate is None
+        or current.candidate.status == CandidateStatus.REJECTED_EARLY
+    ):
         return "persist_memory"
 
     screening_eval = state.get("screening_evaluation")
@@ -241,11 +267,20 @@ def _route_after_simulation(
     if status_val in terminal_statuses or current.status in terminal_statuses:
         return "persist_memory"
     cand_st = current.candidate.status if current.candidate else None
-    if cand_st in {CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
+    if cand_st in {
+        CandidateStatus.REJECTED_PREFLIGHT,
+        CandidateStatus.BLOCKED,
+        CandidateStatus.BLOCKED.value,
+    }:
         return "persist_memory"
     sim_st = current.simulation.status if current.simulation else None
     if (
-        sim_st in {ExternalOperationStatus.FAILED, ExternalOperationStatus.FAILED.value, "FAILED"}
+        sim_st
+        in {
+            ExternalOperationStatus.FAILED,
+            ExternalOperationStatus.FAILED.value,
+            "FAILED",
+        }
         or state.get("simulation_status") == "FAILED"
         or state.get("graph_status") == "FAILED"
     ):
@@ -278,7 +313,11 @@ def _route_after_analyze(
         RunStatus.COMPLETED.value,
         RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
     }
-    return "persist_memory" if current.status.value in terminal_statuses else "research_decision"
+    return (
+        "persist_memory"
+        if current.status.value in terminal_statuses
+        else "research_decision"
+    )
 
 
 def _route_after_research_decision(
@@ -316,18 +355,16 @@ def _route_after_research_decision(
     if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
     from brain_research.config import load_settings
+
     settings = load_settings()
 
     # Post-IS Optimization Gate (Decision 41 & Decision 105):
     # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
     # before final submission, unless optimization has already completed or is explicitly disabled.
-    if (
-        current.evaluation is not None
-        and current.evaluation.passed
-    ):
-        has_optimized = (
-            state.get("optimization_report") is not None
-            or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+    if current.evaluation is not None and current.evaluation.passed:
+        has_optimized = state.get("optimization_report") is not None or (
+            current.candidate is not None
+            and getattr(current.candidate, "is_optimized", False)
         )
         if getattr(settings, "enable_post_is_optimization", True) and not has_optimized:
             return "optimize_agent"
@@ -354,7 +391,11 @@ def _route_after_research_decision(
         cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
         cand_turnover = float(sim_metrics.get("turnover", 1.0) or 1.0)
         target_sharpe = float(
-            (current.evaluation_policy.min_sharpe if current.evaluation_policy else None)
+            (
+                current.evaluation_policy.min_sharpe
+                if current.evaluation_policy
+                else None
+            )
             or 1.25
         )
         near_pass_threshold = target_sharpe * 0.95
@@ -362,7 +403,11 @@ def _route_after_research_decision(
             eval_sharpe >= 1.20
             or eval_sharpe >= near_pass_threshold
             or cand_pnl > 1_000_000.0
-            or (cand_pnl > 1_000_000.0 and eval_sharpe >= target_sharpe * 0.5 and cand_turnover <= 0.35)
+            or (
+                cand_pnl > 1_000_000.0
+                and eval_sharpe >= target_sharpe * 0.5
+                and cand_turnover <= 0.35
+            )
         ):
             return "optimize_agent"
 
@@ -401,14 +446,46 @@ def _should_refresh_packet_for_queue(current: GraphStateModel) -> bool:
     next_theme = ""
     next_cats: set[str] = set()
     if isinstance(next_item, dict):
-        next_theme = str(next_item.get("theme") or next_item.get("selected_theme") or (next_item.get("tags", [None])[0] if next_item.get("tags") else "") or "").strip().lower()
-        next_cats = {str(c).strip().lower() for c in (next_item.get("target_categories") or [])}
+        next_theme = (
+            str(
+                next_item.get("theme")
+                or next_item.get("selected_theme")
+                or (next_item.get("tags", [None])[0] if next_item.get("tags") else "")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        next_cats = {
+            str(c).strip().lower() for c in (next_item.get("target_categories") or [])
+        }
     else:
-        next_theme = str(getattr(next_item, "theme", None) or getattr(next_item, "selected_theme", None) or (getattr(next_item, "tags", [None])[0] if getattr(next_item, "tags", None) else "") or "").strip().lower()
-        next_cats = {str(c).strip().lower() for c in (getattr(next_item, "target_categories", []) or [])}
+        next_theme = (
+            str(
+                getattr(next_item, "theme", None)
+                or getattr(next_item, "selected_theme", None)
+                or (
+                    getattr(next_item, "tags", [None])[0]
+                    if getattr(next_item, "tags", None)
+                    else ""
+                )
+                or ""
+            )
+            .strip()
+            .lower()
+        )
+        next_cats = {
+            str(c).strip().lower()
+            for c in (getattr(next_item, "target_categories", []) or [])
+        }
 
-    packet_theme = str(getattr(current.research_packet, "theme", "") or "").strip().lower()
-    packet_cats = {str(c).strip().lower() for c in (getattr(current.research_packet, "target_categories", []) or [])}
+    packet_theme = (
+        str(getattr(current.research_packet, "theme", "") or "").strip().lower()
+    )
+    packet_cats = {
+        str(c).strip().lower()
+        for c in (getattr(current.research_packet, "target_categories", []) or [])
+    }
 
     if next_theme and packet_theme and next_theme != packet_theme:
         return True
@@ -450,9 +527,22 @@ def _route_after_persist(
         return END
 
     reconciled_simulations = sum(
-        int((event.payload if isinstance(event, AuditEvent) else event.get("payload", {})).get("batch_count", 1))
+        int(
+            (
+                event.payload
+                if isinstance(event, AuditEvent)
+                else event.get("payload", {})
+            ).get("batch_count", 1)
+        )
         for event in current.audit_events
-        if (event.event_type if isinstance(event, AuditEvent) else event.get("event_type") if isinstance(event, dict) else None) == "EXTERNAL_RESULT_RECONCILED"
+        if (
+            event.event_type
+            if isinstance(event, AuditEvent)
+            else event.get("event_type")
+            if isinstance(event, dict)
+            else None
+        )
+        == "EXTERNAL_RESULT_RECONCILED"
     )
     if reconciled_simulations >= max_exps:
         return END
@@ -466,7 +556,9 @@ def _route_after_persist(
 
     # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
     if current.consecutive_duplicates >= 3:
-        if (current.hypothesis_queue or not hyps_exhausted) and not _should_refresh_packet_for_queue(current):
+        if (
+            current.hypothesis_queue or not hyps_exhausted
+        ) and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"
 
@@ -506,12 +598,28 @@ def _route_after_persist(
 
     # Nếu candidate được đánh giá xong, queue trống và chưa có quyết định mới:
     # Đi tới research_decision để lên kế hoạch tiếp theo
-    if is_cand_evaluated and not current.candidate_queue and not current.next_candidate_queued and decision_val is None:
+    if (
+        is_cand_evaluated
+        and not current.candidate_queue
+        and not current.next_candidate_queued
+        and decision_val is None
+    ):
         return "research_decision"
 
     # Nếu candidate bị DUPLICATE, REJECTED_EARLY hoặc BLOCKED:
     # Không được quay lại research_decision cũ nếu không còn candidate trong queue
-    if cand_status in {CandidateStatus.DUPLICATE, CandidateStatus.REJECTED_EARLY, CandidateStatus.REJECTED_PREFLIGHT, CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value} or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}:
+    if cand_status in {
+        CandidateStatus.DUPLICATE,
+        CandidateStatus.REJECTED_EARLY,
+        CandidateStatus.REJECTED_PREFLIGHT,
+        CandidateStatus.BLOCKED,
+        CandidateStatus.BLOCKED.value,
+    } or sim_status in {
+        ExternalOperationStatus.FAILED,
+        ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+        "FAILED",
+        "UNKNOWN_EXTERNAL_RESULT",
+    }:
         if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
         if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
@@ -532,10 +640,17 @@ def _route_after_persist(
     if current.candidate is None and current.current_hypothesis is not None:
         return "expression_agent"
 
-    if not current.hypothesis_queue and not current.candidate_queue and not current.next_candidate_queued:
+    if (
+        not current.hypothesis_queue
+        and not current.candidate_queue
+        and not current.next_candidate_queued
+    ):
         return "research_agent"
 
-    if current.status in {RunStatus.COMPLETED_WITHOUT_SUBMISSION, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}:
+    if current.status in {
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }:
         return END
 
     return END
@@ -576,14 +691,21 @@ def _persist_memory(
             and current.submission.status == SubmissionStatus.SUCCEEDED
             else current.status
         )
-        if current.submission is not None and current.submission.status == SubmissionStatus.SUCCEEDED:
-            if current.candidate and current.candidate.status != CandidateStatus.SUBMITTED:
+        if (
+            current.submission is not None
+            and current.submission.status == SubmissionStatus.SUCCEEDED
+        ):
+            if (
+                current.candidate
+                and current.candidate.status != CandidateStatus.SUBMITTED
+            ):
                 current = current.model_copy(
                     update={
                         "candidate": current.candidate.model_copy(
                             update={
                                 "status": CandidateStatus.SUBMITTED,
-                                "alpha_id": current.submission.external_id or current.candidate.alpha_id,
+                                "alpha_id": current.submission.external_id
+                                or current.candidate.alpha_id,
                             }
                         )
                     }
@@ -591,7 +713,8 @@ def _persist_memory(
         exps_count = len(current.experiments)
         max_exps = (
             current.research_budget.max_total_experiments
-            if current.research_budget and current.research_budget.max_total_experiments > 0
+            if current.research_budget
+            and current.research_budget.max_total_experiments > 0
             else max(current.policy.limits.max_iterations * 4, 4)
         )
         if (
@@ -602,14 +725,23 @@ def _persist_memory(
             exps_count >= max_exps
             or _run_budget_expired(current)
             or current.consecutive_duplicates >= 5
-            or str(getattr(current.research_decision, "value", current.research_decision)).upper() in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
+            or str(
+                getattr(current.research_decision, "value", current.research_decision)
+            ).upper()
+            in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
         ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         if (
-            (status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value} or str(status) == "BLOCKED")
+            (
+                status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value}
+                or str(status) == "BLOCKED"
+            )
             and not current.hypothesis_queue
             and any(
-                (isinstance(evt, dict) and evt.get("event_type") == "GENERATION_BLOCKED")
+                (
+                    isinstance(evt, dict)
+                    and evt.get("event_type") == "GENERATION_BLOCKED"
+                )
                 or getattr(evt, "event_type", None) == "GENERATION_BLOCKED"
                 for evt in (current.audit_events or [])
             )
@@ -680,8 +812,7 @@ def _persist_memory(
                         else 0.9855
                     )
                     corr_id = (
-                        current.submission.alpha_id
-                        or current.submission.external_id
+                        current.submission.alpha_id or current.submission.external_id
                     )
                     toxic_denoms: list[str] = []
                     toxic_ops: list[str] = []
@@ -718,16 +849,18 @@ def _persist_memory(
 
         cand_status = current.candidate.status if current.candidate else None
         sim_status = current.simulation.status if current.simulation else None
-        is_cand_done = (
-            cand_status in {
-                CandidateStatus.BLOCKED,
-                CandidateStatus.DUPLICATE,
-                CandidateStatus.EVALUATED,
-                CandidateStatus.REJECTED_EARLY,
-                CandidateStatus.REJECTED_PREFLIGHT,
-            }
-            or sim_status in {ExternalOperationStatus.FAILED, ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT, "FAILED", "UNKNOWN_EXTERNAL_RESULT"}
-        )
+        is_cand_done = cand_status in {
+            CandidateStatus.BLOCKED,
+            CandidateStatus.DUPLICATE,
+            CandidateStatus.EVALUATED,
+            CandidateStatus.REJECTED_EARLY,
+            CandidateStatus.REJECTED_PREFLIGHT,
+        } or sim_status in {
+            ExternalOperationStatus.FAILED,
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+            "FAILED",
+            "UNKNOWN_EXTERNAL_RESULT",
+        }
         decision_value = (
             current.research_decision.value
             if isinstance(current.research_decision, ExperimentDecision)
@@ -738,8 +871,12 @@ def _persist_memory(
             and not current.candidate_queue
             and not current.next_candidate_queued
             and (
-                (not current.hypothesis_queue and (exps_count >= max_exps or _run_budget_expired(current)))
-                or decision_value in {
+                (
+                    not current.hypothesis_queue
+                    and (exps_count >= max_exps or _run_budget_expired(current))
+                )
+                or decision_value
+                in {
                     ExperimentDecision.PROMOTE.value,
                     ExperimentDecision.PORTFOLIO_TEST.value,
                     ExperimentDecision.ABANDON.value,
@@ -821,7 +958,9 @@ def _persist_memory(
                         current.failure_context.model_dump(mode="json")
                         if hasattr(current.failure_context, "model_dump")
                         else current.failure_context
-                    ) if current.failure_context else None,
+                    )
+                    if current.failure_context
+                    else None,
                     "reflection_directives": list(current.reflection_directives or []),
                     "diagnostic_culprits": list(current.diagnostic_culprits or []),
                 }

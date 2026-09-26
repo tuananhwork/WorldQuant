@@ -14,7 +14,9 @@ from brain_research.domain.transformations import SubUniverseStabilizer
 class EvaluationAgent:
     """Score reconciled results using an immutable policy and no write tools."""
 
-    def __init__(self, policy: EvaluationPolicy, catalog: BrainCatalog | None = None) -> None:
+    def __init__(
+        self, policy: EvaluationPolicy, catalog: BrainCatalog | None = None
+    ) -> None:
         self.policy = policy
         self.catalog = catalog or default_catalog()
 
@@ -121,7 +123,10 @@ class EvaluationAgent:
                 or "SUB_UNIVERSE" in r.upper()
                 for r in reasons_set
             )
-            or (simulation and (simulation.metrics or {}).get("sub_universe_sharpe", 0.0) < -0.40)
+            or (
+                simulation
+                and (simulation.metrics or {}).get("sub_universe_sharpe", 0.0) < -0.40
+            )
             or (su_sharpe is not None and su_sharpe < -0.40)
         ):
             if "LOW_SUB_UNIVERSE_SHARPE" not in extracted:
@@ -141,7 +146,9 @@ class EvaluationAgent:
         Deterministic code must not fabricate hardcoded templates.
         """
         stabilizer = SubUniverseStabilizer(catalog=self.catalog)
-        variants = stabilizer.generate_stabilized_variants(expression, explicit_candidates=explicit_candidates)
+        variants = stabilizer.generate_stabilized_variants(
+            expression, explicit_candidates=explicit_candidates
+        )
         results: list[SimulationResult] = []
         best_variant: str | None = None
         best_sharpe: float = -999.0

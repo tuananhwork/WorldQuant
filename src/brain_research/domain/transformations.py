@@ -147,7 +147,8 @@ class TransformationLibrary:
         return [
             field.name
             for field in self.catalog.fields
-            if str(field.category or "").lower() in {"group", "grouping", "classification"}
+            if str(field.category or "").lower()
+            in {"group", "grouping", "classification"}
         ]
 
     def _group_operators(self) -> list[str]:
@@ -156,18 +157,26 @@ class TransformationLibrary:
             op.name
             for op in sorted(self.catalog.operators, key=lambda item: item.name)
             if op.min_args <= 2 <= op.max_args
-            and "group" in f"{op.name} {op.category or ''} {op.description or ''}".lower()
+            and "group"
+            in f"{op.name} {op.category or ''} {op.description or ''}".lower()
         ]
 
     def _smoothing_operators(self) -> list[str]:
         """Return catalog-backed operators whose metadata describes smoothing."""
-        terms = ("moving average", "weighted average", "exponential average", "smoothing")
+        terms = (
+            "moving average",
+            "weighted average",
+            "exponential average",
+            "smoothing",
+        )
         return [
             op.name
             for op in sorted(self.catalog.operators, key=lambda item: item.name)
             if op.min_args <= 2 <= op.max_args
             and "time series" in f"{op.category or ''}".lower()
-            and any(term in f"{op.name} {op.description or ''}".lower() for term in terms)
+            and any(
+                term in f"{op.name} {op.description or ''}".lower() for term in terms
+            )
         ]
 
     def _default_group(self, requested: str | None = None) -> str | None:
@@ -188,10 +197,14 @@ class TransformationLibrary:
             return requested
         return operators[0] if operators else requested
 
-    def _default_second_factor(self, requested: str | None, expression: str) -> str | None:
+    def _default_second_factor(
+        self, requested: str | None, expression: str
+    ) -> str | None:
         if requested:
             return requested
-        fields = [field.name for field in self.catalog.fields if field.name not in expression]
+        fields = [
+            field.name for field in self.catalog.fields if field.name not in expression
+        ]
         return fields[0] if fields else None
 
     def apply_factor_interaction(
@@ -251,7 +264,9 @@ class TransformationLibrary:
                 target_smooth_op = smoothing_op or "ts_decay_linear"
                 target_decay = decay if decay is not None else 5
                 inner_a = (
-                    inner_expr if inner_expr.startswith("rank(") else f"rank({inner_expr})"
+                    inner_expr
+                    if inner_expr.startswith("rank(")
+                    else f"rank({inner_expr})"
                 )
                 inner_b = (
                     second_factor
@@ -354,9 +369,7 @@ class TransformationLibrary:
                 else:
                     replacement = f"{op_name}({core}, {target_decay})"
                 transformed = (
-                    f"{expression[:start_idx]}"
-                    f"{replacement}"
-                    f"{expression[end_idx:]}"
+                    f"{expression[:start_idx]}{replacement}{expression[end_idx:]}"
                 )
                 v = self.compiler.validate(transformed)
                 if v.valid:
@@ -571,14 +584,13 @@ class TransformationLibrary:
         turnover = metrics.get("turnover", 0.0)
 
         pnl = metrics.get("pnl", 0.0)
-        normalized_failure_modes = {
-            str(mode).strip().upper() for mode in failure_modes
-        }
+        normalized_failure_modes = {str(mode).strip().upper() for mode in failure_modes}
         has_sub_universe_failure = any(
             "SUB_UNIVERSE" in mode for mode in normalized_failure_modes
         )
         has_concentrated_weight = any(
-            term in mode for mode in normalized_failure_modes
+            term in mode
+            for mode in normalized_failure_modes
             for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
         )
         is_high_pnl_or_promising_low_turnover = (
@@ -590,6 +602,7 @@ class TransformationLibrary:
         )
         if is_high_pnl_or_promising_low_turnover:
             from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+
             cat = self.catalog or default_catalog()
             comp = ExpressionCompiler(cat)
             smooth_call = _find_smoothing_call(expression)
@@ -640,9 +653,7 @@ class TransformationLibrary:
         # merely because it has not reached the acceptance threshold yet.
         # Failure labels are often prefixed by the WQ check/threshold layer;
         # retain the semantic code instead of requiring an exact string.
-        normalized_failure_modes = {
-            str(mode).strip().upper() for mode in failure_modes
-        }
+        normalized_failure_modes = {str(mode).strip().upper() for mode in failure_modes}
         has_low_fitness_failure = any(
             "LOW_FITNESS" in mode or mode.endswith(":FITNESS")
             for mode in normalized_failure_modes
@@ -715,27 +726,29 @@ class TransformationLibrary:
         self, expression: str, metrics: dict[str, float]
     ) -> list[str]:
         """Generate parametric variants for near-pass candidates."""
-        return remediate_near_pass_candidate(
-            expression, metrics, catalog=self.catalog
-        )
+        return remediate_near_pass_candidate(expression, metrics, catalog=self.catalog)
 
     def ast_crossover(
         self, parent1: str, parent2: str, max_offspring: int = 6
     ) -> list[str]:
         """Perform AST Subtree Crossover between two parent expressions."""
-        return ast_crossover(parent1, parent2, catalog=self.catalog, max_offspring=max_offspring)
+        return ast_crossover(
+            parent1, parent2, catalog=self.catalog, max_offspring=max_offspring
+        )
 
-    def ast_subtree_mutation(
-        self, expression: str, max_variants: int = 6
-    ) -> list[str]:
+    def ast_subtree_mutation(self, expression: str, max_variants: int = 6) -> list[str]:
         """Perform AST Subtree Mutation replacing a subtree with a catalog-compatible alternative."""
-        return ast_subtree_mutation(expression, catalog=self.catalog, max_variants=max_variants)
+        return ast_subtree_mutation(
+            expression, catalog=self.catalog, max_variants=max_variants
+        )
 
     def ast_node_replacement(
         self, expression: str, target: str, replacement: str
     ) -> str:
         """Replace a specific AST node or subtree in expression with replacement."""
-        return ast_node_replacement(expression, target, replacement, catalog=self.catalog)
+        return ast_node_replacement(
+            expression, target, replacement, catalog=self.catalog
+        )
 
     def ast_operator_perturbation(self, expression: str) -> list[str]:
         """Perturb compatible operators in the expression AST."""
@@ -770,9 +783,7 @@ class SubUniverseStabilizer:
         self.catalog = catalog or default_catalog()
         self.compiler = ExpressionCompiler(self.catalog)
 
-    def apply_liquidity_weighting(
-        self, expr: str, volume_field: str = "volume"
-    ) -> str:
+    def apply_liquidity_weighting(self, expr: str, volume_field: str = "volume") -> str:
         """Wrap expression with liquidity weighting e.g. multiply(expr, log(volume_field))
         or multiply(expr, rank(volume_field)).
         """
@@ -792,7 +803,9 @@ class SubUniverseStabilizer:
         gr_call = _find_call(expr, "group_rank")
         if gr_call is not None and len(gr_call[2]) == 2:
             inner_expr, group = gr_call[2]
-            transformed = f"group_rank(multiply({inner_expr}, log({volume_field})), {group})"
+            transformed = (
+                f"group_rank(multiply({inner_expr}, log({volume_field})), {group})"
+            )
             v = self.compiler.validate(transformed)
             if v.valid:
                 return v.normalized_expression
@@ -809,9 +822,7 @@ class SubUniverseStabilizer:
 
         return val.normalized_expression
 
-    def apply_group_neutralization(
-        self, expr: str, group_field: str = "sector"
-    ) -> str:
+    def apply_group_neutralization(self, expr: str, group_field: str = "sector") -> str:
         """Wrap expression with group normalization e.g. group_rank(expr, group_field)
         or group_neutralize(expr, group_field).
         """
@@ -855,7 +866,11 @@ class SubUniverseStabilizer:
 
         for candidate in explicit_candidates:
             v_check = self.compiler.validate(candidate)
-            if v_check.valid and v_check.operator_depth <= 10 and v_check.normalized_expression not in seen:
+            if (
+                v_check.valid
+                and v_check.operator_depth <= 10
+                and v_check.normalized_expression not in seen
+            ):
                 seen.add(v_check.normalized_expression)
                 variants.append(v_check.normalized_expression)
         return variants[:5]
@@ -876,11 +891,13 @@ def apply_metric_remediation(
         return []
 
     compiler = ExpressionCompiler(catalog)
-    return list(dict.fromkeys(
-        validation.normalized_expression
-        for candidate in explicit_candidates
-        if (validation := compiler.validate(candidate)).valid
-    ))
+    return list(
+        dict.fromkeys(
+            validation.normalized_expression
+            for candidate in explicit_candidates
+            if (validation := compiler.validate(candidate)).valid
+        )
+    )
 
 
 def remediate_near_pass_candidate(
@@ -897,11 +914,13 @@ def remediate_near_pass_candidate(
         return []
 
     compiler = ExpressionCompiler(catalog)
-    return list(dict.fromkeys(
-        validation.normalized_expression
-        for candidate in explicit_candidates
-        if (validation := compiler.validate(candidate)).valid
-    ))
+    return list(
+        dict.fromkeys(
+            validation.normalized_expression
+            for candidate in explicit_candidates
+            if (validation := compiler.validate(candidate)).valid
+        )
+    )
 
 
 def _get_node_precedence(node: ASTNode) -> int:
@@ -922,7 +941,9 @@ def _get_node_precedence(node: ASTNode) -> int:
 class ASTNode:
     """Syntax tree node representation for FASTEXPR AST expressions."""
 
-    kind: Literal["function", "binary_op", "unary_op", "field", "number", "operator", "constant"] = "field"
+    kind: Literal[
+        "function", "binary_op", "unary_op", "field", "number", "operator", "constant"
+    ] = "field"
     value: str = ""
     children: list[ASTNode] = field(default_factory=list)
     name: str = ""
@@ -964,9 +985,13 @@ class ASTNode:
 
         if effective_kind in ("number", "constant"):
             return effective_val
-        elif effective_kind == "field" or (self.node_type == "field" and not effective_children):
+        elif effective_kind == "field" or (
+            self.node_type == "field" and not effective_children
+        ):
             return effective_val
-        elif effective_kind == "binary_op" or (len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")):
+        elif effective_kind == "binary_op" or (
+            len(effective_children) == 2 and effective_val in ("+", "-", "*", "/")
+        ):
             left_node = effective_children[0]
             right_node = effective_children[1]
             my_prec = 2 if effective_val in ("*", "/") else 1
@@ -978,11 +1003,15 @@ class ASTNode:
 
             right_str = right_node.to_expr()
             right_prec = _get_node_precedence(right_node)
-            if right_prec < my_prec or (right_prec == my_prec and effective_val in ("-", "/")):
+            if right_prec < my_prec or (
+                right_prec == my_prec and effective_val in ("-", "/")
+            ):
                 right_str = f"({right_str})"
 
             return f"{left_str} {effective_val} {right_str}"
-        elif effective_kind == "unary_op" or (len(effective_children) == 1 and effective_val in ("+", "-")):
+        elif effective_kind == "unary_op" or (
+            len(effective_children) == 1 and effective_val in ("+", "-")
+        ):
             operand_node = effective_children[0]
             operand_str = operand_node.to_expr()
             if _get_node_precedence(operand_node) <= 2:
@@ -1113,7 +1142,12 @@ def contains_operator_family(
         def _collect_ops(n: ASTNode) -> None:
             val = (n.value or n.name or "").lower().strip()
             effective_children = n.children or n.args
-            if effective_children or n.kind in ("function", "operator", "binary_op", "unary_op"):
+            if effective_children or n.kind in (
+                "function",
+                "operator",
+                "binary_op",
+                "unary_op",
+            ):
                 if val:
                     ops_in_expr.add(val)
             for c in effective_children:
@@ -1171,7 +1205,9 @@ def sanitize_ast_root_wrappers(
     5. Fallback safely if expression is invalid or empty.
     6. Respect immutability of settings.
     """
-    clean_settings: dict[str, Any] = copy.deepcopy(settings) if settings is not None else {}
+    clean_settings: dict[str, Any] = (
+        copy.deepcopy(settings) if settings is not None else {}
+    )
 
     if not isinstance(expression, str) or not expression.strip():
         return expression or "", clean_settings
@@ -1193,14 +1229,22 @@ def sanitize_ast_root_wrappers(
         # Check for group_neutralize at root spine
         if (
             current.kind in ("function", "operator") or current.node_type == "operator"
-        ) and (current.value == "group_neutralize" or current.name == "group_neutralize"):
+        ) and (
+            current.value == "group_neutralize" or current.name == "group_neutralize"
+        ):
             children = current.children or current.args
             if len(children) == 2:
                 inner_node = children[0]
                 group_node = children[1]
                 group_name = (group_node.value or group_node.name or "").strip()
-                current_neut = str(clean_settings.get("neutralization", "SUBINDUSTRY")).strip()
-                if group_name and current_neut and group_name.upper() == current_neut.upper():
+                current_neut = str(
+                    clean_settings.get("neutralization", "SUBINDUSTRY")
+                ).strip()
+                if (
+                    group_name
+                    and current_neut
+                    and group_name.upper() == current_neut.upper()
+                ):
                     clean_settings.setdefault("neutralization", group_name.upper())
                     current = inner_node
                     root_unwrapped = True
@@ -1222,7 +1266,7 @@ def sanitize_ast_root_wrappers(
                         current = inner_node
                         root_unwrapped = True
                         continue
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
 
         break
@@ -1263,7 +1307,9 @@ def sanitize_ast_root_wrappers(
         return expression, clean_settings
 
     clean_expr = new_root.to_expr()
-    if had_outer_parens and (new_root.kind == "binary_op" or len(new_root.children or new_root.args) == 2):
+    if had_outer_parens and (
+        new_root.kind == "binary_op" or len(new_root.children or new_root.args) == 2
+    ):
         clean_expr = f"({clean_expr})"
 
     # Validate via compiler if possible
@@ -1291,7 +1337,7 @@ def _canonical_expression_structure(expression: str) -> str:
         if node.kind in ("number", "constant"):
             try:
                 value = format(float(value), ".15g")
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 pass
         children = node.children or node.args
         return [node.kind, value, [_serialize(child) for child in children]]
@@ -1304,12 +1350,12 @@ def _canonical_setting_value(key: str, value: Any) -> Any:
     if key in {"delay", "decay"}:
         try:
             return int(value)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return value
     if key == "truncation":
         try:
             return float(value)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return value
     if key == "visualization":
         if isinstance(value, str):
@@ -1385,7 +1431,11 @@ class ASTGeneticEngine:
     ) -> bool:
         """Replace a node in the tree whose expression or name matches target_expr."""
         target_clean = target_expr.strip()
-        if tree.to_expr().strip() == target_clean or tree.name == target_clean or tree.value == target_clean:
+        if (
+            tree.to_expr().strip() == target_clean
+            or tree.name == target_clean
+            or tree.value == target_clean
+        ):
             tree.kind = replacement.kind
             tree.value = replacement.value
             tree.children = [c.clone() for c in replacement.children]
@@ -1396,7 +1446,11 @@ class ASTGeneticEngine:
 
         for i, child in enumerate(tree.children):
             child_expr = child.to_expr().strip()
-            if child_expr == target_clean or child.name == target_clean or child.value == target_clean:
+            if (
+                child_expr == target_clean
+                or child.name == target_clean
+                or child.value == target_clean
+            ):
                 tree.children[i] = replacement.clone()
                 tree.args = tree.children
                 return True
@@ -1427,8 +1481,12 @@ class ASTGeneticEngine:
         offspring: list[str] = []
         seen = {e1_clean, e2_clean}
 
-        subtrees1_sorted = sorted(subtrees1, key=lambda s: (-len(s.to_expr()), s.to_expr()))
-        subtrees2_sorted = sorted(subtrees2, key=lambda s: (-len(s.to_expr()), s.to_expr()))
+        subtrees1_sorted = sorted(
+            subtrees1, key=lambda s: (-len(s.to_expr()), s.to_expr())
+        )
+        subtrees2_sorted = sorted(
+            subtrees2, key=lambda s: (-len(s.to_expr()), s.to_expr())
+        )
 
         for s1 in subtrees1_sorted:
             for s2 in subtrees2_sorted:
@@ -1466,9 +1524,7 @@ class ASTGeneticEngine:
 
         return offspring
 
-    def subtree_mutation(
-        self, expr: str, max_variants: int = 6
-    ) -> list[str]:
+    def subtree_mutation(self, expr: str, max_variants: int = 6) -> list[str]:
         """Perform AST Subtree Mutation replacing a node with a valid transformed alternative."""
         val = self.compiler.validate(expr)
         clean_expr = val.normalized_expression if val.valid else expr
@@ -1481,7 +1537,9 @@ class ASTGeneticEngine:
         variants: list[str] = []
         seen = {clean_expr}
 
-        candidate_subtrees = [s for s in subtrees if s.to_expr().strip() != clean_expr.strip()]
+        candidate_subtrees = [
+            s for s in subtrees if s.to_expr().strip() != clean_expr.strip()
+        ]
         if not candidate_subtrees:
             candidate_subtrees = subtrees
 
@@ -1494,7 +1552,8 @@ class ASTGeneticEngine:
             known_groups = {
                 f.name.lower()
                 for f in self.catalog.fields
-                if str(getattr(f, "data_type", "")).lower() in {"group", "classification"}
+                if str(getattr(f, "data_type", "")).lower()
+                in {"group", "classification"}
             } | {"market", "subindustry", "sector", "industry"}
             if sub.children:
                 for child in sub.children:
@@ -1505,9 +1564,17 @@ class ASTGeneticEngine:
                 sub_clean = sub_str.strip()
                 if sub_clean.isdigit():
                     val = int(sub_clean)
-                    replacement_candidates.extend(str(w) for w in (5, 10, 15, 20, 30, 60) if w != val)
+                    replacement_candidates.extend(
+                        str(w) for w in (5, 10, 15, 20, 30, 60) if w != val
+                    )
                 elif sub_clean.lower() in self.catalog.field_names:
-                    replacement_candidates.extend([f for f in ("open", "close", "volume", "returns", "vwap") if f in self.catalog.field_names and f != sub_clean.lower()])
+                    replacement_candidates.extend(
+                        [
+                            f
+                            for f in ("open", "close", "volume", "returns", "vwap")
+                            if f in self.catalog.field_names and f != sub_clean.lower()
+                        ]
+                    )
 
             for rep_str in replacement_candidates:
                 try:
@@ -1553,7 +1620,9 @@ class ASTGeneticEngine:
             if original_op in op_substitutions:
                 continue
             arity = len(node.children)
-            orig_op_obj = next((op for op in self.catalog.operators if op.name == original_op), None)
+            orig_op_obj = next(
+                (op for op in self.catalog.operators if op.name == original_op), None
+            )
             orig_cat = getattr(orig_op_obj, "category", None) if orig_op_obj else None
             has_non_scalar_second_arg = False
             if len(node.children) >= 2:
@@ -1569,12 +1638,35 @@ class ASTGeneticEngine:
                 if op.name != original_op
                 and op.min_args <= arity <= op.max_args
                 and (
-                    (orig_cat == "Logical" and getattr(op, "category", None) == "Logical")
-                    or (orig_cat != "Logical" and getattr(op, "category", None) not in ("Logical", "Transformational"))
+                    (
+                        orig_cat == "Logical"
+                        and getattr(op, "category", None) == "Logical"
+                    )
+                    or (
+                        orig_cat != "Logical"
+                        and getattr(op, "category", None)
+                        not in ("Logical", "Transformational")
+                    )
                 )
                 and not (
                     has_non_scalar_second_arg
-                    and op.name in {"last_diff_value", "hump", "ts_rank", "ts_mean", "ts_sum", "ts_std_dev", "ts_delta", "ts_delay", "ts_min", "ts_max", "ts_decay_linear", "ts_zscore", "ts_kurtosis", "ts_skewness"}
+                    and op.name
+                    in {
+                        "last_diff_value",
+                        "hump",
+                        "ts_rank",
+                        "ts_mean",
+                        "ts_sum",
+                        "ts_std_dev",
+                        "ts_delta",
+                        "ts_delay",
+                        "ts_min",
+                        "ts_max",
+                        "ts_decay_linear",
+                        "ts_zscore",
+                        "ts_kurtosis",
+                        "ts_skewness",
+                    }
                 )
             )
         if not any(op_substitutions.values()):
@@ -1629,7 +1721,10 @@ class ASTGeneticEngine:
 
         if unexplored_field is not None and str(unexplored_field).strip():
             chosen_field = str(unexplored_field).strip()
-            if self.catalog.field_names and chosen_field not in self.catalog.field_names:
+            if (
+                self.catalog.field_names
+                and chosen_field not in self.catalog.field_names
+            ):
                 return clean_expr
             field_val = self.compiler.validate(chosen_field)
             if not field_val.valid:
@@ -1660,17 +1755,29 @@ class ASTGeneticEngine:
                     op_name
                     for op_name, op in sorted(self.catalog.operator_map.items())
                     if op.min_args <= 2 <= op.max_args
-                    and ("time series" in f"{op_name} {op.category or ''}".lower() or op_name.startswith("ts_"))
+                    and (
+                        "time series" in f"{op_name} {op.category or ''}".lower()
+                        or op_name.startswith("ts_")
+                    )
                 ]
                 factors = [f"{op}({chosen_field}, {window})" for op in ts_window_ops]
             else:
-                discrete_step_ops = {"days_from_last_change", "hump", "bucket", "is_nan", "is_finite"}
+                discrete_step_ops = {
+                    "days_from_last_change",
+                    "hump",
+                    "bucket",
+                    "is_nan",
+                    "is_finite",
+                }
                 ts_unary_ops = [
                     op_name
                     for op_name, op in sorted(self.catalog.operator_map.items())
                     if op.min_args <= 1 <= op.max_args
                     and op_name not in discrete_step_ops
-                    and ("time series" in f"{op_name} {op.category or ''}".lower() or op_name.startswith("ts_"))
+                    and (
+                        "time series" in f"{op_name} {op.category or ''}".lower()
+                        or op_name.startswith("ts_")
+                    )
                 ]
                 preferred_other = ["rank", "zscore", "scale", "normalize", "sign"]
                 other_unary_ops = [
@@ -1685,12 +1792,18 @@ class ASTGeneticEngine:
                     and op_name not in ts_unary_ops
                     and op_name not in preferred_other
                 ]
-                factors = [f"{op}({chosen_field})" for op in other_unary_ops + ts_unary_ops]
+                factors = [
+                    f"{op}({chosen_field})" for op in other_unary_ops + ts_unary_ops
+                ]
 
         if not factors:
             return clean_expr
 
-        combiners = [c for c in ("add", "subtract", "multiply", "divide") if c in self.catalog.operator_map]
+        combiners = [
+            c
+            for c in ("add", "subtract", "multiply", "divide")
+            if c in self.catalog.operator_map
+        ]
         if not combiners:
             return clean_expr
 
@@ -1725,7 +1838,9 @@ class ASTGeneticEngine:
             "TURNOVER" in reasons_upper and "LOW_TURNOVER" not in reasons_upper
         )
         has_fitness = "LOW_FITNESS" in reasons_upper or "LOW_SHARPE" in reasons_upper
-        has_weight = "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper
+        has_weight = (
+            "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper
+        )
 
         smoothing_ops = [op for op in ("ts_decay_linear", "ts_mean") if op in avail_ops]
         if not smoothing_ops:
@@ -1739,7 +1854,8 @@ class ASTGeneticEngine:
             ]
 
         group_ops = [
-            op for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
+            op
+            for op in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
             if op in avail_ops
         ]
         group_candidates = [
@@ -1750,13 +1866,16 @@ class ASTGeneticEngine:
         ]
         target_group = group_candidates[0] if group_candidates else None
         bounding_ops = [
-            op for op in ("winsorize", "clip", "bucket", "signed_power")
+            op
+            for op in ("winsorize", "clip", "bucket", "signed_power")
             if op in avail_ops
         ]
 
         vol_field = next((f for f in ("volume", "adv20") if f in avail_fields), None)
         ret_field = next((f for f in ("returns", "close") if f in avail_fields), None)
-        price_field = next((f for f in ("vwap", "close", "open") if f in avail_fields), None)
+        price_field = next(
+            (f for f in ("vwap", "close", "open") if f in avail_fields), None
+        )
         cs_ops = [
             op
             for op in ("rank", "zscore", "scale", "normalize")
@@ -1768,12 +1887,22 @@ class ASTGeneticEngine:
         # 0. Combined Turnover + Low Fitness: generate smoothed weighted/normalized variants first
         if has_turnover and has_fitness:
             base_arg = f"{cs_ops[0]}({clean_expr})" if cs_ops else clean_expr
-            if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field and smoothing_ops:
+            if (
+                "multiply" in avail_ops
+                and "ts_rank" in avail_ops
+                and vol_field
+                and smoothing_ops
+            ):
                 vol_w = f"multiply({base_arg}, ts_rank({vol_field}, 10))"
                 for s_op in smoothing_ops:
                     for win in (10, 20):
                         candidates.append(f"{s_op}({vol_w}, {win})")
-            if "divide" in avail_ops and "ts_std_dev" in avail_ops and ret_field and smoothing_ops:
+            if (
+                "divide" in avail_ops
+                and "ts_std_dev" in avail_ops
+                and ret_field
+                and smoothing_ops
+            ):
                 volat_n = f"divide({clean_expr}, ts_std_dev({ret_field}, 20))"
                 for s_op in smoothing_ops:
                     for win in (10, 20):
@@ -1790,7 +1919,9 @@ class ASTGeneticEngine:
                 if group_ops and target_group:
                     for g_op in group_ops:
                         if g_op in ("group_rank", "group_zscore", "group_scale"):
-                            candidates.append(f"{s_op}({g_op}({clean_expr}, {target_group}), 15)")
+                            candidates.append(
+                                f"{s_op}({g_op}({clean_expr}, {target_group}), 15)"
+                            )
 
         # 2. Low fitness remediation
         if has_fitness:
@@ -1813,14 +1944,20 @@ class ASTGeneticEngine:
                     candidates.append(f"{s_op}({volat_norm}, 15)")
                 if group_ops and target_group:
                     g_op = next(
-                        (g for g in ("group_zscore", "group_scale", "group_rank") if g in group_ops),
+                        (
+                            g
+                            for g in ("group_zscore", "group_scale", "group_rank")
+                            if g in group_ops
+                        ),
                         group_ops[0],
                     )
                     candidates.append(f"{g_op}({volat_norm}, {target_group})")
             if "divide" in avail_ops and price_field and price_field != clean_expr:
                 candidates.append(f"divide({clean_expr}, {price_field})")
                 if "winsorize" in bounding_ops:
-                    candidates.append(f"winsorize(divide({clean_expr}, {price_field}), 3)")
+                    candidates.append(
+                        f"winsorize(divide({clean_expr}, {price_field}), 3)"
+                    )
 
         # 3. Concentrated weight / sub-universe risk
         if has_weight:
@@ -1831,11 +1968,15 @@ class ASTGeneticEngine:
                 if "winsorize" in bounding_ops:
                     candidates.append(f"winsorize({clean_expr}, 3)")
                     if group_ops and target_group:
-                        candidates.append(f"winsorize({group_ops[0]}({clean_expr}, {target_group}), 3)")
+                        candidates.append(
+                            f"winsorize({group_ops[0]}({clean_expr}, {target_group}), 3)"
+                        )
                 if "clip" in bounding_ops:
                     candidates.append(f"clip({clean_expr}, -2.5, 2.5)")
                     if group_ops and target_group:
-                        candidates.append(f"clip({group_ops[0]}({clean_expr}, {target_group}), -2.5, 2.5)")
+                        candidates.append(
+                            f"clip({group_ops[0]}({clean_expr}, {target_group}), -2.5, 2.5)"
+                        )
 
         # 4. Fallback robust / standard transformations when not specifically targeted
         if not has_turnover and group_ops and target_group:
@@ -1964,10 +2105,20 @@ def exploration_jump(
     )
 
 
-COMBINER_FUNCTIONS: frozenset[str] = frozenset({"add", "subtract", "multiply", "divide"})
+COMBINER_FUNCTIONS: frozenset[str] = frozenset(
+    {"add", "subtract", "multiply", "divide"}
+)
 COMBINER_OPS: frozenset[str] = frozenset({"+", "-", "*", "/"})
 WRAPPER_FUNCTIONS: frozenset[str] = frozenset(
-    {"group_neutralize", "group_scale", "group_zscore", "scale", "rank", "ts_decay_linear", "ts_mean"}
+    {
+        "group_neutralize",
+        "group_scale",
+        "group_zscore",
+        "scale",
+        "rank",
+        "ts_decay_linear",
+        "ts_mean",
+    }
 )
 
 
@@ -1986,12 +2137,25 @@ def decompose_signal_components(expression: str) -> list[str]:
     # Unwrap outer wrappers (e.g. group_neutralize, rank, scale) if core is compound
     curr = ast
     while True:
-        if curr.kind == "function" and curr.value in WRAPPER_FUNCTIONS and curr.children:
+        if (
+            curr.kind == "function"
+            and curr.value in WRAPPER_FUNCTIONS
+            and curr.children
+        ):
             first_child = curr.children[0]
             if (
-                (first_child.kind == "function" and first_child.value in COMBINER_FUNCTIONS)
-                or (first_child.kind == "binary_op" and first_child.value in COMBINER_OPS)
-                or (first_child.kind == "function" and first_child.value in WRAPPER_FUNCTIONS)
+                (
+                    first_child.kind == "function"
+                    and first_child.value in COMBINER_FUNCTIONS
+                )
+                or (
+                    first_child.kind == "binary_op"
+                    and first_child.value in COMBINER_OPS
+                )
+                or (
+                    first_child.kind == "function"
+                    and first_child.value in WRAPPER_FUNCTIONS
+                )
             ):
                 curr = first_child
                 continue
@@ -2001,13 +2165,29 @@ def decompose_signal_components(expression: str) -> list[str]:
         if node.kind == "function" and node.value in COMBINER_FUNCTIONS:
             res: list[str] = []
             for child in node.children:
-                if node.value in ("add", "subtract") and child.kind == "function" and child.value in ("add", "subtract"):
+                if (
+                    node.value in ("add", "subtract")
+                    and child.kind == "function"
+                    and child.value in ("add", "subtract")
+                ):
                     res.extend(_extract(child))
-                elif node.value == "multiply" and child.kind == "function" and child.value == "multiply":
+                elif (
+                    node.value == "multiply"
+                    and child.kind == "function"
+                    and child.value == "multiply"
+                ):
                     res.extend(_extract(child))
-                elif node.value in ("add", "subtract") and child.kind == "binary_op" and child.value in ("+", "-"):
+                elif (
+                    node.value in ("add", "subtract")
+                    and child.kind == "binary_op"
+                    and child.value in ("+", "-")
+                ):
                     res.extend(_extract(child))
-                elif node.value == "multiply" and child.kind == "binary_op" and child.value == "*":
+                elif (
+                    node.value == "multiply"
+                    and child.kind == "binary_op"
+                    and child.value == "*"
+                ):
                     res.extend(_extract(child))
                 else:
                     res.append(child.to_expr())
@@ -2015,13 +2195,29 @@ def decompose_signal_components(expression: str) -> list[str]:
         elif node.kind == "binary_op" and node.value in COMBINER_OPS:
             res_bin: list[str] = []
             for child in node.children:
-                if node.value in ("+", "-") and child.kind == "binary_op" and child.value in ("+", "-"):
+                if (
+                    node.value in ("+", "-")
+                    and child.kind == "binary_op"
+                    and child.value in ("+", "-")
+                ):
                     res_bin.extend(_extract(child))
-                elif node.value == "*" and child.kind == "binary_op" and child.value == "*":
+                elif (
+                    node.value == "*"
+                    and child.kind == "binary_op"
+                    and child.value == "*"
+                ):
                     res_bin.extend(_extract(child))
-                elif node.value in ("+", "-") and child.kind == "function" and child.value in ("add", "subtract"):
+                elif (
+                    node.value in ("+", "-")
+                    and child.kind == "function"
+                    and child.value in ("add", "subtract")
+                ):
                     res_bin.extend(_extract(child))
-                elif node.value == "*" and child.kind == "function" and child.value == "multiply":
+                elif (
+                    node.value == "*"
+                    and child.kind == "function"
+                    and child.value == "multiply"
+                ):
                     res_bin.extend(_extract(child))
                 else:
                     res_bin.append(child.to_expr())
@@ -2095,9 +2291,15 @@ def classify_component_role(component: str, *, is_denominator: bool = False) -> 
     # 1. Noise / Toxic Denominator
     if is_denominator:
         return "Noise / Toxic Denominator"
-    if norm in {"cap", "market_cap", "sharesout"} or norm.endswith("/ cap") or norm.endswith(", cap)"):
+    if (
+        norm in {"cap", "market_cap", "sharesout"}
+        or norm.endswith("/ cap")
+        or norm.endswith(", cap)")
+    ):
         return "Noise / Toxic Denominator"
-    if norm.startswith("divide(") and any(x in norm for x in (", cap)", ", 0)", ", volume)")):
+    if norm.startswith("divide(") and any(
+        x in norm for x in (", cap)", ", 0)", ", volume)")
+    ):
         return "Noise / Toxic Denominator"
     if any(x in norm for x in ("/ cap", "/ 0", "/ volume")):
         return "Noise / Toxic Denominator"
@@ -2242,20 +2444,33 @@ class MCTSMutationEngine:
         else:
             score -= 0.15
 
-        ref_ops = {op.lower(): self.catalog.operator_map.get(op) for op in val.referenced_operators}
-        op_cats = {str(getattr(op, "category", "")).lower() for op in ref_ops.values() if op is not None}
+        ref_ops = {
+            op.lower(): self.catalog.operator_map.get(op)
+            for op in val.referenced_operators
+        }
+        op_cats = {
+            str(getattr(op, "category", "")).lower()
+            for op in ref_ops.values()
+            if op is not None
+        }
         op_names = {op.lower() for op in val.referenced_operators}
 
         # Decay / Smoothing filter evaluation
-        if "time series" in op_cats or any(s in op_names for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+        if "time series" in op_cats or any(
+            s in op_names for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+        ):
             score += 0.20
 
         # Sector / Industry Neutralization & Group / Robust transform evaluation
-        if "group_neutralize" in op_names or any("neutral" in name for name in op_names):
+        if "group_neutralize" in op_names or any(
+            "neutral" in name for name in op_names
+        ):
             score += 0.20
         elif "group" in op_cats or any("group" in name for name in op_names):
             score += 0.20
-        elif "robust" in op_cats or any(op in op_names for op in ("winsorize", "clip", "bucket")):
+        elif "robust" in op_cats or any(
+            op in op_names for op in ("winsorize", "clip", "bucket")
+        ):
             score += 0.15
 
         # Microstructure / Volatility / Volume scaling evaluation
@@ -2322,9 +2537,15 @@ class MCTSMutationEngine:
 
         # Step 3: Add smoothing filter or robust transform
         if step == 3 or step == 0:
-            if not any(s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")):
+            if not any(
+                s in expr for s in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+            ):
                 for d in [5, 10, 15]:
-                    for smooth_op in ["ts_decay_linear", "ts_mean", "ts_decay_exp_window"]:
+                    for smooth_op in [
+                        "ts_decay_linear",
+                        "ts_mean",
+                        "ts_decay_exp_window",
+                    ]:
                         c1 = f"{smooth_op}({expr}, {d})"
                         c_val = self.compiler.validate(c1)
                         if c_val.valid:
@@ -2337,9 +2558,22 @@ class MCTSMutationEngine:
 
         # Step 4: Sector neutralization or group transforms / capital / volume weighting
         if step == 4 or step == 0:
-            if not any(g in expr for g in ("group_neutralize", "group_rank", "group_scale", "group_zscore")):
+            if not any(
+                g in expr
+                for g in (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_scale",
+                    "group_zscore",
+                )
+            ):
                 for grp in ["subindustry", "industry"]:
-                    for grp_op in ["group_neutralize", "group_rank", "group_zscore", "group_scale"]:
+                    for grp_op in [
+                        "group_neutralize",
+                        "group_rank",
+                        "group_zscore",
+                        "group_scale",
+                    ]:
                         c = f"{grp_op}({expr}, {grp})"
                         c_val = self.compiler.validate(c)
                         if c_val.valid:
@@ -2348,7 +2582,12 @@ class MCTSMutationEngine:
         return list(dict.fromkeys(candidates))
 
     def mutate(
-        self, expression: str, depth: int = 3, iterations: int = 30, *, random_seed: int = 0
+        self,
+        expression: str,
+        depth: int = 3,
+        iterations: int = 30,
+        *,
+        random_seed: int = 0,
     ) -> str:
         """Perform MCTS search for a 3-5 step deep sequential mutation."""
         root_val = self.compiler.validate(expression)
@@ -2367,14 +2606,18 @@ class MCTSMutationEngine:
             # 2. Expansion
             if node.step < depth:
                 next_step = node.step + 1
-                mutations = self.generate_step_mutations(node.expression, step=next_step)
+                mutations = self.generate_step_mutations(
+                    node.expression, step=next_step
+                )
                 for mut in mutations:
                     if not any(c.expression == mut for c in node.children):
                         child = MCTSNode(expression=mut, parent=node, step=next_step)
                         node.children.append(child)
 
                 if node.children:
-                    ranked = sorted(node.children, key=lambda c: (-c.ucb1(), c.expression))
+                    ranked = sorted(
+                        node.children, key=lambda c: (-c.ucb1(), c.expression)
+                    )
                     node = ranked[rng.randrange(len(ranked))]
 
             # 3. Rollout / Simulation
@@ -2575,6 +2818,7 @@ def filter_batch_canonical_trap(
 
     return retained
 
+
 def is_constant_number(s: str) -> bool:
     s_clean = s.strip()
     try:
@@ -2607,7 +2851,13 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
             return False
 
     normalized_prefixes = (
-        "rank(", "group_rank(", "ts_rank(", "ts_zscore(", "group_zscore(", "zscore(", "group_neutralize("
+        "rank(",
+        "group_rank(",
+        "ts_rank(",
+        "ts_zscore(",
+        "group_zscore(",
+        "zscore(",
+        "group_neutralize(",
     )
     if any(s.startswith(op) for op in normalized_prefixes):
         return True
@@ -2615,8 +2865,10 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
     if s.startswith(("add(", "max(")):
         try:
             node = parse_fast_expr(s)
-            if (node.kind in ("function", "operator") or node.node_type == "operator") and node.value in ("add", "max"):
-                for child in (node.children or node.args or []):
+            if (
+                node.kind in ("function", "operator") or node.node_type == "operator"
+            ) and node.value in ("add", "max"):
+                for child in node.children or node.args or []:
                     if child.kind == "number":
                         try:
                             if float(child.value) >= 1e-6:
@@ -2634,7 +2886,9 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
     return False
 
 
-def find_unconstrained_denominators(expression: str, catalog: BrainCatalog | None = None) -> list[str]:
+def find_unconstrained_denominators(
+    expression: str, catalog: BrainCatalog | None = None
+) -> list[str]:
     """Parse expression AST and return a list of raw denominator sub-expressions
     lacking zero-division or extreme-leverage protection.
     """
@@ -2650,7 +2904,11 @@ def find_unconstrained_denominators(expression: str, catalog: BrainCatalog | Non
     def _walk(node: ASTNode) -> None:
         children = node.children or node.args
         val = node.value or node.name
-        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(children) >= 2:
+        if (
+            (node.kind in ("function", "operator") or node.node_type == "operator")
+            and val == "divide"
+            and len(children) >= 2
+        ):
             denom_str = children[1].to_expr().strip()
             if not is_denominator_stabilized(denom_str):
                 unconstrained.append(denom_str)
@@ -2670,7 +2928,9 @@ def has_unconstrained_divide(expression: str) -> bool:
     return bool(find_unconstrained_denominators(expression))
 
 
-def stabilize_unstable_denominators(expression: str, catalog: BrainCatalog | None = None) -> str:
+def stabilize_unstable_denominators(
+    expression: str, catalog: BrainCatalog | None = None
+) -> str:
     """Deprecated passthrough: does NOT mutate expressions to preserve LLM formula sovereignty.
 
     All mathematical formulation decisions belong 100% to the LLM via Diagnostic Feedback.
@@ -2698,9 +2958,11 @@ def smooth_inner_ast_fields(
 ) -> ASTNode:
     """Recursively smooth inner AST field nodes with smooth_op(field, window)."""
     if node.kind == "field":
-        if (
-            node.value.lower() in KNOWN_GROUP_FIELDS
-            or parent_op in ("group_rank", "group_neutralize", "group_zscore", "group_scale")
+        if node.value.lower() in KNOWN_GROUP_FIELDS or parent_op in (
+            "group_rank",
+            "group_neutralize",
+            "group_zscore",
+            "group_scale",
         ):
             return node
         if parent_op not in (
@@ -2740,7 +3002,16 @@ def is_complex_subtree(node: ASTNode) -> bool:
     """Check if AST node contains mathematical operators or binary operations forming a complex subterm."""
     val = getattr(node, "value", None) or getattr(node, "name", None)
     kind = getattr(node, "kind", None)
-    if kind == "binary_op" or val in ("subtract", "add", "multiply", "divide", "+", "-", "*", "/"):
+    if kind == "binary_op" or val in (
+        "subtract",
+        "add",
+        "multiply",
+        "divide",
+        "+",
+        "-",
+        "*",
+        "/",
+    ):
         return True
     children = getattr(node, "children", []) or getattr(node, "args", [])
     return any(is_complex_subtree(c) for c in children)
@@ -2766,7 +3037,8 @@ def unwrap_outer_groups(node: ASTNode) -> ASTNode:
         "clip",
     )
     while curr.kind == "function" and (
-        (getattr(curr, "value", None) in outer_ops) or (getattr(curr, "name", None) in outer_ops)
+        (getattr(curr, "value", None) in outer_ops)
+        or (getattr(curr, "name", None) in outer_ops)
     ):
         children = getattr(curr, "children", []) or getattr(curr, "args", [])
         if children:
@@ -2839,11 +3111,18 @@ def smooth_returns_in_ast(
     parent_op: str = "",
 ) -> ASTNode:
     """Replace raw returns or zscore(returns) with smooth_op(returns, window) or ts_rank(returns, window)."""
-    if node.kind == "function" and node.value in ("zscore", "group_zscore", "ts_zscore"):
+    if node.kind == "function" and node.value in (
+        "zscore",
+        "group_zscore",
+        "ts_zscore",
+    ):
         children = getattr(node, "children", []) or getattr(node, "args", [])
         if children and len(children) >= 1:
             first_child = children[0]
-            if first_child.kind == "field" and str(first_child.value).lower() == "returns":
+            if (
+                first_child.kind == "field"
+                and str(first_child.value).lower() == "returns"
+            ):
                 return ASTNode(
                     kind="function",
                     value=smooth_op,
@@ -2879,7 +3158,9 @@ def smooth_returns_in_ast(
     return ASTNode(kind=node.kind, value=node.value, children=new_children)
 
 
-def remove_duplicate_outer_neutralization(expr: str, catalog: BrainCatalog | None = None) -> str:
+def remove_duplicate_outer_neutralization(
+    expr: str, catalog: BrainCatalog | None = None
+) -> str:
     """Remove redundant nested double/triple outer group_neutralize wrappers from an expression."""
     if not expr or "group_neutralize" not in expr:
         return expr
@@ -2899,7 +3180,10 @@ def remove_duplicate_outer_neutralization(expr: str, catalog: BrainCatalog | Non
             return False
 
         def _clean_ast(node: ASTNode) -> ASTNode:
-            if getattr(node, "kind", None) == "function" and getattr(node, "value", None) == "group_neutralize":
+            if (
+                getattr(node, "kind", None) == "function"
+                and getattr(node, "value", None) == "group_neutralize"
+            ):
                 children = getattr(node, "children", []) or getattr(node, "args", [])
                 if children and _has_inner_gn(children[0]):
                     return _clean_ast(children[0])
@@ -2982,7 +3266,10 @@ def transform_high_pnl_expression(
             inner_ast, smooth_op=smooth_op, window=window
         )
         smoothed_ast = smooth_inner_ast_fields(
-            smoothed_ast, window=window, convert_mult_to_add=convert_mult_to_add, smooth_op=smooth_op
+            smoothed_ast,
+            window=window,
+            convert_mult_to_add=convert_mult_to_add,
+            smooth_op=smooth_op,
         )
         smoothed_ast = transform_multiply_rank_normalization(smoothed_ast, group=group)
         smoothed_expr = smoothed_ast.to_expr()
@@ -2990,24 +3277,32 @@ def transform_high_pnl_expression(
         candidates_to_try: list[str] = []
 
         if "subtract(" in smoothed_expr or "-" in smoothed_expr:
-            ratio_smoothed = convert_subtractions_to_financial_ratios(smoothed_expr, catalog=cat)
-            candidates_to_try.extend([
-                f"{smooth_op}(group_neutralize(group_rank({ratio_smoothed}, {group}), {group}), {window})",
-                f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})",
-                f"group_neutralize({ratio_smoothed}, {group})",
-            ])
+            ratio_smoothed = convert_subtractions_to_financial_ratios(
+                smoothed_expr, catalog=cat
+            )
+            candidates_to_try.extend(
+                [
+                    f"{smooth_op}(group_neutralize(group_rank({ratio_smoothed}, {group}), {group}), {window})",
+                    f"group_neutralize(group_rank({ratio_smoothed}, {group}), {group})",
+                    f"group_neutralize({ratio_smoothed}, {group})",
+                ]
+            )
 
         if _is_rank_wrapped(smoothed_ast):
-            candidates_to_try.extend([
-                f"{smooth_op}(group_neutralize({smoothed_expr}, {group}), {window})",
-                f"group_neutralize({smoothed_expr}, {group})",
-            ])
+            candidates_to_try.extend(
+                [
+                    f"{smooth_op}(group_neutralize({smoothed_expr}, {group}), {window})",
+                    f"group_neutralize({smoothed_expr}, {group})",
+                ]
+            )
         else:
-            candidates_to_try.extend([
-                f"{smooth_op}(group_neutralize(group_rank({smoothed_expr}, {group}), {group}), {window})",
-                f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})",
-                f"group_neutralize({smoothed_expr}, {group})",
-            ])
+            candidates_to_try.extend(
+                [
+                    f"{smooth_op}(group_neutralize(group_rank({smoothed_expr}, {group}), {group}), {window})",
+                    f"group_neutralize(group_rank({smoothed_expr}, {group}), {group})",
+                    f"group_neutralize({smoothed_expr}, {group})",
+                ]
+            )
 
         candidates_to_try.append(smoothed_expr)
 
@@ -3150,7 +3445,6 @@ def normalize_financial_ratio_expression(
         return expr
 
 
-
 def remediate_raw_fundamental_fields(
     expr: str, catalog: BrainCatalog | None = None
 ) -> str:
@@ -3182,7 +3476,11 @@ def remediate_raw_fundamental_fields(
     def _find_denominators(node: ASTNode) -> None:
         val = node.value or node.name
         children = getattr(node, "children", []) or getattr(node, "args", []) or []
-        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "divide" and len(children) == 2:
+        if (
+            (node.kind in ("function", "operator") or node.node_type == "operator")
+            and val == "divide"
+            and len(children) == 2
+        ):
             denom_ast = children[1]
 
             def _get_fields(n: ASTNode) -> list[str]:
@@ -3201,7 +3499,11 @@ def remediate_raw_fundamental_fields(
     if denom_fields & scale_fields:
         return expr
 
-    denom_field = "market_cap" if "market_cap" in cat.field_names else ("assets" if "assets" in cat.field_names else "cap")
+    denom_field = (
+        "market_cap"
+        if "market_cap" in cat.field_names
+        else ("assets" if "assets" in cat.field_names else "cap")
+    )
 
     def _replace_raw_field(node: ASTNode, wrap_fn: str) -> ASTNode:
         val = node.value or node.name
@@ -3211,8 +3513,12 @@ def remediate_raw_fundamental_fields(
             denom_node = ASTNode(kind="field", value=denom_field)
             abs_node = ASTNode(kind="function", value="abs", children=[denom_node])
             const_node = ASTNode(kind="number", value="0.0001")
-            bound_node = ASTNode(kind="function", value=wrap_fn, children=[abs_node, const_node])
-            return ASTNode(kind="function", value="divide", children=[field_node, bound_node])
+            bound_node = ASTNode(
+                kind="function", value=wrap_fn, children=[abs_node, const_node]
+            )
+            return ASTNode(
+                kind="function", value="divide", children=[field_node, bound_node]
+            )
         new_children = [_replace_raw_field(c, wrap_fn) for c in children]
         return ASTNode(kind=node.kind, value=val, children=new_children)
 
@@ -3250,7 +3556,11 @@ def remediate_sentiment_buzz_fields(
         val = node.value or node.name
         children = getattr(node, "children", []) or getattr(node, "args", []) or []
 
-        if (node.kind in ("function", "operator") or node.node_type == "operator") and val == "add" and len(children) == 2:
+        if (
+            (node.kind in ("function", "operator") or node.node_type == "operator")
+            and val == "add"
+            and len(children) == 2
+        ):
             left, right = children[0], children[1]
             left_str = left.to_expr()
             right_str = right.to_expr()
@@ -3270,7 +3580,9 @@ def remediate_sentiment_buzz_fields(
         if node.kind == "field" and val == "snt_buzz_bfl":
             buzz_field = ASTNode(kind="field", value="snt_buzz_bfl")
             one_const = ASTNode(kind="number", value="1.0")
-            return ASTNode(kind="function", value="subtract", children=[buzz_field, one_const])
+            return ASTNode(
+                kind="function", value="subtract", children=[buzz_field, one_const]
+            )
 
         new_children = [_transform_buzz_ast(c) for c in children]
         return ASTNode(kind=node.kind, value=val, children=new_children)
@@ -3336,7 +3648,9 @@ def generate_near_miss_parameter_variants(
         ast = parse_fast_expr(norm_orig)
         inner_ast = unwrap_outer_groups(ast)
         for ret_w in (3, 5, 8, 10):
-            smoothed_inner = smooth_returns_in_ast(inner_ast, smooth_op="ts_decay_linear", window=ret_w)
+            smoothed_inner = smooth_returns_in_ast(
+                inner_ast, smooth_op="ts_decay_linear", window=ret_w
+            )
             smoothed_inner_expr = smoothed_inner.to_expr()
             if smoothed_inner_expr != core_expr:
                 for group in groups:
@@ -3350,4 +3664,3 @@ def generate_near_miss_parameter_variants(
         pass
 
     return variants
-

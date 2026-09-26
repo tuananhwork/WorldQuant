@@ -33,10 +33,16 @@ def _strip_backtest_numeric_anchors(text: str) -> str:
     """Remove paper performance metrics while preserving economic mechanism text."""
     if not text:
         return ""
-    return re.sub(r"(?i)(?:sharpe|information ratio|fitness|turnover|return)[^.!?\n]{0,100}?(?:[-+]?\d+(?:\.\d+)?(?:%|\s*bps)?)[^.!?\n]*[.!?]?", "", text)
+    return re.sub(
+        r"(?i)(?:sharpe|information ratio|fitness|turnover|return)[^.!?\n]{0,100}?(?:[-+]?\d+(?:\.\d+)?(?:%|\s*bps)?)[^.!?\n]*[.!?]?",
+        "",
+        text,
+    )
 
 
-def _hypothesis_statement_consistent(packet_statement: str, generated_statement: str) -> bool:
+def _hypothesis_statement_consistent(
+    packet_statement: str, generated_statement: str
+) -> bool:
     """Require meaningful lexical overlap when refining an existing detailed packet hypothesis."""
     if not packet_statement or not generated_statement:
         return True
@@ -48,21 +54,32 @@ def _hypothesis_statement_consistent(packet_statement: str, generated_statement:
         "in this paper",
         "the paper",
     )
-    if len(packet_lower) >= 320 and any(marker in packet_lower for marker in source_shaped_markers):
+    if len(packet_lower) >= 320 and any(
+        marker in packet_lower for marker in source_shaped_markers
+    ):
         # Research providers may place a full abstract in ``hypothesis``. It
         # is evidence to be distilled, not a user-authored statement that the
         # LLM must repeat verbatim; citation and contract gates still apply.
         return True
-    if any(packet_lower.startswith(m) for m in ("seed", "initial seed", "explore", "testing", "test")):
+    if any(
+        packet_lower.startswith(m)
+        for m in ("seed", "initial seed", "explore", "testing", "test")
+    ):
         return True
     packet_terms = set(re.findall(r"[a-z]{4,}", packet_lower))
     if len(packet_terms) < 4:
         return True
     generated_terms = set(re.findall(r"[a-z]{4,}", generated_statement.lower()))
-    return bool(packet_terms and generated_terms and len(packet_terms & generated_terms) / len(packet_terms) >= 0.15)
+    return bool(
+        packet_terms
+        and generated_terms
+        and len(packet_terms & generated_terms) / len(packet_terms) >= 0.15
+    )
 
 
-def _clean_boundary_truncate(text: str, max_chars: int, fallback_min_chars: int = 40) -> str:
+def _clean_boundary_truncate(
+    text: str, max_chars: int, fallback_min_chars: int = 40
+) -> str:
     """Truncate text at clean sentence or word boundary without breaking words mid-character."""
     clean_text = sanitize_english_context(text)
     if not clean_text or len(clean_text) <= max_chars:
@@ -94,11 +111,17 @@ def _supply_reflection_next_actions(
     reasons = [str(r).upper() for r in (rejection_reasons or [])]
     fallback: list[str] = []
     if any("TURNOVER" in r for r in reasons):
-        fallback.append("Adjust lookback window duration and explore cross-sectional group ranking to stabilize trading cadence.")
+        fallback.append(
+            "Adjust lookback window duration and explore cross-sectional group ranking to stabilize trading cadence."
+        )
     if any("SHARPE" in r or "FITNESS" in r for r in reasons):
-        fallback.append("Re-evaluate factor interaction scaling and test orthogonal fundamental proxies.")
+        fallback.append(
+            "Re-evaluate factor interaction scaling and test orthogonal fundamental proxies."
+        )
     if any("CORRELATION" in r for r in reasons):
-        fallback.append("Diversify mathematical transforms across orthogonal dataset domains to reduce portfolio correlation.")
+        fallback.append(
+            "Diversify mathematical transforms across orthogonal dataset domains to reduce portfolio correlation."
+        )
     if not fallback:
         fallback = [
             "Vary signal lookback horizons and normalize cross-sectional variance.",
@@ -107,12 +130,18 @@ def _supply_reflection_next_actions(
     return fallback
 
 
-def _extract_available_catalog_categories(catalog: Any, packet_categories: list[str] | None = None) -> list[str]:
+def _extract_available_catalog_categories(
+    catalog: Any, packet_categories: list[str] | None = None
+) -> list[str]:
     """Extract valid unique data categories from state catalog."""
     cats: set[str] = set()
     if isinstance(catalog, dict):
         if "categories" in catalog and isinstance(catalog["categories"], list):
-            cats.update(str(c) for c in catalog["categories"] if c and str(c).lower() != "unknown")
+            cats.update(
+                str(c)
+                for c in catalog["categories"]
+                if c and str(c).lower() != "unknown"
+            )
         for f in catalog.get("fields", []):
             if isinstance(f, dict) and f.get("category"):
                 cat_val = str(f["category"])
@@ -133,7 +162,9 @@ def _extract_available_catalog_categories(catalog: Any, packet_categories: list[
     if packet_categories:
         from brain_research.domain.catalog_data import DatasetCategory
 
-        valid_enum_cats = {c.value.upper() for c in DatasetCategory if c.value != "MACRO_MARKET"}
+        valid_enum_cats = {
+            c.value.upper() for c in DatasetCategory if c.value != "MACRO_MARKET"
+        }
         for pc in packet_categories:
             if str(pc).upper() in valid_enum_cats:
                 cats.add(str(pc))
@@ -146,10 +177,15 @@ def _retain_supported_target_categories(
     valid_categories: list[str],
 ) -> list[str]:
     """Keep physical catalog categories and known abstract themes as routing intents."""
+
     def normalize(value: object) -> str:
         return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
 
-    valid_by_key = {normalize(category): category for category in valid_categories if str(category).strip()}
+    valid_by_key = {
+        normalize(category): category
+        for category in valid_categories
+        if str(category).strip()
+    }
     retained: list[str] = []
     for category in requested:
         raw = str(category).strip()
@@ -158,7 +194,12 @@ def _retain_supported_target_categories(
             continue
         norm_alias = normalize_category_alias(raw, valid_categories)
         norm_alias_key = normalize(norm_alias)
-        if norm_alias_key in valid_by_key or key.upper() in THEME_CATEGORY_MAPPING or raw.upper() in THEME_CATEGORY_MAPPING or norm_alias.upper() in THEME_CATEGORY_MAPPING:
+        if (
+            norm_alias_key in valid_by_key
+            or key.upper() in THEME_CATEGORY_MAPPING
+            or raw.upper() in THEME_CATEGORY_MAPPING
+            or norm_alias.upper() in THEME_CATEGORY_MAPPING
+        ):
             if norm_alias not in retained:
                 retained.append(norm_alias)
     return retained or list(valid_categories[:2])
@@ -201,10 +242,13 @@ def _allocation_contract_targets(
     requested_categories = opportunity_categories or list(
         guidance.get("target_categories", []) or []
     )
+
     def normalize_category(value: object) -> str:
         return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
 
-    valid_by_key = {normalize_category(category): category for category in valid_categories}
+    valid_by_key = {
+        normalize_category(category): category for category in valid_categories
+    }
     categories = [
         valid_by_key[normalize_category(category)]
         for category in requested_categories
@@ -231,7 +275,10 @@ def _allocation_contract_targets(
             category_key = normalize_category(raw_category)
             abstract_category = category_aliases.get(category_key)
             if abstract_category is None:
-                if category_key in valid_by_key and valid_by_key[category_key] not in categories:
+                if (
+                    category_key in valid_by_key
+                    and valid_by_key[category_key] not in categories
+                ):
                     categories.append(valid_by_key[category_key])
                 continue
             matching_category = next(
@@ -250,7 +297,9 @@ def _allocation_contract_targets(
         # its abstract category. The active field gate must then fail closed;
         # never substitute unrelated categories from catalog ordering.
         categories = requested_categories
-    keywords = (opportunity_keywords or list(guidance.get("target_keywords", []) or []))[:32]
+    keywords = (
+        opportunity_keywords or list(guidance.get("target_keywords", []) or [])
+    )[:32]
     intent_seeds = {
         InvestmentThemeEnum.ANALYST_CONSENSUS: ["analyst_estimates"],
         InvestmentThemeEnum.SHORT_INTEREST: ["liquidity"],
@@ -294,14 +343,21 @@ def _allocation_contract_targets(
         from brain_research.graph.nodes.hypothesis_formulation import (
             _catalog_backed_intents,
         )
+
         intents = _catalog_backed_intents(catalog, requested_intents)[:8]
     return categories, keywords, intents
 
 
-def _materialize_allocation_contract(allocation: Any, catalog: Any = None) -> dict[str, Any]:
+def _materialize_allocation_contract(
+    allocation: Any, catalog: Any = None
+) -> dict[str, Any]:
     """Freeze the selected opportunity contract for the lifetime of a run."""
 
-    raw = allocation.model_dump(mode="json") if hasattr(allocation, "model_dump") else dict(allocation or {})
+    raw = (
+        allocation.model_dump(mode="json")
+        if hasattr(allocation, "model_dump")
+        else dict(allocation or {})
+    )
     metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
     raw_fields = list(metadata.get("candidate_fields", []) or [])
     if catalog and hasattr(catalog, "field_names"):
@@ -316,7 +372,8 @@ def _materialize_allocation_contract(allocation: Any, catalog: Any = None) -> di
     normalized_cats = normalize_category_list(raw_categories, valid_cats)
     return {
         "allocation_id": raw.get("allocation_id"),
-        "opportunity_id": raw.get("selected_opportunity_id") or metadata.get("opportunity_id"),
+        "opportunity_id": raw.get("selected_opportunity_id")
+        or metadata.get("opportunity_id"),
         "selected_theme": raw.get("selected_theme") or metadata.get("theme"),
         "objective": raw.get("objective", ""),
         "target_categories": normalized_cats or raw_categories,
@@ -344,31 +401,79 @@ def _sync_allocation_contract_with_hypothesis(
 
     if hypothesis is not None:
         if isinstance(hypothesis, dict):
-            target_cats = [str(v).strip() for v in hypothesis.get("target_categories", []) if str(v).strip()]
-            target_kws = [str(v).strip() for v in hypothesis.get("target_field_keywords", []) if str(v).strip()]
-            target_descs = [str(v).strip() for v in hypothesis.get("target_data_descriptions", []) if str(v).strip()]
+            target_cats = [
+                str(v).strip()
+                for v in hypothesis.get("target_categories", [])
+                if str(v).strip()
+            ]
+            target_kws = [
+                str(v).strip()
+                for v in hypothesis.get("target_field_keywords", [])
+                if str(v).strip()
+            ]
+            target_descs = [
+                str(v).strip()
+                for v in hypothesis.get("target_data_descriptions", [])
+                if str(v).strip()
+            ]
         else:
-            target_cats = [str(v).strip() for v in (getattr(hypothesis, "target_categories", []) or []) if str(v).strip()]
-            target_kws = [str(v).strip() for v in (getattr(hypothesis, "target_field_keywords", []) or []) if str(v).strip()]
-            target_descs = [str(v).strip() for v in (getattr(hypothesis, "target_data_descriptions", []) or []) if str(v).strip()]
+            target_cats = [
+                str(v).strip()
+                for v in (getattr(hypothesis, "target_categories", []) or [])
+                if str(v).strip()
+            ]
+            target_kws = [
+                str(v).strip()
+                for v in (getattr(hypothesis, "target_field_keywords", []) or [])
+                if str(v).strip()
+            ]
+            target_descs = [
+                str(v).strip()
+                for v in (getattr(hypothesis, "target_data_descriptions", []) or [])
+                if str(v).strip()
+            ]
 
     if not target_cats and packet is not None:
         if isinstance(packet, dict):
-            target_cats = [str(v).strip() for v in packet.get("target_categories", []) if str(v).strip()]
+            target_cats = [
+                str(v).strip()
+                for v in packet.get("target_categories", [])
+                if str(v).strip()
+            ]
         else:
-            target_cats = [str(v).strip() for v in (getattr(packet, "target_categories", []) or []) if str(v).strip()]
+            target_cats = [
+                str(v).strip()
+                for v in (getattr(packet, "target_categories", []) or [])
+                if str(v).strip()
+            ]
 
     if not target_kws and packet is not None:
         if isinstance(packet, dict):
-            target_kws = [str(v).strip() for v in packet.get("target_field_keywords", []) if str(v).strip()]
+            target_kws = [
+                str(v).strip()
+                for v in packet.get("target_field_keywords", [])
+                if str(v).strip()
+            ]
         else:
-            target_kws = [str(v).strip() for v in (getattr(packet, "target_field_keywords", []) or []) if str(v).strip()]
+            target_kws = [
+                str(v).strip()
+                for v in (getattr(packet, "target_field_keywords", []) or [])
+                if str(v).strip()
+            ]
 
     if not target_descs and packet is not None:
         if isinstance(packet, dict):
-            target_descs = [str(v).strip() for v in packet.get("target_data_descriptions", []) if str(v).strip()]
+            target_descs = [
+                str(v).strip()
+                for v in packet.get("target_data_descriptions", [])
+                if str(v).strip()
+            ]
         else:
-            target_descs = [str(v).strip() for v in (getattr(packet, "target_data_descriptions", []) or []) if str(v).strip()]
+            target_descs = [
+                str(v).strip()
+                for v in (getattr(packet, "target_data_descriptions", []) or [])
+                if str(v).strip()
+            ]
 
     if target_cats:
         contract["target_categories"] = target_cats
@@ -388,7 +493,10 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     # Shadow-mode/fixture workflows intentionally exercise routing and adapter
     # behavior without the v2 research contract.  Enforced autonomous runs
     # still take the fail-closed path below.
-    if pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode) is PipelineV2Mode.SHADOW:
+    if (
+        pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+        is PipelineV2Mode.SHADOW
+    ):
         return []
 
     contract = current.allocation_contract
@@ -433,7 +541,9 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
         # Legacy checkpoints may not carry a catalog snapshot.  Preserve the
         # explicit resolved/unresolved split instead of treating every hint as
         # an exact field name.
-        expected_candidate_field_keys = allocation_hint_keys - unresolved_allocation_keys
+        expected_candidate_field_keys = (
+            allocation_hint_keys - unresolved_allocation_keys
+        )
     mismatches: list[str] = []
     hypothesis = current.current_hypothesis
     packet = current.research_packet
@@ -550,12 +660,17 @@ def _scope_hypothesis_to_run(
 
     scoped_id = f"hyp-{hashlib.sha256(f'{run_id}:{iteration_id}:{hypothesis.hypothesis_id}'.encode()).hexdigest()[:24]}"
     target_packet_id = hypothesis.packet_id or packet_id
-    if hypothesis.hypothesis_id == scoped_id and hypothesis.lineage_id == scoped_id and hypothesis.packet_id == target_packet_id:
+    if (
+        hypothesis.hypothesis_id == scoped_id
+        and hypothesis.lineage_id == scoped_id
+        and hypothesis.packet_id == target_packet_id
+    ):
         return hypothesis
     update_dict: dict[str, Any] = {"hypothesis_id": scoped_id, "lineage_id": scoped_id}
     if target_packet_id is not None:
         update_dict["packet_id"] = target_packet_id
     return hypothesis.model_copy(update=update_dict)
+
 
 _UNSUPPORTED_DOMAIN_KEYWORDS = (
     "sovereign",
@@ -579,19 +694,32 @@ def check_hypothesis_catalog_feasibility(
         return True, ""
 
     statement = str(getattr(hypothesis, "statement", "") or "").lower()
-    mechanism = str(getattr(hypothesis, "economic_mechanism", "") or getattr(hypothesis, "mechanism", "") or "").lower()
-    req_intents = [str(i).lower() for i in (getattr(hypothesis, "required_intents", []) or [])]
+    mechanism = str(
+        getattr(hypothesis, "economic_mechanism", "")
+        or getattr(hypothesis, "mechanism", "")
+        or ""
+    ).lower()
+    req_intents = [
+        str(i).lower() for i in (getattr(hypothesis, "required_intents", []) or [])
+    ]
 
     text_to_check = f"{statement} {mechanism} {' '.join(req_intents)}"
-    found_unsupported = [kw for kw in _UNSUPPORTED_DOMAIN_KEYWORDS if kw in text_to_check]
+    found_unsupported = [
+        kw for kw in _UNSUPPORTED_DOMAIN_KEYWORDS if kw in text_to_check
+    ]
 
     if found_unsupported:
         if catalog is not None and hasattr(catalog, "fields"):
             field_names = {f.name.lower() for f in catalog.fields}
-            has_matching = any(any(kw in fn for fn in field_names) for kw in found_unsupported)
+            has_matching = any(
+                any(kw in fn for fn in field_names) for kw in found_unsupported
+            )
             if has_matching:
                 return True, ""
-        return False, f"Catalog lacks domain fields for FX/Sovereign asset class (found unsupported concepts: {', '.join(found_unsupported)})"
+        return (
+            False,
+            f"Catalog lacks domain fields for FX/Sovereign asset class (found unsupported concepts: {', '.join(found_unsupported)})",
+        )
 
     return True, ""
 
@@ -618,13 +746,16 @@ def pivot_hypothesis_to_catalog_domain(
         from brain_research.graph.nodes.hypothesis_formulation import (
             _catalog_backed_intents,
         )
+
         pivoted_intents = _catalog_backed_intents(catalog, pivoted_intents)[:4]
 
     if hasattr(hypothesis, "model_copy"):
-        return hypothesis.model_copy(update={
-            "statement": statement,
-            "required_intents": pivoted_intents,
-        })
+        return hypothesis.model_copy(
+            update={
+                "statement": statement,
+                "required_intents": pivoted_intents,
+            }
+        )
     elif isinstance(hypothesis, dict):
         hyp_copy = dict(hypothesis)
         hyp_copy["statement"] = statement

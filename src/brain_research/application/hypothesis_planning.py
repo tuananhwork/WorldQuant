@@ -27,22 +27,103 @@ from brain_research.domain.models import (
 )
 
 _FASTEXPR_OPERATORS = {
-    "abs", "add", "and", "bottom", "bucket", "ceiling", "clip", "days_from_last_change",
-    "densify", "divide", "equal", "exp", "floor", "greater", "greater_equal",
-    "group_backfill", "group_max", "group_mean", "group_median", "group_min",
-    "group_neutralize", "group_rank", "group_scale", "group_std_dev", "group_sum",
-    "group_zscore", "hump", "if_else", "inverse", "is_finite", "is_nan", "is_not_finite",
-    "is_not_nan", "less", "less_equal", "log", "max", "min", "multiply", "negate",
-    "normalize", "not", "or", "power", "quantile", "rank", "reverse", "round",
-    "scale", "sign", "signed_power", "sqrt", "subtract", "tail", "to_nan",
-    "trade_when", "truncate", "ts_arg_max", "ts_arg_min", "ts_av_diff", "ts_backfill",
-    "ts_co_kurtosis", "ts_co_skewness", "ts_corr", "ts_covariance", "ts_decay_exp_window",
-    "ts_decay_linear", "ts_delay", "ts_delta", "ts_kurtosis", "ts_max", "ts_max_diff",
-    "ts_mean", "ts_median", "ts_min", "ts_min_diff", "ts_min_max_cps", "ts_min_max_diff",
-    "ts_moment", "ts_partial_corr", "ts_percentage", "ts_poly_regression",
-    "ts_product", "ts_rank", "ts_regression", "ts_returns", "ts_scale", "ts_skewness",
-    "ts_std_dev", "ts_step", "ts_sum", "ts_theil_sen", "ts_triple_corr", "ts_zscore",
-    "vector_neut", "winsorize", "zscore",
+    "abs",
+    "add",
+    "and",
+    "bottom",
+    "bucket",
+    "ceiling",
+    "clip",
+    "days_from_last_change",
+    "densify",
+    "divide",
+    "equal",
+    "exp",
+    "floor",
+    "greater",
+    "greater_equal",
+    "group_backfill",
+    "group_max",
+    "group_mean",
+    "group_median",
+    "group_min",
+    "group_neutralize",
+    "group_rank",
+    "group_scale",
+    "group_std_dev",
+    "group_sum",
+    "group_zscore",
+    "hump",
+    "if_else",
+    "inverse",
+    "is_finite",
+    "is_nan",
+    "is_not_finite",
+    "is_not_nan",
+    "less",
+    "less_equal",
+    "log",
+    "max",
+    "min",
+    "multiply",
+    "negate",
+    "normalize",
+    "not",
+    "or",
+    "power",
+    "quantile",
+    "rank",
+    "reverse",
+    "round",
+    "scale",
+    "sign",
+    "signed_power",
+    "sqrt",
+    "subtract",
+    "tail",
+    "to_nan",
+    "trade_when",
+    "truncate",
+    "ts_arg_max",
+    "ts_arg_min",
+    "ts_av_diff",
+    "ts_backfill",
+    "ts_co_kurtosis",
+    "ts_co_skewness",
+    "ts_corr",
+    "ts_covariance",
+    "ts_decay_exp_window",
+    "ts_decay_linear",
+    "ts_delay",
+    "ts_delta",
+    "ts_kurtosis",
+    "ts_max",
+    "ts_max_diff",
+    "ts_mean",
+    "ts_median",
+    "ts_min",
+    "ts_min_diff",
+    "ts_min_max_cps",
+    "ts_min_max_diff",
+    "ts_moment",
+    "ts_partial_corr",
+    "ts_percentage",
+    "ts_poly_regression",
+    "ts_product",
+    "ts_rank",
+    "ts_regression",
+    "ts_returns",
+    "ts_scale",
+    "ts_skewness",
+    "ts_std_dev",
+    "ts_step",
+    "ts_sum",
+    "ts_theil_sen",
+    "ts_triple_corr",
+    "ts_zscore",
+    "vector_neut",
+    "winsorize",
+    "zscore",
 }
 
 _FORMULA_CALL_START = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
@@ -69,7 +150,9 @@ def _redact_balanced_formula_calls(text: str) -> str:
         if match is None:
             return redacted
         func_name = match.group(1).lower()
-        if func_name not in _FASTEXPR_OPERATORS and not func_name.startswith(("ts_", "group_")):
+        if func_name not in _FASTEXPR_OPERATORS and not func_name.startswith(
+            ("ts_", "group_")
+        ):
             offset = match.end()
             continue
         open_index = redacted.find("(", match.start(), match.end())
@@ -87,7 +170,9 @@ def _redact_balanced_formula_calls(text: str) -> str:
         if close_index is None:
             offset = match.end()
             continue
-        redacted = f"{redacted[:match.start()]}[formula omitted]{redacted[close_index + 1:]}"
+        redacted = (
+            f"{redacted[: match.start()]}[formula omitted]{redacted[close_index + 1 :]}"
+        )
         offset = match.start() + len("[formula omitted]")
 
 
@@ -118,7 +203,9 @@ def _english_context(text: object) -> str:
         not unicodedata.name(char, "").startswith("LATIN") for char in non_ascii
     ):
         return ""
-    return unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    return (
+        unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    )
 
 
 def sanitize_english_context(text: object, *, fallback: str = "") -> str:
@@ -149,7 +236,9 @@ def _safe_intents(values: list[str]) -> list[str]:
     for value in values:
         intent = _english_context(value)
         lowered = intent.lower()
-        if not intent or any(marker in lowered for marker in _UNSUPPORTED_INTENT_MARKERS):
+        if not intent or any(
+            marker in lowered for marker in _UNSUPPORTED_INTENT_MARKERS
+        ):
             continue
         if intent not in result:
             result.append(intent)
@@ -218,11 +307,17 @@ def normalize_expected_direction(value: object) -> str:
     """Normalize provider prose to the domain's small directional vocabulary."""
 
     normalized = str(value or "").strip().lower()
-    if normalized.startswith("negative") or normalized == ExpectedDirection.NEGATIVE.value:
+    if (
+        normalized.startswith("negative")
+        or normalized == ExpectedDirection.NEGATIVE.value
+    ):
         return ExpectedDirection.NEGATIVE.value
     if normalized.startswith("null") or normalized == ExpectedDirection.NULL.value:
         return ExpectedDirection.NULL.value
-    if normalized.startswith("positive") or normalized == ExpectedDirection.POSITIVE.value:
+    if (
+        normalized.startswith("positive")
+        or normalized == ExpectedDirection.POSITIVE.value
+    ):
         return ExpectedDirection.POSITIVE.value
     raise ValueError("hypothesis proposal has an unsupported expected direction")
 
@@ -262,19 +357,25 @@ def normalize_hypothesis_formulation(
             assumptions = list(dict.fromkeys(assumptions))[:8]
 
     if isinstance(formulation, dict):
-        rationale = str(formulation.get("rationale") or formulation.get("mechanism") or "").strip()
+        rationale = str(
+            formulation.get("rationale") or formulation.get("mechanism") or ""
+        ).strip()
         exp_dir = formulation.get("expected_direction")
-        proxies = list(formulation.get("target_proxies") or formulation.get("target_intents") or [])
+        proxies = list(
+            formulation.get("target_proxies") or formulation.get("target_intents") or []
+        )
         if not rationale:
             raise ValueError("hypothesis proposal is missing an economic rationale")
         form_dict = dict(formulation)
-        form_dict.update({
-            "rationale": rationale,
-            "expected_direction": normalize_expected_direction(exp_dir),
-            "target_proxies": proxies[:32],
-            "supporting_claim_ids": supporting_claim_ids,
-            "assumptions": assumptions,
-        })
+        form_dict.update(
+            {
+                "rationale": rationale,
+                "expected_direction": normalize_expected_direction(exp_dir),
+                "target_proxies": proxies[:32],
+                "supporting_claim_ids": supporting_claim_ids,
+                "assumptions": assumptions,
+            }
+        )
         return HypothesisFormulation.model_validate(form_dict)
 
     rationale = formulation.rationale.strip() or (formulation.mechanism or "").strip()
@@ -284,7 +385,9 @@ def normalize_hypothesis_formulation(
     return formulation.model_copy(
         update={
             "rationale": rationale,
-            "expected_direction": normalize_expected_direction(formulation.expected_direction),
+            "expected_direction": normalize_expected_direction(
+                formulation.expected_direction
+            ),
             "target_proxies": target_proxies[:32],
             "supporting_claim_ids": supporting_claim_ids,
             "assumptions": assumptions,
@@ -323,7 +426,11 @@ def compact_historical_experiments(
             cand_id = exp_cand.candidate_id if exp_cand else "unknown"
             expr = exp_cand.expression if exp_cand else ""
             metrics = exp.metrics or (exp_sim.metrics if exp_sim else {}) or {}
-            reasons = exp.rejection_reasons or (exp_eval.rejection_reasons if exp_eval else []) or []
+            reasons = (
+                exp.rejection_reasons
+                or (exp_eval.rejection_reasons if exp_eval else [])
+                or []
+            )
             passed = exp_eval.passed if exp_eval else False
             exp_id = exp.experiment_id
         elif isinstance(exp, dict):
@@ -347,7 +454,7 @@ def compact_historical_experiments(
 
         try:
             sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             sharpe = 0.0
 
         record: dict[str, Any] = {
@@ -376,7 +483,9 @@ def compact_historical_experiments(
     combined: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for item in top_successes + top_failures:
-        eid = item.get("experiment_id") or item.get("candidate_id") or str(len(seen_ids))
+        eid = (
+            item.get("experiment_id") or item.get("candidate_id") or str(len(seen_ids))
+        )
         if eid not in seen_ids:
             seen_ids.add(eid)
             combined.append(item)

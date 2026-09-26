@@ -1874,7 +1874,18 @@ TOPIC_CLUSTERS: dict[str, list[str]] = {
         "industry",
         "sector",
     ],
-    "price_volume": ["close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "adv60", "turnover"],
+    "price_volume": [
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "vwap",
+        "returns",
+        "adv20",
+        "adv60",
+        "turnover",
+    ],
     "fundamental_basic": [
         "sales",
         "equity",
@@ -1990,19 +2001,70 @@ def infer_field_frequency(name: str) -> str:
     words = set(re.split(r"[^a-zA-Z0-9]+", low))
 
     quarterly_keywords = {
-        "quarterly", "eps", "fnd6", "fnd", "saleq", "balance", "cashflow",
-        "asset", "income", "debt", "inventory", "accrual", "roe", "roa",
-        "margin", "equity", "liability", "operating_cash", "cptmfmq", "working_capital", "capital"
+        "quarterly",
+        "eps",
+        "fnd6",
+        "fnd",
+        "saleq",
+        "balance",
+        "cashflow",
+        "asset",
+        "income",
+        "debt",
+        "inventory",
+        "accrual",
+        "roe",
+        "roa",
+        "margin",
+        "equity",
+        "liability",
+        "operating_cash",
+        "cptmfmq",
+        "working_capital",
+        "capital",
     }
-    if quarterly_keywords.intersection(words) or any(k in low for k in ("quarterly", "saleq", "eps_value", "cptmfmq", "working_capital", "capital")):
+    if quarterly_keywords.intersection(words) or any(
+        k in low
+        for k in (
+            "quarterly",
+            "saleq",
+            "eps_value",
+            "cptmfmq",
+            "working_capital",
+            "capital",
+        )
+    ):
         return "quarterly"
 
-    sentiment_keywords = {"snt", "social", "news", "sentiment", "buzz", "tweet", "media"}
-    if sentiment_keywords.intersection(words) or any(k in low for k in ("snt_", "social_value")):
+    sentiment_keywords = {
+        "snt",
+        "social",
+        "news",
+        "sentiment",
+        "buzz",
+        "tweet",
+        "media",
+    }
+    if sentiment_keywords.intersection(words) or any(
+        k in low for k in ("snt_", "social_value")
+    ):
         return "daily_high_noise"
 
-    price_volume_keywords = {"returns", "close", "volume", "adv", "open", "high", "low", "vwap", "price", "trades"}
-    if price_volume_keywords.intersection(words) or any(k in low for k in ("adv20", "adv10", "adv30", "adv60")):
+    price_volume_keywords = {
+        "returns",
+        "close",
+        "volume",
+        "adv",
+        "open",
+        "high",
+        "low",
+        "vwap",
+        "price",
+        "trades",
+    }
+    if price_volume_keywords.intersection(words) or any(
+        k in low for k in ("adv20", "adv10", "adv30", "adv60")
+    ):
         return "daily_market"
 
     return "daily_matrix"
@@ -2015,49 +2077,148 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     words = set(re.split(r"[^a-zA-Z0-9]+", low))
 
     # 1. Group / Classification
-    if cat_upper == "CLASSIFICATION" or data_type == "group" or any(
-        k in words or low == k for k in ("country", "exchange", "sector", "industry", "subindustry", "market", "currency")
+    if (
+        cat_upper == "CLASSIFICATION"
+        or data_type == "group"
+        or any(
+            k in words or low == k
+            for k in (
+                "country",
+                "exchange",
+                "sector",
+                "industry",
+                "subindustry",
+                "market",
+                "currency",
+            )
+        )
     ):
         return "GROUP_CLASSIFICATION"
 
     # 2. Options & Volatility
-    if cat_upper == "OPTIONS" or any(k in words for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")):
+    if cat_upper == "OPTIONS" or any(
+        k in words
+        for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")
+    ):
         return "OPTIONS_IMPLIED_VOLATILITY"
 
     # 3. News & Sentiment
-    if cat_upper == "NEWS_SENTIMENT" or any(k in words for k in ("snt", "social", "news", "sentiment", "buzz", "tweet", "media")) or any(k in low for k in ("snt_", "social_value")):
+    if (
+        cat_upper == "NEWS_SENTIMENT"
+        or any(
+            k in words
+            for k in ("snt", "social", "news", "sentiment", "buzz", "tweet", "media")
+        )
+        or any(k in low for k in ("snt_", "social_value"))
+    ):
         return "DAILY_HIGH_NOISE"
 
     # 4. Analyst Estimates
-    if cat_upper == "ANALYST_ESTIMATES" or any(k in words for k in ("estimate", "recommendation", "target", "analyst", "revisions", "consensus", "target_price")):
+    if cat_upper == "ANALYST_ESTIMATES" or any(
+        k in words
+        for k in (
+            "estimate",
+            "recommendation",
+            "target",
+            "analyst",
+            "revisions",
+            "consensus",
+            "target_price",
+        )
+    ):
         return "POINT_IN_TIME_ESTIMATE"
 
     # 5. Financial Ratios
-    if cat_upper == "FINANCIAL_RATIOS" or any(k in words for k in ("fscore", "ratio", "margin", "roe", "roa", "roic", "spread")):
+    if cat_upper == "FINANCIAL_RATIOS" or any(
+        k in words
+        for k in ("fscore", "ratio", "margin", "roe", "roa", "roic", "spread")
+    ):
         return "FINANCIAL_RATIO"
 
     # 6. Fundamental Flows (Income Statement / Cash Flow Statement)
     flow_keywords = {
-        "sales", "revenue", "income", "profit", "ebit", "ebitda", "cashflow", "operating_cash",
-        "capex", "expenditure", "earnings", "eps", "cptmfmq", "quarterly", "saleq", "fnd6",
-        "net_income", "gross_profit", "interest_expense", "dividend_paid", "free_cash_flow"
+        "sales",
+        "revenue",
+        "income",
+        "profit",
+        "ebit",
+        "ebitda",
+        "cashflow",
+        "operating_cash",
+        "capex",
+        "expenditure",
+        "earnings",
+        "eps",
+        "cptmfmq",
+        "quarterly",
+        "saleq",
+        "fnd6",
+        "net_income",
+        "gross_profit",
+        "interest_expense",
+        "dividend_paid",
+        "free_cash_flow",
     }
-    if "operating_cash" in low or "cashflow" in low or "free_cash" in low or flow_keywords.intersection(words) or any(
-        k in low for k in ("sales", "revenue", "operating_cash", "net_income", "capex", "earnings", "eps_value")
+    if (
+        "operating_cash" in low
+        or "cashflow" in low
+        or "free_cash" in low
+        or flow_keywords.intersection(words)
+        or any(
+            k in low
+            for k in (
+                "sales",
+                "revenue",
+                "operating_cash",
+                "net_income",
+                "capex",
+                "earnings",
+                "eps_value",
+            )
+        )
     ):
         return "FLOW_QUARTERLY"
 
     # Fundamental Stocks (Balance Sheet Point-in-Time)
     stock_keywords = {
-        "assets", "asset", "equity", "debt", "liabilities", "liability",
-        "working_capital", "capital", "inventory", "cash", "shares", "shares_out",
-        "retained_earnings", "book_value", "invested_capital"
+        "assets",
+        "asset",
+        "equity",
+        "debt",
+        "liabilities",
+        "liability",
+        "working_capital",
+        "capital",
+        "inventory",
+        "cash",
+        "shares",
+        "shares_out",
+        "retained_earnings",
+        "book_value",
+        "invested_capital",
     }
-    if stock_keywords.intersection(words) or any(k in low for k in ("working_capital", "assets", "equity", "debt", "inventory")):
+    if stock_keywords.intersection(words) or any(
+        k in low for k in ("working_capital", "assets", "equity", "debt", "inventory")
+    ):
         return "POINT_IN_TIME_STOCK"
 
     # 7. Price & Volume
-    if cat_upper == "PRICE_VOLUME" or any(k in words for k in ("price", "volume", "high", "low", "open", "close", "vwap", "adv", "returns", "turnover", "trades")):
+    if cat_upper == "PRICE_VOLUME" or any(
+        k in words
+        for k in (
+            "price",
+            "volume",
+            "high",
+            "low",
+            "open",
+            "close",
+            "vwap",
+            "adv",
+            "returns",
+            "turnover",
+            "trades",
+        )
+    ):
         return "MARKET_DAILY"
 
     if cat_upper == "FUNDAMENTAL_BASIC":
@@ -2100,36 +2261,109 @@ def infer_field_metadata(name: str) -> tuple[str, str, str]:
     words = [w for w in re.split(r"[^a-zA-Z0-9]+", low) if w]
 
     # 1. Classifications & Groups
-    if any(k in words or low == k for k in ("country", "exchange", "sector", "industry", "subindustry", "market", "currency")):
+    if any(
+        k in words or low == k
+        for k in (
+            "country",
+            "exchange",
+            "sector",
+            "industry",
+            "subindustry",
+            "market",
+            "currency",
+        )
+    ):
         readable = " ".join(words).capitalize()
         return "CLASSIFICATION", "group", f"{readable} grouping code"
 
     # 2. Options & Volatility
-    if any(k in words for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")):
+    if any(
+        k in words
+        for k in ("iv", "call", "put", "skew", "volatility", "smile", "implied")
+    ):
         readable = " ".join(words).replace("iv", "implied volatility").capitalize()
         return "OPTIONS", "matrix", readable
 
     # 3. Analyst Estimates & Recommendations
-    if any(k in words for k in ("estimate", "recommendation", "target", "analyst", "revisions", "consensus")):
+    if any(
+        k in words
+        for k in (
+            "estimate",
+            "recommendation",
+            "target",
+            "analyst",
+            "revisions",
+            "consensus",
+        )
+    ):
         readable = " ".join(words).capitalize()
         return "ANALYST_ESTIMATES", "matrix", readable
 
     # 4. Financial Ratios & Derived Performance
-    if any(k in words for k in ("fscore", "ratio", "margin", "roe", "roa", "roic", "derivative", "spread", "yield")):
+    if any(
+        k in words
+        for k in (
+            "fscore",
+            "ratio",
+            "margin",
+            "roe",
+            "roa",
+            "roic",
+            "derivative",
+            "spread",
+            "yield",
+        )
+    ):
         readable = " ".join(words).capitalize()
         return "FINANCIAL_RATIOS", "matrix", readable
 
     # 5. Price & Volume
-    if any(k in words for k in ("price", "volume", "high", "low", "open", "close", "vwap", "adv", "returns", "turnover", "split", "dividend")):
+    if any(
+        k in words
+        for k in (
+            "price",
+            "volume",
+            "high",
+            "low",
+            "open",
+            "close",
+            "vwap",
+            "adv",
+            "returns",
+            "turnover",
+            "split",
+            "dividend",
+        )
+    ):
         readable = " ".join(words).capitalize()
         return "PRICE_VOLUME", "matrix", readable
 
     # 6. Fundamental Basic
-    if any(k in words for k in (
-        "capex", "capital", "expenditure", "working", "debt", "equity", "assets",
-        "liabilities", "cash", "cashflow", "earnings", "ebitda", "ebit", "sales",
-        "revenue", "income", "profit", "inventory", "retained", "interest"
-    )):
+    if any(
+        k in words
+        for k in (
+            "capex",
+            "capital",
+            "expenditure",
+            "working",
+            "debt",
+            "equity",
+            "assets",
+            "liabilities",
+            "cash",
+            "cashflow",
+            "earnings",
+            "ebitda",
+            "ebit",
+            "sales",
+            "revenue",
+            "income",
+            "profit",
+            "inventory",
+            "retained",
+            "interest",
+        )
+    ):
         readable = " ".join(words).capitalize()
         return "FUNDAMENTAL_BASIC", "matrix", readable
 

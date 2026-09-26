@@ -342,8 +342,7 @@ def infer_theme_from_expression_and_fields(
 
     sentiment_kw = {"target_price", "est", "recommendation", "revision", "rating"}
     if any(
-        k in tokens or any(k in t for t in tokens if len(t) > 3)
-        for k in sentiment_kw
+        k in tokens or any(k in t for t in tokens if len(t) > 3) for k in sentiment_kw
     ):
         return FactorTheme.ANALYST_SENTIMENT
 
@@ -382,8 +381,16 @@ def extract_actionable_lesson(
     """Generate concise, actionable synthesis and fix advice for a simulation outcome."""
     reasons_upper = " ".join([r.upper() for r in rejection_reasons])
     catalog_ops = list(catalog_operators) if catalog_operators else []
-    smooth_ops = [op for op in catalog_ops if "time" in op.lower() or "smooth" in op.lower() or "decay" in op.lower()]
-    group_ops = [op for op in catalog_ops if "group" in op.lower() or "normal" in op.lower() or "scale" in op.lower()]
+    smooth_ops = [
+        op
+        for op in catalog_ops
+        if "time" in op.lower() or "smooth" in op.lower() or "decay" in op.lower()
+    ]
+    group_ops = [
+        op
+        for op in catalog_ops
+        if "group" in op.lower() or "normal" in op.lower() or "scale" in op.lower()
+    ]
     ts_ops = [op for op in catalog_ops if "time" in op.lower() or op.startswith("ts_")]
 
     if turnover > 0.70 or "TURNOVER" in reasons_upper:
@@ -426,7 +433,11 @@ def normalize_expression_ast(expr: str) -> str:
     try:
         compiler = _get_default_compiler()
         res = compiler.validate(expr)
-        return res.normalized_expression if res.valid and res.normalized_expression else expr
+        return (
+            res.normalized_expression
+            if res.valid and res.normalized_expression
+            else expr
+        )
     except Exception:
         return expr
 
@@ -529,7 +540,9 @@ class _IndexedItem:
 class SemanticMemoryIndex:
     """Zero-heavy-dependency hybrid vector and token similarity index for ResearchMemory."""
 
-    def __init__(self, dim: int = 128, catalog_operators: list[str] | None = None) -> None:
+    def __init__(
+        self, dim: int = 128, catalog_operators: list[str] | None = None
+    ) -> None:
         self.dim = dim
         self.items: list[_IndexedItem] = []
         self._vectors_matrix: np.ndarray | None = None
@@ -597,7 +610,9 @@ class SemanticMemoryIndex:
             catalog_operators=catalog_operators or self.catalog_operators,
         )
 
-        sim = getattr(exp, "simulation", None) or getattr(exp, "simulation_result", None)
+        sim = getattr(exp, "simulation", None) or getattr(
+            exp, "simulation_result", None
+        )
         status_val = getattr(sim, "status", None) if sim else None
         sim_status = (
             getattr(status_val, "value", str(status_val))
@@ -641,7 +656,11 @@ class SemanticMemoryIndex:
     ) -> None:
         expr = getattr(finding, "expression", "") or ""
         norm_expr = normalize_expression_ast(expr)
-        fields = list(finding.tags) if finding.tags else extract_expression_fields(norm_expr or expr)
+        fields = (
+            list(finding.tags)
+            if finding.tags
+            else extract_expression_fields(norm_expr or expr)
+        )
         th = theme
         if th is None:
             th = infer_theme_from_expression_and_fields(norm_expr or expr, fields)
@@ -706,10 +725,7 @@ class SemanticMemoryIndex:
         q_vec = compute_dense_embedding(q_text, dim=self.dim)
         q_tokens = _tokenize(q_text)
 
-        if (
-            self._vectors_matrix is None
-            or len(self._vectors_matrix) != len(self.items)
-        ):
+        if self._vectors_matrix is None or len(self._vectors_matrix) != len(self.items):
             self._vectors_matrix = np.array(
                 [item.vector for item in self.items], dtype=np.float32
             )
@@ -730,12 +746,20 @@ class SemanticMemoryIndex:
             )
             if not isinstance(metadata, dict):
                 metadata = {}
-            item_catalog = metadata.get("catalog_version", getattr(raw, "catalog_version", None))
-            item_settings = metadata.get("settings", getattr(raw, "settings", None)) or {}
+            item_catalog = metadata.get(
+                "catalog_version", getattr(raw, "catalog_version", None)
+            )
+            item_settings = (
+                metadata.get("settings", getattr(raw, "settings", None)) or {}
+            )
             item_regime = metadata.get("regime", getattr(raw, "regime", None))
             if catalog_version and item_catalog and item_catalog != catalog_version:
                 continue
-            if settings and item_settings and any(item_settings.get(k) != v for k, v in settings.items()):
+            if (
+                settings
+                and item_settings
+                and any(item_settings.get(k) != v for k, v in settings.items())
+            ):
                 continue
             if regime and item_regime and item_regime != regime:
                 continue
@@ -745,8 +769,18 @@ class SemanticMemoryIndex:
             jaccard = (len(q_tokens & item.tokens) / u) if u > 0 else 0.0
 
             if norm_q_theme:
-                tech_group = {"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY", "MICROSTRUCTURE_SHORT"}
-                fund_group = {"FINANCIAL_RATIOS", "FUNDAMENTAL_VALUATION", "ANALYST_ESTIMATES", "EARNINGS_QUALITY", "FUNDAMENTAL_BASIC"}
+                tech_group = {
+                    "PRICE_MOMENTUM_REVERSAL",
+                    "VOLUME_LIQUIDITY",
+                    "MICROSTRUCTURE_SHORT",
+                }
+                fund_group = {
+                    "FINANCIAL_RATIOS",
+                    "FUNDAMENTAL_VALUATION",
+                    "ANALYST_ESTIMATES",
+                    "EARNINGS_QUALITY",
+                    "FUNDAMENTAL_BASIC",
+                }
                 alt_group = {"ESG_SUSTAINABILITY", "NEWS_SENTIMENT", "ALTERNATIVE_DATA"}
 
                 item_theme = item.norm_theme or ""
@@ -813,7 +847,9 @@ class MemoryRetriever:
 
     def _hydrate_from_memory(self, memory: ResearchMemory) -> None:
         hyp_map = {h.hypothesis_id: h.statement for h in memory.hypotheses}
-        active_ops = getattr(memory, "catalog_operators", None) or self.catalog_operators
+        active_ops = (
+            getattr(memory, "catalog_operators", None) or self.catalog_operators
+        )
         for exp in memory.experiments:
             stmt = hyp_map.get(exp.hypothesis_id, exp.analysis or "")
             self.index.add_experiment(exp, statement=stmt, catalog_operators=active_ops)
@@ -869,13 +905,15 @@ class MemoryRetriever:
                         f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit (0.70). {turnover_fix}"
                         if (
                             idx_item.turnover > 0.70
-                            or "HIGH_TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
+                            or "HIGH_TURNOVER"
+                            in " ".join(idx_item.rejection_reasons).upper()
                         )
                         else (
                             f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< 0.01). Fix: Shorten lookback window or increase signal sensitivity."
                             if (
                                 (0.0 < idx_item.turnover <= 0.01)
-                                or "LOW_TURNOVER" in " ".join(idx_item.rejection_reasons).upper()
+                                or "LOW_TURNOVER"
+                                in " ".join(idx_item.rejection_reasons).upper()
                             )
                             else (
                                 f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. {weight_fix}"
@@ -1028,7 +1066,6 @@ class MemoryRetriever:
         ]
 
 
-
 class ResearchMemory(StrictModel):
     """In-memory or persisted structured research knowledge bank."""
 
@@ -1057,14 +1094,19 @@ class ResearchMemory(StrictModel):
     ) -> PredictiveEvidence:
         """Score a candidate using only observable experiments in this memory."""
         return score_candidate(
-            expression, self.experiments, as_of=as_of, current_experiment_id=current_experiment_id
+            expression,
+            self.experiments,
+            as_of=as_of,
+            current_experiment_id=current_experiment_id,
         )
 
     @property
     def retriever(self) -> MemoryRetriever:
         """Get or initialize lazy-synced semantic memory retriever."""
         if self._semantic_retriever is None:
-            self._semantic_retriever = MemoryRetriever(self, catalog_operators=self.catalog_operators)
+            self._semantic_retriever = MemoryRetriever(
+                self, catalog_operators=self.catalog_operators
+            )
         return self._semantic_retriever
 
     def query_relevant_feedback(
@@ -1160,7 +1202,9 @@ class ResearchMemory(StrictModel):
                 else:
                     prev_created = getattr(dedup_map[h_id], "created_at", None)
                     cur_created = getattr(f, "created_at", None)
-                    if prev_created is None or (cur_created is not None and cur_created > prev_created):
+                    if prev_created is None or (
+                        cur_created is not None and cur_created > prev_created
+                    ):
                         dedup_map[h_id] = f
             matching_findings = list(dedup_map.values())
 
@@ -1191,8 +1235,17 @@ class ResearchMemory(StrictModel):
 
             is_positive = (
                 best_sharpe >= min_promising_sharpe
-                or (len(supporting) > 0 and len(contradicting) == 0 and confidence >= 0.70)
-                or (confidence >= 0.70 and not failures and len(contradicting) == 0 and best_sharpe == float("-inf"))
+                or (
+                    len(supporting) > 0
+                    and len(contradicting) == 0
+                    and confidence >= 0.70
+                )
+                or (
+                    confidence >= 0.70
+                    and not failures
+                    and len(contradicting) == 0
+                    and best_sharpe == float("-inf")
+                )
             )
             if is_positive:
                 positive_seeds.append(f)
@@ -1256,9 +1309,7 @@ class ResearchMemory(StrictModel):
             if rec_expr:
                 rec_val = compiler.validate(str(rec_expr))
                 rec_norm = (
-                    rec_val.normalized_expression
-                    if rec_val.valid
-                    else str(rec_expr)
+                    rec_val.normalized_expression if rec_val.valid else str(rec_expr)
                 )
                 if rec_norm == target_norm:
                     return True, 1.0, corr_id or "exact_match"
@@ -1267,9 +1318,7 @@ class ResearchMemory(StrictModel):
         for record in self.known_correlations:
             rec_expr = record.get("expression")
             max_corr = float(
-                record.get("max_correlation")
-                or record.get("correlation")
-                or 1.0
+                record.get("max_correlation") or record.get("correlation") or 1.0
             )
             corr_id = record.get("correlated_alpha_id") or record.get("alpha_id")
             if rec_expr and max_corr >= threshold:
@@ -1291,14 +1340,20 @@ class ResearchMemory(StrictModel):
             expr = getattr(item, "expression", None) or (
                 item.get("expression") if isinstance(item, dict) else None
             )
-            aid = getattr(item, "alpha_id", None) or getattr(item, "external_id", None) or (
-                item.get("alpha_id") if isinstance(item, dict) else None
+            aid = (
+                getattr(item, "alpha_id", None)
+                or getattr(item, "external_id", None)
+                or (item.get("alpha_id") if isinstance(item, dict) else None)
             )
             if not expr:
                 continue
 
-            sh = getattr(item, "sharpe", None) or (item.get("sharpe") if isinstance(item, dict) else None)
-            fit = getattr(item, "fitness", None) or (item.get("fitness") if isinstance(item, dict) else None)
+            sh = getattr(item, "sharpe", None) or (
+                item.get("sharpe") if isinstance(item, dict) else None
+            )
+            fit = getattr(item, "fitness", None) or (
+                item.get("fitness") if isinstance(item, dict) else None
+            )
             self_corr = getattr(item, "self_correlation", None) or (
                 item.get("self_correlation") if isinstance(item, dict) else None
             )
@@ -1326,7 +1381,9 @@ class ResearchMemory(StrictModel):
 
             already_recorded = False
             for rec in self.known_correlations:
-                if (rec.get("fingerprint") and fp and rec.get("fingerprint") == fp) or rec.get("expression") == expr:
+                if (
+                    rec.get("fingerprint") and fp and rec.get("fingerprint") == fp
+                ) or rec.get("expression") == expr:
                     already_recorded = True
                     rec["max_correlation"] = 1.0
                     if aid and not rec.get("correlated_alpha_id"):
@@ -1334,7 +1391,7 @@ class ResearchMemory(StrictModel):
                     if self_corr is not None:
                         try:
                             rec["portfolio_self_correlation"] = float(self_corr)
-                        except (ValueError, TypeError):
+                        except ValueError, TypeError:
                             pass
                     break
 
@@ -1347,8 +1404,10 @@ class ResearchMemory(StrictModel):
                 )
                 if self_corr is not None and self.known_correlations:
                     try:
-                        self.known_correlations[-1]["portfolio_self_correlation"] = float(self_corr)
-                    except (ValueError, TypeError):
+                        self.known_correlations[-1]["portfolio_self_correlation"] = (
+                            float(self_corr)
+                        )
+                    except ValueError, TypeError:
                         pass
 
             # Record into submitted_alpha_exprs for archival reference.
@@ -1621,9 +1680,9 @@ class ResearchMemory(StrictModel):
         else:
             clean_text = str(pattern_text)[:1024]
             clean_expr = str(expression)[:1024] if expression else None
-            hash_id = hashlib.sha256(
-                f"{clean_text}:{theme_str}".encode()
-            ).hexdigest()[:8]
+            hash_id = hashlib.sha256(f"{clean_text}:{theme_str}".encode()).hexdigest()[
+                :8
+            ]
             pat = ContextualPattern(
                 pattern_id=f"cp-{hash_id}",
                 pattern_text=clean_text,
@@ -1955,12 +2014,18 @@ def _finite_metric(metrics: dict[str, object], *names: str) -> float | None:
     """Return the first finite metric alias, without turning missing data into zero."""
     for name in names:
         value = metrics.get(name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+        ):
             return float(value)
     return None
 
 
-def compute_multi_objective_fitness(metrics: dict[str, object], expression: str = "") -> tuple[float, dict[str, float], bool, list[str]]:
+def compute_multi_objective_fitness(
+    metrics: dict[str, object], expression: str = ""
+) -> tuple[float, dict[str, float], bool, list[str]]:
     """Compute exploration score and promotion readiness from observable metrics.
 
     Holdout/test evidence intentionally dominates training evidence.  Exploration may
@@ -1968,17 +2033,29 @@ def compute_multi_objective_fitness(metrics: dict[str, object], expression: str 
     Sharpe and fitness (plus the supporting risk metrics) must be present.
     """
     # Positive objectives.  Test aliases include the names emitted by WQB and local tests.
-    test_sharpe = _finite_metric(metrics, "test_sharpe", "holdout_sharpe", "is_test_sharpe")
+    test_sharpe = _finite_metric(
+        metrics, "test_sharpe", "holdout_sharpe", "is_test_sharpe"
+    )
     train_sharpe = _finite_metric(metrics, "train_sharpe", "sharpe", "is_sharpe")
-    test_fitness = _finite_metric(metrics, "test_fitness", "holdout_fitness", "is_test_fitness")
+    test_fitness = _finite_metric(
+        metrics, "test_fitness", "holdout_fitness", "is_test_fitness"
+    )
     train_fitness = _finite_metric(metrics, "train_fitness", "fitness", "is_fitness")
-    stability = _finite_metric(metrics, "stability", "robustness", "robustness_score", "confidence")
+    stability = _finite_metric(
+        metrics, "stability", "robustness", "robustness_score", "confidence"
+    )
     margin = _finite_metric(metrics, "margin", "profit_margin", "fitness_margin")
     turnover = _finite_metric(metrics, "turnover")
     drawdown = _finite_metric(metrics, "drawdown", "max_drawdown", "max_drawdown_pct")
-    gap = _finite_metric(metrics, "train_test_gap", "sharpe_gap", "train_test_sharpe_gap")
-    self_corr = _finite_metric(metrics, "self_correlation", "self_corr", "correlation", "max_correlation")
-    complexity = _finite_metric(metrics, "complexity", "complexity_score", "expression_complexity")
+    gap = _finite_metric(
+        metrics, "train_test_gap", "sharpe_gap", "train_test_sharpe_gap"
+    )
+    self_corr = _finite_metric(
+        metrics, "self_correlation", "self_corr", "correlation", "max_correlation"
+    )
+    complexity = _finite_metric(
+        metrics, "complexity", "complexity_score", "expression_complexity"
+    )
     if complexity is None and expression:
         complexity = min(1.0, len(expression) / 500.0)
 
@@ -1992,11 +2069,19 @@ def compute_multi_objective_fitness(metrics: dict[str, object], expression: str 
         "train_fitness": train_fitness if train_fitness is not None else 0.0,
         "stability": stability if stability is not None else 0.0,
         "margin": margin if margin is not None else 0.0,
-        "turnover_penalty": min(max(turnover if turnover is not None else 1.0, 0.0), 2.0),
-        "drawdown_penalty": min(max(drawdown if drawdown is not None else 1.0, 0.0), 2.0),
+        "turnover_penalty": min(
+            max(turnover if turnover is not None else 1.0, 0.0), 2.0
+        ),
+        "drawdown_penalty": min(
+            max(drawdown if drawdown is not None else 1.0, 0.0), 2.0
+        ),
         "gap_penalty": min(max(abs(gap) if gap is not None else 1.0, 0.0), 2.0),
-        "self_correlation_penalty": min(max(abs(self_corr) if self_corr is not None else 1.0, 0.0), 1.0),
-        "complexity_penalty": min(max(complexity if complexity is not None else 1.0, 0.0), 2.0),
+        "self_correlation_penalty": min(
+            max(abs(self_corr) if self_corr is not None else 1.0, 0.0), 1.0
+        ),
+        "complexity_penalty": min(
+            max(complexity if complexity is not None else 1.0, 0.0), 2.0
+        ),
     }
     # Scale unbounded WQB metrics to comparable ranges; preserving ordering is key.
     score = (
@@ -2040,31 +2125,56 @@ def constraint_dominates(left: dict[str, object], right: dict[str, object]) -> b
         return left_eligible
     left_missing = left.get("missing_metrics", [])
     right_missing = right.get("missing_metrics", [])
-    if isinstance(left_missing, list) and isinstance(right_missing, list) and len(left_missing) != len(right_missing):
+    if (
+        isinstance(left_missing, list)
+        and isinstance(right_missing, list)
+        and len(left_missing) != len(right_missing)
+    ):
         return len(left_missing) < len(right_missing)
-    specs = (("test_sharpe", True), ("test_fitness", True), ("stability", True),
-             ("margin", True), ("turnover", False), ("drawdown", False),
-             ("self_correlation", False), ("complexity", False))
+    specs = (
+        ("test_sharpe", True),
+        ("test_fitness", True),
+        ("stability", True),
+        ("margin", True),
+        ("turnover", False),
+        ("drawdown", False),
+        ("self_correlation", False),
+        ("complexity", False),
+    )
     comparisons: list[tuple[float, float, bool]] = []
     for name, maximize in specs:
         a, b = left.get(name), right.get(name)
-        if not isinstance(a, (int, float)) or isinstance(a, bool) or not math.isfinite(float(a)):
+        if (
+            not isinstance(a, (int, float))
+            or isinstance(a, bool)
+            or not math.isfinite(float(a))
+        ):
             continue
-        if not isinstance(b, (int, float)) or isinstance(b, bool) or not math.isfinite(float(b)):
+        if (
+            not isinstance(b, (int, float))
+            or isinstance(b, bool)
+            or not math.isfinite(float(b))
+        ):
             continue
         comparisons.append((float(a), float(b), maximize))
     if not comparisons:
         return False
     no_worse = all(a >= b if maximize else a <= b for a, b, maximize in comparisons)
-    strictly_better = any(a > b if maximize else a < b for a, b, maximize in comparisons)
+    strictly_better = any(
+        a > b if maximize else a < b for a, b, maximize in comparisons
+    )
     return no_worse and strictly_better
 
 
 def pareto_front(items: list[dict[str, object]]) -> list[dict[str, object]]:
     """Return deterministic non-dominated items in input-stable order."""
-    return [item for i, item in enumerate(items) if not any(
-        constraint_dominates(other, item) for j, other in enumerate(items) if i != j
-    )]
+    return [
+        item
+        for i, item in enumerate(items)
+        if not any(
+            constraint_dominates(other, item) for j, other in enumerate(items) if i != j
+        )
+    ]
 
 
 class AlphaIndividual(StrictModel):
@@ -2091,15 +2201,29 @@ class AlphaPopulation(StrictModel):
     iteration_id: str = "iteration-1"
     selection_audit: list[dict[str, Any]] = Field(default_factory=list)
 
-    def add_individual(self, expression: str, metrics: dict[str, object] | None = None,
-                       generation_id: int | None = None, candidate_id: str | None = None) -> AlphaIndividual:
+    def add_individual(
+        self,
+        expression: str,
+        metrics: dict[str, object] | None = None,
+        generation_id: int | None = None,
+        candidate_id: str | None = None,
+    ) -> AlphaIndividual:
         metrics = metrics or {}
         gen = self.current_generation if generation_id is None else generation_id
         cid = candidate_id or f"alpha-gen{gen}-{len(self.individuals) + 1}"
-        score, _components, eligible, missing = compute_multi_objective_fitness(metrics, expression)
-        ind = AlphaIndividual(candidate_id=cid, expression=expression, metrics=metrics,
-                              generation_id=gen, fitness_score=score, exploration_score=score,
-                              promotion_eligible=eligible, missing_metrics=missing)
+        score, _components, eligible, missing = compute_multi_objective_fitness(
+            metrics, expression
+        )
+        ind = AlphaIndividual(
+            candidate_id=cid,
+            expression=expression,
+            metrics=metrics,
+            generation_id=gen,
+            fitness_score=score,
+            exploration_score=score,
+            promotion_eligible=eligible,
+            missing_metrics=missing,
+        )
         self.individuals.append(ind)
         return ind
 
@@ -2112,10 +2236,12 @@ class AlphaPopulation(StrictModel):
         records: list[dict[str, object]] = []
         for individual in self.individuals:
             record = dict(individual.metrics)
-            record.update({
-                "promotion_eligible": individual.promotion_eligible,
-                "missing_metrics": individual.missing_metrics,
-            })
+            record.update(
+                {
+                    "promotion_eligible": individual.promotion_eligible,
+                    "missing_metrics": individual.missing_metrics,
+                }
+            )
             records.append(record)
         front_records = pareto_front(records)
         front_ids = {id(record) for record in front_records}
@@ -2142,8 +2268,13 @@ class AlphaPopulation(StrictModel):
         return [x for x in self.ranked_individuals() if x.promotion_eligible]
 
     def select_parents_tournament(
-        self, k: int = 2, tournament_size: int = 3, *, random_seed: int | None = None,
-        run_id: str | None = None, iteration_id: str | None = None,
+        self,
+        k: int = 2,
+        tournament_size: int = 3,
+        *,
+        random_seed: int | None = None,
+        run_id: str | None = None,
+        iteration_id: str | None = None,
     ) -> list[AlphaIndividual]:
         """Select parents deterministically; explicit seed enables exploration/replay."""
         if not self.individuals:
@@ -2155,11 +2286,30 @@ class AlphaPopulation(StrictModel):
         parents: list[AlphaIndividual] = []
         for slot in range(k):
             key = f"{seed}|{rid}|{iid}|{self.current_generation}|{slot}"
-            start = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big") % len(ordered)
-            sample = [ordered[(start + offset) % len(ordered)] for offset in range(min(tournament_size, len(ordered)))]
-            winner = max(sample, key=lambda x: (x.exploration_score, x.fitness_score, x.candidate_id))
+            start = int.from_bytes(
+                hashlib.sha256(key.encode()).digest()[:8], "big"
+            ) % len(ordered)
+            sample = [
+                ordered[(start + offset) % len(ordered)]
+                for offset in range(min(tournament_size, len(ordered)))
+            ]
+            winner = max(
+                sample,
+                key=lambda x: (x.exploration_score, x.fitness_score, x.candidate_id),
+            )
             parents.append(winner)
-            self.selection_audit.append({"random_seed": seed, "run_id": rid, "iteration_id": iid, "generation": self.current_generation, "slot": slot, "sample_candidate_ids": [x.candidate_id for x in sample], "selected_parent_id": winner.candidate_id, "rationale": "stable_sha256_window_then_score"})
+            self.selection_audit.append(
+                {
+                    "random_seed": seed,
+                    "run_id": rid,
+                    "iteration_id": iid,
+                    "generation": self.current_generation,
+                    "slot": slot,
+                    "sample_candidate_ids": [x.candidate_id for x in sample],
+                    "selected_parent_id": winner.candidate_id,
+                    "rationale": "stable_sha256_window_then_score",
+                }
+            )
         return parents
 
     def advance_generation(self, keep_top: int = 20) -> None:

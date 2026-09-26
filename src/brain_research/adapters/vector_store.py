@@ -54,6 +54,7 @@ def get_embedding_model(
         if "HF_TOKEN" not in os.environ:
             try:
                 from brain_research.config import load_settings
+
                 load_settings()
             except Exception as e:
                 logger.debug("Could not load settings in get_embedding_model: %s", e)
@@ -200,7 +201,9 @@ def index_catalog_datafields(
         batch = points[i : i + batch_size]
         client.upsert(collection_name=collection_name, points=batch)
 
-    logger.info("Successfully indexed %d datafields into '%s'.", len(points), collection_name)
+    logger.info(
+        "Successfully indexed %d datafields into '%s'.", len(points), collection_name
+    )
     return len(points)
 
 
@@ -228,11 +231,17 @@ def ensure_catalog_indexed(
     try:
         if client.collection_exists(collection_name):
             info = client.get_collection(collection_name)
-            points_count = getattr(info, "points_count", None) or getattr(info, "vectors_count", 0) or 0
+            points_count = (
+                getattr(info, "points_count", None)
+                or getattr(info, "vectors_count", 0)
+                or 0
+            )
             if points_count >= min_points:
                 return points_count
     except Exception as exc:
-        logger.debug("Could not verify collection %s points count: %s", collection_name, exc)
+        logger.debug(
+            "Could not verify collection %s points count: %s", collection_name, exc
+        )
 
     return index_catalog_datafields(
         catalog=catalog,
@@ -267,7 +276,9 @@ def search_vector_datafields(
         model = get_embedding_model()
 
     if collection_name == "wq_datafields":
-        ensure_catalog_indexed(collection_name=collection_name, client=client, model=model, min_points=4000)
+        ensure_catalog_indexed(
+            collection_name=collection_name, client=client, model=model, min_points=4000
+        )
 
     query_vector = model.encode(query, show_progress_bar=False).tolist()
 

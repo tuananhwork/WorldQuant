@@ -85,7 +85,9 @@ class ResearchAgent:
         if seen_ids:
             for s in seen_ids:
                 if s and isinstance(s, str) and s.strip():
-                    if s.strip().startswith("http://") or s.strip().startswith("https://"):
+                    if s.strip().startswith("http://") or s.strip().startswith(
+                        "https://"
+                    ):
                         self._seen_uris.add(s.strip().lower())
                     else:
                         self._seen_titles.add(s.strip().lower())
@@ -119,21 +121,32 @@ class ResearchAgent:
         if mem_dict:
             for h in mem_dict.get("hypotheses", []):
                 if isinstance(h, dict):
-                    for key in ("title", "statement", "anomaly_name", "source_citation"):
+                    for key in (
+                        "title",
+                        "statement",
+                        "anomaly_name",
+                        "source_citation",
+                    ):
                         val = h.get(key)
                         if val and isinstance(val, str) and val.strip():
                             self._seen_titles.add(val.strip().lower())
                     for ref in h.get("provenance_refs") or []:
                         if isinstance(ref, str) and ref.strip():
                             ref_str = ref.strip().lower()
-                            if ref_str.startswith("http://") or ref_str.startswith("https://"):
+                            if ref_str.startswith("http://") or ref_str.startswith(
+                                "https://"
+                            ):
                                 self._seen_uris.add(ref_str)
                             else:
                                 self._seen_titles.add(ref_str)
 
             for f in mem_dict.get("findings", []):
                 if isinstance(f, dict):
-                    for key in ("hypothesis_statement", "evidence_summary", "anomaly_name"):
+                    for key in (
+                        "hypothesis_statement",
+                        "evidence_summary",
+                        "anomaly_name",
+                    ):
                         val = f.get(key)
                         if val and isinstance(val, str) and val.strip():
                             self._seen_titles.add(val.strip().lower())
@@ -151,7 +164,9 @@ class ResearchAgent:
                                 if text and isinstance(text, str) and text.strip():
                                     self._seen_titles.add(text[:100].strip().lower())
                                 for src_id in claim.get("source_ids") or []:
-                                    if isinstance(src_id, str) and src_id.startswith("http"):
+                                    if isinstance(src_id, str) and src_id.startswith(
+                                        "http"
+                                    ):
                                         self._seen_uris.add(src_id.strip().lower())
                         for manifest in pkt.get("source_manifest") or []:
                             if isinstance(manifest, dict):
@@ -189,23 +204,30 @@ class ResearchAgent:
         """Collect the bounded source set and assemble a replayable packet."""
 
         self.load_seen_memory(seen_titles=seen_titles, seen_ids=seen_ids, load_db=False)
-        normalized_rejections = tuple(str(reason) for reason in (rejection_reasons or ()) if str(reason).strip())
+        normalized_rejections = tuple(
+            str(reason) for reason in (rejection_reasons or ()) if str(reason).strip()
+        )
         if len(normalized_rejections) >= 2 and theme is not None:
-            theme = FactorTheme.VOLUME_LIQUIDITY if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value else FactorTheme.QUALITY_PROFITABILITY
+            theme = (
+                FactorTheme.VOLUME_LIQUIDITY
+                if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value
+                else FactorTheme.QUALITY_PROFITABILITY
+            )
 
         seen_set = {str(s).strip().lower() for s in (seen_ids or ()) if s}
         seen_set.update(self._seen_uris)
 
         effective_uris = [
-            uri for uri in (source_uris or [])
+            uri
+            for uri in (source_uris or [])
             if str(uri).strip().lower() not in seen_set
         ]
         if not effective_uris:
             try:
-
                 from brain_research.application.thematic_research import (
                     build_thematic_sources,
                 )
+
                 start_offset = max(20, (self._retrigger_count * 20) % 200)
                 novel_uris = build_thematic_sources(
                     theme=theme,
@@ -213,7 +235,9 @@ class ResearchAgent:
                     start_index=start_offset,
                     max_results=3,
                 )
-                effective_uris = [u for u in novel_uris if str(u).strip().lower() not in seen_set]
+                effective_uris = [
+                    u for u in novel_uris if str(u).strip().lower() not in seen_set
+                ]
                 if not effective_uris:
                     effective_uris = novel_uris
             except Exception as exc:
@@ -246,7 +270,9 @@ class ResearchAgent:
         effective_seen_titles = list(set(seen_titles or ()) | self._seen_titles)
         if selected_index is None:
             seed_key = f"{packet_id}:{hypothesis_id}:{call_id}:{iteration_id}:{hypothesis}:{len(self._seen_titles)}"
-            selected_index = int(hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:8], 16)
+            selected_index = int(
+                hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:8], 16
+            )
 
         if artifacts:
             academic_success = any(a.tier == "academic-paper" for a in artifacts)
@@ -270,14 +296,18 @@ class ResearchAgent:
                     iteration_id=iteration_id,
                 )
                 if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
-                    self._seen_titles.add(packet.hypothesis_payload.anomaly_name.strip().lower())
+                    self._seen_titles.add(
+                        packet.hypothesis_payload.anomaly_name.strip().lower()
+                    )
                 elif packet.hypothesis:
                     self._seen_titles.add(packet.hypothesis[:100].strip().lower())
                 return packet
             except Exception as exc:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 
-        seed_hash = hashlib.sha256(f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()).hexdigest()[:8]
+        seed_hash = hashlib.sha256(
+            f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()
+        ).hexdigest()[:8]
         fallback_text = (
             f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}, theme={theme or 'PRICE_MOMENTUM_REVERSAL'}]; "
             f"NOT external research evidence. Hypothesis context: {hypothesis}. "
@@ -324,23 +354,41 @@ class ResearchAgent:
         """Synthesize orthogonal research packet via PureLLMResearchGenerator and SemanticResearchDeduplicator."""
         if self.research_generator is None:
             return None
-        theme_str = str(getattr(theme, "value", None) or theme or topic or "General Quantitative Factor")
+        theme_str = str(
+            getattr(theme, "value", None)
+            or theme
+            or topic
+            or "General Quantitative Factor"
+        )
         from brain_research.domain.memory import ResearchMemory
-        mem_obj = memory if isinstance(memory, ResearchMemory) else (getattr(self, "memory", None) if isinstance(getattr(self, "memory", None), ResearchMemory) else None)
+
+        mem_obj = (
+            memory
+            if isinstance(memory, ResearchMemory)
+            else (
+                getattr(self, "memory", None)
+                if isinstance(getattr(self, "memory", None), ResearchMemory)
+                else None
+            )
+        )
         dedup = self.research_deduplicator
         if dedup is None:
             from brain_research.application.research_synthesis import (
                 SemanticResearchDeduplicator,
             )
+
             dedup = SemanticResearchDeduplicator(
                 memory=mem_obj,
-                threshold=getattr(self.settings, "research_semantic_dedup_threshold", 0.78),
+                threshold=getattr(
+                    self.settings, "research_semantic_dedup_threshold", 0.78
+                ),
                 max_retries=getattr(self.settings, "research_max_dedup_retries", 4),
             )
 
         from brain_research.application.research_synthesis import (
             assemble_research_packet_from_llm_idea,
         )
+
         effective_exps = getattr(mem_obj, "experiments", None) if mem_obj else None
         idea, _ = dedup.generate_orthogonal_idea(
             generator=self.research_generator,
@@ -375,26 +423,45 @@ class ResearchAgent:
         catalog: Any | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
-        self.load_seen_memory(memory=memory, seen_titles=seen_titles, seen_uris=seen_uris)
+        self.load_seen_memory(
+            memory=memory, seen_titles=seen_titles, seen_uris=seen_uris
+        )
 
         topic_changed = False
         if existing is not None and topic:
-            existing_hyp = str(getattr(existing, "hypothesis", "") or "").strip().lower()
+            existing_hyp = (
+                str(getattr(existing, "hypothesis", "") or "").strip().lower()
+            )
             top_lower = topic.strip().lower()
-            if existing_hyp and top_lower and top_lower not in existing_hyp and existing_hyp not in top_lower:
+            if (
+                existing_hyp
+                and top_lower
+                and top_lower not in existing_hyp
+                and existing_hyp not in top_lower
+            ):
                 topic_changed = True
 
         has_rejections = bool(rejection_reasons)
-        should_refresh = existing is None or force_refresh or topic_changed or has_rejections
+        should_refresh = (
+            existing is None or force_refresh or topic_changed or has_rejections
+        )
 
         # Respect explicit seed packet if passed without rejection/refresh
-        if seed is not None and existing is None and not force_refresh and not has_rejections and not topic_changed:
+        if (
+            seed is not None
+            and existing is None
+            and not force_refresh
+            and not has_rejections
+            and not topic_changed
+        ):
             return seed
 
         # Pure-LLM Research Priority (Single Source of Truth inside LangGraph node)
         mode = getattr(self.settings, "research_engine_mode", "pure_llm")
         if mode == "pure_llm":
-            if (should_refresh or existing is None) and self.research_generator is not None:
+            if (
+                should_refresh or existing is None
+            ) and self.research_generator is not None:
                 max_retries = 3
                 for attempt in range(max_retries):
                     try:
@@ -415,7 +482,9 @@ class ResearchAgent:
                             exc,
                         )
                         if attempt == max_retries - 1:
-                            logger.error("All Pure LLM research synthesis attempts failed.")
+                            logger.error(
+                                "All Pure LLM research synthesis attempts failed."
+                            )
 
             # Fail-Closed enforcement: Never fallback to external paper fetching in pure_llm mode
             if existing is not None and not force_refresh and not has_rejections:
@@ -436,6 +505,7 @@ class ResearchAgent:
                     from brain_research.application.thematic_research import (
                         build_thematic_sources,
                     )
+
                     theme_arg = category or topic or "ANALYST_SENTIMENT"
                     novel_uris = build_thematic_sources(
                         theme=theme_arg,
@@ -454,7 +524,9 @@ class ResearchAgent:
                         if fresh_packet is not None:
                             return fresh_packet
                 except Exception as exc:
-                    logger.warning("Failed to build refreshed packet on re-trigger: %s", exc)
+                    logger.warning(
+                        "Failed to build refreshed packet on re-trigger: %s", exc
+                    )
 
         if existing is not None:
             return existing

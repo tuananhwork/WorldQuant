@@ -320,8 +320,17 @@ class ResearchDiagnosisEngine:
         running_ops: set[str] = set()
 
         operators_set = {
-            "ts_rank", "rank", "ts_decay_linear", "group_neutralize",
-            "stddev", "group_rank", "ts_mean", "abs", "log", "sign", "scale"
+            "ts_rank",
+            "rank",
+            "ts_decay_linear",
+            "group_neutralize",
+            "stddev",
+            "group_rank",
+            "ts_mean",
+            "abs",
+            "log",
+            "sign",
+            "scale",
         }
 
         for idx, trace in enumerate(decision_traces):
@@ -379,11 +388,18 @@ class ResearchDiagnosisEngine:
                 p_sharpe = parent_t.simulation_metrics.get("sharpe")
                 if c_sharpe is not None and p_sharpe is not None:
                     sharpe_diffs.append(c_sharpe - p_sharpe)
-        avg_sharpe_imp = round(sum(sharpe_diffs) / len(sharpe_diffs), 4) if sharpe_diffs else 0.0
+        avg_sharpe_imp = (
+            round(sum(sharpe_diffs) / len(sharpe_diffs), 4) if sharpe_diffs else 0.0
+        )
 
         # Calculate calibration error ONLY if model predictions exist on traces
         traced_priors = [
-            (t.prior_probability, 1.0 if t.classification == ExperimentClassification.ROBUST_DISCOVERY else 0.0)
+            (
+                t.prior_probability,
+                1.0
+                if t.classification == ExperimentClassification.ROBUST_DISCOVERY
+                else 0.0,
+            )
             for t in decision_traces
             if t.prior_probability is not None
         ]
@@ -473,18 +489,20 @@ def compute_theme_hhi(theme_counts: dict[str, int]) -> float:
     return sum((c / total) ** 2 for c in theme_counts.values())
 
 
-SAFE_LARGE_CAP_DENOMINATORS: frozenset[str] = frozenset({
-    "cap",
-    "market_capitalization",
-    "assets",
-    "total_assets",
-    "equity",
-    "total_equity",
-    "debt",
-    "total_debt",
-    "sales",
-    "revenue",
-})
+SAFE_LARGE_CAP_DENOMINATORS: frozenset[str] = frozenset(
+    {
+        "cap",
+        "market_capitalization",
+        "assets",
+        "total_assets",
+        "equity",
+        "total_equity",
+        "debt",
+        "total_debt",
+        "sales",
+        "revenue",
+    }
+)
 
 
 def detect_unconstrained_denominators(
@@ -502,11 +520,15 @@ def detect_unconstrained_denominators(
         return []
     import re
 
-    is_large_cap = bool(universe and str(universe).upper() in {"TOP500", "TOP1000", "TOP3000"})
+    is_large_cap = bool(
+        universe and str(universe).upper() in {"TOP500", "TOP1000", "TOP3000"}
+    )
     denominators: list[str] = []
 
     # Match divide(x, y)
-    for match in re.finditer(r"divide\s*\(\s*[^,]+,\s*([a-zA-Z0-9_]+)\s*\)", expression):
+    for match in re.finditer(
+        r"divide\s*\(\s*[^,]+,\s*([a-zA-Z0-9_]+)\s*\)", expression
+    ):
         denom = match.group(1).lower().strip()
         if is_large_cap and denom in SAFE_LARGE_CAP_DENOMINATORS:
             continue
@@ -522,4 +544,3 @@ def detect_unconstrained_denominators(
             denominators.append(denom)
 
     return denominators
-

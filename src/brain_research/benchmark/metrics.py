@@ -320,7 +320,9 @@ def compute_simulations_to_first_selected_viable(
 ) -> SimulationsToFirstViableAlpha:
     """Compute simulations required until first selected viable candidate in simulation order."""
     for idx, rec in enumerate(truths):
-        if (rec.candidate_id in selected_ids or rec.expression in selected_exprs) and rec.latent.is_viable:
+        if (
+            rec.candidate_id in selected_ids or rec.expression in selected_exprs
+        ) and rec.latent.is_viable:
             return SimulationsToFirstViableAlpha(
                 simulations=idx + 1, censored=False, budget=budget
             )
@@ -1114,8 +1116,14 @@ class BenchmarkMetricsCalculator:
         oracle_reg_p2 = compute_oracle_regret(oracle_max, best_latent_disc)
         rob_eff = compute_robustness_effectiveness(performance_truths, accepted_truths)
 
-        selected_discoveries = result.extra_metrics.get("portfolio_selected_discoveries", []) if hasattr(result, "extra_metrics") else []
-        selected_count = len(selected_discoveries) if isinstance(selected_discoveries, list) else 0
+        selected_discoveries = (
+            result.extra_metrics.get("portfolio_selected_discoveries", [])
+            if hasattr(result, "extra_metrics")
+            else []
+        )
+        selected_count = (
+            len(selected_discoveries) if isinstance(selected_discoveries, list) else 0
+        )
 
         selected_ids: set[str] = set()
         selected_exprs: set[str] = set()
@@ -1149,7 +1157,17 @@ class BenchmarkMetricsCalculator:
 
         pre_port_rate = round(raw_accepted_count / budget, 4)
         post_port_rate = round(selected_count / budget, 4)
-        port_excl_rate = round(max(0.0, (raw_accepted_count - selected_count) / float(raw_accepted_count)), 4) if raw_accepted_count > 0 else 0.0
+        port_excl_rate = (
+            round(
+                max(
+                    0.0,
+                    (raw_accepted_count - selected_count) / float(raw_accepted_count),
+                ),
+                4,
+            )
+            if raw_accepted_count > 0
+            else 0.0
+        )
 
         return ResearchIntelligenceReport(
             strategy=result.strategy_name,

@@ -106,6 +106,7 @@ class AlphaOptimizerEngine:
                 normalize_financial_ratio_expression,
                 unwrap_outer_groups,
             )
+
             core_expr = unwrap_outer_groups(parse_fast_expr(norm_expr)).to_expr()
         except Exception:
             core_expr = norm_expr
@@ -114,7 +115,9 @@ class AlphaOptimizerEngine:
                 normalize_financial_ratio_expression,
             )
 
-        norm_ratio = normalize_financial_ratio_expression(norm_expr, catalog=self.catalog)
+        norm_ratio = normalize_financial_ratio_expression(
+            norm_expr, catalog=self.catalog
+        )
         if norm_ratio != norm_expr and self.compiler.validate(norm_ratio).valid:
             variants.append(norm_ratio)
 
@@ -132,22 +135,38 @@ class AlphaOptimizerEngine:
             _, _, _, args = smooth_call
             try:
                 detected_decay = int(args[1])
-            except (ValueError, IndexError):
+            except ValueError, IndexError:
                 detected_decay = 4
 
-        ratio_core = convert_subtractions_to_financial_ratios(core_expr, catalog=self.catalog)
-        target_groups = list(dict.fromkeys([detected_group, "sector", "industry", "subindustry"]))
+        ratio_core = convert_subtractions_to_financial_ratios(
+            core_expr, catalog=self.catalog
+        )
+        target_groups = list(
+            dict.fromkeys([detected_group, "sector", "industry", "subindustry"])
+        )
         for grp in target_groups:
             smoothed_ratio = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, {grp}), {grp}), {detected_decay})"
-            if smoothed_ratio != norm_expr and smoothed_ratio not in variants and self.compiler.validate(smoothed_ratio).valid:
+            if (
+                smoothed_ratio != norm_expr
+                and smoothed_ratio not in variants
+                and self.compiler.validate(smoothed_ratio).valid
+            ):
                 variants.append(smoothed_ratio)
 
             group_neut = f"group_neutralize(group_rank({core_expr}, {grp}), {grp})"
-            if group_neut != norm_expr and group_neut not in variants and self.compiler.validate(group_neut).valid:
+            if (
+                group_neut != norm_expr
+                and group_neut not in variants
+                and self.compiler.validate(group_neut).valid
+            ):
                 variants.append(group_neut)
 
             smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {detected_decay})"
-            if smoothed_neut != norm_expr and smoothed_neut not in variants and self.compiler.validate(smoothed_neut).valid:
+            if (
+                smoothed_neut != norm_expr
+                and smoothed_neut not in variants
+                and self.compiler.validate(smoothed_neut).valid
+            ):
                 variants.append(smoothed_neut)
 
         # 1. Decay and Lookback Tuning
@@ -156,7 +175,7 @@ class AlphaOptimizerEngine:
             _, _, _, args = smooth_call
             try:
                 curr_decay = int(args[1])
-            except (ValueError, IndexError):
+            except ValueError, IndexError:
                 curr_decay = 5
             candidate_decays = [
                 d
@@ -324,7 +343,13 @@ class AlphaOptimizerEngine:
             ) as step_obs:
                 if step_obs is not None and hasattr(step_obs, "update"):
                     try:
-                        step_obs.update(output={"status": "STARTED", "step": step, "variant_count": len(variants)})
+                        step_obs.update(
+                            output={
+                                "status": "STARTED",
+                                "step": step,
+                                "variant_count": len(variants),
+                            }
+                        )
                     except Exception:
                         pass
                 LangfuseTracer.flush()
@@ -344,14 +369,16 @@ class AlphaOptimizerEngine:
                     break
                 if max_simulations is not None and simulations_run >= max_simulations:
                     break
-                var_cand_id = (
-                    f"{candidate.candidate_id}-opt-s{step}v{var_idx}"
-                )
+                var_cand_id = f"{candidate.candidate_id}-opt-s{step}v{var_idx}"
                 try:
                     var_cand = self.compiler.compile(
                         candidate_id=var_cand_id,
                         expression=var_expr,
-                        lineage=[*candidate.lineage, candidate.candidate_id, f"opt-s{step}"],
+                        lineage=[
+                            *candidate.lineage,
+                            candidate.candidate_id,
+                            f"opt-s{step}",
+                        ],
                         hypothesis_id=candidate.hypothesis_id,
                     )
                 except ValueError as ex:
@@ -387,16 +414,33 @@ class AlphaOptimizerEngine:
 
                 # Build the request before entering the long-lived child span so
                 # Langfuse exposes the exact external simulation that is running.
-                req_settings = dict(base_settings or initial_simulation.settings or DEFAULT_SIMULATION_SETTINGS)
+                req_settings = dict(
+                    base_settings
+                    or initial_simulation.settings
+                    or DEFAULT_SIMULATION_SETTINGS
+                )
                 cand_pnl = float(initial_metrics.get("pnl", 0.0) or 0.0)
                 cand_turnover = float(initial_metrics.get("turnover", 1.0) or 1.0)
-                rejection_reasons = getattr(initial_evaluation, "rejection_reasons", []) or []
+                rejection_reasons = (
+                    getattr(initial_evaluation, "rejection_reasons", []) or []
+                )
                 has_concentrated = any(
-                    "CONCENTRATED_WEIGHT" in str(r).upper() or "WEIGHT_CONCENTRATION" in str(r).upper()
+                    "CONCENTRATED_WEIGHT" in str(r).upper()
+                    or "WEIGHT_CONCENTRATION" in str(r).upper()
                     for r in rejection_reasons
                 )
                 cand_sharpe = float(initial_metrics.get("sharpe", 0.0) or 0.0)
-                if (cand_pnl > 200000.0 or cand_pnl > 1000000.0 or cand_turnover < 0.10 or has_concentrated or cand_sharpe >= 1.25) and str(req_settings.get("universe", "")).upper() in ("TOP500", "TOP1000", ""):
+                if (
+                    cand_pnl > 200000.0
+                    or cand_pnl > 1000000.0
+                    or cand_turnover < 0.10
+                    or has_concentrated
+                    or cand_sharpe >= 1.25
+                ) and str(req_settings.get("universe", "")).upper() in (
+                    "TOP500",
+                    "TOP1000",
+                    "",
+                ):
                     req_settings["universe"] = "TOP3000"
                     req_settings["decay"] = "4"
                     req_settings["truncation"] = "0.05"
@@ -430,7 +474,13 @@ class AlphaOptimizerEngine:
                 ) as variant_obs:
                     if variant_obs is not None and hasattr(variant_obs, "update"):
                         try:
-                            variant_obs.update(output={"status": "RUNNING", "step": step, "variant_index": var_idx})
+                            variant_obs.update(
+                                output={
+                                    "status": "RUNNING",
+                                    "step": step,
+                                    "variant_index": var_idx,
+                                }
+                            )
                         except Exception:
                             pass
                     # Push the RUNNING marker before the external call starts so
@@ -438,19 +488,36 @@ class AlphaOptimizerEngine:
                     LangfuseTracer.flush()
                     with LangfuseTracer.trace_span(
                         name=f"optimizer:variant:simulation:{var_cand_id}",
-                        input_data={"candidate_id": var_cand_id, "step": step, "variant_index": var_idx, "settings": req_settings},
-                        metadata={"run_id": run_id, "iteration_id": iteration_id, "optimizer_step": step, "variant_index": var_idx, "operation": "simulation"},
+                        input_data={
+                            "candidate_id": var_cand_id,
+                            "step": step,
+                            "variant_index": var_idx,
+                            "settings": req_settings,
+                        },
+                        metadata={
+                            "run_id": run_id,
+                            "iteration_id": iteration_id,
+                            "optimizer_step": step,
+                            "variant_index": var_idx,
+                            "operation": "simulation",
+                        },
                     ) as simulation_obs:
                         try:
                             simulations_run += 1
                             sim_res = browser.simulate(req)
-                            if simulation_obs is not None and hasattr(simulation_obs, "update"):
+                            if simulation_obs is not None and hasattr(
+                                simulation_obs, "update"
+                            ):
                                 try:
-                                    simulation_obs.update(output={
-                                        "status": sim_res.status.value if hasattr(sim_res.status, "value") else str(sim_res.status),
-                                        "candidate_id": var_cand_id,
-                                        "metrics": sim_res.metrics,
-                                    })
+                                    simulation_obs.update(
+                                        output={
+                                            "status": sim_res.status.value
+                                            if hasattr(sim_res.status, "value")
+                                            else str(sim_res.status),
+                                            "candidate_id": var_cand_id,
+                                            "metrics": sim_res.metrics,
+                                        }
+                                    )
                                 except Exception:
                                     pass
                         except BrowserOperationTimeoutError as ex:
@@ -474,7 +541,13 @@ class AlphaOptimizerEngine:
                 if sim_res.status != ExternalOperationStatus.SUCCEEDED:
                     if variant_obs is not None and hasattr(variant_obs, "update"):
                         try:
-                            variant_obs.update(output={"status": "SKIPPED", "reason": "SIMULATION_NOT_SUCCEEDED", "candidate_id": var_cand_id})
+                            variant_obs.update(
+                                output={
+                                    "status": "SKIPPED",
+                                    "reason": "SIMULATION_NOT_SUCCEEDED",
+                                    "candidate_id": var_cand_id,
+                                }
+                            )
                         except Exception:
                             pass
                     LangfuseTracer.flush()
@@ -519,14 +592,16 @@ class AlphaOptimizerEngine:
                 )
                 if variant_obs is not None and hasattr(variant_obs, "update"):
                     try:
-                        variant_obs.update(output={
-                            "status": "EVALUATED",
-                            "candidate_id": var_cand_id,
-                            "score": var_score,
-                            "passed": eval_res.passed,
-                            "improved": variant_improved,
-                            "sharpe": var_metrics.get("sharpe", 0.0),
-                        })
+                        variant_obs.update(
+                            output={
+                                "status": "EVALUATED",
+                                "candidate_id": var_cand_id,
+                                "score": var_score,
+                                "passed": eval_res.passed,
+                                "improved": variant_improved,
+                                "sharpe": var_metrics.get("sharpe", 0.0),
+                            }
+                        )
                     except Exception:
                         pass
                 LangfuseTracer.flush()

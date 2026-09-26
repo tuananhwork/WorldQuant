@@ -184,7 +184,9 @@ def _evaluate_metrics_against_policy(
         "turnover", policy.min_turnover, lambda value, threshold: value >= threshold
     )
     check_threshold(
-        "concentration", policy.max_concentration, lambda value, threshold: value <= threshold
+        "concentration",
+        policy.max_concentration,
+        lambda value, threshold: value <= threshold,
     )
     check_threshold(
         "drawdown", policy.max_drawdown, lambda value, threshold: value <= threshold
@@ -210,19 +212,25 @@ def _evaluate_metrics_against_policy(
     # Never treat train/top-level metrics as empirical holdout evidence.
     # Compatibility normalization may expose a derived test view, but policy
     # thresholds must still observe only an explicit test/os partition.
-    if policy.min_test_sharpe is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
+    if policy.min_test_sharpe is not None and (
+        explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
+    ):
         value = test_metrics.get("sharpe")
         if value is None:
             reasons.append("MISSING_METRIC:test.sharpe")
         elif value < policy.min_test_sharpe:
             reasons.append("THRESHOLD_FAILED:test.sharpe")
-    if policy.min_test_fitness is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
+    if policy.min_test_fitness is not None and (
+        explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
+    ):
         value = test_metrics.get("fitness")
         if value is None:
             reasons.append("MISSING_METRIC:test.fitness")
         elif value < policy.min_test_fitness:
             reasons.append("THRESHOLD_FAILED:test.fitness")
-    if policy.max_train_test_sharpe_gap is not None and (explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)):
+    if policy.max_train_test_sharpe_gap is not None and (
+        explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
+    ):
         train_sharpe = train_metrics.get("sharpe") or finite_metrics.get("sharpe")
         test_sharpe = test_metrics.get("sharpe") or finite_metrics.get("sharpe")
         if train_sharpe is None or test_sharpe is None:
@@ -318,12 +326,14 @@ def evaluate_simulation(
         failure_code=orig_reasons[0] if orig_reasons else None,
         observed_metrics=finite_metrics,
         active_policy_thresholds={
-            name: threshold for name, threshold in {
+            name: threshold
+            for name, threshold in {
                 "sharpe": policy.min_sharpe,
                 "fitness": policy.min_fitness,
                 "turnover": policy.max_turnover,
                 "concentration": policy.max_concentration,
-            }.items() if threshold is not None
+            }.items()
+            if threshold is not None
         },
         signed_deltas={
             name: finite_metrics[name] - threshold
@@ -332,9 +342,12 @@ def evaluate_simulation(
                 "fitness": policy.min_fitness,
                 "turnover": policy.max_turnover,
                 "concentration": policy.max_concentration,
-            }.items() if threshold is not None and name in finite_metrics
+            }.items()
+            if threshold is not None and name in finite_metrics
         },
-        quality_flags=("METRICS_EXTRACTION_SUSPECT",) if quality_grade == "metrics_extraction_suspect" else (),
+        quality_flags=("METRICS_EXTRACTION_SUSPECT",)
+        if quality_grade == "metrics_extraction_suspect"
+        else (),
     )
     if expression:
         remediation_variants = []
@@ -346,9 +359,22 @@ def evaluate_simulation(
             passed=True,
             scorecard=scorecard,
             metric_sets=finite_metric_sets,
-            provenance=provenance or (EvidenceProvenance.AUTHORITATIVE if metrics_source == "worldquant_api" else EvidenceProvenance.UNKNOWN),
+            provenance=provenance
+            or (
+                EvidenceProvenance.AUTHORITATIVE
+                if metrics_source == "worldquant_api"
+                else EvidenceProvenance.UNKNOWN
+            ),
             metrics_source=metrics_source or "unknown",
-            fitness_mode=fitness_mode or (FitnessMode.EMPIRICAL if (provenance == EvidenceProvenance.AUTHORITATIVE or metrics_source == "worldquant_api") else FitnessMode.UNKNOWN),
+            fitness_mode=fitness_mode
+            or (
+                FitnessMode.EMPIRICAL
+                if (
+                    provenance == EvidenceProvenance.AUTHORITATIVE
+                    or metrics_source == "worldquant_api"
+                )
+                else FitnessMode.UNKNOWN
+            ),
             train_dataset_id=train_dataset_id,
             test_dataset_id=test_dataset_id,
             rejection_reasons=[],
@@ -407,9 +433,9 @@ def evaluate_simulation(
         if expression:
             clean_expr = expression.strip()
             if clean_expr.startswith("multiply(") and clean_expr.endswith(", -1)"):
-                inv_expr = clean_expr[len("multiply("):-len(", -1)")].strip()
+                inv_expr = clean_expr[len("multiply(") : -len(", -1)")].strip()
             elif clean_expr.startswith("multiply(") and clean_expr.endswith(",-1)"):
-                inv_expr = clean_expr[len("multiply("):-len(",-1)")].strip()
+                inv_expr = clean_expr[len("multiply(") : -len(",-1)")].strip()
             else:
                 inv_expr = f"multiply({clean_expr}, -1)"
 
@@ -425,9 +451,22 @@ def evaluate_simulation(
                 passed=True,
                 scorecard=inv_scorecard,
                 metric_sets=inverted_metric_sets,
-                provenance=provenance or (EvidenceProvenance.AUTHORITATIVE if metrics_source == "worldquant_api" else EvidenceProvenance.UNKNOWN),
+                provenance=provenance
+                or (
+                    EvidenceProvenance.AUTHORITATIVE
+                    if metrics_source == "worldquant_api"
+                    else EvidenceProvenance.UNKNOWN
+                ),
                 metrics_source=metrics_source or "unknown",
-                fitness_mode=fitness_mode or (FitnessMode.EMPIRICAL if (provenance == EvidenceProvenance.AUTHORITATIVE or metrics_source == "worldquant_api") else FitnessMode.UNKNOWN),
+                fitness_mode=fitness_mode
+                or (
+                    FitnessMode.EMPIRICAL
+                    if (
+                        provenance == EvidenceProvenance.AUTHORITATIVE
+                        or metrics_source == "worldquant_api"
+                    )
+                    else FitnessMode.UNKNOWN
+                ),
                 train_dataset_id=train_dataset_id,
                 test_dataset_id=test_dataset_id,
                 rejection_reasons=[],
@@ -449,9 +488,22 @@ def evaluate_simulation(
             passed=False,
             scorecard=scorecard,
             metric_sets=finite_metric_sets,
-            provenance=provenance or (EvidenceProvenance.AUTHORITATIVE if metrics_source == "worldquant_api" else EvidenceProvenance.UNKNOWN),
+            provenance=provenance
+            or (
+                EvidenceProvenance.AUTHORITATIVE
+                if metrics_source == "worldquant_api"
+                else EvidenceProvenance.UNKNOWN
+            ),
             metrics_source=metrics_source or "unknown",
-            fitness_mode=fitness_mode or (FitnessMode.EMPIRICAL if (provenance == EvidenceProvenance.AUTHORITATIVE or metrics_source == "worldquant_api") else FitnessMode.UNKNOWN),
+            fitness_mode=fitness_mode
+            or (
+                FitnessMode.EMPIRICAL
+                if (
+                    provenance == EvidenceProvenance.AUTHORITATIVE
+                    or metrics_source == "worldquant_api"
+                )
+                else FitnessMode.UNKNOWN
+            ),
             train_dataset_id=train_dataset_id,
             test_dataset_id=test_dataset_id,
             rejection_reasons=sorted(set(orig_reasons)),
@@ -469,9 +521,22 @@ def evaluate_simulation(
         passed=False,
         scorecard=scorecard,
         metric_sets=finite_metric_sets,
-        provenance=provenance or (EvidenceProvenance.AUTHORITATIVE if metrics_source == "worldquant_api" else EvidenceProvenance.UNKNOWN),
+        provenance=provenance
+        or (
+            EvidenceProvenance.AUTHORITATIVE
+            if metrics_source == "worldquant_api"
+            else EvidenceProvenance.UNKNOWN
+        ),
         metrics_source=metrics_source or "unknown",
-        fitness_mode=fitness_mode or (FitnessMode.EMPIRICAL if (provenance == EvidenceProvenance.AUTHORITATIVE or metrics_source == "worldquant_api") else FitnessMode.UNKNOWN),
+        fitness_mode=fitness_mode
+        or (
+            FitnessMode.EMPIRICAL
+            if (
+                provenance == EvidenceProvenance.AUTHORITATIVE
+                or metrics_source == "worldquant_api"
+            )
+            else FitnessMode.UNKNOWN
+        ),
         train_dataset_id=train_dataset_id,
         test_dataset_id=test_dataset_id,
         rejection_reasons=sorted(set(orig_reasons)),
@@ -584,7 +649,9 @@ def evaluate_submission_qualification(
     if strict_holdout:
         if holdout_is_derived or not has_distinct_test:
             reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
-    elif holdout_is_derived or (not has_distinct_test and not has_distinct_scorecard_test):
+    elif holdout_is_derived or (
+        not has_distinct_test and not has_distinct_scorecard_test
+    ):
         reasons.append("MISSING_TEST_HOLDOUT_METRICS")
 
     return sorted(set(reasons))

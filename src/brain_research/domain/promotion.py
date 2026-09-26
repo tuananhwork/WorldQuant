@@ -82,11 +82,15 @@ class AlphaPromotionPolicy(StrictModel):
         if settings.evaluation_max_turnover is not None:
             kwargs["max_turnover"] = settings.evaluation_max_turnover
         if hasattr(settings, "evaluation_optimal_correlation"):
-            kwargs["max_portfolio_correlation"] = settings.evaluation_optimal_correlation
+            kwargs["max_portfolio_correlation"] = (
+                settings.evaluation_optimal_correlation
+            )
         elif hasattr(settings, "evaluation_max_correlation"):
             kwargs["max_portfolio_correlation"] = settings.evaluation_max_correlation
         if hasattr(settings, "promotion_require_authoritative_holdout"):
-            kwargs["require_authoritative_holdout"] = getattr(settings, "promotion_require_authoritative_holdout")
+            kwargs["require_authoritative_holdout"] = getattr(
+                settings, "promotion_require_authoritative_holdout"
+            )
         elif getattr(settings, "wqb_adapter_mode", None) == "direct_api":
             kwargs["require_authoritative_holdout"] = False
         return cls(**kwargs)
@@ -128,8 +132,10 @@ class AlphaPromotionPolicy(StrictModel):
             or evaluation.train_dataset_id == evaluation.test_dataset_id
         ):
             return PromotionDecision(
-                candidate_id=candidate.candidate_id, expression=candidate.expression,
-                stage=PromotionStage.REJECTED, promoted=False,
+                candidate_id=candidate.candidate_id,
+                expression=candidate.expression,
+                stage=PromotionStage.REJECTED,
+                promoted=False,
                 rejection_reasons=["MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT"],
                 summary="Rejected: authoritative distinct train/test evidence is required",
             )

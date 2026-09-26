@@ -1,4 +1,5 @@
 """Additive contracts for durable summaries, calibration, and decision audits."""
+
 from __future__ import annotations
 
 from collections import Counter
@@ -15,6 +16,7 @@ def _now() -> datetime:
 @dataclass(frozen=True)
 class DurableSummary:
     """A compact summary that retains every source and lineage identifier."""
+
     summary_id: str
     source_ids: tuple[str, ...]
     lineage_ids: tuple[str, ...]
@@ -35,20 +37,48 @@ def compact_records(records: Iterable[Any], *, summary_id: str) -> DurableSummar
         kind = type(record).__name__
         counts[kind] += 1
         data = record if isinstance(record, dict) else getattr(record, "__dict__", {})
-        for key in ("id", "experiment_id", "finding_id", "hypothesis_id", "candidate_id"):
+        for key in (
+            "id",
+            "experiment_id",
+            "finding_id",
+            "hypothesis_id",
+            "candidate_id",
+        ):
             value = data.get(key) if isinstance(data, dict) else None
             if value:
                 source.append(str(value))
                 break
-        values = data.get("lineage", []) if isinstance(data, dict) else getattr(record, "lineage", [])
+        values = (
+            data.get("lineage", [])
+            if isinstance(data, dict)
+            else getattr(record, "lineage", [])
+        )
         lineage.extend(str(value) for value in (values or []))
-        parent = data.get("parent_experiment_id") if isinstance(data, dict) else getattr(record, "parent_experiment_id", None)
+        parent = (
+            data.get("parent_experiment_id")
+            if isinstance(data, dict)
+            else getattr(record, "parent_experiment_id", None)
+        )
         if parent:
             lineage.append(str(parent))
-        refs = data.get("evidence_refs", data.get("evidence_ids", [])) if isinstance(data, dict) else getattr(record, "evidence_refs", [])
+        refs = (
+            data.get("evidence_refs", data.get("evidence_ids", []))
+            if isinstance(data, dict)
+            else getattr(record, "evidence_refs", [])
+        )
         evidence.extend(str(value) for value in (refs or []))
-        passed = data.get("passed") if isinstance(data, dict) else getattr(record, "passed", None)
-        outcomes["passed" if passed is True else "failed" if passed is False else "unobserved"] += 1
+        passed = (
+            data.get("passed")
+            if isinstance(data, dict)
+            else getattr(record, "passed", None)
+        )
+        outcomes[
+            "passed"
+            if passed is True
+            else "failed"
+            if passed is False
+            else "unobserved"
+        ] += 1
     return DurableSummary(
         summary_id,
         tuple(dict.fromkeys(source)),
@@ -62,6 +92,7 @@ def compact_records(records: Iterable[Any], *, summary_id: str) -> DurableSummar
 @dataclass
 class CalibrationMetrics:
     """Counters for prediction/outcome pairing; no outcome means no calibration claim."""
+
     predictions: int = 0
     outcomes: int = 0
     paired: int = 0
@@ -74,7 +105,9 @@ class CalibrationMetrics:
     def observe_outcome(self) -> None:
         self.outcomes += 1
 
-    def observe_pair(self, predicted: float, outcome: float, *, correct: bool | None = None) -> None:
+    def observe_pair(
+        self, predicted: float, outcome: float, *, correct: bool | None = None
+    ) -> None:
         self.predictions += 1
         self.outcomes += 1
         self.paired += 1
@@ -91,9 +124,19 @@ class CalibrationMetrics:
         return self.correct / self.paired if self.paired else None
 
     def as_dict(self) -> dict[str, Any]:
-        return {"predictions": self.predictions, "outcomes": self.outcomes, "paired": self.paired, "correct": self.correct, "mean_absolute_error": self.mean_absolute_error, "accuracy": self.accuracy, "calibrated": False if not self.paired else None}
+        return {
+            "predictions": self.predictions,
+            "outcomes": self.outcomes,
+            "paired": self.paired,
+            "correct": self.correct,
+            "mean_absolute_error": self.mean_absolute_error,
+            "accuracy": self.accuracy,
+            "calibrated": False if not self.paired else None,
+        }
 
-    def observe_prediction_outcome(self, prediction: float | None, outcome: float | None) -> None:
+    def observe_prediction_outcome(
+        self, prediction: float | None, outcome: float | None
+    ) -> None:
         """Record whichever observable side exists; pair only when both exist."""
         if prediction is not None and outcome is not None:
             self.observe_pair(prediction, outcome)
@@ -106,6 +149,7 @@ class CalibrationMetrics:
 @dataclass(frozen=True)
 class DecisionAudit:
     """Complete, source-addressable record of a graph transition decision."""
+
     decision_id: str
     node: str
     decision: str
@@ -116,15 +160,48 @@ class DecisionAudit:
     occurred_at: datetime = field(default_factory=_now)
 
     def as_dict(self) -> dict[str, Any]:
-        return {"decision_id": self.decision_id, "node": self.node, "decision": self.decision, "evidence_source": self.evidence_source, "evidence_ids": list(self.evidence_ids), "parent_decision_id": self.parent_decision_id, "outcome": self.outcome, "occurred_at": self.occurred_at.isoformat()}
+        return {
+            "decision_id": self.decision_id,
+            "node": self.node,
+            "decision": self.decision,
+            "evidence_source": self.evidence_source,
+            "evidence_ids": list(self.evidence_ids),
+            "parent_decision_id": self.parent_decision_id,
+            "outcome": self.outcome,
+            "occurred_at": self.occurred_at.isoformat(),
+        }
 
 
-def make_decision_audit(*, node: str, decision: str, evidence_source: str, evidence_ids: Iterable[str], parent_decision_id: str | None = None, outcome: str | None = None) -> DecisionAudit:
+def make_decision_audit(
+    *,
+    node: str,
+    decision: str,
+    evidence_source: str,
+    evidence_ids: Iterable[str],
+    parent_decision_id: str | None = None,
+    outcome: str | None = None,
+) -> DecisionAudit:
     ids = tuple(dict.fromkeys(str(value) for value in evidence_ids if str(value)))
     if not node or not decision or not evidence_source or not ids:
-        raise ValueError("decision audit requires node, decision, evidence_source, and evidence_ids")
+        raise ValueError(
+            "decision audit requires node, decision, evidence_source, and evidence_ids"
+        )
     raw = "|".join((node, decision, evidence_source, *ids, parent_decision_id or ""))
-    return DecisionAudit(sha256(raw.encode()).hexdigest(), node, decision, evidence_source, ids, parent_decision_id, outcome)
+    return DecisionAudit(
+        sha256(raw.encode()).hexdigest(),
+        node,
+        decision,
+        evidence_source,
+        ids,
+        parent_decision_id,
+        outcome,
+    )
 
 
-__all__ = ["CalibrationMetrics", "DecisionAudit", "DurableSummary", "compact_records", "make_decision_audit"]
+__all__ = [
+    "CalibrationMetrics",
+    "DecisionAudit",
+    "DurableSummary",
+    "compact_records",
+    "make_decision_audit",
+]

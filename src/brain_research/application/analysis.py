@@ -83,8 +83,12 @@ class AlphaDiagnosticEngine:
 
         # Use catalog metadata for generic temporal smoothing; never privilege a named operator.
         smoothing_names = {
-            name for name in (self.catalog_operators or [])
-            if name.startswith("ts_") and any(term in name.lower() for term in ("mean", "decay", "smooth", "average"))
+            name
+            for name in (self.catalog_operators or [])
+            if name.startswith("ts_")
+            and any(
+                term in name.lower() for term in ("mean", "decay", "smooth", "average")
+            )
         }
         for name in smoothing_names:
             if re.search(rf"\b{re.escape(name)}\s*\(", norm):
@@ -123,8 +127,8 @@ class AlphaDiagnosticEngine:
                 chunk = pnl_series[idx * chunk_size : (idx + 1) * chunk_size]
                 mean_p = sum(chunk) / len(chunk)
                 var_p = sum((p - mean_p) ** 2 for p in chunk) / max(1, len(chunk) - 1)
-                std_p = var_p ** 0.5
-                c_sharpe = (mean_p / std_p) * (252 ** 0.5) if std_p > 1e-9 else 0.0
+                std_p = var_p**0.5
+                c_sharpe = (mean_p / std_p) * (252**0.5) if std_p > 1e-9 else 0.0
                 yearly_sharpe[f"period_{idx + 1}"] = round(c_sharpe, 2)
 
         sorted_years = sorted(yearly_sharpe.keys())
@@ -186,15 +190,29 @@ class AlphaDiagnosticEngine:
 
         prior_sharpe = sum(yearly_sharpe[y] for y in prior_years) / len(prior_years)
         recent_sharpe = sum(yearly_sharpe[y] for y in recent_years) / len(recent_years)
-        prior_span = f"{prior_years[0]}-{prior_years[-1]}" if len(prior_years) > 1 else prior_years[0]
-        recent_span = f"{recent_years[0]}-{recent_years[-1]}" if len(recent_years) > 1 else recent_years[0]
+        prior_span = (
+            f"{prior_years[0]}-{prior_years[-1]}"
+            if len(prior_years) > 1
+            else prior_years[0]
+        )
+        recent_span = (
+            f"{recent_years[0]}-{recent_years[-1]}"
+            if len(recent_years) > 1
+            else recent_years[0]
+        )
 
-        decay_rate = max(0.0, (prior_sharpe - recent_sharpe) / prior_sharpe) if prior_sharpe > 0 else 0.0
+        decay_rate = (
+            max(0.0, (prior_sharpe - recent_sharpe) / prior_sharpe)
+            if prior_sharpe > 0
+            else 0.0
+        )
 
         if is_spike:
             flag = "LUCKY_SPIKE"
             details = spike_reason
-        elif (decay_rate >= 0.35 and prior_sharpe >= 0.80) or (recent_sharpe < 0.80 and prior_sharpe >= 1.25):
+        elif (decay_rate >= 0.35 and prior_sharpe >= 0.80) or (
+            recent_sharpe < 0.80 and prior_sharpe >= 1.25
+        ):
             flag = "DECAYING_SIGNAL"
             details = f"Sharpe in {recent_span} dropped to {recent_sharpe:.2f} vs {prior_sharpe:.2f} in {prior_span}"
         else:
@@ -227,13 +245,24 @@ class AlphaDiagnosticEngine:
         failure_modes = failure_modes or []
         components = decompose_signal_components(expression)
         has_division = has_division_operator(expression)
-        denominators = extract_denominator_components(expression) if has_division else []
+        denominators = (
+            extract_denominator_components(expression) if has_division else []
+        )
 
         attributions: list[ComponentAttribution] = []
 
         for c in components:
             norm = c.strip()
-            is_wrapper = norm.startswith(("group_neutralize", "group_rank", "group_zscore", "group_mean", "group_scale", "rank("))
+            is_wrapper = norm.startswith(
+                (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_zscore",
+                    "group_mean",
+                    "group_scale",
+                    "rank(",
+                )
+            )
             is_denom = (
                 has_division
                 and not is_wrapper
@@ -260,12 +289,17 @@ class AlphaDiagnosticEngine:
             )
 
         from brain_research.config import load_settings
+
         settings = load_settings()
 
         fault_culprit: str | None = None
         fault_reason: str | None = None
-        root_cause_attribution = "No component fault detected. Signal operates within risk tolerances."
-        actionable_prescription = "Maintain current formulation or explore parameter fine-tuning."
+        root_cause_attribution = (
+            "No component fault detected. Signal operates within risk tolerances."
+        )
+        actionable_prescription = (
+            "Maintain current formulation or explore parameter fine-tuning."
+        )
 
         turnover = metrics.get("turnover", 0.0)
         sharpe = metrics.get("sharpe", 0.0)
@@ -280,7 +314,10 @@ class AlphaDiagnosticEngine:
             or "HIGH_TURNOVER" in failure_modes
             or any("HIGH_TURNOVER" in m for m in failure_modes)
             or "THRESHOLD_FAILED:max_turnover" in failure_modes
-            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover > max_to_threshold)
+            or (
+                "THRESHOLD_FAILED:turnover" in failure_modes
+                and turnover > max_to_threshold
+            )
         )
 
         denom_candidates = [
@@ -288,11 +325,23 @@ class AlphaDiagnosticEngine:
             for a in attributions
             if has_division
             and a.role != "Normalizer / Filter"
-            and not a.component_expression.startswith(("group_neutralize", "group_rank", "group_zscore", "group_mean", "group_scale", "rank("))
+            and not a.component_expression.startswith(
+                (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_zscore",
+                    "group_mean",
+                    "group_scale",
+                    "rank(",
+                )
+            )
             and (
                 a.role == "Noise / Toxic Denominator"
                 or a.component_expression in denominators
-                or any(a.component_expression == d or a.component_expression in d for d in denominators)
+                or any(
+                    a.component_expression == d or a.component_expression in d
+                    for d in denominators
+                )
             )
         ]
 
@@ -306,9 +355,8 @@ class AlphaDiagnosticEngine:
             )
         )
 
-        is_drawdown_fault = (
-            drawdown > max_dd_threshold
-            or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
+        is_drawdown_fault = drawdown > max_dd_threshold or any(
+            "DRAWDOWN" in m or "MARGIN" in m for m in failure_modes
         )
 
         is_low_turnover = (
@@ -316,11 +364,16 @@ class AlphaDiagnosticEngine:
             or "LOW_TURNOVER" in failure_modes
             or any("LOW_TURNOVER" in m for m in failure_modes)
             or "THRESHOLD_FAILED:min_turnover" in failure_modes
-            or ("THRESHOLD_FAILED:turnover" in failure_modes and turnover <= min_to_threshold)
+            or (
+                "THRESHOLD_FAILED:turnover" in failure_modes
+                and turnover <= min_to_threshold
+            )
         )
 
         # 0. Check for Data Frequency Step Discontinuity & Un-smoothed High Noise
-        step_match = re.search(r"(?:ts_delta|ts_zscore|delta)\s*\(\s*([^,]+)\s*,\s*(\d+)\s*\)", expression)
+        step_match = re.search(
+            r"(?:ts_delta|ts_zscore|delta)\s*\(\s*([^,]+)\s*,\s*(\d+)\s*\)", expression
+        )
         is_step_fault = False
         step_culprit = None
         step_window = None
@@ -328,24 +381,35 @@ class AlphaDiagnosticEngine:
             target_field = step_match.group(1).strip()
             w_size = int(step_match.group(2))
             from brain_research.domain.catalog_data import infer_field_frequency
+
             if w_size <= 40 and infer_field_frequency(target_field) == "quarterly":
-                if sharpe < 0.50 or any("CONCENTRATED" in m.upper() for m in failure_modes) or drawdown > 0.25:
+                if (
+                    sharpe < 0.50
+                    or any("CONCENTRATED" in m.upper() for m in failure_modes)
+                    or drawdown > 0.25
+                ):
                     is_step_fault = True
                     step_culprit = target_field
                     step_window = w_size
 
-        snt_match = re.search(r"\b(snt_[a-zA-Z0-9_]+|social_[a-zA-Z0-9_]+|news_[a-zA-Z0-9_]+)\b", expression)
-        has_smoothing = any(op in expression for op in ("ts_mean", "ts_decay", "ts_average", "ts_smooth"))
+        snt_match = re.search(
+            r"\b(snt_[a-zA-Z0-9_]+|social_[a-zA-Z0-9_]+|news_[a-zA-Z0-9_]+)\b",
+            expression,
+        )
+        has_smoothing = any(
+            op in expression
+            for op in ("ts_mean", "ts_decay", "ts_average", "ts_smooth")
+        )
         is_unsmoothed_sentiment = bool(
-            snt_match and not has_smoothing and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
+            snt_match
+            and not has_smoothing
+            and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
         )
 
         if sharpe <= -0.80:
             fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
             fault_reason = "STRONG_INVERSE_PREDICTABILITY"
-            root_cause_attribution = (
-                f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            )
+            root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
                 "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
@@ -389,10 +453,17 @@ class AlphaDiagnosticEngine:
                     a.actionable_prescription = actionable_prescription
         # 1. Turnover failure (High Turnover)
         elif is_high_turnover:
-            propensities = [self.estimate_turnover_propensity(a.component_expression) for a in attributions]
+            propensities = [
+                self.estimate_turnover_propensity(a.component_expression)
+                for a in attributions
+            ]
             tot_prop = sum(propensities)
             for a, p in zip(attributions, propensities):
-                a.turnover_contribution = round(p / tot_prop, 2) if tot_prop > 0 else round(1.0 / len(attributions), 2)
+                a.turnover_contribution = (
+                    round(p / tot_prop, 2)
+                    if tot_prop > 0
+                    else round(1.0 / len(attributions), 2)
+                )
 
             max_idx = propensities.index(max(propensities))
             culprit_attr = attributions[max_idx]
@@ -421,19 +492,18 @@ class AlphaDiagnosticEngine:
             fault_culprit = culprit_attr.component_expression
             fault_reason = "UNSTABLE_DENOMINATOR"
 
-            root_cause_attribution = (
-                f"Instability/Drawdown is driven by unconstrained denominator '{fault_culprit}' approaching zero."
-            )
-            actionable_prescription = (
-                f"Denominator sub-term '{fault_culprit}' approaches zero values, creating magnitude instability and elevated drawdown."
-            )
+            root_cause_attribution = f"Instability/Drawdown is driven by unconstrained denominator '{fault_culprit}' approaching zero."
+            actionable_prescription = f"Denominator sub-term '{fault_culprit}' approaches zero values, creating magnitude instability and elevated drawdown."
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 3. High Drawdown failure without denominator
         elif is_drawdown_fault:
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             candidates = non_norm if non_norm else attributions
-            propensities = [self.estimate_turnover_propensity(a.component_expression) for a in candidates]
+            propensities = [
+                self.estimate_turnover_propensity(a.component_expression)
+                for a in candidates
+            ]
             max_idx = propensities.index(max(propensities))
             culprit_attr = candidates[max_idx]
             culprit_attr.is_fault_culprit = True
@@ -441,9 +511,7 @@ class AlphaDiagnosticEngine:
             fault_culprit = culprit_attr.component_expression
             fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
 
-            root_cause_attribution = (
-                f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}'."
-            )
+            root_cause_attribution = f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}'."
             actionable_prescription = (
                 f"Observed drawdown ({drawdown:.1%}) exceeds risk policy limits. "
                 f"Sub-term '{fault_culprit}' exhibits high cross-sectional unhedged variance."
@@ -452,7 +520,10 @@ class AlphaDiagnosticEngine:
 
         # 4. Low Turnover failure (Stagnant signal)
         elif is_low_turnover:
-            propensities = [self.estimate_turnover_propensity(a.component_expression) for a in attributions]
+            propensities = [
+                self.estimate_turnover_propensity(a.component_expression)
+                for a in attributions
+            ]
             min_idx = propensities.index(min(propensities))
             culprit_attr = attributions[min_idx]
             culprit_attr.is_fault_culprit = True
@@ -460,9 +531,7 @@ class AlphaDiagnosticEngine:
             fault_culprit = culprit_attr.component_expression
             fault_reason = "LOW_TURNOVER_STAGNATION"
 
-            root_cause_attribution = (
-                f"Low turnover ({turnover:.2f}) is driven by persistent sub-term '{fault_culprit}'."
-            )
+            root_cause_attribution = f"Low turnover ({turnover:.2f}) is driven by persistent sub-term '{fault_culprit}'."
             actionable_prescription = (
                 f"Observed turnover ({turnover:.2f}) is below minimum policy threshold. "
                 f"Sub-term '{fault_culprit}' exhibits high temporal persistence across trading days."
@@ -478,9 +547,7 @@ class AlphaDiagnosticEngine:
             fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
             fault_reason = "STRONG_INVERSE_PREDICTABILITY"
 
-            root_cause_attribution = (
-                f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            )
+            root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
                 "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
@@ -490,12 +557,30 @@ class AlphaDiagnosticEngine:
         # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
         elif (
             sharpe >= float(settings.evaluation_min_sharpe or 1.25)
-            and settings.near_miss_fitness_min <= metrics.get("fitness", 0.0) <= settings.near_miss_fitness_max
+            and settings.near_miss_fitness_min
+            <= metrics.get("fitness", 0.0)
+            <= settings.near_miss_fitness_max
             and (
                 turnover > settings.churn_turnover_extreme
-                or (turnover > settings.churn_turnover_tier3_threshold and (sharpe < settings.churn_tier3_min_sharpe or metrics.get("margin", 0.0) < settings.margin_tier3_min))
-                or (settings.churn_turnover_tier2_threshold < turnover <= settings.churn_turnover_tier3_threshold and metrics.get("margin", 0.0) < settings.margin_tier2_min)
-                or (settings.churn_turnover_tier1_threshold < turnover <= settings.churn_turnover_tier2_threshold and metrics.get("margin", 0.0) < settings.margin_tier_floor)
+                or (
+                    turnover > settings.churn_turnover_tier3_threshold
+                    and (
+                        sharpe < settings.churn_tier3_min_sharpe
+                        or metrics.get("margin", 0.0) < settings.margin_tier3_min
+                    )
+                )
+                or (
+                    settings.churn_turnover_tier2_threshold
+                    < turnover
+                    <= settings.churn_turnover_tier3_threshold
+                    and metrics.get("margin", 0.0) < settings.margin_tier2_min
+                )
+                or (
+                    settings.churn_turnover_tier1_threshold
+                    < turnover
+                    <= settings.churn_turnover_tier2_threshold
+                    and metrics.get("margin", 0.0) < settings.margin_tier_floor
+                )
             )
         ):
             culprit_attr = attributions[0]
@@ -506,9 +591,7 @@ class AlphaDiagnosticEngine:
             fitness_val = metrics.get("fitness", 0.0)
             margin_val = metrics.get("margin", 0.0)
 
-            root_cause_attribution = (
-                f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
-            )
+            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
                 "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and increase ts_decay_linear lookback smoothing window (e.g. 15-20 days); "
@@ -517,7 +600,9 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 7. Low Sharpe failure
-        elif sharpe < float(settings.screening_min_sharpe or 0.80) or any("SHARPE" in m for m in failure_modes):
+        elif sharpe < float(settings.screening_min_sharpe or 0.80) or any(
+            "SHARPE" in m for m in failure_modes
+        ):
             non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
             culprit_attr = non_norm[0] if non_norm else attributions[0]
             culprit_attr.is_fault_culprit = True
@@ -525,16 +610,20 @@ class AlphaDiagnosticEngine:
             fault_culprit = culprit_attr.component_expression
             fault_reason = "NOISY_SUBTERM"
 
-            root_cause_attribution = (
-                f"Weak signal strength (observed Sharpe {sharpe:.2f}) is driven by noisy sub-term '{fault_culprit}'."
-            )
+            root_cause_attribution = f"Weak signal strength (observed Sharpe {sharpe:.2f}) is driven by noisy sub-term '{fault_culprit}'."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is below policy hurdle. "
                 f"Signal quality is constrained by high noise in sub-term '{fault_culprit}'."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
-        return attributions, fault_culprit, fault_reason, root_cause_attribution, actionable_prescription
+        return (
+            attributions,
+            fault_culprit,
+            fault_reason,
+            root_cause_attribution,
+            actionable_prescription,
+        )
 
     def _extract_yearly_stats_and_pnl(
         self,
@@ -796,7 +885,9 @@ class SynthesisReflection(BaseModel):
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
     tags: list[str] = Field(default_factory=list, max_length=6)
-    next_actions: list[str] = Field(default_factory=list, alias="recommended_next_actions")
+    next_actions: list[str] = Field(
+        default_factory=list, alias="recommended_next_actions"
+    )
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -879,15 +970,23 @@ def _build_reflection_prompt(
         if diag_report.fault_reason:
             lines.append(f"Diagnostic Fault Reason: {diag_report.fault_reason}")
         if diag_report.root_cause_attribution:
-            lines.append(f"Root Cause Attribution: {diag_report.root_cause_attribution}")
+            lines.append(
+                f"Root Cause Attribution: {diag_report.root_cause_attribution}"
+            )
         if diag_report.fault_culprit:
             lines.append(f"Diagnostic Culprit: {diag_report.fault_culprit}")
         if diag_report.actionable_prescription:
-            lines.append(f"Diagnostic Prescription: {diag_report.actionable_prescription}")
+            lines.append(
+                f"Diagnostic Prescription: {diag_report.actionable_prescription}"
+            )
         if diag_report.stability_flag:
             lines.append(
                 f"Stability Flag: {diag_report.stability_flag}"
-                + (f" ({diag_report.stability_summary})" if diag_report.stability_summary else "")
+                + (
+                    f" ({diag_report.stability_summary})"
+                    if diag_report.stability_summary
+                    else ""
+                )
             )
 
     window_size = 8
@@ -909,7 +1008,9 @@ def _build_reflection_prompt(
             expr = getattr(cand, "expression", "")
         elif isinstance(exp, dict):
             cand_dict = exp.get("candidate", {})
-            expr = cand_dict.get("expression", "") if isinstance(cand_dict, dict) else ""
+            expr = (
+                cand_dict.get("expression", "") if isinstance(cand_dict, dict) else ""
+            )
         if not expr and hasattr(exp, "expression"):
             expr = str(getattr(exp, "expression", ""))
 
@@ -971,7 +1072,7 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
                 if c > 1.0:
                     c = c / 100.0
                 d["confidence"] = max(0.0, min(1.0, c))
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 d["confidence"] = 0.5
         return SynthesisReflection.model_validate(d)
 
@@ -1061,7 +1162,11 @@ class FindingSynthesizer:
         ).upper()
         combined = f"{reasons} {diagnostic_text}"
         actions: list[str] = []
-        if "SCALAR_CLAMP" in combined or "OPERATOR_MISUSE" in combined or "SIGNAL_CLAMP" in combined:
+        if (
+            "SCALAR_CLAMP" in combined
+            or "OPERATOR_MISUSE" in combined
+            or "SIGNAL_CLAMP" in combined
+        ):
             actions.append(
                 "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator."
             )
@@ -1077,7 +1182,11 @@ class FindingSynthesizer:
             actions.append(
                 "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family."
             )
-        if "LOW_SHARPE" in combined or "LOW_FITNESS" in combined or "THRESHOLD_FAILED" in combined:
+        if (
+            "LOW_SHARPE" in combined
+            or "LOW_FITNESS" in combined
+            or "THRESHOLD_FAILED" in combined
+        ):
             actions.append(
                 "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology."
             )
@@ -1118,12 +1227,14 @@ class FindingSynthesizer:
         active_policy = policy or self.policy
         sharpe_hurdle = (
             float(active_policy.min_sharpe)
-            if active_policy is not None and getattr(active_policy, "min_sharpe", None) is not None
+            if active_policy is not None
+            and getattr(active_policy, "min_sharpe", None) is not None
             else 1.25
         )
         max_turnover_limit = (
             float(active_policy.max_turnover)
-            if active_policy is not None and getattr(active_policy, "max_turnover", None) is not None
+            if active_policy is not None
+            and getattr(active_policy, "max_turnover", None) is not None
             else 0.70
         )
 
@@ -1165,7 +1276,9 @@ class FindingSynthesizer:
 
         # Collect diagnostic report from key experiment
         target_exp = best_exp or hyp_exps[-1]
-        diag_engine = AlphaDiagnosticEngine(catalog_operators=self._get_catalog_operators())
+        diag_engine = AlphaDiagnosticEngine(
+            catalog_operators=self._get_catalog_operators()
+        )
         diag_report = diag_engine.diagnose(target_exp)
         self.last_diagnostic_report = diag_report
 
@@ -1222,8 +1335,14 @@ class FindingSynthesizer:
                     f"Observed failure modes: {', '.join(all_failures) or 'None'}."
                 )
                 if diag_report and diag_report.formatted_report:
-                    evidence_summary = f"{evidence_summary}\n\n{diag_report.formatted_report}"
-            tags = list(reflection.tags) if reflection.tags else ["synthesized_finding", "dynamic_reflection"]
+                    evidence_summary = (
+                        f"{evidence_summary}\n\n{diag_report.formatted_report}"
+                    )
+            tags = (
+                list(reflection.tags)
+                if reflection.tags
+                else ["synthesized_finding", "dynamic_reflection"]
+            )
             next_actions = list(reflection.next_actions)
         else:
             conclusion, confidence, evidence_summary, tags, next_actions = (
@@ -1243,7 +1362,7 @@ class FindingSynthesizer:
             f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
         ).hexdigest()[:16]
 
-        root_cause_code = (all_failures[0] if all_failures else None)
+        root_cause_code = all_failures[0] if all_failures else None
         if root_cause_code:
             root_cause_code = root_cause_code.split(":", 1)[0].upper()
         controller = ExperimentController()
@@ -1253,7 +1372,9 @@ class FindingSynthesizer:
             prior_experiment_ids=[experiment.experiment_id for experiment in hyp_exps],
             current_expression=best_exp.expression if best_exp else None,
             metrics=best_metrics,
-            metrics_complete=bool(best_exp and best_exp.simulation and best_exp.evaluation),
+            metrics_complete=bool(
+                best_exp and best_exp.simulation and best_exp.evaluation
+            ),
             branch_directives=next_actions,
         )
         evidence_experiment_ids = list(dict.fromkeys([*supporting, *contradicting]))
@@ -1281,7 +1402,11 @@ class FindingSynthesizer:
             root_cause_code=root_cause_code,
             evidence_experiment_ids=evidence_experiment_ids,
             branch_directives=directive.branches,
-            stop_rule=("close_failure_basin_after_two_non_improving_rounds" if directive.stop else None),
+            stop_rule=(
+                "close_failure_basin_after_two_non_improving_rounds"
+                if directive.stop
+                else None
+            ),
             history_count=len(hyp_exps),
             created_at=utc_now(),
         )
@@ -1312,7 +1437,8 @@ class FindingSynthesizer:
         raw_response: Any = None
         reflection_metadata = {
             "hypothesis_id": hypothesis.hypothesis_id,
-            "lineage_id": getattr(hypothesis, "lineage_id", None) or hypothesis.hypothesis_id,
+            "lineage_id": getattr(hypothesis, "lineage_id", None)
+            or hypothesis.hypothesis_id,
             "context_snapshot_hash": getattr(hypothesis, "context_snapshot_hash", None),
             "experiment_count": len(experiments),
             **(trace_metadata or {}),
@@ -1388,14 +1514,21 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except (TypeError, AttributeError):
+            except TypeError, AttributeError:
                 try:
                     raw_response = gen.generate(user_prompt)
-                except (TypeError, AttributeError):
+                except TypeError, AttributeError:
                     raw_response = gen.generate()
-        elif is_mock_obj and callable(gen) and (
-            (getattr(gen, "return_value", None) is not None and not _is_mock(gen.return_value))
-            or getattr(gen, "side_effect", None) is not None
+        elif (
+            is_mock_obj
+            and callable(gen)
+            and (
+                (
+                    getattr(gen, "return_value", None) is not None
+                    and not _is_mock(gen.return_value)
+                )
+                or getattr(gen, "side_effect", None) is not None
+            )
         ):
             try:
                 raw_response = gen(
@@ -1405,10 +1538,10 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except (TypeError, AttributeError):
+            except TypeError, AttributeError:
                 try:
                     raw_response = gen(user_prompt)
-                except (TypeError, AttributeError):
+                except TypeError, AttributeError:
                     raw_response = gen()
         else:
             if hasattr(gen, "reflect") and callable(getattr(gen, "reflect")):
@@ -1425,7 +1558,9 @@ class FindingSynthesizer:
                         raw_response = gen.reflect(user_prompt)
                     except TypeError:
                         raw_response = gen.reflect()
-            elif hasattr(gen, "complete_json") and callable(getattr(gen, "complete_json")):
+            elif hasattr(gen, "complete_json") and callable(
+                getattr(gen, "complete_json")
+            ):
                 try:
                     raw_response = gen.complete_json(
                         system=system_prompt,
@@ -1442,7 +1577,11 @@ class FindingSynthesizer:
                         user=user_prompt,
                         response_model=SynthesisReflection,
                     )
-            elif hasattr(gen, "client") and hasattr(gen.client, "complete_json") and callable(getattr(gen.client, "complete_json", None)):
+            elif (
+                hasattr(gen, "client")
+                and hasattr(gen.client, "complete_json")
+                and callable(getattr(gen.client, "complete_json", None))
+            ):
                 try:
                     raw_response = gen.client.complete_json(
                         system=system_prompt,
@@ -1468,10 +1607,10 @@ class FindingSynthesizer:
                         failure_reasons=failure_reasons,
                         prompt=user_prompt,
                     )
-                except (TypeError, AttributeError):
+                except TypeError, AttributeError:
                     try:
                         raw_response = gen.generate(user_prompt)
-                    except (TypeError, AttributeError):
+                    except TypeError, AttributeError:
                         raw_response = gen.generate()
             elif callable(gen):
                 try:
@@ -1482,10 +1621,10 @@ class FindingSynthesizer:
                         failure_reasons=failure_reasons,
                         prompt=user_prompt,
                     )
-                except (TypeError, AttributeError):
+                except TypeError, AttributeError:
                     try:
                         raw_response = gen(user_prompt)
-                    except (TypeError, AttributeError):
+                    except TypeError, AttributeError:
                         raw_response = gen()
             else:
                 raise TypeError(
@@ -1546,8 +1685,10 @@ class FindingSynthesizer:
                 confidence = 0.75
                 catalog_ops = self._get_catalog_operators()
                 smooth_ops = [
-                    op for op in catalog_ops
-                    if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window") or op.startswith("ts_decay")
+                    op
+                    for op in catalog_ops
+                    if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+                    or op.startswith("ts_decay")
                 ]
                 if smooth_ops:
                     next_actions = [
@@ -1589,12 +1730,19 @@ class FindingSynthesizer:
             if not has_passed and diag_report.actionable_prescription:
                 if diag_report.actionable_prescription not in next_actions:
                     next_actions.insert(0, diag_report.actionable_prescription)
-            if diag_report.stability_flag == "DECAYING_SIGNAL" and "decaying_signal" not in tags:
+            if (
+                diag_report.stability_flag == "DECAYING_SIGNAL"
+                and "decaying_signal" not in tags
+            ):
                 tags.append("decaying_signal")
-            elif diag_report.stability_flag == "LUCKY_SPIKE" and "lucky_spike" not in tags:
+            elif (
+                diag_report.stability_flag == "LUCKY_SPIKE"
+                and "lucky_spike" not in tags
+            ):
                 tags.append("lucky_spike")
 
         return conclusion, confidence, evidence_summary, tags, next_actions
+
 
 def detect_sub_universe_risk(
     sim_result: Any,
@@ -1621,8 +1769,14 @@ def detect_sub_universe_risk(
         su_sharpe_attr = sim_result.get("sub_universe_sharpe")
         w_conc_attr = sim_result.get("weight_concentration")
     else:
-        metrics = getattr(sim_result, "metrics", {}) or getattr(sim_result, "scorecard", {}) or {}
-        checks = getattr(sim_result, "checks", []) or getattr(sim_result, "rejection_reasons", [])
+        metrics = (
+            getattr(sim_result, "metrics", {})
+            or getattr(sim_result, "scorecard", {})
+            or {}
+        )
+        checks = getattr(sim_result, "checks", []) or getattr(
+            sim_result, "rejection_reasons", []
+        )
         scorecard = getattr(sim_result, "scorecard", {})
         su_sharpe_attr = getattr(sim_result, "sub_universe_sharpe", None)
         w_conc_attr = getattr(sim_result, "weight_concentration", None)
@@ -1638,12 +1792,22 @@ def detect_sub_universe_risk(
                     check_name = c_str.split(":", 1)[1].strip()
                     if check_name:
                         failed_checks.append(check_name)
-                elif c_upper.startswith("FAIL:") or c_upper.startswith("FAILED:") or c_upper.startswith("ERROR:"):
+                elif (
+                    c_upper.startswith("FAIL:")
+                    or c_upper.startswith("FAILED:")
+                    or c_upper.startswith("ERROR:")
+                ):
                     failed_checks.append(c_str)
                     check_name = c_str.split(":", 1)[1].strip()
                     if check_name:
                         failed_checks.append(check_name)
-                elif any(pass_term in c_upper for pass_term in (":PASS", "PASS:", "PASSED", "OK")) or c_upper == "PASS":
+                elif (
+                    any(
+                        pass_term in c_upper
+                        for pass_term in (":PASS", "PASS:", "PASSED", "OK")
+                    )
+                    or c_upper == "PASS"
+                ):
                     continue
                 else:
                     failed_checks.append(c_str)
@@ -1670,7 +1834,10 @@ def detect_sub_universe_risk(
     if su_sharpe is not None and su_sharpe < sub_universe_sharpe_threshold:
         low_su_sharpe = True
         reasons.append("LOW_SUB_UNIVERSE_SHARPE")
-    elif any("LOW_SUB_UNIVERSE_SHARPE" in c or ("SUB_UNIVERSE" in c and "SHARPE" in c) for c in failed_checks):
+    elif any(
+        "LOW_SUB_UNIVERSE_SHARPE" in c or ("SUB_UNIVERSE" in c and "SHARPE" in c)
+        for c in failed_checks
+    ):
         low_su_sharpe = True
         reasons.append("LOW_SUB_UNIVERSE_SHARPE")
 
@@ -1685,7 +1852,10 @@ def detect_sub_universe_risk(
     if w_conc is not None and w_conc > weight_concentration_threshold:
         conc_weight = True
         reasons.append("CONCENTRATED_WEIGHT")
-    elif any("CONCENTRATED_WEIGHT" in c or ("CONCENTRATED" in c and "WEIGHT" in c) for c in failed_checks):
+    elif any(
+        "CONCENTRATED_WEIGHT" in c or ("CONCENTRATED" in c and "WEIGHT" in c)
+        for c in failed_checks
+    ):
         conc_weight = True
         reasons.append("CONCENTRATED_WEIGHT")
 

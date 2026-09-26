@@ -4,6 +4,7 @@ Heuristic performance signals can prioritize exploration, but can never certify
 promotion or submission. Those tiers require the deterministic policy gates and
 recorded evidence supplied by evaluation, robustness, and portfolio checks.
 """
+
 from __future__ import annotations
 
 from enum import StrEnum
@@ -71,7 +72,11 @@ class CandidateReadinessService:
         reasons: list[str] = []
         qualified = bool(promotion and promotion.promoted)
         if not qualified:
-            reasons.extend(promotion.rejection_reasons if promotion else ["PROMOTION_NOT_CERTIFIED"])
+            reasons.extend(
+                promotion.rejection_reasons
+                if promotion
+                else ["PROMOTION_NOT_CERTIFIED"]
+            )
         eligible = qualified
         if policy is not None:
             if not policy.autonomous_submit_enabled:
@@ -93,13 +98,18 @@ class CandidateReadinessService:
         if portfolio is None:
             eligible = False
             reasons.append("DECORRELATION_NOT_CERTIFIED")
-        elif portfolio.max_absolute_correlation is not None and portfolio.max_absolute_correlation > 0.50:
+        elif (
+            portfolio.max_absolute_correlation is not None
+            and portfolio.max_absolute_correlation > 0.50
+        ):
             eligible = False
             reasons.append("DECORRELATION_POLICY_FAILED")
         readiness = (
-            CandidateReadiness.ELIGIBLE_FOR_SUBMIT if eligible else
-            CandidateReadiness.QUALIFIED_FOR_PROMOTION if qualified else
-            CandidateReadiness.EXPLORATION_ONLY
+            CandidateReadiness.ELIGIBLE_FOR_SUBMIT
+            if eligible
+            else CandidateReadiness.QUALIFIED_FOR_PROMOTION
+            if qualified
+            else CandidateReadiness.EXPLORATION_ONLY
         )
         return CandidateReadinessDecision(
             candidate_id=candidate.candidate_id,

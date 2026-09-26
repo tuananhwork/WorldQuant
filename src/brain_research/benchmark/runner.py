@@ -882,7 +882,11 @@ class BenchmarkRunner:
                     for r in variant_exec_results
                 )
                 over_filt = (
-                    max(0.0, float(total_raw_viable - total_selected) / float(total_raw_viable))
+                    max(
+                        0.0,
+                        float(total_raw_viable - total_selected)
+                        / float(total_raw_viable),
+                    )
                     if total_raw_viable > 0
                     else 0.0
                 )
@@ -902,12 +906,33 @@ class BenchmarkRunner:
                 else set()
             )
             standard_ops = {
-                "ts_rank", "rank", "ts_decay_linear", "group_neutralize",
-                "stddev", "group_rank", "ts_mean", "abs", "log", "sign", "scale",
-                "ts_delay", "correlation", "product", "sum", "min", "max"
+                "ts_rank",
+                "rank",
+                "ts_decay_linear",
+                "group_neutralize",
+                "stddev",
+                "group_rank",
+                "ts_mean",
+                "abs",
+                "log",
+                "sign",
+                "scale",
+                "ts_delay",
+                "correlation",
+                "product",
+                "sum",
+                "min",
+                "max",
             }
             operators_set = catalog_ops | standard_ops
-            structural_groups = {"subindustry", "industry", "sector", "market", "group", "all"}
+            structural_groups = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "group",
+                "all",
+            }
 
             for r in variant_exec_results:
                 # Check for evaluation records with matched_family_id
@@ -927,7 +952,10 @@ class BenchmarkRunner:
                         tok_clean = tok.strip().lower()
                         if not tok_clean or tok_clean.replace(".", "").isdigit():
                             continue
-                        if tok_clean not in operators_set and tok_clean not in structural_groups:
+                        if (
+                            tok_clean not in operators_set
+                            and tok_clean not in structural_groups
+                        ):
                             theme_counts[tok_clean] += 1
             hhi = compute_theme_hhi(theme_counts)
 
@@ -942,7 +970,9 @@ class BenchmarkRunner:
                 for r in variant_exec_results
             )
             total_sims = sum(r.simulations_conducted for r in variant_exec_results)
-            overhead = (float(total_rob_sims) / float(total_sims)) if total_sims > 0 else 0.0
+            overhead = (
+                (float(total_rob_sims) / float(total_sims)) if total_sims > 0 else 0.0
+            )
 
             diag_metrics = BottleneckDiagnosticMetrics(
                 variant_id=var_id,
@@ -957,23 +987,38 @@ class BenchmarkRunner:
             )
 
             # Compute aggregated pre/post portfolio endpoint summary
-            pre_rates = [rep.pre_portfolio_discovery_rate for rep in variant_reports if rep.pre_portfolio_discovery_rate is not None]
-            post_rates = [rep.post_portfolio_selected_rate for rep in variant_reports if rep.post_portfolio_selected_rate is not None]
-            excl_rates = [rep.portfolio_exclusion_rate for rep in variant_reports if rep.portfolio_exclusion_rate is not None]
+            pre_rates = [
+                rep.pre_portfolio_discovery_rate
+                for rep in variant_reports
+                if rep.pre_portfolio_discovery_rate is not None
+            ]
+            post_rates = [
+                rep.post_portfolio_selected_rate
+                for rep in variant_reports
+                if rep.post_portfolio_selected_rate is not None
+            ]
+            excl_rates = [
+                rep.portfolio_exclusion_rate
+                for rep in variant_reports
+                if rep.portfolio_exclusion_rate is not None
+            ]
             raw_sims_vals = [
                 rep.simulations_to_first_viable.simulations
                 for rep in variant_reports
-                if rep.simulations_to_first_viable and rep.simulations_to_first_viable.simulations is not None
+                if rep.simulations_to_first_viable
+                and rep.simulations_to_first_viable.simulations is not None
             ]
             sel_sims_vals = [
                 rep.simulations_to_first_selected_viable.simulations
                 for rep in variant_reports
-                if rep.simulations_to_first_selected_viable and rep.simulations_to_first_selected_viable.simulations is not None
+                if rep.simulations_to_first_selected_viable
+                and rep.simulations_to_first_selected_viable.simulations is not None
             ]
             raw_fdr_vals = [
                 rep.false_discovery_rate_p2.rate
                 for rep in variant_reports
-                if rep.false_discovery_rate_p2 and rep.false_discovery_rate_p2.rate is not None
+                if rep.false_discovery_rate_p2
+                and rep.false_discovery_rate_p2.rate is not None
             ]
             post_fdr_vals = [
                 rep.post_portfolio_fdr.rate
@@ -983,18 +1028,35 @@ class BenchmarkRunner:
             diversity_vals = [
                 rep.diversity_metrics.unique_expressions_ratio
                 for rep in variant_reports
-                if rep.diversity_metrics and rep.diversity_metrics.unique_expressions_ratio is not None
+                if rep.diversity_metrics
+                and rep.diversity_metrics.unique_expressions_ratio is not None
             ]
 
             endpoint_summary = {
-                "pre_portfolio_rate": sum(pre_rates) / len(pre_rates) if pre_rates else None,
-                "post_portfolio_rate": sum(post_rates) / len(post_rates) if post_rates else None,
-                "exclusion_rate": sum(excl_rates) / len(excl_rates) if excl_rates else None,
-                "sims_to_first_raw": sum(raw_sims_vals) / len(raw_sims_vals) if raw_sims_vals else None,
-                "sims_to_first_selected": sum(sel_sims_vals) / len(sel_sims_vals) if sel_sims_vals else None,
-                "raw_fdr": sum(raw_fdr_vals) / len(raw_fdr_vals) if raw_fdr_vals else None,
-                "post_fdr": sum(post_fdr_vals) / len(post_fdr_vals) if post_fdr_vals else None,
-                "portfolio_diversity": sum(diversity_vals) / len(diversity_vals) if diversity_vals else None,
+                "pre_portfolio_rate": sum(pre_rates) / len(pre_rates)
+                if pre_rates
+                else None,
+                "post_portfolio_rate": sum(post_rates) / len(post_rates)
+                if post_rates
+                else None,
+                "exclusion_rate": sum(excl_rates) / len(excl_rates)
+                if excl_rates
+                else None,
+                "sims_to_first_raw": sum(raw_sims_vals) / len(raw_sims_vals)
+                if raw_sims_vals
+                else None,
+                "sims_to_first_selected": sum(sel_sims_vals) / len(sel_sims_vals)
+                if sel_sims_vals
+                else None,
+                "raw_fdr": sum(raw_fdr_vals) / len(raw_fdr_vals)
+                if raw_fdr_vals
+                else None,
+                "post_fdr": sum(post_fdr_vals) / len(post_fdr_vals)
+                if post_fdr_vals
+                else None,
+                "portfolio_diversity": sum(diversity_vals) / len(diversity_vals)
+                if diversity_vals
+                else None,
             }
 
             results[var_id] = {

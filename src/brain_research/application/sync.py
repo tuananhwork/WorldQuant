@@ -44,7 +44,9 @@ class SubmittedAlphaSyncService:
 
         try:
             raw_submitted = self.adapter.fetch_submitted_alphas()
-            logger.info("Found %d submitted alphas on WorldQuant BRAIN.", len(raw_submitted))
+            logger.info(
+                "Found %d submitted alphas on WorldQuant BRAIN.", len(raw_submitted)
+            )
 
             for item in raw_submitted:
                 alpha_id = item.get("id") or item.get("alpha_id")
@@ -53,7 +55,11 @@ class SubmittedAlphaSyncService:
 
                 # Check if already synced
                 existing = self.submission_store.get_by_alpha_id(alpha_id)
-                if existing is not None and not force_refresh_details and existing.expression:
+                if (
+                    existing is not None
+                    and not force_refresh_details
+                    and existing.expression
+                ):
                     synced_records.append(existing)
                     continue
 
@@ -69,7 +75,9 @@ class SubmittedAlphaSyncService:
                     code = item["regular"].get("code", "")
                 if not code:
                     code = detail.get("code") or item.get("code") or ""
-                code = code.strip() if isinstance(code, str) else str(code or "").strip()
+                code = (
+                    code.strip() if isinstance(code, str) else str(code or "").strip()
+                )
 
                 is_block = detail.get("is") or {}
                 sharpe = is_block.get("sharpe")
@@ -111,7 +119,9 @@ class SubmittedAlphaSyncService:
                     returns=float(returns) if returns is not None else None,
                     expression=code,
                     checks=list(checks) if isinstance(checks, list) else [],
-                    self_correlation=float(self_corr) if self_corr is not None else None,
+                    self_correlation=float(self_corr)
+                    if self_corr is not None
+                    else None,
                     settings=dict(settings) if isinstance(settings, dict) else {},
                     raw_payload=detail,
                     evidence_refs=[f"direct-api://alphas/{alpha_id}"],
@@ -126,7 +136,10 @@ class SubmittedAlphaSyncService:
                 if delay_between_requests > 0:
                     time.sleep(delay_between_requests)
 
-            logger.info("Successfully synced %d submitted alphas into local DB.", len(synced_records))
+            logger.info(
+                "Successfully synced %d submitted alphas into local DB.",
+                len(synced_records),
+            )
             return synced_records
 
         finally:

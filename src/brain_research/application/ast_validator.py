@@ -41,14 +41,16 @@ __all__ = [
     "ExpressionValidationError",
 ]
 
-GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset({
-    "subindustry",
-    "industry",
-    "sector",
-    "exchange",
-    "market",
-    "country",
-})
+GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "subindustry",
+        "industry",
+        "sector",
+        "exchange",
+        "market",
+        "country",
+    }
+)
 
 
 def validate_ast_expression(
@@ -84,10 +86,18 @@ def validate_densify_units(
             return True, None
 
     # Check catalog metadata if available
-    field_meta = active_catalog.field_map.get(clean_arg) if hasattr(active_catalog, "field_map") else None
+    field_meta = (
+        active_catalog.field_map.get(clean_arg)
+        if hasattr(active_catalog, "field_map")
+        else None
+    )
     if field_meta is None:
         # Search fields in catalog
-        matched = [f for f in active_catalog.fields if f.name == clean_arg or f.field_name == clean_arg]
+        matched = [
+            f
+            for f in active_catalog.fields
+            if f.name == clean_arg or f.field_name == clean_arg
+        ]
         if matched:
             field_meta = matched[0]
 
@@ -144,9 +154,19 @@ def validate_event_compatibility(
     return True, None
 
 
-LOGICAL_COMPARISON_OPS: frozenset[str] = frozenset({
-    "and", "or", "equal", "not", "less", "greater", "not_equal", "less_equal", "greater_equal"
-})
+LOGICAL_COMPARISON_OPS: frozenset[str] = frozenset(
+    {
+        "and",
+        "or",
+        "equal",
+        "not",
+        "less",
+        "greater",
+        "not_equal",
+        "less_equal",
+        "greater_equal",
+    }
+)
 
 
 def _is_denominator_offset_guard(node: ASTNode) -> bool:
@@ -175,8 +195,12 @@ def _count_accumulative_adds(node: ASTNode, in_denominator: bool = False) -> int
     kind = getattr(node, "kind", "")
     node_type = getattr(node, "node_type", "")
 
-    is_add = (kind in ("function", "operator") or node_type == "operator") and val == "add"
-    is_divide = (kind in ("function", "operator") or node_type == "operator") and val == "divide"
+    is_add = (
+        kind in ("function", "operator") or node_type == "operator"
+    ) and val == "add"
+    is_divide = (
+        kind in ("function", "operator") or node_type == "operator"
+    ) and val == "divide"
     is_div_slash = kind == "binary_op" and val == "/"
 
     current_count = 0
@@ -189,10 +213,14 @@ def _count_accumulative_adds(node: ASTNode, in_denominator: bool = False) -> int
     if is_divide or is_div_slash:
         for idx, child in enumerate(children):
             child_in_denom = in_denominator or (idx >= 1)
-            current_count += _count_accumulative_adds(child, in_denominator=child_in_denom)
+            current_count += _count_accumulative_adds(
+                child, in_denominator=child_in_denom
+            )
     else:
         for child in children:
-            current_count += _count_accumulative_adds(child, in_denominator=in_denominator)
+            current_count += _count_accumulative_adds(
+                child, in_denominator=in_denominator
+            )
 
     return current_count
 
@@ -217,12 +245,12 @@ def check_add_accumulation(expression: str) -> tuple[bool, str | None]:
         return False, None
     except Exception:
         cleaned = re.sub(
-            r'\bdivide\s*\([^,]+,\s*add\s*\([^,]+,\s*[0-9]+(?:\.[0-9]+)?\s*\)\s*\)',
-            '',
+            r"\bdivide\s*\([^,]+,\s*add\s*\([^,]+,\s*[0-9]+(?:\.[0-9]+)?\s*\)\s*\)",
+            "",
             expression,
             flags=re.IGNORECASE,
         )
-        add_matches = re.findall(r'\badd\s*\(', cleaned, flags=re.IGNORECASE)
+        add_matches = re.findall(r"\badd\s*\(", cleaned, flags=re.IGNORECASE)
         if len(add_matches) >= 3:
             return True, (
                 f"ADDITIVE_ACCUMULATION_TRAP: expression contains {len(add_matches)} 'add' operators "
@@ -243,14 +271,22 @@ def check_group_logical_operators(
             dt = str(getattr(f, "data_type", "") or "").lower()
             u = str(getattr(f, "unit", "") or "").lower()
             cat = str(getattr(f, "category", "") or "").lower()
-            if dt in {"group", "classification"} or u == "group" or cat in {"group", "classification"}:
+            if (
+                dt in {"group", "classification"}
+                or u == "group"
+                or cat in {"group", "classification"}
+            ):
                 group_fields_set.add(f.name)
                 if getattr(f, "field_name", None):
                     group_fields_set.add(f.field_name)
 
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|[(),]", expression)
     for i, tok in enumerate(tokens):
-        if tok.lower() in LOGICAL_COMPARISON_OPS and i + 1 < len(tokens) and tokens[i + 1] == "(":
+        if (
+            tok.lower() in LOGICAL_COMPARISON_OPS
+            and i + 1 < len(tokens)
+            and tokens[i + 1] == "("
+        ):
             depth = 1
             j = i + 2
             current_arg_tokens = []
@@ -278,7 +314,9 @@ def check_group_logical_operators(
                     return True, (
                         f"SEMANTIC_LOGICAL_GROUP_MISMATCH: Group input '{arg_toks[0]}' cannot be used as logical input in '{tok}'"
                     )
-                elif len(arg_toks) <= 2 and any(t.lower() in group_fields_set for t in arg_toks):
+                elif len(arg_toks) <= 2 and any(
+                    t.lower() in group_fields_set for t in arg_toks
+                ):
                     for t in arg_toks:
                         if t.lower() in group_fields_set:
                             return True, (
@@ -303,7 +341,11 @@ def check_group_operator_unit_and_arity(
             dt = str(getattr(f, "data_type", "") or "").lower()
             u = str(getattr(f, "unit", "") or "").lower()
             cat = str(getattr(f, "category", "") or "").lower()
-            if dt in {"group", "classification"} or u == "group" or cat in {"group", "classification"}:
+            if (
+                dt in {"group", "classification"}
+                or u == "group"
+                or cat in {"group", "classification"}
+            ):
                 group_allowlist.add(f.name.lower())
                 if getattr(f, "field_name", None):
                     group_allowlist.add(f.field_name.lower())
@@ -398,7 +440,10 @@ def check_derivative_zscore_safety(expression: str) -> tuple[bool, str | None]:
     pattern = r"ts_zscore\s*\(\s*([a-zA-Z0-9_]+)\s*,"
     for match in re.finditer(pattern, expression, re.IGNORECASE):
         field_name = match.group(1).lower()
-        if any(suffix in field_name for suffix in ("_derivative", "_diff", "_change", "revision_rank", "sparse")):
+        if any(
+            suffix in field_name
+            for suffix in ("_derivative", "_diff", "_change", "revision_rank", "sparse")
+        ):
             return False, (
                 f"SPARSE_DERIVATIVE_ZSCORE: Field '{field_name}' has discrete step-variance; "
                 f"use ts_rank({field_name}, window) or regularized division instead of ts_zscore."
@@ -419,7 +464,9 @@ class StrictAstPreflightValidator:
             (is_valid, list_of_error_messages)
         """
         if has_unconstrained_divide(expression):
-            return False, ["UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"]
+            return False, [
+                "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"
+            ]
 
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:
@@ -437,7 +484,9 @@ class StrictAstPreflightValidator:
         if has_norm_err and norm_err:
             return False, [norm_err]
 
-        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(expression, self.catalog)
+        has_grp_unit_err, grp_unit_err = check_group_operator_unit_and_arity(
+            expression, self.catalog
+        )
         if has_grp_unit_err and grp_unit_err:
             return False, [grp_unit_err]
 
@@ -498,7 +547,13 @@ def check_rank_hygiene(
     """Check rank hygiene rules: reject deep nested rank (> max_nesting) and excessive parallel rank (> max_parallel)."""
     depth, count = compute_rank_topology(expression)
     if depth > max_nesting:
-        return True, f"EXCESSIVE_RANK_NESTING: excessive nested rank depth ({depth} > {max_nesting} distorting signal distribution)"
+        return (
+            True,
+            f"EXCESSIVE_RANK_NESTING: excessive nested rank depth ({depth} > {max_nesting} distorting signal distribution)",
+        )
     if count > max_parallel:
-        return True, f"EXCESSIVE_PARALLEL_RANK: excessive parallel rank count ({count} > {max_parallel} distinct rank transforms)"
+        return (
+            True,
+            f"EXCESSIVE_PARALLEL_RANK: excessive parallel rank count ({count} > {max_parallel} distinct rank transforms)",
+        )
     return False, None

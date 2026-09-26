@@ -410,11 +410,14 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
         core_fields = ["close", "returns", "volume", "open", "high", "low"]
         catalog_field_names = [
-            f.name for f in self.catalog.fields
+            f.name
+            for f in self.catalog.fields
             if f.category not in {"group", "Classification", "CLASSIFICATION"}
         ]
         ordered_fields = [f for f in core_fields if f in catalog_field_names]
-        ordered_fields.extend([f for f in catalog_field_names if f not in ordered_fields])
+        ordered_fields.extend(
+            [f for f in catalog_field_names if f not in ordered_fields]
+        )
         fields = (
             ordered_fields
             if ordered_fields
@@ -462,14 +465,28 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     expr_to_test = plan.proposed_expression
 
                     # Domain mechanism: inline portfolio feedback & evidence compression steer search trajectory deterministically
-                    if not self.delayed_portfolio_filtering and self.enable_portfolio_awareness and existing_portfolio_exprs:
-                        used_fields = {f for p_expr in existing_portfolio_exprs for f in fields if f in p_expr}
+                    if (
+                        not self.delayed_portfolio_filtering
+                        and self.enable_portfolio_awareness
+                        and existing_portfolio_exprs
+                    ):
+                        used_fields = {
+                            f
+                            for p_expr in existing_portfolio_exprs
+                            for f in fields
+                            if f in p_expr
+                        }
                         unused_fields = [f for f in fields if f not in used_fields]
                         if unused_fields:
                             target_field = unused_fields[0]
                             expr_to_test = f"ts_rank({target_field}, 10)"
-                    elif not self.enable_evidence_compression and active_memory.findings:
-                        has_full_ev = any("ROBUST_ALPHA_FULL_EVIDENCE" in f.conclusion for f in active_memory.findings)
+                    elif (
+                        not self.enable_evidence_compression and active_memory.findings
+                    ):
+                        has_full_ev = any(
+                            "ROBUST_ALPHA_FULL_EVIDENCE" in f.conclusion
+                            for f in active_memory.findings
+                        )
                         if has_full_ev:
                             # Domain mechanism: uncompressed evidence in memory provides detailed metrics, steering parameter calibration
                             target_field = fields[0] if fields else "close"
@@ -480,7 +497,16 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         )
                     elif not expr_to_test or expr_to_test in tested_expressions:
                         price_fields = [
-                            f for f in ["close", "returns", "open", "high", "low", "volume", "vwap"]
+                            f
+                            for f in [
+                                "close",
+                                "returns",
+                                "open",
+                                "high",
+                                "low",
+                                "volume",
+                                "vwap",
+                            ]
                             if f in fields
                         ]
                         other_fields = [f for f in fields if f not in price_fields]
@@ -495,9 +521,13 @@ class AutonomousResearchAgent(BaseSearchAgent):
                     # State: CandidateStatus.VALIDATED
                     val = self.compiler.validate(expr_to_test) if expr_to_test else None
                     if not expr_to_test or val is None or not val.valid:
-                        fallback_candidates = _catalog_fallback_expressions(self.catalog, 1)
+                        fallback_candidates = _catalog_fallback_expressions(
+                            self.catalog, 1
+                        )
                         if not fallback_candidates:
-                            raise ValueError("no catalog-valid benchmark candidate is available")
+                            raise ValueError(
+                                "no catalog-valid benchmark candidate is available"
+                            )
                         expr_to_test = fallback_candidates[0]
                         val = self.compiler.validate(expr_to_test)
 
@@ -588,7 +618,9 @@ class AutonomousResearchAgent(BaseSearchAgent):
                         if self.enable_robustness:
                             rem_budget = budget - adapter.simulation_count
                             if rem_budget >= 2:
-                                rob_vars = robustness_svc.generate_perturbation_suite(cand)
+                                rob_vars = robustness_svc.generate_perturbation_suite(
+                                    cand
+                                )
                                 var_cands = rob_vars[:2]
                                 suite_exps = [exp]
 
@@ -608,7 +640,9 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                     )
                                     try:
                                         var_sim = adapter.simulate(var_req)
-                                        var_s = (var_sim.metrics or {}).get("sharpe", 0.0)
+                                        var_s = (var_sim.metrics or {}).get(
+                                            "sharpe", 0.0
+                                        )
                                         var_class = (
                                             ExperimentClassification.ROBUST_DISCOVERY
                                             if var_s >= 1.20
@@ -657,13 +691,21 @@ class AutonomousResearchAgent(BaseSearchAgent):
                                     )
                                 else:
                                     cand.status = CandidateStatus.UNVERIFIED
-                                    trace.classification = ExperimentClassification.UNVERIFIED_CENSORED
-                                    trace.robustness_outcome = "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                    trace.classification = (
+                                        ExperimentClassification.UNVERIFIED_CENSORED
+                                    )
+                                    trace.robustness_outcome = (
+                                        "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                    )
                                     is_robust = False
                             else:
                                 cand.status = CandidateStatus.UNVERIFIED
-                                trace.classification = ExperimentClassification.UNVERIFIED_CENSORED
-                                trace.robustness_outcome = "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                trace.classification = (
+                                    ExperimentClassification.UNVERIFIED_CENSORED
+                                )
+                                trace.robustness_outcome = (
+                                    "INSUFFICIENT_ROBUSTNESS_BUDGET"
+                                )
                                 is_robust = False
                         else:
                             is_robust = True
@@ -696,25 +738,39 @@ class AutonomousResearchAgent(BaseSearchAgent):
                             )
                             active_memory.record_promising_alpha(cand.expression)
 
-                            if not self.delayed_portfolio_filtering and self.enable_portfolio_awareness:
+                            if (
+                                not self.delayed_portfolio_filtering
+                                and self.enable_portfolio_awareness
+                            ):
                                 assessment = portfolio_svc.assess_candidate(
                                     candidate=cand,
                                     existing_portfolio=existing_portfolio_exprs,
                                     candidate_sharpe=sim_s_obs,
                                 )
                                 item["portfolio_assessment"] = assessment
-                                is_sel = assessment.is_portfolio_ready or assessment.is_structurally_novel
+                                is_sel = (
+                                    assessment.is_portfolio_ready
+                                    or assessment.is_structurally_novel
+                                )
                                 port_idx = len(existing_portfolio_exprs)
                                 trace.portfolio_selected = is_sel
                                 trace.portfolio_decision_index = port_idx
-                                reason_str = ", ".join(assessment.rejection_reasons) if getattr(assessment, "rejection_reasons", None) else None
-                                trace.portfolio_exclusion_reason = reason_str if not is_sel else None
+                                reason_str = (
+                                    ", ".join(assessment.rejection_reasons)
+                                    if getattr(assessment, "rejection_reasons", None)
+                                    else None
+                                )
+                                trace.portfolio_exclusion_reason = (
+                                    reason_str if not is_sel else None
+                                )
                                 if is_sel:
                                     item["status"] = CandidateStatus.PORTFOLIO_SELECTED
                                     existing_portfolio_exprs.append(cand.expression)
                                     trace.portfolio_outcome = "SELECTED_INLINE"
                                 else:
-                                    trace.portfolio_outcome = f"EXCLUDED_INLINE:{reason_str}"
+                                    trace.portfolio_outcome = (
+                                        f"EXCLUDED_INLINE:{reason_str}"
+                                    )
         except BudgetExhaustedError:
             pass
 
@@ -724,7 +780,9 @@ class AutonomousResearchAgent(BaseSearchAgent):
             portfolio_selected_discoveries = list(discovery_pool)
             for idx, item in enumerate(discovery_pool):
                 cand_obj = item.get("cand")
-                c_id = getattr(cand_obj, "candidate_id", None) or item.get("candidate_id")
+                c_id = getattr(cand_obj, "candidate_id", None) or item.get(
+                    "candidate_id"
+                )
                 expr = item.get("expression") or getattr(cand_obj, "expression", "")
                 for t in decision_traces:
                     if t.experiment_id == c_id or t.candidate_expression == expr:
@@ -740,7 +798,11 @@ class AutonomousResearchAgent(BaseSearchAgent):
             )
             # Back-propagate Stage-2 portfolio outcomes into decision_traces
             selected_ids = {
-                (it["cand"].candidate_id if hasattr(it.get("cand"), "candidate_id") else str(it.get("candidate_id")))
+                (
+                    it["cand"].candidate_id
+                    if hasattr(it.get("cand"), "candidate_id")
+                    else str(it.get("candidate_id"))
+                )
                 for it in portfolio_selected_discoveries
                 if it.get("cand") or it.get("candidate_id")
             }
@@ -751,23 +813,45 @@ class AutonomousResearchAgent(BaseSearchAgent):
 
             for idx, item in enumerate(discovery_pool):
                 cand_obj = item.get("cand")
-                c_id = getattr(cand_obj, "candidate_id", None) or item.get("candidate_id")
+                c_id = getattr(cand_obj, "candidate_id", None) or item.get(
+                    "candidate_id"
+                )
                 expr = item.get("expression") or getattr(cand_obj, "expression", "")
                 is_selected = (c_id in selected_ids) or (expr in selected_exprs)
                 assessment_obj = item.get("portfolio_assessment")
-                reasons = getattr(assessment_obj, "rejection_reasons", []) if assessment_obj else []
-                reason_str = ", ".join(reasons) if reasons else ("PORTFOLIO_CORRELATION_OR_REDUNDANCY" if not is_selected else None)
+                reasons = (
+                    getattr(assessment_obj, "rejection_reasons", [])
+                    if assessment_obj
+                    else []
+                )
+                reason_str = (
+                    ", ".join(reasons)
+                    if reasons
+                    else (
+                        "PORTFOLIO_CORRELATION_OR_REDUNDANCY"
+                        if not is_selected
+                        else None
+                    )
+                )
 
                 for t in decision_traces:
                     if t.experiment_id == c_id or t.candidate_expression == expr:
                         t.portfolio_selected = is_selected
                         t.portfolio_decision_index = idx
                         t.portfolio_timestamp_idx = adapter.simulation_count
-                        t.portfolio_exclusion_reason = reason_str if not is_selected else None
-                        t.portfolio_outcome = "SELECTED_STAGE2" if is_selected else f"EXCLUDED_STAGE2:{reason_str}"
+                        t.portfolio_exclusion_reason = (
+                            reason_str if not is_selected else None
+                        )
+                        t.portfolio_outcome = (
+                            "SELECTED_STAGE2"
+                            if is_selected
+                            else f"EXCLUDED_STAGE2:{reason_str}"
+                        )
         else:
             portfolio_selected_discoveries = [
-                item for item in discovery_pool if item.get("status") == CandidateStatus.PORTFOLIO_SELECTED
+                item
+                for item in discovery_pool
+                if item.get("status") == CandidateStatus.PORTFOLIO_SELECTED
             ]
 
         strategy_title = (

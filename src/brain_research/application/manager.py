@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 class ResearchOpportunityEngine:
     """Discovers, scores, and ranks quantitative research opportunities."""
+
     DYNAMIC_THEME_TEMPLATES: dict[FactorTheme, list[dict[str, Any]]] = {
         FactorTheme.PRICE_MOMENTUM_REVERSAL: [
             {
@@ -49,8 +50,20 @@ class ResearchOpportunityEngine:
                     "multi-day price intervals with decay smoothing."
                 ),
                 "target_categories": ["Price Volume"],
-                "target_keywords": ["momentum", "reversal", "drift", "trend", "cascade", "exhaustion"],
-                "suggested_operators": ["ts_decay_linear", "ts_mean", "rank", "ts_delta"],
+                "target_keywords": [
+                    "momentum",
+                    "reversal",
+                    "drift",
+                    "trend",
+                    "cascade",
+                    "exhaustion",
+                ],
+                "suggested_operators": [
+                    "ts_decay_linear",
+                    "ts_mean",
+                    "rank",
+                    "ts_delta",
+                ],
             },
             {
                 "title": "Cross-Sectional Residual Velocity & Acceleration Drift",
@@ -59,8 +72,19 @@ class ResearchOpportunityEngine:
                     "factor beta through decay-weighted velocity."
                 ),
                 "target_categories": ["Price Volume"],
-                "target_keywords": ["velocity", "acceleration", "drift", "residual", "continuation"],
-                "suggested_operators": ["ts_delta", "rank", "ts_decay_linear", "group_neutralize"],
+                "target_keywords": [
+                    "velocity",
+                    "acceleration",
+                    "drift",
+                    "residual",
+                    "continuation",
+                ],
+                "suggested_operators": [
+                    "ts_delta",
+                    "rank",
+                    "ts_decay_linear",
+                    "group_neutralize",
+                ],
             },
             {
                 "title": "Multi-Horizon Trend Exhaustion & Contrarian Reversal",
@@ -73,8 +97,19 @@ class ResearchOpportunityEngine:
                 # ``spread`` proxy path: that lexical hint can resolve to a
                 # fundamental debt-basis field even though this opportunity
                 # is allocated price/volume fields.
-                "target_keywords": ["reversal", "exhaustion", "support", "resistance", "contrarian"],
-                "suggested_operators": ["ts_rank", "ts_decay_linear", "rank", "ts_zscore"],
+                "target_keywords": [
+                    "reversal",
+                    "exhaustion",
+                    "support",
+                    "resistance",
+                    "contrarian",
+                ],
+                "suggested_operators": [
+                    "ts_rank",
+                    "ts_decay_linear",
+                    "rank",
+                    "ts_zscore",
+                ],
             },
         ],
         FactorTheme.VOLUME_LIQUIDITY: [
@@ -85,8 +120,21 @@ class ResearchOpportunityEngine:
                     "divergences normalized by volume and market activity."
                 ),
                 "target_categories": ["Price Volume"],
-                "target_keywords": ["liquidity", "imbalance", "turnover", "order_flow", "depth", "spread"],
-                "suggested_operators": ["multiply", "divide", "ts_decay_linear", "rank", "group_rank"],
+                "target_keywords": [
+                    "liquidity",
+                    "imbalance",
+                    "turnover",
+                    "order_flow",
+                    "depth",
+                    "spread",
+                ],
+                "suggested_operators": [
+                    "multiply",
+                    "divide",
+                    "ts_decay_linear",
+                    "rank",
+                    "group_rank",
+                ],
             },
             {
                 "title": "Abnormal Turnover Shock & Institutional Accumulation",
@@ -95,7 +143,14 @@ class ResearchOpportunityEngine:
                     "indicating unannounced institutional position building."
                 ),
                 "target_categories": ["Price Volume"],
-                "target_keywords": ["turnover", "shock", "accumulation", "volume", "abnormal", "surge"],
+                "target_keywords": [
+                    "turnover",
+                    "shock",
+                    "accumulation",
+                    "volume",
+                    "abnormal",
+                    "surge",
+                ],
                 "suggested_operators": ["divide", "ts_mean", "rank", "group_rank"],
             },
             {
@@ -105,8 +160,20 @@ class ResearchOpportunityEngine:
                     "imbalances and temporary liquidity scarcity."
                 ),
                 "target_categories": ["Price Volume"],
-                "target_keywords": ["illiquidity", "friction", "spread", "inventory", "short_interest", "borrow_fee"],
-                "suggested_operators": ["rank", "ts_decay_linear", "divide", "group_neutralize"],
+                "target_keywords": [
+                    "illiquidity",
+                    "friction",
+                    "spread",
+                    "inventory",
+                    "short_interest",
+                    "borrow_fee",
+                ],
+                "suggested_operators": [
+                    "rank",
+                    "ts_decay_linear",
+                    "divide",
+                    "group_neutralize",
+                ],
             },
         ],
         FactorTheme.FUNDAMENTAL_VALUATION: [
@@ -117,8 +184,20 @@ class ResearchOpportunityEngine:
                     "relative to industry peers with low portfolio turnover."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["valuation", "yield", "multiple", "cash_flow", "enterprise_value", "book_value"],
-                "suggested_operators": ["group_rank", "group_neutralize", "rank", "divide"],
+                "target_keywords": [
+                    "valuation",
+                    "yield",
+                    "multiple",
+                    "cash_flow",
+                    "enterprise_value",
+                    "book_value",
+                ],
+                "suggested_operators": [
+                    "group_rank",
+                    "group_neutralize",
+                    "rank",
+                    "divide",
+                ],
             },
             {
                 "title": "Enterprise Multiple Disconnect & Cash Flow Yield Spread",
@@ -127,8 +206,20 @@ class ResearchOpportunityEngine:
                     "cash generation within standardized industry cohorts."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["enterprise_value", "cash_flow", "fcf", "operating_cash", "ebitda", "multiple"],
-                "suggested_operators": ["divide", "group_rank", "group_neutralize", "rank"],
+                "target_keywords": [
+                    "enterprise_value",
+                    "cash_flow",
+                    "fcf",
+                    "operating_cash",
+                    "ebitda",
+                    "multiple",
+                ],
+                "suggested_operators": [
+                    "divide",
+                    "group_rank",
+                    "group_neutralize",
+                    "rank",
+                ],
             },
             {
                 "title": "Asset Tangibility & Book-to-Market Disparity Arbitrage",
@@ -137,8 +228,20 @@ class ResearchOpportunityEngine:
                     "values significantly deviate from equity valuation."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["tangibility", "book_value", "balance_sheet", "liabilities", "assets", "arbitrage"],
-                "suggested_operators": ["group_neutralize", "group_zscore", "rank", "divide"],
+                "target_keywords": [
+                    "tangibility",
+                    "book_value",
+                    "balance_sheet",
+                    "liabilities",
+                    "assets",
+                    "arbitrage",
+                ],
+                "suggested_operators": [
+                    "group_neutralize",
+                    "group_zscore",
+                    "rank",
+                    "divide",
+                ],
             },
         ],
         FactorTheme.QUALITY_PROFITABILITY: [
@@ -149,8 +252,19 @@ class ResearchOpportunityEngine:
                     "over distressed and low-quality sector peers."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["capital_efficiency", "profitability", "roic", "margin_expansion", "asset_turnover"],
-                "suggested_operators": ["group_rank", "group_zscore", "rank", "ts_decay_linear"],
+                "target_keywords": [
+                    "capital_efficiency",
+                    "profitability",
+                    "roic",
+                    "margin_expansion",
+                    "asset_turnover",
+                ],
+                "suggested_operators": [
+                    "group_rank",
+                    "group_zscore",
+                    "rank",
+                    "ts_decay_linear",
+                ],
             },
             {
                 "title": "DuPont Margin Decomposition & Operating Efficiency Vector",
@@ -159,8 +273,19 @@ class ResearchOpportunityEngine:
                     "margin trajectories to surface quality leaders."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["margin", "operating_efficiency", "dupont", "turnover", "profit_margin"],
-                "suggested_operators": ["multiply", "group_rank", "rank", "ts_decay_linear"],
+                "target_keywords": [
+                    "margin",
+                    "operating_efficiency",
+                    "dupont",
+                    "turnover",
+                    "profit_margin",
+                ],
+                "suggested_operators": [
+                    "multiply",
+                    "group_rank",
+                    "rank",
+                    "ts_decay_linear",
+                ],
             },
             {
                 "title": "Cash Flow Earnings Quality & Accrual Persistence Arbitrage",
@@ -169,7 +294,13 @@ class ResearchOpportunityEngine:
                     "accrual distortions across reporting entities."
                 ),
                 "target_categories": ["Fundamental"],
-                "target_keywords": ["earnings_quality", "accrual", "operating_cash", "working_capital", "persistence"],
+                "target_keywords": [
+                    "earnings_quality",
+                    "accrual",
+                    "operating_cash",
+                    "working_capital",
+                    "persistence",
+                ],
                 "suggested_operators": ["subtract", "divide", "group_rank", "rank"],
             },
         ],
@@ -181,8 +312,20 @@ class ResearchOpportunityEngine:
                     "institutional analyst consensus updates."
                 ),
                 "target_categories": ["Analyst", "News"],
-                "target_keywords": ["revision", "estimate", "consensus", "target_price", "earnings_drift", "recommendation"],
-                "suggested_operators": ["ts_delta", "divide", "rank", "group_neutralize"],
+                "target_keywords": [
+                    "revision",
+                    "estimate",
+                    "consensus",
+                    "target_price",
+                    "earnings_drift",
+                    "recommendation",
+                ],
+                "suggested_operators": [
+                    "ts_delta",
+                    "divide",
+                    "rank",
+                    "group_neutralize",
+                ],
             },
             {
                 "title": "Sell-Side Disagreement & Target Price Revision Velocity",
@@ -191,7 +334,13 @@ class ResearchOpportunityEngine:
                     "dispersion ahead of scheduled quarterly updates."
                 ),
                 "target_categories": ["Analyst", "News"],
-                "target_keywords": ["target_price", "revision_velocity", "disagreement", "broker", "dispersion"],
+                "target_keywords": [
+                    "target_price",
+                    "revision_velocity",
+                    "disagreement",
+                    "broker",
+                    "dispersion",
+                ],
                 "suggested_operators": ["ts_delta", "group_rank", "rank", "divide"],
             },
             {
@@ -201,8 +350,19 @@ class ResearchOpportunityEngine:
                     "positive multi-analyst estimate upgrades."
                 ),
                 "target_categories": ["Analyst", "News"],
-                "target_keywords": ["surprise", "consensus_migration", "upgrade", "earnings", "analyst_drift"],
-                "suggested_operators": ["rank", "ts_decay_linear", "group_neutralize", "ts_delta"],
+                "target_keywords": [
+                    "surprise",
+                    "consensus_migration",
+                    "upgrade",
+                    "earnings",
+                    "analyst_drift",
+                ],
+                "suggested_operators": [
+                    "rank",
+                    "ts_decay_linear",
+                    "group_neutralize",
+                    "ts_delta",
+                ],
             },
         ],
         FactorTheme.VOLATILITY_RISK: [
@@ -213,7 +373,13 @@ class ResearchOpportunityEngine:
                     "volatility stocks versus stable quality equities."
                 ),
                 "target_categories": ["Option", "Price Volume"],
-                "target_keywords": ["idiosyncratic_volatility", "tail_risk", "volatility", "skew", "hedging"],
+                "target_keywords": [
+                    "idiosyncratic_volatility",
+                    "tail_risk",
+                    "volatility",
+                    "skew",
+                    "hedging",
+                ],
                 "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
             },
             {
@@ -223,8 +389,19 @@ class ResearchOpportunityEngine:
                     "generated by high lottery-demand equity assets."
                 ),
                 "target_categories": ["Option", "Price Volume"],
-                "target_keywords": ["downside_volatility", "semivariance", "asymmetry", "lottery_demand", "tail"],
-                "suggested_operators": ["ts_std_dev", "rank", "group_neutralize", "multiply"],
+                "target_keywords": [
+                    "downside_volatility",
+                    "semivariance",
+                    "asymmetry",
+                    "lottery_demand",
+                    "tail",
+                ],
+                "suggested_operators": [
+                    "ts_std_dev",
+                    "rank",
+                    "group_neutralize",
+                    "multiply",
+                ],
             },
             {
                 "title": "Implied Volatility Surface Skew & Tail Risk Differential",
@@ -233,8 +410,19 @@ class ResearchOpportunityEngine:
                     "demand and realized cross-sectional volatility."
                 ),
                 "target_categories": ["Option", "Price Volume"],
-                "target_keywords": ["implied_volatility", "iv_skew", "tail_risk", "surface_skew", "put_call"],
-                "suggested_operators": ["subtract", "rank", "ts_decay_linear", "group_rank"],
+                "target_keywords": [
+                    "implied_volatility",
+                    "iv_skew",
+                    "tail_risk",
+                    "surface_skew",
+                    "put_call",
+                ],
+                "suggested_operators": [
+                    "subtract",
+                    "rank",
+                    "ts_decay_linear",
+                    "group_rank",
+                ],
             },
         ],
         FactorTheme.MACRO_CROSS_ASSET: [
@@ -245,8 +433,19 @@ class ResearchOpportunityEngine:
                     "leadership and sector return differentials."
                 ),
                 "target_categories": ["Model", "Price Volume"],
-                "target_keywords": ["beta", "correlation", "returns", "volume", "market"],
-                "suggested_operators": ["ts_delta", "rank", "group_neutralize", "ts_decay_linear"],
+                "target_keywords": [
+                    "beta",
+                    "correlation",
+                    "returns",
+                    "volume",
+                    "market",
+                ],
+                "suggested_operators": [
+                    "ts_delta",
+                    "rank",
+                    "group_neutralize",
+                    "ts_decay_linear",
+                ],
             },
             {
                 "title": "Commodity & Interest Rate Yield Curve Transmission",
@@ -255,8 +454,19 @@ class ResearchOpportunityEngine:
                     "cross-sectional factor spreads and cyclical rotation."
                 ),
                 "target_categories": ["Model", "Fundamental"],
-                "target_keywords": ["beta", "correlation", "sales", "operating_income", "returns"],
-                "suggested_operators": ["ts_delta", "multiply", "rank", "group_neutralize"],
+                "target_keywords": [
+                    "beta",
+                    "correlation",
+                    "sales",
+                    "operating_income",
+                    "returns",
+                ],
+                "suggested_operators": [
+                    "ts_delta",
+                    "multiply",
+                    "rank",
+                    "group_neutralize",
+                ],
             },
             {
                 "title": "Cross-Asset Market Sensitivity & Factor Dispersal Dynamics",
@@ -265,8 +475,19 @@ class ResearchOpportunityEngine:
                     "inducing persistent capital reallocations across industries."
                 ),
                 "target_categories": ["Model", "Price Volume"],
-                "target_keywords": ["beta", "correlation", "adv20", "cap", "volatility"],
-                "suggested_operators": ["ts_decay_linear", "rank", "divide", "group_rank"],
+                "target_keywords": [
+                    "beta",
+                    "correlation",
+                    "adv20",
+                    "cap",
+                    "volatility",
+                ],
+                "suggested_operators": [
+                    "ts_decay_linear",
+                    "rank",
+                    "divide",
+                    "group_rank",
+                ],
             },
         ],
     }
@@ -293,12 +514,20 @@ class ResearchOpportunityEngine:
             if cartography and hasattr(cartography, "theme_experiment_counts")
             else 0
         )
-        port_count = cartography.get_effective_portfolio_count(theme) if cartography else 0
-        fail_patterns = cartography.theme_failure_patterns.get(theme.value, []) if cartography else []
+        port_count = (
+            cartography.get_effective_portfolio_count(theme) if cartography else 0
+        )
+        fail_patterns = (
+            cartography.theme_failure_patterns.get(theme.value, [])
+            if cartography
+            else []
+        )
 
         key = f"{theme.value}:{exp_count}:{total_exps}:{port_count}:{len(fail_patterns)}:{offset_seed}"
         hash_val = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
-        idx = int(exp_count * 3 + total_exps + int(port_count) + hash_val) % len(variants)
+        idx = int(exp_count * 3 + total_exps + int(port_count) + hash_val) % len(
+            variants
+        )
         return variants[idx]
 
     @classmethod
@@ -335,7 +564,10 @@ class ResearchOpportunityEngine:
                 or ""
             ).lower()
 
-            if dtype == "group" or cat_raw.upper().replace("-", "_") == "CLASSIFICATION":
+            if (
+                dtype == "group"
+                or cat_raw.upper().replace("-", "_") == "CLASSIFICATION"
+            ):
                 continue
 
             cat_norm = cat_raw.upper().replace("-", "_").replace(" ", "_")
@@ -346,102 +578,440 @@ class ResearchOpportunityEngine:
             is_match = False
 
             if theme == FactorTheme.PRICE_MOMENTUM_REVERSAL:
-                if any(c in cat_norm for c in ["PRICE", "MOMENTUM", "REVERSAL", "RETURNS", "TECHNICAL"]) and cat_norm != "PRICE_VOLUME":
+                if (
+                    any(
+                        c in cat_norm
+                        for c in [
+                            "PRICE",
+                            "MOMENTUM",
+                            "REVERSAL",
+                            "RETURNS",
+                            "TECHNICAL",
+                        ]
+                    )
+                    and cat_norm != "PRICE_VOLUME"
+                ):
                     is_match = True
                 elif cat_norm == "PRICE_VOLUME":
-                    if any(k in name_lower for k in ["close", "open", "high", "low", "return", "vwap", "price", "split", "dividend"]):
+                    if any(
+                        k in name_lower
+                        for k in [
+                            "close",
+                            "open",
+                            "high",
+                            "low",
+                            "return",
+                            "vwap",
+                            "price",
+                            "split",
+                            "dividend",
+                        ]
+                    ):
                         is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["momentum", "reversal", "trend", "drift", "close", "open", "high", "low", "returns", "vwap"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "momentum",
+                            "reversal",
+                            "trend",
+                            "drift",
+                            "close",
+                            "open",
+                            "high",
+                            "low",
+                            "returns",
+                            "vwap",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"close", "open", "high", "low", "returns", "vwap"}:
+                    elif name_lower in {
+                        "close",
+                        "open",
+                        "high",
+                        "low",
+                        "returns",
+                        "vwap",
+                    }:
                         is_match = True
                 elif any(k in tokens for k in ["momentum", "reversal", "drift"]):
                     is_match = True
 
             elif theme == FactorTheme.VOLUME_LIQUIDITY:
-                if any(c in cat_norm for c in ["VOLUME", "LIQUIDITY", "MICROSTRUCTURE", "ORDER_FLOW", "TURNOVER"]) and cat_norm not in {"PRICE_VOLUME", "NEWS_SENTIMENT"}:
+                if any(
+                    c in cat_norm
+                    for c in [
+                        "VOLUME",
+                        "LIQUIDITY",
+                        "MICROSTRUCTURE",
+                        "ORDER_FLOW",
+                        "TURNOVER",
+                    ]
+                ) and cat_norm not in {"PRICE_VOLUME", "NEWS_SENTIMENT"}:
                     is_match = True
                 elif cat_norm == "PRICE_VOLUME":
-                    if any(k in name_lower for k in ["volume", "adv", "turnover", "vwap", "sharesout"]):
+                    if any(
+                        k in name_lower
+                        for k in ["volume", "adv", "turnover", "vwap", "sharesout"]
+                    ):
                         is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["volume", "adv", "adv20", "adv60", "turnover", "liquidity", "illiquidity", "vwap", "order_flow", "order", "depth", "spread", "borrow_fee", "short_interest"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "volume",
+                            "adv",
+                            "adv20",
+                            "adv60",
+                            "turnover",
+                            "liquidity",
+                            "illiquidity",
+                            "vwap",
+                            "order_flow",
+                            "order",
+                            "depth",
+                            "spread",
+                            "borrow_fee",
+                            "short_interest",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"volume", "adv20", "adv60", "turnover", "vwap", "close"}:
+                    elif name_lower in {
+                        "volume",
+                        "adv20",
+                        "adv60",
+                        "turnover",
+                        "vwap",
+                        "close",
+                    }:
                         is_match = True
-                elif any(k in tokens for k in ["liquidity", "order_flow", "illiquidity"]):
+                elif any(
+                    k in tokens for k in ["liquidity", "order_flow", "illiquidity"]
+                ):
                     is_match = True
 
             elif theme == FactorTheme.FUNDAMENTAL_VALUATION:
-                if any(c in cat_norm for c in ["VALUATION", "BALANCE_SHEET", "CASH_FLOW"]):
+                if any(
+                    c in cat_norm for c in ["VALUATION", "BALANCE_SHEET", "CASH_FLOW"]
+                ):
                     is_match = True
                 elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
                     is_match = True
                 elif cat_norm == "FINANCIAL_RATIOS":
-                    if any(k in name_lower for k in ["pe", "pb", "ev", "ebitda", "book", "debt", "ratio", "equity", "current_ratio", "debt_to_equity"]):
+                    if any(
+                        k in name_lower
+                        for k in [
+                            "pe",
+                            "pb",
+                            "ev",
+                            "ebitda",
+                            "book",
+                            "debt",
+                            "ratio",
+                            "equity",
+                            "current_ratio",
+                            "debt_to_equity",
+                        ]
+                    ):
                         is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["valuation", "book_value", "pe_ratio", "pb_ratio", "ev_ebitda", "cash_flow", "pe", "pb", "ebitda", "sales", "assets", "liabilities", "debt", "equity", "capex", "fcf", "book"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "valuation",
+                            "book_value",
+                            "pe_ratio",
+                            "pb_ratio",
+                            "ev_ebitda",
+                            "cash_flow",
+                            "pe",
+                            "pb",
+                            "ebitda",
+                            "sales",
+                            "assets",
+                            "liabilities",
+                            "debt",
+                            "equity",
+                            "capex",
+                            "fcf",
+                            "book",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"pe", "pb", "ev_ebitda", "book_value", "roe", "fcf", "sales", "equity", "capex", "assets", "inventory", "liabilities", "cashflow_op", "net_income", "working_capital", "ebitda"}:
+                    elif name_lower in {
+                        "pe",
+                        "pb",
+                        "ev_ebitda",
+                        "book_value",
+                        "roe",
+                        "fcf",
+                        "sales",
+                        "equity",
+                        "capex",
+                        "assets",
+                        "inventory",
+                        "liabilities",
+                        "cashflow_op",
+                        "net_income",
+                        "working_capital",
+                        "ebitda",
+                    }:
                         is_match = True
-                elif any(k in tokens for k in ["valuation", "book_value", "pe_ratio", "pb_ratio", "ev_ebitda"]):
+                elif any(
+                    k in tokens
+                    for k in [
+                        "valuation",
+                        "book_value",
+                        "pe_ratio",
+                        "pb_ratio",
+                        "ev_ebitda",
+                    ]
+                ):
                     is_match = True
 
             elif theme == FactorTheme.QUALITY_PROFITABILITY:
-                if any(c in cat_norm for c in ["PROFITABILITY", "QUALITY", "EARNINGS_QUALITY", "CAPITAL_EFFICIENCY"]):
+                if any(
+                    c in cat_norm
+                    for c in [
+                        "PROFITABILITY",
+                        "QUALITY",
+                        "EARNINGS_QUALITY",
+                        "CAPITAL_EFFICIENCY",
+                    ]
+                ):
                     is_match = True
                 elif cat_norm == "FINANCIAL_RATIOS":
-                    if any(k in name_lower for k in ["roe", "roic", "roa", "margin", "turnover"]):
+                    if any(
+                        k in name_lower
+                        for k in ["roe", "roic", "roa", "margin", "turnover"]
+                    ):
                         is_match = True
                 elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
-                    if any(k in name_lower for k in ["net_income", "sales", "working_capital", "ebitda"]):
+                    if any(
+                        k in name_lower
+                        for k in ["net_income", "sales", "working_capital", "ebitda"]
+                    ):
                         is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["quality", "profitability", "gross_margin", "net_margin", "operating_margin", "roic", "roe", "roa", "asset_turnover", "net_income", "gross_profit", "efficiency"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "quality",
+                            "profitability",
+                            "gross_margin",
+                            "net_margin",
+                            "operating_margin",
+                            "roic",
+                            "roe",
+                            "roa",
+                            "asset_turnover",
+                            "net_income",
+                            "gross_profit",
+                            "efficiency",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"gross_margin", "net_income_growth", "roic", "asset_turnover", "roe", "fnd_roe", "fnd_roa", "net_income"}:
+                    elif name_lower in {
+                        "gross_margin",
+                        "net_income_growth",
+                        "roic",
+                        "asset_turnover",
+                        "roe",
+                        "fnd_roe",
+                        "fnd_roa",
+                        "net_income",
+                    }:
                         is_match = True
                 elif any(k in tokens for k in ["profitability", "capital_efficiency"]):
                     is_match = True
 
             elif theme == FactorTheme.ANALYST_SENTIMENT:
-                if any(c in cat_norm for c in ["ANALYST_ESTIMATES", "ANALYST_SENTIMENT", "NEWS_SENTIMENT", "SENTIMENT", "ESTIMATES", "ESG_SUSTAINABILITY", "SOCIAL", "NEWS"]):
+                if any(
+                    c in cat_norm
+                    for c in [
+                        "ANALYST_ESTIMATES",
+                        "ANALYST_SENTIMENT",
+                        "NEWS_SENTIMENT",
+                        "SENTIMENT",
+                        "ESTIMATES",
+                        "ESG_SUSTAINABILITY",
+                        "SOCIAL",
+                        "NEWS",
+                    ]
+                ):
                     is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["analyst", "estimate", "target_price", "recommendation", "revision", "sentiment", "buzz", "consensus", "esg", "rating", "eps"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "analyst",
+                            "estimate",
+                            "target_price",
+                            "recommendation",
+                            "revision",
+                            "sentiment",
+                            "buzz",
+                            "consensus",
+                            "esg",
+                            "rating",
+                            "eps",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"target_price", "eps_est_revisions", "recommendation", "earnings", "est_eps", "est_sales", "est_ebitda", "est_net_income", "est_recommendation", "eps_estimate", "eps_revisions", "sent_buzz", "sent_sentiment_score", "news_volume", "sentiment_score", "news_count"}:
+                    elif name_lower in {
+                        "target_price",
+                        "eps_est_revisions",
+                        "recommendation",
+                        "earnings",
+                        "est_eps",
+                        "est_sales",
+                        "est_ebitda",
+                        "est_net_income",
+                        "est_recommendation",
+                        "eps_estimate",
+                        "eps_revisions",
+                        "sent_buzz",
+                        "sent_sentiment_score",
+                        "news_volume",
+                        "sentiment_score",
+                        "news_count",
+                    }:
                         is_match = True
-                elif any(k in tokens for k in ["sentiment", "analyst_consensus", "earnings_drift"]):
+                elif any(
+                    k in tokens
+                    for k in ["sentiment", "analyst_consensus", "earnings_drift"]
+                ):
                     is_match = True
 
             elif theme == FactorTheme.VOLATILITY_RISK:
-                if any(c in cat_norm for c in ["VOLATILITY_RISK", "VOLATILITY", "RISK", "OPTIONS", "DERIVATIVES"]):
+                if any(
+                    c in cat_norm
+                    for c in [
+                        "VOLATILITY_RISK",
+                        "VOLATILITY",
+                        "RISK",
+                        "OPTIONS",
+                        "DERIVATIVES",
+                    ]
+                ):
                     is_match = True
                 elif cat_norm == "PRICE_VOLUME" and name_lower == "volume":
                     is_match = True
                 elif cat_norm == "MACRO_MARKET" and name_lower == "beta":
                     is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["volatility", "historical_volatility", "iv_skew", "skew", "atr", "stddev", "std_dev", "beta", "risk", "drawdown", "variance", "tail"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "volatility",
+                            "historical_volatility",
+                            "iv_skew",
+                            "skew",
+                            "atr",
+                            "stddev",
+                            "std_dev",
+                            "beta",
+                            "risk",
+                            "drawdown",
+                            "variance",
+                            "tail",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"historical_volatility", "iv_skew", "atr", "beta", "volume", "volatility"}:
+                    elif name_lower in {
+                        "historical_volatility",
+                        "iv_skew",
+                        "atr",
+                        "beta",
+                        "volume",
+                        "volatility",
+                    }:
                         is_match = True
                 elif any(k in tokens for k in ["volatility", "tail_risk", "iv_skew"]):
                     is_match = True
 
             elif theme == FactorTheme.MACRO_CROSS_ASSET:
-                if any(c in cat_norm for c in ["MACRO_MARKET", "MACRO", "CROSS_ASSET", "COMMODITY", "FIXED_INCOME", "CURRENCY", "ECONOMIC"]):
+                if any(
+                    c in cat_norm
+                    for c in [
+                        "MACRO_MARKET",
+                        "MACRO",
+                        "CROSS_ASSET",
+                        "COMMODITY",
+                        "FIXED_INCOME",
+                        "CURRENCY",
+                        "ECONOMIC",
+                    ]
+                ):
                     if cat_norm != "MICROSTRUCTURE_SHORT":
                         is_match = True
                 elif cat_norm == "PRICE_VOLUME" and name_lower in {"returns", "cap"}:
                     is_match = True
-                elif not cat_norm or cat_norm in {"UNKNOWN", "OTHER", "CUSTOM", "DEFAULT"}:
-                    if any(k in tokens for k in ["macro", "yield", "yield_spread", "oil", "crude", "sector_etf", "etf", "commodity", "inflation", "interest_rate", "rate", "currency", "cross_asset", "gdp", "market_cap"]):
+                elif not cat_norm or cat_norm in {
+                    "UNKNOWN",
+                    "OTHER",
+                    "CUSTOM",
+                    "DEFAULT",
+                }:
+                    if any(
+                        k in tokens
+                        for k in [
+                            "macro",
+                            "yield",
+                            "yield_spread",
+                            "oil",
+                            "crude",
+                            "sector_etf",
+                            "etf",
+                            "commodity",
+                            "inflation",
+                            "interest_rate",
+                            "rate",
+                            "currency",
+                            "cross_asset",
+                            "gdp",
+                            "market_cap",
+                        ]
+                    ):
                         is_match = True
-                    elif name_lower in {"yield_spread", "crude_oil", "sector_etf_flows", "returns", "market_cap", "beta"}:
+                    elif name_lower in {
+                        "yield_spread",
+                        "crude_oil",
+                        "sector_etf_flows",
+                        "returns",
+                        "market_cap",
+                        "beta",
+                    }:
                         is_match = True
                 elif any(k in tokens for k in ["macro", "cross_asset", "regime_shift"]):
                     is_match = True
@@ -493,7 +1063,9 @@ class ResearchOpportunityEngine:
                 elif isinstance(catalog_fields, (list, tuple, set)):
                     field_objs = list(catalog_fields)
                 for f in field_objs:
-                    name = getattr(f, "name", None) or (f.get("name") if isinstance(f, dict) else None)
+                    name = getattr(f, "name", None) or (
+                        f.get("name") if isinstance(f, dict) else None
+                    )
                     if name:
                         avail_fields.add(str(name))
 
@@ -508,7 +1080,9 @@ class ResearchOpportunityEngine:
 
             seen_names: set[str] = set()
             for f in field_objs:
-                name = getattr(f, "name", None) or (f.get("name") if isinstance(f, dict) else None)
+                name = getattr(f, "name", None) or (
+                    f.get("name") if isinstance(f, dict) else None
+                )
                 if name and str(name) in avail_fields and str(name) not in seen_names:
                     descriptors.append(f)
                     seen_names.add(str(name))
@@ -532,13 +1106,17 @@ class ResearchOpportunityEngine:
             # Derive candidate fields: when catalog is supplied, use catalog field metadata without theme template bias
             matched_descriptors: list[Any] = []
             if catalog is not None:
-                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, descriptors)
+                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(
+                    theme, descriptors
+                )
             else:
                 from brain_research.domain.alpha import default_catalog
 
                 cat_obj = default_catalog()
                 default_descriptors = cat_obj.fields
-                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(theme, default_descriptors)
+                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(
+                    theme, default_descriptors
+                )
                 if not cand_fields:
                     cand_fields = list(meta.get("target_keywords", []))
 
@@ -546,6 +1124,7 @@ class ResearchOpportunityEngine:
             cat_avail = set(avail_fields)
             if not cat_avail and catalog is None:
                 from brain_research.domain.alpha import default_catalog
+
                 cat_avail = set(default_catalog().field_names)
             if cand_fields:
                 from brain_research.application.generation import (
@@ -558,8 +1137,14 @@ class ResearchOpportunityEngine:
                 if resolved_cands:
                     cand_fields = resolved_cands
                 elif matched_descriptors:
-                    desc_valid = [getattr(d, "name", None) or (d.get("name") if isinstance(d, dict) else str(d)) for d in matched_descriptors]
-                    cand_fields = [f for f in desc_valid if f and f in cat_avail] or cand_fields
+                    desc_valid = [
+                        getattr(d, "name", None)
+                        or (d.get("name") if isinstance(d, dict) else str(d))
+                        for d in matched_descriptors
+                    ]
+                    cand_fields = [
+                        f for f in desc_valid if f and f in cat_avail
+                    ] or cand_fields
 
             if not cand_fields:
                 continue
@@ -569,7 +1154,9 @@ class ResearchOpportunityEngine:
             if exp_count > 0:
                 failure_penalty = min(1.0, failure_rate * 0.50)
                 if exp_count >= 3 and failure_rate >= 0.80:
-                    failure_penalty = min(1.0, failure_penalty + 0.35 + 0.10 * (exp_count - 3))
+                    failure_penalty = min(
+                        1.0, failure_penalty + 0.35 + 0.10 * (exp_count - 3)
+                    )
                 if "HIGH_TURNOVER" in rejection_patterns and exp_count >= 2:
                     failure_penalty = min(1.0, failure_penalty + 0.15)
 
@@ -607,7 +1194,9 @@ class ResearchOpportunityEngine:
 
             # 5. UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
             log_n = math.log(max(2, total_exps + 2))
-            ucb_term = (0.35 if exp_count == 0 else 0.25) * math.sqrt(log_n / (exp_count + 1))
+            ucb_term = (0.35 if exp_count == 0 else 0.25) * math.sqrt(
+                log_n / (exp_count + 1)
+            )
 
             # Multi-criteria score computation with UCB and anti-satiation
             raw_score = (
@@ -626,7 +1215,11 @@ class ResearchOpportunityEngine:
                 for f_desc in matched_descriptors:
                     rec_ops = (
                         getattr(f_desc, "recommended_operators", None)
-                        or (f_desc.get("recommended_operators") if isinstance(f_desc, dict) else None)
+                        or (
+                            f_desc.get("recommended_operators")
+                            if isinstance(f_desc, dict)
+                            else None
+                        )
                         or []
                     )
                     for op in rec_ops:
@@ -635,7 +1228,11 @@ class ResearchOpportunityEngine:
 
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             # Ensure candidate fields enforce non-price quota where possible
-            balanced_fields = enforce_non_price_field_quota(cand_fields, min_ratio=0.50) if cand_fields else cand_fields
+            balanced_fields = (
+                enforce_non_price_field_quota(cand_fields, min_ratio=0.50)
+                if cand_fields
+                else cand_fields
+            )
             target_cats = list(meta.get("target_categories", []))
             target_kws = list(meta.get("target_keywords", []))
             opportunities.append(
@@ -775,7 +1372,9 @@ class ResearchManager:
         conc_failures = 0
         recent_exps = list(reversed(experiments))[:10]
         for exp in recent_exps:
-            reasons = [str(r).upper() for r in (getattr(exp, "rejection_reasons", []) or [])]
+            reasons = [
+                str(r).upper() for r in (getattr(exp, "rejection_reasons", []) or [])
+            ]
             if any("CONCENTRATED_WEIGHT" in r or "SUB_UNIVERSE" in r for r in reasons):
                 conc_failures += 1
         if conc_failures >= 3:
@@ -783,8 +1382,10 @@ class ResearchManager:
 
         # 2. Hypothesis stagnation check: if 2+ hypotheses tried in this run without passing alphas
         theme_hyps = [
-            h for h in hypotheses
-            if str(getattr(h, "theme", "") or getattr(h, "title", "")).upper() == theme_upper
+            h
+            for h in hypotheses
+            if str(getattr(h, "theme", "") or getattr(h, "title", "")).upper()
+            == theme_upper
             or any(theme_upper in str(tag).upper() for tag in getattr(h, "tags", []))
         ]
         if len(theme_hyps) >= 2:
@@ -917,7 +1518,9 @@ class ResearchManager:
             current_theme_key = str(preferred_theme).strip().upper()
         elif hypotheses:
             latest_h = hypotheses[-1]
-            current_theme_key = str(getattr(latest_h, "theme", "") or getattr(latest_h, "title", "")).upper()
+            current_theme_key = str(
+                getattr(latest_h, "theme", "") or getattr(latest_h, "title", "")
+            ).upper()
             if not current_theme_key and getattr(latest_h, "tags", []):
                 current_theme_key = str(latest_h.tags[0]).upper()
 
@@ -932,14 +1535,20 @@ class ResearchManager:
 
         theme_stalled = False
         if current_theme_normalized:
-            theme_stalled = self.should_pivot_theme(current_theme_normalized, experiments, hypotheses)
+            theme_stalled = self.should_pivot_theme(
+                current_theme_normalized, experiments, hypotheses
+            )
 
         # 3. Evaluate and rank existing hypotheses
         # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
         # prioritize exploring the new packet over continuing old existing hypotheses.
         is_fresh_packet_exploration = False
         if packet is not None and getattr(packet, "packet_id", None):
-            known_packet_ids = {getattr(h, "packet_id", None) for h in hypotheses if getattr(h, "packet_id", None)}
+            known_packet_ids = {
+                getattr(h, "packet_id", None)
+                for h in hypotheses
+                if getattr(h, "packet_id", None)
+            }
             if packet.packet_id not in known_packet_ids:
                 is_fresh_packet_exploration = True
 
@@ -947,22 +1556,25 @@ class ResearchManager:
         scorecards = self.evaluate_hypotheses(hypotheses, experiments, per_hyp_limit)
 
         # Filter actionable scorecards. If theme is stalled, do not continue in the stalled theme!
-        actionable_cards = [
-            c for c in scorecards if not c.is_exhausted and not c.is_abandoned
-        ] if (not is_fresh_packet_exploration and not theme_stalled) else []
+        actionable_cards = (
+            [c for c in scorecards if not c.is_exhausted and not c.is_abandoned]
+            if (not is_fresh_packet_exploration and not theme_stalled)
+            else []
+        )
 
         # 4. If no active hypothesis remains, discover and explore new opportunity
-        active_hyp_count = len([
-            h for h in hypotheses
-            if getattr(h, "status", None) in (HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED)
-        ])
+        active_hyp_count = len(
+            [
+                h
+                for h in hypotheses
+                if getattr(h, "status", None)
+                in (HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED)
+            ]
+        )
         if not actionable_cards:
-            if (
-                is_fresh_packet_exploration
-                or (
-                    self.budget.can_create_hypothesis()
-                    and active_hyp_count < goal.max_hypotheses
-                )
+            if is_fresh_packet_exploration or (
+                self.budget.can_create_hypothesis()
+                and active_hyp_count < goal.max_hypotheses
             ):
                 ranked_opps = self.opportunity_engine.discover_and_rank(
                     cartography=self.memory.cartography,
@@ -970,7 +1582,9 @@ class ResearchManager:
                     portfolio=latest_portfolio,
                     catalog=catalog,
                 )
-                target_theme_source = preferred_theme or (getattr(packet, "theme", None) if packet else None)
+                target_theme_source = preferred_theme or (
+                    getattr(packet, "theme", None) if packet else None
+                )
                 if target_theme_source and not theme_stalled:
                     preferred_key = str(target_theme_source).strip().upper()
                     preferred_key = {
@@ -1008,8 +1622,12 @@ class ResearchManager:
                                         or getattr(packet, "hypothesis", None)
                                         or "Packet-derived research hypothesis."
                                     ),
-                                    target_categories=list(getattr(packet, "target_categories", [])),
-                                    target_keywords=list(getattr(packet, "target_field_keywords", [])),
+                                    target_categories=list(
+                                        getattr(packet, "target_categories", [])
+                                    ),
+                                    target_keywords=list(
+                                        getattr(packet, "target_field_keywords", [])
+                                    ),
                                     expected_value=0.5,
                                     expected_information_gain=0.5,
                                     score=0.5,
@@ -1038,9 +1656,13 @@ class ResearchManager:
                 info_gain = top_opp.expected_information_gain if top_opp else 0.90
                 score_val = top_opp.score if top_opp else 0.80
 
-                opp_metadata: dict[str, Any] = top_opp.model_dump(mode="json") if top_opp else {}
+                opp_metadata: dict[str, Any] = (
+                    top_opp.model_dump(mode="json") if top_opp else {}
+                )
                 if packet is not None:
-                    pkt_title = getattr(packet, "title", None) or getattr(packet, "hypothesis", None)
+                    pkt_title = getattr(packet, "title", None) or getattr(
+                        packet, "hypothesis", None
+                    )
                     if pkt_title:
                         theme_title = str(pkt_title)[:80]
                     if getattr(packet, "packet_id", None):
@@ -1137,6 +1759,7 @@ class ResearchManager:
             expected_information_gain=0.60,
             estimated_cost=1.0,
         )
+
 
 PRICE_VOLUME_FIELDS: set[str] = {
     "close",
@@ -1246,7 +1869,10 @@ class ThemeSelector:
                     idx_num = int(iteration_index)
                 else:
                     import hashlib
-                    idx_num = int(hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16)
+
+                    idx_num = int(
+                        hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16
+                    )
 
         if self.strategy == "round_robin" or cartography is None:
             idx = idx_num % len(self.themes)

@@ -131,7 +131,10 @@ class CatalogOperator(StrictModel):
                 data["definition"] = sig
             elif defn and not sig:
                 data["signature"] = defn
-            if data.get("supports_event_inputs") is None and data.get("supports_events") is not None:
+            if (
+                data.get("supports_event_inputs") is None
+                and data.get("supports_events") is not None
+            ):
                 data["supports_event_inputs"] = data["supports_events"]
         return data
 
@@ -162,6 +165,7 @@ class BrainCatalog(StrictModel):
             raw_ops = data.get("operators")
             if isinstance(raw_ops, list):
                 from brain_research.adapters.direct_api import enrich_catalog_operator
+
                 enriched: list[Any] = []
                 for op in raw_ops:
                     if isinstance(op, dict):
@@ -461,7 +465,9 @@ def _validate_cached(
             position += 1
             if token.value in {"+", "-"}:
                 child = parse_primary(depth, inside_ts)
-                return _Parsed(token.value + child.text, child.unit, is_event=child.is_event)
+                return _Parsed(
+                    token.value + child.text, child.unit, is_event=child.is_event
+                )
             if token.kind == "string":
                 return _Parsed(token.value, UNIT_DIMENSIONLESS, is_event=False)
             if token.kind == "bool":
@@ -470,7 +476,9 @@ def _validate_cached(
                 value = float(token.value)
                 if not 0 <= value <= 100_000:
                     raise ValueError("numeric literal is outside the safe bound")
-                return _Parsed(format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False)
+                return _Parsed(
+                    format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False
+                )
             if token.kind != "name":
                 raise ValueError(f"unexpected token {token.value!r}")
             if position < len(tokens) and tokens[position].value == "(":
@@ -539,7 +547,8 @@ def _validate_cached(
                     )
 
                 group_positions = {
-                    index for index, argument in enumerate(arguments)
+                    index
+                    for index, argument in enumerate(arguments)
                     if argument.unit == "Group"
                 }
                 is_catalog_group_op = (
@@ -583,9 +592,7 @@ def _validate_cached(
                         for idx, arg in enumerate(arguments)
                     ]
                     literal_args = [
-                        (idx, value)
-                        for idx, value in numeric_args
-                        if value is not None
+                        (idx, value) for idx, value in numeric_args if value is not None
                     ]
                     if len(literal_args) == 1:
                         literal_idx, literal_value = literal_args[0]
@@ -645,14 +652,25 @@ def _validate_cached(
                 if token.value in {"add", "subtract"} and len(arguments) == 2:
                     arg1, arg2 = arguments[0], arguments[1]
                     u1, u2 = arg1.unit, arg2.unit
-                    is_lit1 = _numeric_literal(arg1.text) is not None or arg1.unit == UNIT_DIMENSIONLESS
-                    is_lit2 = _numeric_literal(arg2.text) is not None or arg2.unit == UNIT_DIMENSIONLESS
+                    is_lit1 = (
+                        _numeric_literal(arg1.text) is not None
+                        or arg1.unit == UNIT_DIMENSIONLESS
+                    )
+                    is_lit2 = (
+                        _numeric_literal(arg2.text) is not None
+                        or arg2.unit == UNIT_DIMENSIONLESS
+                    )
 
                     if is_lit1 ^ is_lit2:
                         # Combining matrix with numeric scalar preserves matrix unit
                         pass
                     # When both operands have explicit non-literal units, they must match
-                    elif not is_lit1 and not is_lit2 and u1 is not None and u2 is not None:
+                    elif (
+                        not is_lit1
+                        and not is_lit2
+                        and u1 is not None
+                        and u2 is not None
+                    ):
                         if u1 != u2:
                             raise _semantic_failure(
                                 operator=token.value,
@@ -682,13 +700,23 @@ def _validate_cached(
                     arg = arguments[0]
                     arg_field = _single_field(arg.text)
                     if arg_field is not None:
-                        field_meta = metadata.get(arg_field, ("unknown", (), None, None, None, None, None))
+                        field_meta = metadata.get(
+                            arg_field, ("unknown", (), None, None, None, None, None)
+                        )
                         field_type = str(field_meta[0] or "").strip().lower()
                         field_unit = str(field_meta[6] or "").strip().lower()
                         is_group_field = (
                             field_type in {"group", "classification"}
                             or "group" in field_unit
-                            or arg_field in {"subindustry", "sector", "industry", "exchange", "country", "market"}
+                            or arg_field
+                            in {
+                                "subindustry",
+                                "sector",
+                                "industry",
+                                "exchange",
+                                "country",
+                                "market",
+                            }
                         )
                         if not is_group_field:
                             raise _semantic_failure(
@@ -724,7 +752,17 @@ def _validate_cached(
                     result_unit = arguments[0].unit
 
                 # Multiplicative and ratio unit inference for dimensionless quantities
-                if token.value in {"rank", "group_rank", "zscore", "group_zscore", "ts_rank", "ts_zscore", "quantile", "normalize", "winsorize"}:
+                if token.value in {
+                    "rank",
+                    "group_rank",
+                    "zscore",
+                    "group_zscore",
+                    "ts_rank",
+                    "ts_zscore",
+                    "quantile",
+                    "normalize",
+                    "winsorize",
+                }:
                     if arguments and arguments[0].unit == UNIT_DIMENSIONLESS:
                         result_unit = UNIT_DIMENSIONLESS
                 elif token.value == "divide" and len(arguments) == 2:
@@ -741,8 +779,14 @@ def _validate_cached(
                         result_unit = UNIT_DIMENSIONLESS
 
                 if token.value in {"add", "subtract"} and len(arguments) == 2:
-                    is_lit1 = _numeric_literal(arguments[0].text) is not None or arguments[0].unit == UNIT_DIMENSIONLESS
-                    is_lit2 = _numeric_literal(arguments[1].text) is not None or arguments[1].unit == UNIT_DIMENSIONLESS
+                    is_lit1 = (
+                        _numeric_literal(arguments[0].text) is not None
+                        or arguments[0].unit == UNIT_DIMENSIONLESS
+                    )
+                    is_lit2 = (
+                        _numeric_literal(arguments[1].text) is not None
+                        or arguments[1].unit == UNIT_DIMENSIONLESS
+                    )
                     if is_lit1 and not is_lit2:
                         result_unit = arguments[1].unit
                     elif is_lit2 and not is_lit1:
@@ -786,7 +830,7 @@ def _validate_cached(
                                     f"as its second argument, but received '{arguments[1].text}'."
                                 ),
                                 remediation=(
-                                    "Use a numeric literal such as bucket(rank(x), 5), a range string such as bucket(rank(x), \"0, 1, 0.1\"), "
+                                    'Use a numeric literal such as bucket(rank(x), 5), a range string such as bucket(rank(x), "0, 1, 0.1"), '
                                     "or use if_else for conditional branching."
                                 ),
                             )
@@ -794,8 +838,13 @@ def _validate_cached(
                         arg1_text = arguments[1].text.strip()
                         is_num = _numeric_literal(arg1_text) is not None
                         is_str = arg1_text.startswith('"') and arg1_text.endswith('"')
-                        arg2_bool = arguments[2].text.strip().lower() in {"true", "false"}
-                        arg3_bool = len(arguments) == 3 or arguments[3].text.strip().lower() in {"true", "false"}
+                        arg2_bool = arguments[2].text.strip().lower() in {
+                            "true",
+                            "false",
+                        }
+                        arg3_bool = len(arguments) == 3 or arguments[
+                            3
+                        ].text.strip().lower() in {"true", "false"}
                         if not (is_num or is_str) or not arg2_bool or not arg3_bool:
                             raise _semantic_failure(
                                 operator="bucket",
@@ -817,7 +866,9 @@ def _validate_cached(
                         grp_arg = arguments[grp_idx]
                         grp_field = _single_field(grp_arg.text)
                         if grp_field is not None:
-                            field_meta = metadata.get(grp_field, ("unknown", (), None, None, None, None, None))
+                            field_meta = metadata.get(
+                                grp_field, ("unknown", (), None, None, None, None, None)
+                            )
                             field_type = str(field_meta[0] or "").strip().lower()
                             field_unit = str(field_meta[6] or "").strip().lower()
                             is_group = (
@@ -863,7 +914,15 @@ def _validate_cached(
                 lookback_arg_indices: list[int] = []
                 if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:
                     lookback_arg_indices = [2]
-                elif token.value in {"ts_backfill", "delay", "delta", "decay_linear", "jump_decay", "last_diff_value", "hump"}:
+                elif token.value in {
+                    "ts_backfill",
+                    "delay",
+                    "delta",
+                    "decay_linear",
+                    "jump_decay",
+                    "last_diff_value",
+                    "hump",
+                }:
                     lookback_arg_indices = [1]
                 elif token.value == "group_backfill":
                     lookback_arg_indices = [2]
@@ -886,7 +945,9 @@ def _validate_cached(
                                 ),
                             )
                         if num_val <= 0:
-                            val_display = int(num_val) if num_val.is_integer() else num_val
+                            val_display = (
+                                int(num_val) if num_val.is_integer() else num_val
+                            )
                             raise _semantic_failure(
                                 operator=token.value,
                                 rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
@@ -905,7 +966,9 @@ def _validate_cached(
                 if token.value == "trade_when" and len(arguments) >= 3:
                     exit_num = _numeric_literal(arguments[2].text)
                     if exit_num is not None and exit_num > 0:
-                        val_display = int(exit_num) if exit_num.is_integer() else exit_num
+                        val_display = (
+                            int(exit_num) if exit_num.is_integer() else exit_num
+                        )
                         raise _semantic_failure(
                             operator="trade_when",
                             rule_code="SEMANTIC_TRADE_WHEN_INVALID_EXIT",
@@ -920,13 +983,20 @@ def _validate_cached(
                 # Rich catalogs may describe horizon/delay and denominator contracts.
                 # Missing metadata remains permissive for backward-compatible custom catalogs.
                 if token.value in TS_OPERATORS and len(arguments) >= 2:
-                    h_idx = 2 if token.value in {"ts_corr", "ts_covariance", "ts_regression"} else 1
+                    h_idx = (
+                        2
+                        if token.value in {"ts_corr", "ts_covariance", "ts_regression"}
+                        else 1
+                    )
                     if h_idx < len(arguments):
                         window = _numeric_literal(arguments[h_idx].text)
                         if window is not None and window > 0:
                             source_field = _single_field(arguments[0].text)
                             if source_field is not None:
-                                source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
+                                source_meta = metadata.get(
+                                    source_field,
+                                    ("unknown", (), None, None, None, None, None),
+                                )
                                 horizons = source_meta[1]
                                 if horizons and int(window) not in set(horizons):
                                     raise _semantic_failure(
@@ -940,9 +1010,16 @@ def _validate_cached(
                     delay = _numeric_literal(arguments[1].text)
                     source_field = _single_field(arguments[0].text)
                     if delay is not None and source_field is not None:
-                        source_meta = metadata.get(source_field, ("unknown", (), None, None, None, None, None))
+                        source_meta = metadata.get(
+                            source_field, ("unknown", (), None, None, None, None, None)
+                        )
                         min_delay, max_delay = source_meta[2], source_meta[3]
-                        if min_delay is not None and delay < min_delay or max_delay is not None and delay > max_delay:
+                        if (
+                            min_delay is not None
+                            and delay < min_delay
+                            or max_delay is not None
+                            and delay > max_delay
+                        ):
                             raise _semantic_failure(
                                 field=source_field,
                                 operator=token.value,
@@ -953,7 +1030,9 @@ def _validate_cached(
                 if token.value == "divide" and len(arguments) >= 2:
                     denominator = _single_field(arguments[1].text)
                     if denominator is not None:
-                        denominator_meta = metadata.get(denominator, ("unknown", (), None, None, None, None, None))
+                        denominator_meta = metadata.get(
+                            denominator, ("unknown", (), None, None, None, None, None)
+                        )
                         if denominator_meta[5] is False:
                             raise _semantic_failure(
                                 field=denominator,
@@ -965,7 +1044,9 @@ def _validate_cached(
                 return parsed_result
             if token.value not in field_names_frozen:
                 raise ValueError(f"field is not in catalog: {token.value}")
-            field_meta = metadata.get(token.value, ("unknown", (), None, None, None, None, None))
+            field_meta = metadata.get(
+                token.value, ("unknown", (), None, None, None, None, None)
+            )
             field_type = str(field_meta[0] or "unknown").strip().lower()
             is_event = (
                 field_meta[4] is True
@@ -1027,9 +1108,21 @@ def _validate_cached(
                     else:
                         unit = unit or rhs.unit or None
                 elif operator == "*":
-                    unit = unit if rhs.unit == UNIT_DIMENSIONLESS else rhs.unit if unit == UNIT_DIMENSIONLESS else None
+                    unit = (
+                        unit
+                        if rhs.unit == UNIT_DIMENSIONLESS
+                        else rhs.unit
+                        if unit == UNIT_DIMENSIONLESS
+                        else None
+                    )
                 elif operator == "/":
-                    unit = UNIT_DIMENSIONLESS if unit == rhs.unit else unit if rhs.unit == UNIT_DIMENSIONLESS else None
+                    unit = (
+                        UNIT_DIMENSIONLESS
+                        if unit == rhs.unit
+                        else unit
+                        if rhs.unit == UNIT_DIMENSIONLESS
+                        else None
+                    )
                     if _numeric_literal(rhs.text) == 0.0:
                         raise _semantic_failure(
                             operator="/",
@@ -1211,7 +1304,8 @@ def _default_catalog_base() -> BrainCatalog:
             data_type=f.get("data_type", "matrix"),
             recommended_operators=f.get("recommended_operators", []),
             field_name=f.get("field_name", f["name"]),
-            unit=f.get("unit") or (
+            unit=f.get("unit")
+            or (
                 "price"
                 if f["name"] in {"close", "open", "high", "low", "vwap"}
                 else "volume"
@@ -1219,9 +1313,18 @@ def _default_catalog_base() -> BrainCatalog:
                 else "Group"
                 if f.get("data_type") in {"group", "classification"}
                 or str(f.get("category")).upper() in {"CLASSIFICATION", "GROUP"}
-                or f["name"] in {"subindustry", "sector", "industry", "exchange", "country", "market"}
+                or f["name"]
+                in {
+                    "subindustry",
+                    "sector",
+                    "industry",
+                    "exchange",
+                    "country",
+                    "market",
+                }
                 else "dimensionless"
-                if str(f.get("category")) in {
+                if str(f.get("category"))
+                in {
                     "FINANCIAL_RATIOS",
                     "ESG_SUSTAINABILITY",
                     "NEWS_SENTIMENT",
@@ -1248,12 +1351,20 @@ def _default_catalog_base() -> BrainCatalog:
             output_unit=op.get(
                 "output_unit",
                 "dimensionless"
-                if op["name"] in {
-                    "rank", "group_rank", "group_zscore", "group_scale",
-                    "ts_rank", "ts_zscore", "ts_skewness", "ts_kurtosis",
+                if op["name"]
+                in {
+                    "rank",
+                    "group_rank",
+                    "group_zscore",
+                    "group_scale",
+                    "ts_rank",
+                    "ts_zscore",
+                    "ts_skewness",
+                    "ts_kurtosis",
                 }
                 else "propagate"
-                if op["name"] in {
+                if op["name"]
+                in {
                     "ts_mean",
                     "ts_std_dev",
                     "ts_delta",
@@ -1293,6 +1404,7 @@ def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
         return _ACTIVE_CATALOG_CACHE.model_copy(deep=True)
 
     from pathlib import Path
+
     snapshot_path = Path("data/catalog_snapshot.json")
     if not snapshot_path.exists():
         snapshot_path = Path("data/fields/catalog_snapshot.json")
@@ -1322,7 +1434,7 @@ def normalize_failure_check_key(raw_name: str) -> str:
     name = str(raw_name).strip().upper()
     for prefix in ("THRESHOLD_FAILED:", "WQ_CHECK_FAILED:", "CHECK_FAILED:"):
         if name.startswith(prefix):
-            name = name[len(prefix):]
+            name = name[len(prefix) :]
     if name.startswith("LOW_"):
         name = name[4:]
     elif name.startswith("HIGH_"):
@@ -1363,7 +1475,9 @@ def _extract_failed_checks_and_cues(
         seen_normalized_keys.add(norm_key)
 
         val = chk.get("value")
-        limit = chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
+        limit = (
+            chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
+        )
         if val is None and norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
             val = scorecard.get(field_name)
@@ -1383,13 +1497,15 @@ def _extract_failed_checks_and_cues(
         elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
 
-        formatted_cues.append({
-            "check_name": raw_name,
-            "observed_value": val if val is not None else "N/A",
-            "required_threshold": limit if limit is not None else "N/A",
-            "severity": "CRITICAL",
-            "economic_diagnostic": str(diag),
-        })
+        formatted_cues.append(
+            {
+                "check_name": raw_name,
+                "observed_value": val if val is not None else "N/A",
+                "required_threshold": limit if limit is not None else "N/A",
+                "severity": "CRITICAL",
+                "economic_diagnostic": str(diag),
+            }
+        )
 
     for r in rejection_reasons:
         raw_name = str(r).strip()
@@ -1419,13 +1535,14 @@ def _extract_failed_checks_and_cues(
         else:
             diag = f"Metric {norm_key} failed evaluation policy bounds."
 
-        formatted_cues.append({
-            "check_name": raw_name,
-            "observed_value": val if val is not None else "NON_COMPLIANT",
-            "required_threshold": limit,
-            "severity": "CRITICAL",
-            "economic_diagnostic": diag,
-        })
+        formatted_cues.append(
+            {
+                "check_name": raw_name,
+                "observed_value": val if val is not None else "NON_COMPLIANT",
+                "required_threshold": limit,
+                "severity": "CRITICAL",
+                "economic_diagnostic": diag,
+            }
+        )
 
     return formatted_cues
-

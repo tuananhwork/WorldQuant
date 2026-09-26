@@ -44,7 +44,7 @@ def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
             continue
         try:
             delay = float(raw_value.strip())
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             continue
         if math.isfinite(delay) and delay >= 0:
             valid_delays.append(delay)
@@ -58,7 +58,9 @@ def _rate_limit_delay(response: httpx.Response, fallback: float) -> float:
 class CatalogDelta:
     """Represents the difference between local snapshot and live WorldQuant catalog."""
 
-    status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY", "NEW_OPERATORS_AVAILABLE"]
+    status: Literal[
+        "UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY", "NEW_OPERATORS_AVAILABLE"
+    ]
     local_count: int
     live_count: int
     new_fields: list[str]
@@ -108,7 +110,9 @@ def load_operators_snapshot(
         data = json.loads(snapshot_path.read_text(encoding="utf-8"))
         fetched_at_str = data.get("fetched_at")
         if not fetched_at_str:
-            logger.warning("Operator snapshot missing fetched_at timestamp; invalidating cache")
+            logger.warning(
+                "Operator snapshot missing fetched_at timestamp; invalidating cache"
+            )
             return None
 
         if ttl_seconds is not None:
@@ -147,7 +151,9 @@ def save_operators_snapshot(
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
 
     if raw_payload is not None:
-        raw_bytes = raw_payload.encode("utf-8") if isinstance(raw_payload, str) else raw_payload
+        raw_bytes = (
+            raw_payload.encode("utf-8") if isinstance(raw_payload, str) else raw_payload
+        )
         payload_hash = hashlib.sha256(raw_bytes).hexdigest()
     else:
         canonical = json.dumps([op.model_dump() for op in operators], sort_keys=True)
@@ -196,7 +202,9 @@ def sync_operators(
         )
         if cached is not None:
             operators, _ = cached
-            logger.info("Loaded %d operators from local snapshot (cache hit)", len(operators))
+            logger.info(
+                "Loaded %d operators from local snapshot (cache hit)", len(operators)
+            )
             return operators
 
     auth = auth_session or BrainAuthSession(settings)
@@ -275,7 +283,6 @@ def _map_recommended_operators(data_type: str, category: str) -> list[str]:
     return []
 
 
-
 def check_catalog_delta(
     settings: Settings,
     *,
@@ -300,7 +307,9 @@ def check_catalog_delta(
             local_ids = {f.name for f in local_cat.fields}
             local_op_names = {op.name for op in local_cat.operators}
         except Exception as exc:
-            logger.warning("Failed to parse local catalog snapshot for delta check: %s", exc)
+            logger.warning(
+                "Failed to parse local catalog snapshot for delta check: %s", exc
+            )
 
     # Also inspect operators snapshot if present
     cached_ops = load_operators_snapshot(settings, ttl_seconds=None)
@@ -331,7 +340,9 @@ def check_catalog_delta(
                     and settings.wqb_password.get_secret_value().strip()
                 )
                 if has_creds:
-                    headers["Cookie"] = auth.get_cookie_header(force_refresh=True, client=client)
+                    headers["Cookie"] = auth.get_cookie_header(
+                        force_refresh=True, client=client
+                    )
                     continue
             if resp.status_code == 429 and attempt < 2:
                 time.sleep(_rate_limit_delay(resp, 3.0 * (attempt + 1)))
@@ -353,7 +364,11 @@ def check_catalog_delta(
         live_ids: set[str] = set()
         if isinstance(summary_data, list):
             for item in summary_data:
-                if isinstance(item, dict) and "id" in item and isinstance(item["id"], str):
+                if (
+                    isinstance(item, dict)
+                    and "id" in item
+                    and isinstance(item["id"], str)
+                ):
                     live_ids.add(item["id"].strip())
                 elif isinstance(item, str):
                     live_ids.add(item.strip())
@@ -389,7 +404,12 @@ def check_catalog_delta(
             except Exception as exc:
                 logger.warning("Failed to check operators delta: %s", exc)
 
-        status: Literal["UP_TO_DATE", "NEW_FIELDS_AVAILABLE", "LOCAL_ONLY", "NEW_OPERATORS_AVAILABLE"]
+        status: Literal[
+            "UP_TO_DATE",
+            "NEW_FIELDS_AVAILABLE",
+            "LOCAL_ONLY",
+            "NEW_OPERATORS_AVAILABLE",
+        ]
         if not live_ids and local_ids:
             status = "LOCAL_ONLY"
         elif new_fields:
@@ -531,29 +551,37 @@ def sync_rich_catalog(
                     if isinstance(raw_ds, dict)
                     else str(item.get("dataset_name", "")).strip()
                 )
-                ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
+                ds_id = (
+                    raw_ds.get("id")
+                    if isinstance(raw_ds, dict)
+                    else item.get("dataset_id")
+                )
                 raw_sub = item.get("subcategory")
-                sub_id = (raw_sub.get("name") or raw_sub.get("id")) if isinstance(raw_sub, dict) else item.get("subcategory")
+                sub_id = (
+                    (raw_sub.get("name") or raw_sub.get("id"))
+                    if isinstance(raw_sub, dict)
+                    else item.get("subcategory")
+                )
                 region_val = item.get("region")
                 univ_val = item.get("universe")
                 delay_val = None
                 if item.get("delay") is not None:
                     try:
                         delay_val = int(item["delay"])
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         delay_val = None
                 cov_val = None
                 if item.get("coverage") is not None:
                     try:
                         cov_val = float(item["coverage"])
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         cov_val = None
                 dcov_val = None
                 raw_dcov = item.get("dateCoverage") or item.get("date_coverage")
                 if raw_dcov is not None:
                     try:
                         dcov_val = float(raw_dcov)
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         dcov_val = None
                 raw_licensed = item.get("isLicensed", item.get("is_licensed", True))
                 licensed = (
@@ -587,7 +615,9 @@ def sync_rich_catalog(
 
             offset += len(results)
             if progress_callback:
-                progress_callback(len(all_fields_dict), total_count or len(all_fields_dict), page_num)
+                progress_callback(
+                    len(all_fields_dict), total_count or len(all_fields_dict), page_num
+                )
 
             # Polite pacing between pages
             if offset < (total_count or 0):

@@ -98,10 +98,14 @@ class FactorCartography(StrictModel):
     ) -> None:
         key = theme.value if isinstance(theme, FactorTheme) else str(theme)
         if passed is True:
-            self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
+            self.theme_experiment_counts[key] = (
+                self.theme_experiment_counts.get(key, 0) + 1
+            )
             self.theme_success_counts[key] = self.theme_success_counts.get(key, 0) + 1
         elif passed is False:
-            self.theme_experiment_counts[key] = self.theme_experiment_counts.get(key, 0) + 1
+            self.theme_experiment_counts[key] = (
+                self.theme_experiment_counts.get(key, 0) + 1
+            )
         else:
             self.theme_unknown_counts[key] = self.theme_unknown_counts.get(key, 0) + 1
         if rejection_reasons:

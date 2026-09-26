@@ -158,11 +158,15 @@ class TerminalSummary(DomainTerminalSummary):
     resumable: bool = False
 
 
-def pipeline_mode_for_run(run_id: str, configured: str | PipelineV2Mode | None = None) -> PipelineV2Mode:
+def pipeline_mode_for_run(
+    run_id: str, configured: str | PipelineV2Mode | None = None
+) -> PipelineV2Mode:
     """Resolve rollout mode, assigning exactly 10 percent of canary runs."""
 
-    raw = configured if configured is not None else os.getenv(
-        "WQB_ALPHA_PIPELINE_V2_MODE", "shadow"
+    raw = (
+        configured
+        if configured is not None
+        else os.getenv("WQB_ALPHA_PIPELINE_V2_MODE", "shadow")
     )
     mode = PipelineV2Mode(normalize_pipeline_mode(raw))
     if mode is not PipelineV2Mode.CANARY:
@@ -226,9 +230,7 @@ def make_terminal_summary(
     if evaluation_status is None and aggregate_evaluation is not None:
         evaluation_status = "PASSED" if aggregate_evaluation.passed else "FAILED"
     if evaluation_status is None and experiment_evaluations:
-        evaluation_status = (
-            "PASSED" if experiment_evaluations[-1].passed else "FAILED"
-        )
+        evaluation_status = "PASSED" if experiment_evaluations[-1].passed else "FAILED"
     if metrics_completeness == "unknown" and experiment_simulations:
         has_metrics = all(
             bool(item.metrics) and bool(item.metric_sets)
@@ -260,7 +262,11 @@ def make_terminal_summary(
             else (
                 latest_experiment.hypothesis_id
                 if latest_experiment is not None and latest_experiment.hypothesis_id
-                else (state.hypothesis_card.hypothesis_id if state.hypothesis_card else None)
+                else (
+                    state.hypothesis_card.hypothesis_id
+                    if state.hypothesis_card
+                    else None
+                )
             )
         ),
         card_hash=(
@@ -268,20 +274,26 @@ def make_terminal_summary(
             if state.hypothesis_card
             else (
                 latest_experiment.candidate.card_hash
-                if latest_experiment is not None and latest_experiment.candidate.card_hash
+                if latest_experiment is not None
+                and latest_experiment.candidate.card_hash
                 else None
             )
         ),
-        field_gate_status=field_gate_status or (state.field_intent_map.status.value if state.field_intent_map else None),
-        candidate_disposition=candidate_disposition or (state.candidate.status.value if state.candidate else "NO_CANDIDATE"),
+        field_gate_status=field_gate_status
+        or (state.field_intent_map.status.value if state.field_intent_map else None),
+        candidate_disposition=candidate_disposition
+        or (state.candidate.status.value if state.candidate else "NO_CANDIDATE"),
         history_count=len(state.experiments),
         decision=decision or decision_value,
         simulation_attempted=simulation_attempted,
         simulation_status=simulation_status,
         evaluation_status=evaluation_status,
         metrics_completeness=metrics_completeness,
-        submission_attempted=submission_attempted if submission_attempted is not None else submission is not None,
-        submission_status=submission_status or (submission.status.value if submission else None),
+        submission_attempted=submission_attempted
+        if submission_attempted is not None
+        else submission is not None,
+        submission_status=submission_status
+        or (submission.status.value if submission else None),
         queue_remaining=queue_remaining,
         resumable=resumable,
     )
@@ -326,18 +338,27 @@ def make_failure_context(
     """Build immutable diagnostic lineage for a failed graph stage."""
     metrics = dict(observed_metrics or {})
     thresholds = dict(active_policy_thresholds or {})
-    deltas = {name: metrics[name] - thresholds[name] for name in metrics.keys() & thresholds.keys()}
+    deltas = {
+        name: metrics[name] - thresholds[name]
+        for name in metrics.keys() & thresholds.keys()
+    }
     return FailureContext(
         candidate_id=state.candidate.candidate_id,
         failure_code=failure_code,
-        hypothesis_id=state.current_hypothesis.hypothesis_id if state.current_hypothesis else None,
+        hypothesis_id=state.current_hypothesis.hypothesis_id
+        if state.current_hypothesis
+        else None,
         plan_id=state.experiment_plan.plan_id if state.experiment_plan else None,
-        lineage_id=state.current_hypothesis.lineage_id if state.current_hypothesis else None,
+        lineage_id=state.current_hypothesis.lineage_id
+        if state.current_hypothesis
+        else None,
         observed_metrics=metrics,
         active_policy_thresholds=thresholds,
         signed_deltas=deltas,
         quality_flags=quality_flags,
-        prior_feedback_available=bool(state.reflection_directives or state.diagnostic_culprits),
+        prior_feedback_available=bool(
+            state.reflection_directives or state.diagnostic_culprits
+        ),
     )
 
 
