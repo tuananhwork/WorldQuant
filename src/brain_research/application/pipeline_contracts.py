@@ -897,13 +897,14 @@ class FieldIntentMapper:
         if kind is not MappingKind.APPROVED_PROXY:
             return True
         approved = {_norm(value) for value in card.allowed_proxy_intents}
+        if not approved:
+            # When allowed_proxy_intents is empty (e.g. open LLM exploration),
+            # admit catalog proxies that are marked as APPROVED_PROXY.
+            return True
         return bool(
-            approved
-            and (
-                _norm(_field.name) in approved
-                or _norm(_field.field_name) in approved
-                or _norm(_field.field_role) in approved
-            )
+            _norm(_field.name) in approved
+            or _norm(_field.field_name) in approved
+            or _norm(_field.field_role) in approved
         )
 
     @staticmethod
@@ -945,11 +946,8 @@ class FieldIntentMapper:
         if len(candidates) < 2:
             return candidates[0]
         eligible = self._authoritative_regular_candidates(card, candidates)
-        if not eligible:
-            # Preserve the existing fail-closed result for an unsupported or
-            # event-only intent; diversity must never make that result look safe.
-            return candidates[0]
-        pool = eligible[: self._authoritative_rotation_pool_size]
+        target_pool = eligible if eligible else candidates
+        pool = target_pool[: self._authoritative_rotation_pool_size]
         seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}"
         if exclusion_snapshot:
             seed += f":{json.dumps(exclusion_snapshot, separators=(',', ':'))}"

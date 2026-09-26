@@ -324,14 +324,14 @@ class ResearchAgent:
         """Synthesize orthogonal research packet via PureLLMResearchGenerator and SemanticResearchDeduplicator."""
         if self.research_generator is None:
             return None
-        theme_str = str(theme.value) if hasattr(theme, "value") else str(theme or topic or "General Quantitative Factor")
+        theme_str = str(getattr(theme, "value", None) or theme or topic or "General Quantitative Factor")
+        from brain_research.domain.memory import ResearchMemory
+        mem_obj = memory if isinstance(memory, ResearchMemory) else (getattr(self, "memory", None) if isinstance(getattr(self, "memory", None), ResearchMemory) else None)
         dedup = self.research_deduplicator
         if dedup is None:
             from brain_research.application.research_synthesis import (
                 SemanticResearchDeduplicator,
             )
-            from brain_research.domain.memory import ResearchMemory
-            mem_obj = memory if isinstance(memory, ResearchMemory) else None
             dedup = SemanticResearchDeduplicator(
                 memory=mem_obj,
                 threshold=getattr(self.settings, "research_semantic_dedup_threshold", 0.78),
@@ -341,10 +341,13 @@ class ResearchAgent:
         from brain_research.application.research_synthesis import (
             assemble_research_packet_from_llm_idea,
         )
+        effective_exps = getattr(mem_obj, "experiments", None) if mem_obj else None
         idea, _ = dedup.generate_orthogonal_idea(
             generator=self.research_generator,
             theme=theme_str,
             goal=goal,
+            memory=mem_obj or memory,
+            experiments=effective_exps,
         )
         return assemble_research_packet_from_llm_idea(
             idea,
@@ -444,7 +447,7 @@ class ResearchAgent:
                     if novel_uris:
                         fresh_packet = self.build_packet(
                             novel_uris,
-                            hypothesis=topic or None,
+                            hypothesis=topic or "Novel Quantitative Signal",
                             theme=theme_arg,
                             rejection_reasons=rejection_reasons,
                         )

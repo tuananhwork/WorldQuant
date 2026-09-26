@@ -108,6 +108,7 @@
 | **2026-09-24** | [`105-re-enable-mandatory-post-is-optimization-gate.md`](105-re-enable-mandatory-post-is-optimization-gate.md) | **APPROVED** | Tái kích hoạt cổng tối ưu hóa Post-IS leo đồi Pareto bắt buộc trước khi nộp sàn, xử lý triệt để xung đột router shadowing. | `config.py`, `persistence_nodes.py`, `decision_promotion.py`, `tests/` |
 | **2026-09-25** | [`108-unify-data-and-database-storage-under-data-directory.md`](108-unify-data-and-database-storage-under-data-directory.md) | **APPROVED** | Hợp nhất toàn bộ tài sản dữ liệu (catalogs, datasets, operators) và cơ sở dữ liệu (SQLite, LangGraph checkpoints, Qdrant vector store) vào thư mục data/. | `config.py`, `domain/alpha.py`, `adapters/`, `persistence/`, `main.py`, `tests/` |
 | **2026-09-25** | [`109-unified-llm-exponential-retry-mechanism.md`](109-unified-llm-exponential-retry-mechanism.md) | **APPROVED** | Hợp nhất cơ chế retry hàm mũ (tối đa 5 lần) tập trung cho toàn bộ LLM nodes qua complete_json, xóa bỏ xử lý riêng lẻ. | `config.py`, `application/llm.py`, `graph/nodes/`, `agents/`, `tests/` |
+| **2026-09-26** | [`110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md`](110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md) | **APPROVED** | Khắc phục toàn diện khóa trường dữ liệu trong FieldIntentMapper, nối thông catalog, truyền thông suốt memory/experiments và cưỡng chế luân chuyển chủ đề. | `pipeline_contracts.py`, `manager.py`, `research_nodes.py`, `research_agent.py`, `research_synthesis.py`, `generation.py`, `tests/` |
 
 ---
 

@@ -1,9 +1,10 @@
 # Báo cáo Kiểm toán Chuyên sâu: Chuỗi Ngữ cảnh và Các LLM Nodes trong Run 3 (`run-d26e3f0b-7e23-4d46-8d5b-a6dd38e96215`)
 
-**Trạng thái:** ACTIVE  
+**Trạng thái:** RESOLVED (Đã khắc phục hoàn toàn theo Quyết định 110)  
 **Ngày cập nhật:** 2026-09-26  
 **Mục tiêu:** Kiểm toán toàn diện chất lượng ngữ cảnh, dòng thông tin (information flow), các LLM nodes, prompt templates, cơ chế RAG Vector Store, Field Intent Mapping và sự kết nối giữa Research → Hypothesis → Generation → Analysis trong Run 3 (`run-d26e3f0b-7e23-4d46-8d5b-a6dd38e96215`).  
 **Nguồn tham chiếu:**
+- `docs/decisions/110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md`
 - `docs/dev_rules/LLM_PROMPT_RULES.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
@@ -15,7 +16,9 @@
 - Mã nguồn trong `src/brain_research/` được kiểm toán độc lập dưới vai trò Auditor (chỉ phân tích và chỉ ra bằng chứng, tuyệt đối không can thiệp sửa code).
 **Câu hỏi mở:** Không có.  
 **Người/agent tạo:** Auditor 2 — Chuyên gia kiểm toán Context và LLM nodes  
-**Change log:** 2026-09-26 — Hoàn thành báo cáo kiểm toán chi tiết chuỗi ngữ cảnh và các LLM nodes của Run 3.
+**Change log:**
+- 2026-09-26 — Hoàn thành báo cáo kiểm toán chi tiết chuỗi ngữ cảnh và các LLM nodes của Run 3.
+- 2026-09-26 — Toàn bộ các phát hiện đã được khắc phục triệt để trong Quyết định Kiến trúc 110 (`docs/decisions/110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md`).
 
 ---
 

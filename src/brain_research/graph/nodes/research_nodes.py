@@ -235,6 +235,7 @@ def _research_manager(
                 )
             ),
             packet=current.research_packet,
+            catalog=current.catalog,
         )
         # If allocating a fresh hypothesis exploration or transitioning to a new packet,
         # re-materialize allocation_contract to prevent stale candidate fields from leaking.

@@ -143,7 +143,13 @@ def compact_research_memory_summary(
         if isinstance(f, str):
             recent_findings.append(f[:200])
         elif isinstance(f, dict):
-            recent_findings.append(str(f.get("summary") or f.get("text") or "")[:200])
+            summary_text = str(f.get("conclusion") or f.get("summary") or f.get("evidence_summary") or f.get("text") or "")
+            if summary_text:
+                recent_findings.append(summary_text[:200])
+        else:
+            summary_text = str(getattr(f, "conclusion", None) or getattr(f, "summary", None) or getattr(f, "evidence_summary", None) or getattr(f, "text", "") or "")
+            if summary_text:
+                recent_findings.append(summary_text[:200])
 
     return {
         "hypotheses_count": len(hypotheses),
@@ -281,6 +287,8 @@ class PureLLMResearchGenerator:
             theme=theme,
             goal=goal,
             feedback=feedback,
+            memory=memory,
+            experiments=experiments,
         )
 
         idea = self.client.complete_json(
@@ -443,11 +451,15 @@ class SemanticResearchDeduplicator:
         generator: PureLLMResearchGenerator,
         theme: str | None = None,
         goal: Any | None = None,
+        *,
+        memory: Any | None = None,
+        experiments: Sequence[Any] | None = None,
     ) -> tuple[LLMResearchIdea, DeduplicationResult]:
         """Execute the orthogonal research feedback loop until a unique research idea is achieved."""
         feedback: OrthogonalFeedbackPayload | None = None
         last_result: DeduplicationResult | None = None
         last_idea: LLMResearchIdea | None = None
+        effective_mem = memory if memory is not None else self.memory
 
         for attempt in range(1, self.max_retries + 1):
             if feedback is not None:
@@ -458,6 +470,8 @@ class SemanticResearchDeduplicator:
                 goal=goal,
                 feedback=feedback,
                 temperature=min(1.0, 0.7 + (attempt - 1) * 0.1),
+                memory=effective_mem,
+                experiments=experiments,
             )
             last_idea = idea
             dedup_res = self.check_similarity(idea)
@@ -494,6 +508,7 @@ def assemble_research_packet_from_llm_idea(
     call_id: str | None = None,
     iteration_id: str | None = None,
     theme: str | None = None,
+    min_sharpe: float = 1.25,
 ) -> ResearchPacket:
     """Transform structured LLM research idea into complete ResearchPacket artifact."""
     cat = catalog or default_catalog()
@@ -567,7 +582,7 @@ def assemble_research_packet_from_llm_idea(
         FalsificationCriterion(
             metric="sharpe",
             operator="<",
-            threshold=1.25,
+            threshold=min_sharpe,
             window=f"{horizon_days}d",
         )
     ]

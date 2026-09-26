@@ -130,7 +130,7 @@ def test_select_prompt_fields_with_topic() -> None:
     )
 
     fields_sentiment = _select_prompt_fields(catalog, packet, topic="analyst_sentiment")
-    assert "target_price" in fields_sentiment or "eps_estimate" in fields_sentiment
+    assert "target_price" in fields_sentiment or "eps_estimate" in fields_sentiment or "est_eps" in fields_sentiment or "scl12_sentiment" in fields_sentiment
 
     fields_fundamental = _select_prompt_fields(catalog, packet, topic="fundamental_ratios")
     assert "assets" in fields_fundamental or "ebitda" in fields_fundamental

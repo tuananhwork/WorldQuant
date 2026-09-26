@@ -1,9 +1,10 @@
 # Báo Cáo Kiểm Toán Logic Tổng Thể Hệ Thống Alpha Research — Run d26e3f0b (39 Iterations, 236 Simulations)
 
-**Trạng thái:** ACTIVE  
+**Trạng thái:** RESOLVED (Đã khắc phục hoàn toàn theo Quyết định 110)  
 **Ngày cập nhật:** 2026-09-26  
 **Mục tiêu:** Kiểm toán toàn diện luồng logic Research → Hypothesis → Generate → Validate → Simulate → Evaluate → Submit → Synthesis trên đợt chạy Run 3 (`run-d26e3f0b-7e23-4d46-8d5b-a6dd38e96215`), làm rõ nguyên nhân tại sao hệ thống chạy 39 iterations, thực hiện 236 simulations (224 simulations thành công trên WorldQuant BRAIN) trong nhiều giờ nhưng tỷ lệ đạt chuẩn nộp là 0% (0 passed, 0 submitted), và giải mã hiện tượng bế tắc trường dữ liệu (Datafield Stagnation).  
 **Nguồn tham chiếu:**
+- `docs/decisions/110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md`
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
 - `docs/dev_rules/CLAUDE.md`
 - Database `data/brain-research.db` (bảng `runs`, `iterations`, `audit_events`, `candidates`, `evaluations`, `simulations`, `submission_operations`, `experiments`)
@@ -12,7 +13,9 @@
 - Cơ sở dữ liệu ghi nhận 236 lượt mô phỏng thực tế và 231 lượt đánh giá là dữ liệu thực nghiệm chuẩn xác từ WorldQuant BRAIN API.
 **Câu hỏi mở:** Không có.  
 **Người/agent tạo:** Auditor 1 (Logic Specialist)  
-**Change log:** 2026-09-26 — Khởi tạo báo cáo kiểm toán logic cho Run d26e3f0b.
+**Change log:**
+- 2026-09-26 — Khởi tạo báo cáo kiểm toán logic cho Run d26e3f0b.
+- 2026-09-26 — Toàn bộ các phát hiện đã được khắc phục triệt để trong Quyết định Kiến trúc 110 (`docs/decisions/110-remediate-datafield-lockout-context-flow-and-thematic-rotation.md`).
 
 ---
 

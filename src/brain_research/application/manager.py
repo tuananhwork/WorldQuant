@@ -567,11 +567,11 @@ class ResearchOpportunityEngine:
             # 1. Failure Penalty: Penalize repeated structural failures
             failure_penalty = 0.0
             if exp_count > 0:
-                failure_penalty = min(0.60, failure_rate * 0.40)
-                if exp_count >= 3 and failure_rate >= 0.99:
-                    failure_penalty = min(0.80, failure_penalty + 0.30)
+                failure_penalty = min(1.0, failure_rate * 0.50)
+                if exp_count >= 3 and failure_rate >= 0.80:
+                    failure_penalty = min(1.0, failure_penalty + 0.35 + 0.10 * (exp_count - 3))
                 if "HIGH_TURNOVER" in rejection_patterns and exp_count >= 2:
-                    failure_penalty += 0.10
+                    failure_penalty = min(1.0, failure_penalty + 0.15)
 
             # 2. Satiation Penalty: Prevent over-concentration
             satiation_penalty = 0.0
@@ -599,23 +599,23 @@ class ResearchOpportunityEngine:
             if exp_count > 0 and failure_rate < 0.50:
                 expected_value = 0.90
             elif failure_penalty > 0.40:
-                expected_value = 0.35
+                expected_value = max(0.10, 0.40 - 0.20 * failure_penalty)
 
             expected_info_gain = (
-                0.85 if exp_count == 0 else max(0.20, 0.70 - 0.10 * exp_count)
+                0.95 if exp_count == 0 else max(0.10, 0.70 - 0.15 * exp_count)
             )
 
             # 5. UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
             log_n = math.log(max(2, total_exps + 2))
-            ucb_term = 0.25 * math.sqrt(log_n / (exp_count + 1))
+            ucb_term = (0.35 if exp_count == 0 else 0.25) * math.sqrt(log_n / (exp_count + 1))
 
             # Multi-criteria score computation with UCB and anti-satiation
             raw_score = (
                 (0.30 * expected_value)
-                + (0.20 * expected_info_gain)
-                + (0.25 * portfolio_orthogonality)
+                + (0.25 * expected_info_gain)
+                + (0.20 * portfolio_orthogonality)
                 + ucb_term
-                - (0.20 * failure_penalty)
+                - (0.40 * failure_penalty)
                 - (0.35 * satiation_penalty)
             )
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
@@ -818,6 +818,7 @@ class ResearchManager:
         latest_portfolio: PortfolioAssessment | None = None,
         preferred_theme: str | None = None,
         packet: ResearchPacket | None = None,
+        catalog: Any | None = None,
     ) -> ResearchAllocation:
         """Determine next strategic allocation with deterministic hard gates."""
         alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
@@ -967,6 +968,7 @@ class ResearchManager:
                     cartography=self.memory.cartography,
                     memory=self.memory,
                     portfolio=latest_portfolio,
+                    catalog=catalog,
                 )
                 target_theme_source = preferred_theme or (getattr(packet, "theme", None) if packet else None)
                 if target_theme_source and not theme_stalled:
